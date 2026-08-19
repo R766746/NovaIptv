@@ -1,5 +1,6 @@
 package com.nova.iptv.data.playlist
 
+import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
