@@ -318,14 +318,25 @@ fun DetailRoute(
         // A title is resumable when it was watched somewhere between 2% and 96%
         // and has a real saved position. Finished items show Play again.
         val resumeMovie = if (item.kind == VodKind.MOVIE) {
-            history[item.id]?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }
+            history[item.id]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
         } else null
         val resumeEpisode = if (item.kind == VodKind.SERIES) {
+            // 1) The most recently partially watched episode (has a saved position).
             vm.episodes
-                .mapNotNull { ep -> history[ep.id]?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }?.let { ep to it } }
+                .mapNotNull { ep -> history[ep.id]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }?.let { ep to it } }
                 .maxByOrNull { it.second.atMs }
                 ?.first
+                // 2) Otherwise the episode after the last one watched.
+                ?: vm.episodes
+                    .mapNotNull { ep -> history[ep.id]?.let { ep to it } }
+                    .maxByOrNull { it.second.atMs }
+                    ?.first
+                    ?.let { lastWatched -> vm.episodes.getOrNull(vm.episodes.indexOf(lastWatched) + 1) }
         } else null
+        // Only a partial episode carries a resume position; a fresh episode starts at 0.
+        val resumeEpisodePos = resumeEpisode?.let { history[it.id] }
+            ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
+            ?.positionMs
 
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             NovaTopBar(true)
@@ -376,7 +387,7 @@ fun DetailRoute(
                                                 resumeEpisode.id,
                                                 resumeEpisode.title,
                                                 resumeEpisode.streamUrl,
-                                                resumeMs = history[resumeEpisode.id]?.positionMs,
+                                                resumeMs = resumeEpisodePos,
                                             ),
                                         )
                                     },
@@ -490,7 +501,7 @@ private fun SeriesEpisodeBrowser(
                         state = history[ep.id],
                         onClick = {
                             val resume = history[ep.id]
-                                ?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }
+                                ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
                                 ?.positionMs
                             onPlay(PlayTarget.episode(ep.id, ep.title, ep.streamUrl, resumeMs = resume))
                         },
@@ -548,7 +559,7 @@ private fun EpisodeRow(
     var focused by remember { mutableStateOf(false) }
     val fraction = state?.fraction ?: 0f
     val watched = fraction >= 0.97f
-    val partial = !watched && (state?.positionMs ?: 0L) > 10_000L && fraction >= 0.02f
+    val partial = !watched && (state?.positionMs ?: 0L) > 10_000L
     Column(
         modifier
             .fillMaxWidth()

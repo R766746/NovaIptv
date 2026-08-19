@@ -1265,8 +1265,11 @@ private fun VodPane(
                 ) {
                     val columns = (gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.column } ?: 0) + 1
                     val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) columns else -columns
-                    val target = (navigationIndex + delta).coerceIn(0, items.lastIndex)
-                    if (target != navigationIndex) {
+                    // Only consume the key when the move stays inside the grid.
+                    // At the top row UP must escape to the toolbar (search/sort)
+                    // instead of being clamped back onto item 0.
+                    val target = navigationIndex + delta
+                    if (target != navigationIndex && target in 0..items.lastIndex) {
                         navigationIndex = target
                         pendingFocusIndex = target
                         return@onPreviewKeyEvent true
@@ -1460,8 +1463,8 @@ private fun PagedVodPane(
                     val columns = (gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.column } ?: 0) + 1
                     val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) columns else -columns
                     val lastIndex = (items.itemCount - 1).coerceAtLeast(0)
-                    val target = (navigationIndex + delta).coerceIn(0, lastIndex)
-                    if (target != navigationIndex) {
+                    val target = navigationIndex + delta
+                    if (target != navigationIndex && target in 0..lastIndex) {
                         navigationIndex = target
                         pendingFocusIndex = target
                         return@onPreviewKeyEvent true

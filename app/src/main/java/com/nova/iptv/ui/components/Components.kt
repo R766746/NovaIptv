@@ -134,13 +134,21 @@ fun NovaTopBar(
                 fontFamily = NovaFontFamily,
             )
         }
-        // Hairline separator that anchors the bar without a heavy scrim.
+        // Accent gradient hairline: a premium cue without a heavy scrim.
         Box(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 28.dp)
                 .height(1.dp)
-                .background(colors.surface2.copy(alpha = 0.7f)),
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            colors.accent.copy(alpha = 0.40f),
+                            colors.accent.copy(alpha = 0.08f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
         )
     }
 }

@@ -134,6 +134,9 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
                     LaunchedEffect(loadedSettings, playlists) {
                         val readySettings = loadedSettings ?: return@LaunchedEffect
                         val readyPlaylists = playlists ?: return@LaunchedEffect
+                        // Give the startup mark a minimum moment on screen; the
+                        // logo animation itself runs in parallel with loading.
+                        kotlinx.coroutines.delay(750)
                         withFrameNanos { }
                         if (readyPlaylists.isEmpty()) {
                             nav.navigate(Routes.AddPlaylist) {

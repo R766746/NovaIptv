@@ -26,13 +26,13 @@ import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ThemeName
 
-val NovaBg = Color(0xFF07080D)
+val NovaBg = Color(0xFF05060B)
 val NovaAccent = Color(0xFF3D8BFD)
 val NovaAccentDim = Color(0x333D8BFD)
 val NovaOnBg = Color(0xFFF2F4F8)
 val NovaMuted = Color(0xFF8B93A7)
-val NovaSurface = Color(0xFF0E1018)
-val NovaSurface2 = Color(0xFF161A26)
+val NovaSurface = Color(0xFF0C0F17)
+val NovaSurface2 = Color(0xFF171B2A)
 val NovaDanger = Color(0xFFFF5C7A)
 val NovaLive = Color(0xFFFF3B4E)
 val NovaGlass = Color(0xC7141824)
@@ -108,8 +108,8 @@ fun novaTypography(scale: Float) = androidx.tv.material3.Typography(
     displayLarge = TextStyle(
         fontFamily = NovaFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = (28 * scale).sp,
-        letterSpacing = (-0.3).sp,
+        fontSize = (30 * scale).sp,
+        letterSpacing = (-0.4).sp,
         color = NovaOnBg,
     ),
     headlineMedium = TextStyle(
