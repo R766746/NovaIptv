@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +59,7 @@ import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.remote.TmdbApi
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
@@ -84,18 +87,23 @@ import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, ABOUT }
 
 data class EpgRefreshUi(val message: String = "Ready", val active: Boolean = false)
+
+data class TmdbEnrichUi(val running: Boolean = false, val message: String = "")
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -107,7 +115,69 @@ class SettingsViewModel @Inject constructor(
     private val backup: BackupManager,
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
+    private val tmdb: TmdbApi,
 ) : ViewModel() {
+    private val _enrich = MutableStateFlow(TmdbEnrichUi())
+    val enrich: StateFlow<TmdbEnrichUi> = _enrich
+
+    /**
+     * Walks every movie/series with a blank poster and fills artwork, backdrop,
+     * TMDB id, and (when the provider gave none) the rating, via TMDB search.
+     * Runs politely: one item at a time with a short pause between requests.
+     */
+    fun fillMissingArtwork() {
+        if (_enrich.value.running) return
+        viewModelScope.launch {
+            val s = settings.settings.value
+            val key = s.tmdbKey.trim()
+            if (key.isBlank()) {
+                _enrich.value = TmdbEnrichUi(message = "Add a TMDB API key first (free at themoviedb.org).")
+                return@launch
+            }
+            val pid = s.lastPlaylistId
+            val missing = (playlists.vod(pid, "MOVIE").first() + playlists.vod(pid, "SERIES").first())
+                .filter { it.posterUrl.isBlank() }
+                .take(500)
+            if (missing.isEmpty()) {
+                _enrich.value = TmdbEnrichUi(message = "No missing artwork found.")
+                return@launch
+            }
+            _enrich.value = TmdbEnrichUi(running = true, message = "Enriching 0/${missing.size}")
+            var matched = 0
+            missing.forEachIndexed { index, item ->
+                runCatching {
+                    val year = item.year.takeIf { it > 0 }
+                    val hit = if (item.kind.name == "MOVIE") {
+                        tmdb.searchMovies(key, item.title, year).results.firstOrNull { !it.posterPath.isNullOrBlank() }
+                    } else {
+                        tmdb.searchSeries(key, item.title, year).results.firstOrNull { !it.posterPath.isNullOrBlank() }
+                    } ?: return@runCatching
+                    playlists.saveVodDetails(
+                        item.copy(
+                            posterUrl = "https://image.tmdb.org/t/p/w500${hit.posterPath}",
+                            backdropUrl = hit.backdropPath
+                                ?.let { path -> "https://image.tmdb.org/t/p/w1280$path" }
+                                .orEmpty()
+                                .ifBlank { item.backdropUrl },
+                            tmdbId = hit.id.toString(),
+                            rating = item.rating.ifBlank {
+                                hit.voteAverage?.takeIf { it > 0.0 }
+                                    ?.let { votes -> String.format(java.util.Locale.US, "%.1f", votes) }
+                                    .orEmpty()
+                            },
+                        ),
+                    )
+                    matched++
+                }
+                if ((index + 1) % 10 == 0) {
+                    _enrich.value = TmdbEnrichUi(running = true, message = "Enriching ${index + 1}/${missing.size}")
+                }
+                delay(120)
+            }
+            _enrich.value = TmdbEnrichUi(message = "Artwork added for $matched of ${missing.size} items.")
+        }
+    }
+
     private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
@@ -215,11 +285,14 @@ fun SettingsRoute(
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
+    val enrich by vm.enrich.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         playlists = lists,
         groups = groups,
         epgRefresh = epgRefresh,
+        enrich = enrich,
+        onFillArtwork = vm::fillMissingArtwork,
         onUpdate = vm::update,
         onAdd = onAddPlaylist,
         onRefresh = vm::refresh,
@@ -254,6 +327,8 @@ fun SettingsScreen(
     playlists: List<Playlist>,
     groups: List<String>,
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
+    enrich: TmdbEnrichUi = TmdbEnrichUi(),
+    onFillArtwork: () -> Unit = {},
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
@@ -398,6 +473,32 @@ fun SettingsScreen(
                             ToggleRow(stringResource(R.string.clock_24h), settings.clock24h) { onUpdate { s -> s.copy(clock24h = it) } }
                             CycleRow(stringResource(R.string.anim_speed), AnimSpeed.entries.toList(), settings.animSpeed) { onUpdate { s -> s.copy(animSpeed = it) } }
                             CycleRow(stringResource(R.string.font_scale), listOf(0.9f, 1.0f, 1.1f, 1.25f), settings.fontScale) { onUpdate { s -> s.copy(fontScale = it) } }
+                            Spacer(Modifier.height(16.dp))
+                            KeyRow(
+                                label = stringResource(R.string.tmdb_key),
+                                value = settings.tmdbKey,
+                                onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
+                            )
+                            Text(stringResource(R.string.tmdb_key_hint), color = colors.muted, fontSize = 11.sp)
+                            Spacer(Modifier.height(8.dp))
+                            FocusButton(
+                                label = stringResource(R.string.tmdb_fill),
+                                onClick = onFillArtwork,
+                            )
+                            if (enrich.message.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (enrich.running) {
+                                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(
+                                        enrich.message,
+                                        color = if (enrich.running) colors.accent else colors.muted,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                            }
                         }
                         SettingsSection.GUIDE -> {
                             CycleRow(stringResource(R.string.guide_hours), listOf(2, 4, 6, 12), settings.epgHours) { onUpdate { s -> s.copy(epgHours = it) } }
@@ -603,6 +704,33 @@ private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
     CycleRow(label, listOf(false, true), value, display = { if (it) on else off }, onChange = onChange)
+}
+
+@Composable
+private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
+    val colors = LocalNovaPalette.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface2.copy(alpha = 0.30f))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
+            modifier = Modifier
+                .width(320.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.background.copy(alpha = 0.55f))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
 }
 
 @Composable

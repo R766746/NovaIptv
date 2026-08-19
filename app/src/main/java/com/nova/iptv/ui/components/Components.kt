@@ -341,6 +341,7 @@ fun PosterCard(
     title: String,
     year: Int,
     posterUrl: String,
+    rating: String = "",
     progress: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -399,12 +400,34 @@ fun PosterCard(
                     contentScale = ContentScale.Crop,
                 )
             } else {
+                Text(
+                    title.trim().firstOrNull()?.uppercase() ?: "?",
+                    color = Color.White.copy(alpha = 0.28f),
+                    fontSize = 46.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center),
+                )
                 Column(
-                    Modifier.fillMaxSize().padding(12.dp),
-                    verticalArrangement = Arrangement.Bottom,
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
+                        .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
                 ) {
-                    Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 3)
-                    if (year > 0) Text(year.toString(), color = Color.White.copy(0.7f), fontSize = 12.sp)
+                    Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (year > 0) Text(year.toString(), color = Color.White.copy(0.65f), fontSize = 11.sp)
+                }
+            }
+            if (rating.isNotBlank()) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("★ $rating", color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (progress > 0f) {

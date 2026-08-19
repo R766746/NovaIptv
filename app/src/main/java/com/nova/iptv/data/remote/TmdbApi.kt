@@ -29,4 +29,5 @@ data class TmdbSearchResult(
     val id: Long,
     @Json(name = "poster_path") val posterPath: String? = null,
     @Json(name = "backdrop_path") val backdropPath: String? = null,
+    @Json(name = "vote_average") val voteAverage: Double? = null,
 )

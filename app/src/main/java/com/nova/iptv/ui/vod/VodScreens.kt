@@ -204,6 +204,11 @@ class DetailViewModel @Inject constructor(
                 backdropUrl = result.backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }
                     .orEmpty().ifBlank { vod.backdropUrl },
                 tmdbId = result.id.toString(),
+                rating = vod.rating.ifBlank {
+                    result.voteAverage?.takeIf { it > 0.0 }
+                        ?.let { votes -> String.format(java.util.Locale.US, "%.1f", votes) }
+                        .orEmpty()
+                },
             )
             repo.saveVodDetails(updated, episodes)
             item = updated
@@ -275,6 +280,7 @@ fun VodGridScreen(
                             title = item.title,
                             year = item.year,
                             posterUrl = item.posterUrl,
+                            rating = item.rating,
                             progress = 0f,
                             onClick = { onDetail(item.id) },
                             modifier = Modifier.padding(6.dp),
@@ -345,6 +351,7 @@ fun DetailRoute(
                     item.title,
                     item.year,
                     item.posterUrl,
+                    item.rating,
                     resumeMovie?.fraction ?: 0f,
                     onClick = {},
                     focusable = false,
@@ -435,7 +442,7 @@ fun DetailRoute(
                 Text(stringResource(R.string.more_like_this), color = colors.onBackground, fontSize = 16.sp)
                 Row {
                     vm.similar.take(6).forEach { s ->
-                        PosterCard(s.title, s.year, s.posterUrl, 0f, { onOpen(kind, s.id) }, Modifier.padding(6.dp))
+                        PosterCard(s.title, s.year, s.posterUrl, s.rating, 0f, { onOpen(kind, s.id) }, Modifier.padding(6.dp))
                     }
                 }
             }

@@ -1264,51 +1264,23 @@ private fun VodPane(
         PosterSize.LARGE -> 156.dp
     }
     val gridState = rememberLazyGridState()
-    var navigationIndex by rememberSaveable { mutableIntStateOf(restoreFocusIndex.coerceAtLeast(0)) }
-    var pendingFocusIndex by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(pendingFocusIndex) {
-        if (pendingFocusIndex in items.indices) gridState.scrollToItem(pendingFocusIndex)
-    }
+    // Focus-driven navigation, mirroring PagedVodPane.
     LaunchedEffect(restoreFocusId, restoreFocusIndex, items.size) {
         if (restoreFocusId != null && restoreFocusIndex in items.indices) {
-            navigationIndex = restoreFocusIndex
-            pendingFocusIndex = restoreFocusIndex
             gridState.scrollToItem(restoreFocusIndex)
         }
     }
     TvLazyVerticalGrid(
         columns = GridCells.Adaptive(width),
         state = gridState,
-        modifier = modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                val keyCode = event.nativeKeyEvent.keyCode
-                if (event.type == KeyEventType.KeyDown &&
-                    (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)
-                ) {
-                    val columns = (gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.column } ?: 0) + 1
-                    val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) columns else -columns
-                    // Only consume the key when the move stays inside the grid.
-                    // At the top row UP must escape to the toolbar (search/sort)
-                    // instead of being clamped back onto item 0.
-                    val target = navigationIndex + delta
-                    if (target != navigationIndex && target in 0..items.lastIndex) {
-                        navigationIndex = target
-                        pendingFocusIndex = target
-                        return@onPreviewKeyEvent true
-                    }
-                }
-                false
-            }
-            .padding(8.dp),
+        modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
     ) {
         items(items.size, key = { items[it].id }, contentType = { "poster" }) { idx ->
             val item = items[idx]
             val returnFocus = remember { FocusRequester() }
-            if (item.id == restoreFocusId || idx == pendingFocusIndex) {
-                LaunchedEffect(item.id, restoreFocusId, pendingFocusIndex) {
-                    if (idx == pendingFocusIndex) gridState.scrollToItem(idx)
+            if (item.id == restoreFocusId) {
+                LaunchedEffect(item.id, restoreFocusId) {
                     withFrameNanos { }
                     runCatching { returnFocus.requestFocus() }
                 }
@@ -1317,12 +1289,13 @@ private fun VodPane(
                 title = item.title,
                 year = item.year,
                 posterUrl = item.posterUrl,
+                rating = item.rating,
                 progress = progress[item.id] ?: 0f,
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
                 loadImage = true,
                 modifier = Modifier
-                    .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
+                    .then(if (item.id == restoreFocusId) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == idx }?.column == 0
@@ -1332,12 +1305,8 @@ private fun VodPane(
                         } else false
                     }
                     .onFocusChanged {
-                    if (it.isFocused) {
-                        navigationIndex = idx
-                        pendingFocusIndex = -1
-                        onFocus(item.id)
-                    }
-                },
+                        if (it.isFocused) onFocus(item.id)
+                    },
             )
         }
     }
@@ -1459,43 +1428,19 @@ private fun PagedVodPane(
         PosterSize.LARGE -> 156.dp
     }
     val gridState = rememberLazyGridState()
-    var navigationIndex by rememberSaveable { mutableIntStateOf(restoreFocusIndex.coerceAtLeast(0)) }
-    var pendingFocusIndex by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(pendingFocusIndex, items.itemCount) {
-        if (pendingFocusIndex >= 0 && pendingFocusIndex < items.itemCount) {
-            gridState.scrollToItem(pendingFocusIndex)
-        }
-    }
+    // Focus-driven navigation only: LazyVerticalGrid performs beyond-bounds
+    // focus search and scrolls just enough to reveal the target. The old
+    // custom row-jump snapped whole rows to the viewport edge on every press,
+    // which read as the grid shaking.
     LaunchedEffect(restoreFocusId, restoreFocusIndex, items.itemCount) {
         if (restoreFocusId != null && restoreFocusIndex >= 0 && restoreFocusIndex < items.itemCount) {
-            navigationIndex = restoreFocusIndex
-            pendingFocusIndex = restoreFocusIndex
             gridState.scrollToItem(restoreFocusIndex)
         }
     }
     TvLazyVerticalGrid(
         columns = GridCells.Adaptive(width),
         state = gridState,
-        modifier = modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                val keyCode = event.nativeKeyEvent.keyCode
-                if (event.type == KeyEventType.KeyDown &&
-                    (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)
-                ) {
-                    val columns = (gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.column } ?: 0) + 1
-                    val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) columns else -columns
-                    val lastIndex = (items.itemCount - 1).coerceAtLeast(0)
-                    val target = navigationIndex + delta
-                    if (target != navigationIndex && target in 0..lastIndex) {
-                        navigationIndex = target
-                        pendingFocusIndex = target
-                        return@onPreviewKeyEvent true
-                    }
-                }
-                false
-            }
-            .padding(8.dp),
+        modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
     ) {
         items(
@@ -1505,8 +1450,8 @@ private fun PagedVodPane(
         ) { idx ->
             val item = items[idx] ?: return@items
             val returnFocus = remember(item.id) { FocusRequester() }
-            if (item.id == restoreFocusId || idx == pendingFocusIndex) {
-                LaunchedEffect(item.id, restoreFocusId, pendingFocusIndex) {
+            if (item.id == restoreFocusId) {
+                LaunchedEffect(item.id, restoreFocusId) {
                     withFrameNanos { }
                     runCatching { returnFocus.requestFocus() }
                 }
@@ -1515,12 +1460,13 @@ private fun PagedVodPane(
                 title = item.title,
                 year = item.year,
                 posterUrl = item.posterUrl,
+                rating = item.rating,
                 progress = progress[item.id] ?: 0f,
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
                 loadImage = true,
                 modifier = Modifier
-                    .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
+                    .then(if (item.id == restoreFocusId) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == idx }?.column == 0
@@ -1530,11 +1476,7 @@ private fun PagedVodPane(
                         } else false
                     }
                     .onFocusChanged {
-                        if (it.isFocused) {
-                            navigationIndex = idx
-                            pendingFocusIndex = -1
-                            onFocus(item.id)
-                        }
+                        if (it.isFocused) onFocus(item.id)
                     },
             )
         }
