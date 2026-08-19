@@ -8,7 +8,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +62,7 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.remote.TmdbApi
+import com.nova.iptv.data.remote.TmdbSearchResult
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
@@ -120,6 +123,28 @@ class SettingsViewModel @Inject constructor(
     private val _enrich = MutableStateFlow(TmdbEnrichUi())
     val enrich: StateFlow<TmdbEnrichUi> = _enrich
 
+    private fun tmdbSearchPoster(key: String, title: String, movie: Boolean, year: Int?): TmdbSearchResult? {
+        if (title.isBlank()) return null
+        val results = if (movie) {
+            tmdb.searchMovies(key, title, year).results
+        } else {
+            tmdb.searchSeries(key, title, year).results
+        }
+        return results.firstOrNull { !it.posterPath.isNullOrBlank() }
+    }
+
+    /** Strips release tags providers append, e.g. "Movie (2019) 1080p HEVC". */
+    private fun tmdbSearchTitle(raw: String): String {
+        var t = raw
+        t = Regex("\\(|\\)|\\[|\\]").replace(t, " ")
+        t = Regex(
+            "\\b(2160p|1080p|720p|480p|4k|uhd|hdr10?|sdr|hevc|x26[45]|h.?26[45]|avc|web.?dl|web.?rip|blu.?ray|br.?rip|dvd.?rip|hd.?rip|cam.?rip|hdrip|dts(?:-hd)?|aac2?|ac3|eac3|truehd|atmos|multi|dual|audio|subs?|subbed|dubbed|remastered|unrated|extended|nordic|multiSUB)\\b",
+            RegexOption.IGNORE_CASE,
+        ).replace(t, " ")
+        t = t.replace(Regex("\\s{2,}"), " ").trim().trim('-', '.', ':', '|', ' ')
+        return t
+    }
+
     /**
      * Walks every movie/series with a blank poster and fills artwork, backdrop,
      * TMDB id, and (when the provider gave none) the rating, via TMDB search.
@@ -148,12 +173,13 @@ class SettingsViewModel @Inject constructor(
             var matched = 0
             missing.forEachIndexed { index, item ->
                 runCatching {
+                    val cleaned = tmdbSearchTitle(item.title)
                     val year = item.year.takeIf { it > 0 }
-                    val hit = if (item.kind.name == "MOVIE") {
-                        tmdb.searchMovies(key, item.title, year).results.firstOrNull { !it.posterPath.isNullOrBlank() }
-                    } else {
-                        tmdb.searchSeries(key, item.title, year).results.firstOrNull { !it.posterPath.isNullOrBlank() }
-                    } ?: return@runCatching
+                    val hit = tmdbSearchPoster(key, cleaned, item.kind.name == "MOVIE", year)
+                        // Provider years are often wrong: retry without it.
+                        ?: tmdbSearchPoster(key, cleaned, item.kind.name == "MOVIE", null)
+                        ?: tmdbSearchPoster(key, item.title, item.kind.name == "MOVIE", null)
+                        ?: return@runCatching
                     playlists.saveVodDetails(
                         item.copy(
                             posterUrl = "https://image.tmdb.org/t/p/w500${hit.posterPath}",
@@ -415,7 +441,14 @@ fun SettingsScreen(
                 }
             }
             GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(12.dp)) {
-                Column(Modifier.padding(24.dp)) {
+                // Long sections (Appearance, Player, Parental groups) overflow
+                // the pane; focused rows now bring themselves into view.
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                ) {
                     Text(
                         sectionLabel(section),
                         color = colors.onBackground,

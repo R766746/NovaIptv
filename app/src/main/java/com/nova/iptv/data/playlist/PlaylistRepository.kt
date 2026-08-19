@@ -336,7 +336,10 @@ class PlaylistRepositoryImpl @Inject constructor(
             }
         }
         db.playlists().upsert(PlaylistEntity.from(playlist.copy(lastUpdate = System.currentTimeMillis())))
-        db.channels().replacePlaylistChannels(playlist.id, merged)
+        // Providers routinely return duplicate rows (same stream repeated).
+        // Duplicate primary ids would crash lazy lists ("key already used").
+        val dedupedChannels = merged.distinctBy { it.id }
+        db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
         if (vod.isNotEmpty()) {
             val prevVod = db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
             val keep = prevVod.associateBy { it.id }
@@ -348,12 +351,12 @@ class PlaylistRepositoryImpl @Inject constructor(
                     localRating = p?.localRating ?: 0f,
                 )
             }
-            db.vod().replacePlaylistVod(playlist.id, mergedVod)
+            db.vod().replacePlaylistVod(playlist.id, mergedVod.distinctBy { it.id })
         }
         if (episodes.isNotEmpty()) {
             episodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
                 db.episodes().deleteForSeries(sid)
-                db.episodes().upsertAll(eps.map { EpisodeEntity.from(it) })
+                db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
             }
         }
         if (plaintextPassword.isNotBlank()) {

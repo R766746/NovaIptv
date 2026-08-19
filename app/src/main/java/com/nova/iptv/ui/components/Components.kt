@@ -371,8 +371,11 @@ fun PosterCard(
                 if (focusable) {
                     Modifier
                         .onFocusChanged { focused = it.isFocused }
+                        // No scale on grid posters: growing into neighbours and
+                        // clipping at the grid edge read as a lateral wobble.
+                        // The accent ring + bold title carry focus instead.
                         .focusHighlight(
-                            focusedScale = 1.03f,
+                            focusedScale = 1.0f,
                             cornerRadius = 14.dp,
                             tint = null,
                             showBorder = true,

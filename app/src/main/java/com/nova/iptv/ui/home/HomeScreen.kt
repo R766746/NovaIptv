@@ -248,10 +248,24 @@ fun HomeScreen(
     var returnVodId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
+    // Bumped when Back leaves the toolbar: the content pane refocuses the
+    // last browsed item instead of the app exiting.
+    var contentRefocusRequest by rememberSaveable { mutableIntStateOf(0) }
     var vodSort by rememberSaveable { mutableStateOf(VodSort.PROVIDER) }
     var liveQuery by rememberSaveable { mutableStateOf("") }
     var liveSort by rememberSaveable { mutableStateOf(VodSort.PROVIDER) }
     val groupListState = rememberLazyListState()
+    // A saved restore point must survive returning from detail, but must not
+    // jump the grid after the query/sort actually changes.
+    var lastBrowserSignature by rememberSaveable { mutableStateOf(" ") }
+    val browserSignature = "$vodQuery|$vodSort"
+    LaunchedEffect(browserSignature) {
+        if (lastBrowserSignature != " " && browserSignature != lastBrowserSignature) {
+            returnVodId = null
+            returnVodIndex = -1
+        }
+        lastBrowserSignature = browserSignature
+    }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
         if (vodQuery.isNotEmpty()) delay(180)
@@ -283,12 +297,14 @@ fun HomeScreen(
                             sort = liveSort,
                             onSort = { liveSort = it },
                             liveMode = true,
+                            onExit = { contentRefocusRequest++ },
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
                             query = vodQuery,
                             onQueryChange = { vodQuery = it },
                             sort = vodSort,
                             onSort = { vodSort = it },
+                            onExit = { contentRefocusRequest++ },
                         )
                         else -> {}
                     }
@@ -354,6 +370,7 @@ fun HomeScreen(
                                         posterSize = state.settings.posterSize,
                                         restoreFocusId = returnVodId,
                                         restoreFocusIndex = returnVodIndex,
+                                        refocusRequest = contentRefocusRequest,
                                         onClick = { item, index ->
                                             returnVodIndex = index
                                             returnVodId = item.id
@@ -393,6 +410,7 @@ fun HomeScreen(
                                     state = state,
                                     restoreFocusId = returnChannelId,
                                     restoreFocusIndex = returnChannelIndex,
+                                    refocusRequest = contentRefocusRequest,
                                     onWatch = { ch, index ->
                                         val locked = state.settings.parentalEnabled &&
                                             (ch.locked || ch.groupName in state.settings.lockedGroups)
@@ -677,6 +695,7 @@ private fun VodToolbar(
     sort: VodSort,
     onSort: (VodSort) -> Unit,
     liveMode: Boolean = false,
+    onExit: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -702,7 +721,10 @@ private fun VodToolbar(
             keyboard?.show()
         }
     }
-    BackHandler(enabled = sortOpen || searchOpen) {
+    var toolbarHasFocus by remember { mutableStateOf(false) }
+    // Back from the toolbar (nothing open) hands focus back to the content
+    // pane instead of triggering the app exit dialog.
+    BackHandler(enabled = sortOpen || searchOpen || toolbarHasFocus) {
         when {
             sortOpen -> {
                 sortOpen = false
@@ -721,6 +743,7 @@ private fun VodToolbar(
                     runCatching { searchFieldFocus.requestFocus() }
                 }
             }
+            else -> onExit()
         }
     }
     LaunchedEffect(sortOpen) {
@@ -735,6 +758,7 @@ private fun VodToolbar(
     Box(
         modifier
             .padding(end = 16.dp)
+            .onFocusChanged { toolbarHasFocus = it.hasFocus }
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
                 when {
@@ -1040,6 +1064,7 @@ private fun PagedChannelPane(
     state: HomeUiState,
     restoreFocusId: String?,
     restoreFocusIndex: Int,
+    refocusRequest: Int = 0,
     onWatch: (Channel, Int) -> Unit,
     onLongPress: (Channel) -> Unit,
     onProgram: (Channel, Program) -> Unit,
@@ -1068,15 +1093,24 @@ private fun PagedChannelPane(
     val style = state.settings.listStyle
     if (style == ListStyle.LOGOS) {
         val gridState = rememberLazyGridState()
-        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount) {
+        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
             if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
                 gridState.scrollToItem(restoreFocusIndex)
-                withFrameNanos { }
-                runCatching { restoreRequester.requestFocus() }
+                repeat(3) {
+                    withFrameNanos { }
+                    runCatching { restoreRequester.requestFocus() }
+                    delay(50)
+                }
             }
         }
         TvLazyVerticalGrid(columns = GridCells.Fixed(6), state = gridState, modifier = modifier.fillMaxSize().padding(8.dp), contentPadding = PaddingValues(8.dp)) {
-            items(count = channels.itemCount, key = channels.itemKey { it.id }, contentType = channels.itemContentType { "channel-logo" }) { idx ->
+            items(
+                count = channels.itemCount,
+                // Index-qualified: legacy playlists in the DB may still hold
+                // duplicate ids, and a raw duplicate key crashes the grid.
+                key = { idx -> (channels.peek(idx)?.id ?: "ch").toString() + "~" + idx },
+                contentType = channels.itemContentType { "channel-logo" },
+            ) { idx ->
                 val ch = channels[idx] ?: return@items
                 LaunchedEffect(ch.id) { onVisible(ch.id) }
                 ChannelRow(
@@ -1099,15 +1133,22 @@ private fun PagedChannelPane(
         }
     } else {
         val listState = rememberLazyListState()
-        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount) {
+        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
             if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
                 listState.scrollToItem(restoreFocusIndex)
-                withFrameNanos { }
-                runCatching { restoreRequester.requestFocus() }
+                repeat(3) {
+                    withFrameNanos { }
+                    runCatching { restoreRequester.requestFocus() }
+                    delay(50)
+                }
             }
         }
         TvLazyColumn(state = listState, modifier = modifier.fillMaxSize().padding(end = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(count = channels.itemCount, key = channels.itemKey { it.id }, contentType = channels.itemContentType { "channel-row" }) { idx ->
+            items(
+                count = channels.itemCount,
+                key = { idx -> (channels.peek(idx)?.id ?: "ch").toString() + "~" + idx },
+                contentType = channels.itemContentType { "channel-row" },
+            ) { idx ->
                 val ch = channels[idx] ?: return@items
                 LaunchedEffect(ch.id) { onVisible(ch.id) }
                 ChannelRow(
@@ -1174,7 +1215,7 @@ private fun ChannelPane(
             modifier = modifier.fillMaxSize().padding(8.dp),
             contentPadding = PaddingValues(8.dp),
         ) {
-            items(channels.size, key = { channels[it].id }, contentType = { "channel-logo" }) { idx ->
+            items(channels.size, key = { idx -> channels[idx].id.toString() + "~" + idx }, contentType = { "channel-logo" }) { idx ->
                 val ch = channels[idx]
                 ChannelRow(
                     channel = ch,
@@ -1213,7 +1254,7 @@ private fun ChannelPane(
             }
         }
         TvLazyColumn(state = listState, modifier = modifier.fillMaxSize().padding(end = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(channels, key = { it.id }, contentType = { "channel-row" }) { ch ->
+            itemsIndexed(channels, key = { idx, ch -> ch.id.toString() + "~" + idx }, contentType = { _, _ -> "channel-row" }) { _, ch ->
                 ChannelRow(
                     channel = ch,
                     nowNext = state.nowNext[ch.id],
@@ -1276,7 +1317,7 @@ private fun VodPane(
         modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
     ) {
-        items(items.size, key = { items[it].id }, contentType = { "poster" }) { idx ->
+        items(items.size, key = { idx -> items[idx].id.toString() + "~" + idx }, contentType = { "poster" }) { idx ->
             val item = items[idx]
             val returnFocus = remember { FocusRequester() }
             if (item.id == restoreFocusId) {
@@ -1295,7 +1336,7 @@ private fun VodPane(
                 posterWidth = width,
                 loadImage = true,
                 modifier = Modifier
-                    .then(if (item.id == restoreFocusId) Modifier.focusRequester(returnFocus) else Modifier)
+                    .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == idx }?.column == 0
@@ -1305,7 +1346,11 @@ private fun VodPane(
                         } else false
                     }
                     .onFocusChanged {
-                        if (it.isFocused) onFocus(item.id)
+                        if (it.isFocused) {
+                            lastFocusedIndex = idx
+                            pendingFocusIndex = -1
+                            onFocus(item.id)
+                        }
                     },
             )
         }
@@ -1404,6 +1449,7 @@ private fun PagedVodPane(
     posterSize: PosterSize,
     restoreFocusId: String?,
     restoreFocusIndex: Int,
+    refocusRequest: Int = 0,
     onClick: (VodItem, Int) -> Unit,
     onFocus: (String) -> Unit,
     onExitLeft: () -> Unit,
@@ -1429,12 +1475,19 @@ private fun PagedVodPane(
     }
     val gridState = rememberLazyGridState()
     // Focus-driven navigation only: LazyVerticalGrid performs beyond-bounds
-    // focus search and scrolls just enough to reveal the target. The old
-    // custom row-jump snapped whole rows to the viewport edge on every press,
-    // which read as the grid shaking.
+    // focus search and scrolls just enough to reveal the target.
+    var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+    var lastFocusedIndex by remember { mutableIntStateOf(-1) }
     LaunchedEffect(restoreFocusId, restoreFocusIndex, items.itemCount) {
         if (restoreFocusId != null && restoreFocusIndex >= 0 && restoreFocusIndex < items.itemCount) {
+            pendingFocusIndex = restoreFocusIndex
             gridState.scrollToItem(restoreFocusIndex)
+        }
+    }
+    // Returning from the toolbar: refocus the last browsed poster.
+    LaunchedEffect(refocusRequest) {
+        if (refocusRequest > 0 && lastFocusedIndex in 0 until items.itemCount) {
+            pendingFocusIndex = lastFocusedIndex
         }
     }
     TvLazyVerticalGrid(
@@ -1445,15 +1498,21 @@ private fun PagedVodPane(
     ) {
         items(
             count = items.itemCount,
-            key = items.itemKey { it.id },
+            key = { idx -> (items.peek(idx)?.id ?: "vod").toString() + "~" + idx },
             contentType = items.itemContentType { "poster" },
         ) { idx ->
             val item = items[idx] ?: return@items
             val returnFocus = remember(item.id) { FocusRequester() }
-            if (item.id == restoreFocusId) {
-                LaunchedEffect(item.id, restoreFocusId) {
-                    withFrameNanos { }
-                    runCatching { returnFocus.requestFocus() }
+            if (item.id == restoreFocusId || idx == pendingFocusIndex) {
+                LaunchedEffect(item.id, restoreFocusId, pendingFocusIndex) {
+                    // Retry: during the return transition the window may not be
+                    // focusable on the first frame, which used to leave focus
+                    // stranded on the toolbar.
+                    repeat(3) {
+                        withFrameNanos { }
+                        runCatching { returnFocus.requestFocus() }
+                        delay(50)
+                    }
                 }
             }
             PosterCard(

@@ -194,11 +194,18 @@ class DetailViewModel @Inject constructor(
         val key = settings.settings.value.tmdbKey.trim().ifBlank { com.nova.iptv.BuildConfig.TMDB_API_KEY }
         if (key.isBlank()) return
         runCatching {
-            val result = if (vod.kind == VodKind.MOVIE) {
-                tmdb.searchMovies(key, vod.title, vod.year.takeIf { it > 0 })
+            val year = vod.year.takeIf { it > 0 }
+            val results = if (vod.kind == VodKind.MOVIE) {
+                tmdb.searchMovies(key, vod.title, year).results.ifEmpty {
+                    // Provider years are frequently wrong - retry without it.
+                    tmdb.searchMovies(key, vod.title, null).results
+                }
             } else {
-                tmdb.searchSeries(key, vod.title, vod.year.takeIf { it > 0 })
-            }.results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching
+                tmdb.searchSeries(key, vod.title, year).results.ifEmpty {
+                    tmdb.searchSeries(key, vod.title, null).results
+                }
+            }
+            val result = results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching
             val updated = vod.copy(
                 posterUrl = "https://image.tmdb.org/t/p/w500${result.posterPath}",
                 backdropUrl = result.backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }
