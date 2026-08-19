@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,9 +13,11 @@ plugins {
 //   1. local.properties -> tmdbApiKey=...   (git-ignored; never committed)
 //   2. TMDB_API_KEY environment variable
 //   3. bundled default below (works with zero setup, but is visible to anyone
-//      with the APK or this public repo - replace with your own key for forks)
-val tmdbApiKey: String by lazy {
-    val local = java.util.Properties().apply {
+//      with the APK - replace with your own key for forks)
+// Note: `java.util.Properties` cannot be referenced by dotted name in a .kts
+// script (`java` binds to script scope), hence the top-level import.
+val tmdbApiKey: String = run {
+    val local = Properties().apply {
         val f = rootProject.file("local.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }.getProperty("tmdbApiKey").orEmpty()
