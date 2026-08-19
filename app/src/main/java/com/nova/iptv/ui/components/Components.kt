@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,8 +82,7 @@ import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.nav.dpadClickable
-import com.nova.iptv.nav.glowBorderOnFocus
-import com.nova.iptv.nav.scaleOnFocus
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFontFamily
 import kotlinx.coroutines.delay
@@ -95,40 +95,52 @@ fun NovaTopBar(
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
+        // The clock shows hours and minutes — a per-second tick recomposed the
+        // whole bar 60x more often than the display can ever change.
         while (true) {
-            delay(1_000)
+            delay(15_000)
             now = System.currentTimeMillis()
         }
     }
     val colors = LocalNovaPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(colors.accent),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.app_mark),
+                color = colors.onBackground,
+                fontFamily = NovaFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                letterSpacing = 3.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            trailing()
+            Text(
+                text = TimeFmt.clockWithDate(now, clock24h),
+                color = colors.muted,
+                fontSize = 14.sp,
+                fontFamily = NovaFontFamily,
+            )
+        }
+        // Hairline separator that anchors the bar without a heavy scrim.
         Box(
             Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(colors.accent),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.app_mark),
-            color = colors.onBackground,
-            fontFamily = NovaFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            letterSpacing = 3.sp,
-        )
-        Spacer(Modifier.weight(1f))
-        trailing()
-        Text(
-            text = TimeFmt.clockWithDate(now, clock24h),
-            color = colors.muted,
-            fontSize = 14.sp,
-            fontFamily = NovaFontFamily,
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp)
+                .height(1.dp)
+                .background(colors.surface2.copy(alpha = 0.7f)),
         )
     }
 }
@@ -141,8 +153,9 @@ fun GlassPanel(
     val colors = LocalNovaPalette.current
     Box(
         modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.glass),
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.glass)
+            .border(1.dp, colors.onBackground.copy(alpha = 0.07f), RoundedCornerShape(14.dp)),
     ) { content() }
 }
 
@@ -217,28 +230,32 @@ fun ChannelRow(
     val now = nowNext?.now
     val progress = now?.progress(nowMs) ?: 0f
     val height = when (style) {
-        ListStyle.COMPACT -> 48.dp
+        ListStyle.COMPACT -> 50.dp
         ListStyle.LOGOS -> 88.dp
-        ListStyle.LIST -> 64.dp
+        ListStyle.LIST -> 66.dp
     }
     Row(
         modifier
             .onFocusChanged { focused = it.isFocused }
             .fillMaxWidth()
             .height(height)
-            .scaleOnFocus(1.02f)
-            .glowBorderOnFocus(radius = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) colors.accentDim else Color.Transparent)
+            .focusHighlight(
+                focusedScale = 1.01f,
+                cornerRadius = 10.dp,
+                tint = colors.accent.copy(alpha = 0.16f),
+                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
+            )
+            .clip(RoundedCornerShape(10.dp))
             .dpadClickable(onLongPress = onLongPress, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showNumber) {
             Text(
                 text = channel.number.toString().padStart(3, ' '),
-                color = colors.muted,
+                color = if (focused) colors.accent else colors.muted,
                 fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.width(40.dp),
             )
         }
@@ -247,8 +264,8 @@ fun ChannelRow(
         Column(Modifier.weight(1f)) {
             Text(
                 channel.name,
-                color = colors.onBackground,
-                fontSize = 14.sp,
+                color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.88f),
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Medium,
@@ -270,10 +287,10 @@ fun ChannelRow(
         if (now != null && style == ListStyle.LIST) {
             Column(horizontalAlignment = Alignment.End) {
                 Text(TimeFmt.range(now.startMs, now.endMs, clock24h), color = colors.muted, fontSize = 11.sp)
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Box(
                     Modifier
-                        .width(72.dp)
+                        .width(76.dp)
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(colors.surface2),
@@ -294,12 +311,20 @@ fun ChannelRow(
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     Column(
-        modifier.padding(24.dp),
+        modifier.padding(28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(8.dp))
-        Text(body, color = colors.muted, fontSize = 14.sp)
+        Box(
+            Modifier
+                .width(26.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.accent),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(title, color = colors.onBackground, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(body, color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -319,6 +344,7 @@ fun PosterCard(
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
     val density = LocalDensity.current
+    var focused by remember { mutableStateOf(false) }
     val posterWidthPx = remember(posterWidth, density) {
         with(density) { posterWidth.roundToPx() }
     }
@@ -335,8 +361,13 @@ fun PosterCard(
             .then(
                 if (focusable) {
                     Modifier
-                        .scaleOnFocus(1.025f)
-                        .glowBorderOnFocus(radius = 12.dp)
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusHighlight(
+                            focusedScale = 1.03f,
+                            cornerRadius = 14.dp,
+                            tint = null,
+                            showBorder = true,
+                        )
                         .dpadClickable(onClick = onClick)
                 } else Modifier,
             ),
@@ -348,7 +379,7 @@ fun PosterCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.radialGradient(
-                        listOf(accentFallback.copy(0.55f), colors.surface),
+                        listOf(accentFallback.copy(0.45f), colors.surface),
                     ),
                 ),
         ) {
@@ -385,8 +416,18 @@ fun PosterCard(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(title, color = colors.onBackground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            title,
+            color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.85f),
+            fontSize = 13.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (year > 0) {
+            Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+        }
     }
 }
 
@@ -493,16 +534,28 @@ fun CenteredProgressIndicator(modifier: Modifier = Modifier) {
 @Composable
 fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
-    Box(
+    var focused by remember { mutableStateOf(false) }
+    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    Row(
         modifier
-            .scaleOnFocus(1.04f)
-            .glowBorderOnFocus(radius = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surface2)
+            .focusHighlight(
+                focusedScale = 1.02f,
+                cornerRadius = 22.dp,
+                tint = colors.accent,
+                unfocusedTint = colors.surface2,
+                showBorder = false,
+            )
+            .clip(RoundedCornerShape(22.dp))
             .dpadClickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = colors.onBackground, fontSize = 14.sp)
+        Text(
+            label,
+            color = if (focused) onTint else colors.onBackground,
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+        )
     }
 }
 
@@ -598,9 +651,13 @@ private fun LiveGuideChannelRow(
             }
             .fillMaxWidth()
             .height(72.dp)
-            .glowBorderOnFocus(radius = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) colors.accentDim else Color.Transparent)
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 10.dp,
+                tint = colors.accent.copy(alpha = 0.14f),
+                unfocusedTint = colors.surface2.copy(alpha = 0.22f),
+            )
+            .clip(RoundedCornerShape(10.dp))
             .dpadClickable(
                 onLongPress = onLongPress,
                 onClick = {
@@ -671,8 +728,8 @@ private fun GuideCell(
     val colors = LocalNovaPalette.current
     Box(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (active) colors.accent.copy(alpha = 0.2f) else colors.surface2.copy(alpha = 0.72f))
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (active) colors.accent.copy(alpha = 0.24f) else colors.surface2.copy(alpha = 0.55f))
             .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Column {

@@ -77,6 +77,14 @@ val LocalFontScale = staticCompositionLocalOf { 1f }
 
 val NovaEmphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
+/**
+ * Snappier curve + shorter duration dedicated to D-pad focus effects.
+ * The long-tail 220 ms "emphasized" spec reads as input lag while holding a
+ * D-pad; focus feedback must land almost immediately.
+ */
+val NovaFocusEasing = CubicBezierEasing(0.3f, 0.0f, 0.1f, 1.0f)
+const val FocusAnimMs = 130
+
 fun novaTween(duration: Int = 220) = tween<Float>(
     durationMillis = duration,
     easing = NovaEmphasized,
@@ -241,7 +249,7 @@ val PaneCategories = 210.dp
 val PaneGroups = 220.dp
 val PanePreview = 300.dp
 val FocusRing = 2.dp
-val FocusGlow = 8.dp
+val FocusGlow = 6.dp
 val PosterRadius = 12.dp
 val ScreenPad = PaddingValues(horizontal = 28.dp, vertical = 18.dp)
 

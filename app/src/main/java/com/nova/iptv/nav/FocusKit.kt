@@ -4,6 +4,8 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +40,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
@@ -48,11 +51,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalView
+import com.nova.iptv.ui.theme.FocusAnimMs
 import com.nova.iptv.ui.theme.FocusGlow
 import com.nova.iptv.ui.theme.FocusRing
 import com.nova.iptv.ui.theme.LocalAnimMs
 import com.nova.iptv.ui.theme.LocalNovaPalette
-import com.nova.iptv.ui.theme.novaTween
+import com.nova.iptv.ui.theme.NovaFocusEasing
 import com.nova.iptv.core.perf.LowRam
 
 /**
@@ -75,21 +79,22 @@ fun Modifier.scaleOnFocus(
     extraY: Dp = 0.dp,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val anim = LocalAnimMs.current
-    val animate = !LowRam.isLowRam && anim > 0
-    val scale = if (animate) animateFloatAsState(
-        targetValue = if (focused) focusedScale else 1f,
-        animationSpec = novaTween(anim), label = "focusScale",
-    ).value else if (focused) focusedScale else 1f
-    val ty = if (animate) animateFloatAsState(
-        targetValue = if (focused) -extraY.value else 0f,
-        animationSpec = novaTween(anim), label = "focusY",
-    ).value else if (focused) -extraY.value else 0f
+    val animate = !LowRam.isLowRam && LocalAnimMs.current > 0
+    val fraction by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = if (animate) tween(FocusAnimMs, easing = NovaFocusEasing) else snap(),
+        label = "focusScale",
+    )
+    val lift = extraY.value
     onFocusChanged { focused = it.isFocused }
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            translationY = ty * density
+            // Deferred read: the animation drives only the layout/draw phase.
+            // Reading the animated value during composition would recompose
+            // this scope on every frame of every focus change.
+            val s = 1f + (focusedScale - 1f) * fraction
+            scaleX = s
+            scaleY = s
+            if (lift != 0f) translationY = -lift * fraction * density
         }
 }
 
@@ -102,15 +107,81 @@ fun Modifier.glowBorderOnFocus(
     val palette = LocalNovaPalette.current
     val color = accent ?: palette.accent
     var focused by remember { mutableStateOf(false) }
+    val animate = !LowRam.isLowRam && LocalAnimMs.current > 0
+    val fraction by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = if (animate) tween(FocusAnimMs, easing = NovaFocusEasing) else snap(),
+        label = "focusBorder",
+    )
     onFocusChanged { focused = it.isFocused }
         .drawWithContent {
             drawContent()
-            if (focused) {
+            if (fraction > 0.005f) {
                 val corner = CornerRadius(radius.toPx(), radius.toPx())
                 if (!LowRam.isLowRam && glow > 0.dp) {
-                    drawRoundRect(color.copy(alpha = 0.24f), cornerRadius = corner, style = Stroke(glow.toPx()))
+                    drawRoundRect(
+                        color.copy(alpha = 0.22f * fraction),
+                        cornerRadius = corner,
+                        style = Stroke(glow.toPx()),
+                    )
                 }
-                drawRoundRect(color, cornerRadius = corner, style = Stroke(width.toPx()))
+                drawRoundRect(
+                    color.copy(alpha = fraction),
+                    cornerRadius = corner,
+                    style = Stroke(width.toPx()),
+                )
+            }
+        }
+}
+
+/**
+ * Combined focus effect: scale + accent border + animated background tint in a
+ * single modifier with a single animation. Replaces the
+ * `.scaleOnFocus().glowBorderOnFocus().background(if (focused) …)` chains that
+ * used three nodes, two animators, and an instant background "pop" next to a
+ * slow scale. Everything here invalidates only the draw/layout phases.
+ */
+fun Modifier.focusHighlight(
+    focusedScale: Float = 1.02f,
+    cornerRadius: Dp = 10.dp,
+    tint: Color? = null,
+    unfocusedTint: Color = Color.Transparent,
+    showBorder: Boolean = true,
+): Modifier = composed {
+    val palette = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val animate = !LowRam.isLowRam && LocalAnimMs.current > 0
+    val fraction by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = if (animate) tween(FocusAnimMs, easing = NovaFocusEasing) else snap(),
+        label = "focusHighlight",
+    )
+    onFocusChanged { focused = it.isFocused }
+        .graphicsLayer {
+            val s = 1f + (focusedScale - 1f) * fraction
+            scaleX = s
+            scaleY = s
+        }
+        .drawWithContent {
+            val corner = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+            if (tint != null) {
+                val c = lerp(unfocusedTint, tint, fraction)
+                if (c.alpha > 0.01f) drawRoundRect(c, cornerRadius = corner)
+            }
+            drawContent()
+            if (showBorder && fraction > 0.005f) {
+                if (!LowRam.isLowRam) {
+                    drawRoundRect(
+                        palette.accent.copy(alpha = 0.18f * fraction),
+                        cornerRadius = corner,
+                        style = Stroke(6.dp.toPx()),
+                    )
+                }
+                drawRoundRect(
+                    palette.accent.copy(alpha = fraction),
+                    cornerRadius = corner,
+                    style = Stroke(FocusRing.toPx()),
+                )
             }
         }
 }

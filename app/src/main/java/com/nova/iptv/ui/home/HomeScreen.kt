@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -103,9 +104,8 @@ import com.nova.iptv.nav.Routes
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.dpadClickable
-import com.nova.iptv.nav.glowBorderOnFocus
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.rememberFocusRestorer
-import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.CategoryIcon
 import com.nova.iptv.ui.components.CenteredProgressIndicator
 import com.nova.iptv.ui.components.ChannelRow
@@ -264,6 +264,8 @@ fun HomeScreen(
         previewVodId = id
     }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
+        // Debounce keystrokes so typing does not re-query Room per character.
+        if (vodQuery.isNotEmpty()) delay(180)
         when (state.category) {
             HomeCategory.MOVIES -> onMovieBrowserChange(vodQuery, CatalogSort.valueOf(vodSort.name))
             HomeCategory.SERIES -> onSeriesBrowserChange(vodQuery, CatalogSort.valueOf(vodSort.name))
@@ -272,12 +274,20 @@ fun HomeScreen(
     }
     LaunchedEffect(state.category, state.groupId, liveQuery, liveSort) {
         if (state.category == HomeCategory.LIVE) {
+            if (liveQuery.isNotEmpty()) delay(180)
             onLiveBrowserChange(liveQuery, CatalogSort.valueOf(liveSort.name))
         }
     }
     val activeVodItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
-    val focusedVod = activeVodItems?.itemSnapshotList?.items?.firstOrNull { it.id == previewVodId }
-        ?: activeVodItems?.itemSnapshotList?.items?.firstOrNull()
+    // derivedStateOf: previously every recomposition of this screen (which
+    // happens on every channel focus move) copied and scanned the entire paged
+    // snapshot list just to find the hero item.
+    val focusedVod by remember(activeVodItems) {
+        derivedStateOf {
+            val snapshot = activeVodItems?.itemSnapshotList ?: return@derivedStateOf null
+            snapshot.firstOrNull { it.id == previewVodId } ?: snapshot.firstOrNull()
+        }
+    }
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
@@ -546,27 +556,22 @@ private fun CategoryPane(
         items(cats, key = { it.name }, contentType = { "category" }) { cat ->
             val active = cat == selected
             var focused by remember { mutableStateOf(false) }
+            val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(vertical = 3.dp)
                     .onFocusChanged { focused = it.isFocused }
-                    .scaleOnFocus(1.015f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        when {
-                            focused -> colors.accent
-                            active -> colors.accent.copy(alpha = 0.18f)
-                            else -> Color.Transparent
-                        },
+                    .focusHighlight(
+                        focusedScale = 1.02f,
+                        cornerRadius = 11.dp,
+                        tint = colors.accent,
+                        unfocusedTint = if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
+                        showBorder = false,
                     )
-                    .border(
-                        1.dp,
-                        if (active && !focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent,
-                        RoundedCornerShape(10.dp),
-                    )
+                    .clip(RoundedCornerShape(11.dp))
                     .dpadClickable { onSelect(cat) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -575,14 +580,14 @@ private fun CategoryPane(
                         .height(20.dp)
                         .background(if (active && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
                 )
-                Spacer(Modifier.width(8.dp))
-                Icon(CategoryIcon(cat), contentDescription = stringResource(categoryLabel(cat)), tint = if (focused) colors.background else if (active) colors.accent else colors.muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(9.dp))
+                Icon(CategoryIcon(cat), contentDescription = stringResource(categoryLabel(cat)), tint = if (focused) onTint else if (active) colors.accent else colors.muted, modifier = Modifier.size(19.dp))
                 if (!collapsed) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(9.dp))
                     Text(
                         stringResource(categoryLabel(cat)),
-                        color = if (focused) colors.background else colors.onBackground,
-                        fontSize = 13.sp,
+                        color = if (focused) onTint else colors.onBackground,
+                        fontSize = 14.sp,
                         fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                     )
@@ -902,15 +907,17 @@ private fun ToolbarIconButton(
 ) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
+    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
     Box(
         modifier
             .size(42.dp)
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(21.dp))
-            .background(
-                if (focused) colors.accent
-                else if (active) colors.surface2.copy(alpha = 0.72f)
-                else Color.Transparent,
+            .focusHighlight(
+                focusedScale = 1.05f,
+                cornerRadius = 21.dp,
+                tint = colors.accent,
+                unfocusedTint = if (active) colors.surface2.copy(alpha = 0.85f) else colors.surface2.copy(alpha = 0.45f),
+                showBorder = false,
             )
             .dpadClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -918,8 +925,8 @@ private fun ToolbarIconButton(
         Icon(
             icon,
             contentDescription = description,
-            tint = if (focused) colors.background else colors.onBackground,
-            modifier = Modifier.size(24.dp),
+            tint = if (focused) onTint else colors.onBackground,
+            modifier = Modifier.size(22.dp),
         )
     }
 }
@@ -928,17 +935,29 @@ private fun ToolbarIconButton(
 private fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
+    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
     Row(
         modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (focused) colors.accent else Color.Transparent)
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 9.dp,
+                tint = colors.accent,
+                unfocusedTint = if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
+                showBorder = false,
+            )
+            .clip(RoundedCornerShape(9.dp))
             .dpadClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (selected) "✓  $label" else label, color = if (focused) colors.background else colors.onBackground, fontSize = 13.sp)
+        Text(
+            if (selected) "✓  $label" else label,
+            color = if (focused) onTint else colors.onBackground,
+            fontSize = 13.sp,
+            fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,
+        )
     }
 }
 
@@ -1003,6 +1022,7 @@ private fun GroupPane(
     TvLazyColumn(state = listState, modifier = modifier.padding(end = 8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(groups, key = { it.id }, contentType = { "group" }) { g ->
             var focused by remember { mutableStateOf(false) }
+            val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1012,14 +1032,14 @@ private fun GroupPane(
                         focused = focusState.isFocused
                         if (focusState.isFocused && g.id != selected) pendingGroup = g.id
                     }
-                    .scaleOnFocus(1.015f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (focused) colors.accent else if (g.id == selected) colors.accent.copy(alpha = 0.18f) else Color.Transparent)
-                    .border(
-                        1.dp,
-                        if (g.id == selected && !focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent,
-                        RoundedCornerShape(10.dp),
+                    .focusHighlight(
+                        focusedScale = 1.02f,
+                        cornerRadius = 11.dp,
+                        tint = colors.accent,
+                        unfocusedTint = if (g.id == selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
+                        showBorder = false,
                     )
+                    .clip(RoundedCornerShape(11.dp))
                     .dpadClickable {
                         pendingGroup = null
                         onSelect(g.id)
@@ -1033,9 +1053,9 @@ private fun GroupPane(
                         .height(18.dp)
                         .background(if (g.id == selected && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(g.label, color = if (focused) colors.background else colors.onBackground, fontSize = 14.sp, fontWeight = if (g.id == selected || focused) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(g.count.toString(), color = if (focused) colors.background.copy(alpha = 0.7f) else colors.muted, fontSize = 12.sp)
+                Spacer(Modifier.width(9.dp))
+                Text(g.label, color = if (focused) onTint else colors.onBackground, fontSize = 14.sp, fontWeight = if (g.id == selected || focused) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(g.count.toString(), color = if (focused) onTint.copy(alpha = 0.7f) else colors.muted, fontSize = 12.sp)
             }
         }
     }
@@ -1387,7 +1407,15 @@ private fun PreviewPane(
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("LIVE PREVIEW", color = colors.accent, fontSize = 11.sp, letterSpacing = 1.4.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .background(colors.live, CircleShape),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text("LIVE PREVIEW", color = colors.accent, fontSize = 11.sp, letterSpacing = 1.4.sp)
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(channel?.name.orEmpty(), color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 channel?.groupName?.takeIf { it.isNotBlank() }?.let {
@@ -1559,12 +1587,30 @@ private fun VodInfoHeader(item: VodItem?) {
                 Text(item.description, color = colors.onBackground.copy(alpha = 0.86f), fontSize = 13.sp, maxLines = 5)
             }
             Spacer(Modifier.width(12.dp))
-            AsyncImage(
-                model = item.backdropUrl.ifBlank { item.posterUrl },
-                contentDescription = null,
-                modifier = Modifier.weight(0.54f).fillMaxHeight().clip(RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Crop,
-            )
+            Box(
+                Modifier
+                    .weight(0.54f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(10.dp)),
+            ) {
+                AsyncImage(
+                    model = item.backdropUrl.ifBlank { item.posterUrl },
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                // Soft scrim blending the artwork into the panel so the hero
+                // reads as one surface instead of a pasted image.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(colors.background.copy(alpha = 0.55f), Color.Transparent),
+                            ),
+                        ),
+                )
+            }
         }
     }
 }
