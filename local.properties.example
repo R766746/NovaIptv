@@ -1,2 +1,7 @@
 ## Copy to local.properties (not committed).
 sdk.dir=/Users/you/Library/Android/sdk
+
+# Optional but recommended: your free TMDB v3 key (themoviedb.org/settings/api).
+# Embedded into the APK at build time so app users never enter a key.
+# NEVER commit the real local.properties file.
+tmdbApiKey=

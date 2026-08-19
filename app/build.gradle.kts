@@ -7,6 +7,17 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+// Developer's TMDB key. Put it in local.properties (git-ignored) or the
+// TMDB_API_KEY environment variable so end users never have to enter one:
+//   local.properties ->  tmdbApiKey=your_v3_key
+val tmdbApiKey: String by lazy {
+    val local = java.util.Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }.getProperty("tmdbApiKey")
+    (local ?: System.getenv("TMDB_API_KEY") ?: "").trim()
+}
+
 android {
     namespace = "com.nova.iptv"
     compileSdk = 35
@@ -22,6 +33,7 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("int", "QA_CHANNEL_COUNT", "0")
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     }
 
     buildTypes {

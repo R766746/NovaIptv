@@ -129,9 +129,11 @@ class SettingsViewModel @Inject constructor(
         if (_enrich.value.running) return
         viewModelScope.launch {
             val s = settings.settings.value
-            val key = s.tmdbKey.trim()
+            // A key entered in Settings overrides the one embedded at build
+            // time; end users never need either.
+            val key = s.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
             if (key.isBlank()) {
-                _enrich.value = TmdbEnrichUi(message = "Add a TMDB API key first (free at themoviedb.org).")
+                _enrich.value = TmdbEnrichUi(message = "No TMDB key configured. Add one in Settings (free at themoviedb.org).")
                 return@launch
             }
             val pid = s.lastPlaylistId
@@ -563,6 +565,8 @@ fun SettingsScreen(
                             Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = colors.onBackground, fontSize = 16.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(R.string.about_player_only), color = colors.muted, fontSize = 14.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(stringResource(R.string.about_tmdb), color = colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(8.dp))
                             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                             val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }

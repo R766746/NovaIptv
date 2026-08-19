@@ -131,7 +131,8 @@
     <string name="resume">Resume</string>
     <string name="state_on">On</string>
     <string name="tmdb_key">TMDB API key</string>
-    <string name="tmdb_key_hint">Free key from themoviedb.org — used to fill missing posters and ratings</string>
+    <string name="tmdb_key_hint">Optional — overrides the key bundled with this build. Free key: themoviedb.org/settings/api</string>
+    <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="tmdb_fill">Fill missing artwork &amp; ratings</string>
     <string name="state_off">Off</string>
     <string name="play_from_start">Play from start</string>

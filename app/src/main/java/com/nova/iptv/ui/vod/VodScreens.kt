@@ -191,7 +191,7 @@ class DetailViewModel @Inject constructor(
 
     private suspend fun enrichArtworkFromTmdb(vod: VodItem) {
         if (vod.posterUrl.isNotBlank()) return
-        val key = settings.settings.value.tmdbKey.trim()
+        val key = settings.settings.value.tmdbKey.trim().ifBlank { com.nova.iptv.BuildConfig.TMDB_API_KEY }
         if (key.isBlank()) return
         runCatching {
             val result = if (vod.kind == VodKind.MOVIE) {
