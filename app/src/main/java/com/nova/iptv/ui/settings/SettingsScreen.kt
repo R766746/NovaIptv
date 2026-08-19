@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -72,8 +73,8 @@ import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.glowBorderOnFocus
-import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.EmptyState
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.FocusButton
@@ -235,11 +236,24 @@ fun SettingsRoute(
 }
 
 @Composable
+private fun sectionLabel(sec: SettingsSection): String = when (sec) {
+    SettingsSection.PLAYLISTS -> stringResource(R.string.sec_playlists)
+    SettingsSection.EPG -> stringResource(R.string.sec_epg)
+    SettingsSection.APPEARANCE -> stringResource(R.string.sec_appearance)
+    SettingsSection.GUIDE -> stringResource(R.string.sec_tv_guide)
+    SettingsSection.PLAYER -> stringResource(R.string.sec_player)
+    SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
+    SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
+    SettingsSection.GENERAL -> stringResource(R.string.sec_general)
+    SettingsSection.ABOUT -> stringResource(R.string.sec_about)
+}
+
+@Composable
 fun SettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist>,
     groups: List<String>,
-    epgRefresh: EpgRefreshUi,
+    epgRefresh: EpgRefreshUi = EpgRefreshUi(),
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
@@ -281,38 +295,65 @@ fun SettingsScreen(
         Row(Modifier.weight(1f)) {
             TvLazyColumn(Modifier.width(240.dp).fillMaxHeight().padding(12.dp)) {
                 items(SettingsSection.entries, key = { it.name }, contentType = { "settings-section" }) { sec ->
-                    val label = when (sec) {
-                        SettingsSection.PLAYLISTS -> stringResource(R.string.sec_playlists)
-                        SettingsSection.EPG -> stringResource(R.string.sec_epg)
-                        SettingsSection.APPEARANCE -> stringResource(R.string.sec_appearance)
-                        SettingsSection.GUIDE -> stringResource(R.string.sec_tv_guide)
-                        SettingsSection.PLAYER -> stringResource(R.string.sec_player)
-                        SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
-                        SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
-                        SettingsSection.GENERAL -> stringResource(R.string.sec_general)
-                        SettingsSection.ABOUT -> stringResource(R.string.sec_about)
-                    }
+                    val label = sectionLabel(sec)
                     var focused by remember { mutableStateOf(false) }
-                    Box(
+                    val active = section == sec
+                    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                    Row(
                         Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
                             .onFocusChanged { focused = it.isFocused }
-                            .scaleOnFocus(1.02f)
-                            .glowBorderOnFocus(radius = 8.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (focused || section == sec) colors.accentDim else Color.Transparent)
+                            .focusHighlight(
+                                focusedScale = 1.02f,
+                                cornerRadius = 11.dp,
+                                tint = colors.accent,
+                                unfocusedTint = if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
+                                showBorder = false,
+                            )
+                            .clip(RoundedCornerShape(11.dp))
                             .dpadClickable {
                                 if (sec == SettingsSection.PARENTAL && settings.parentalEnabled && settings.lockSettings) {
                                     pinGate = true
                                 } else section = sec
                             }
-                            .padding(14.dp),
-                    ) { Text(label, color = colors.onBackground, fontSize = 14.sp) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(18.dp)
+                                .background(if (active && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            label,
+                            color = if (focused) onTint else colors.onBackground,
+                            fontSize = 14.sp,
+                            fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(12.dp)) {
-                Column(Modifier.padding(20.dp)) {
+                Column(Modifier.padding(24.dp)) {
+                    Text(
+                        sectionLabel(section),
+                        color = colors.onBackground,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .width(26.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(colors.accent),
+                    )
+                    Spacer(Modifier.height(14.dp))
                     when (section) {
                         SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, onAdd, onRefresh, onDelete, onUpdate)
                         SettingsSection.EPG -> {
@@ -461,10 +502,31 @@ private fun PlaylistsPane(
     FocusButton(label = stringResource(R.string.playlists_add), onClick = onAdd)
     Spacer(Modifier.height(12.dp))
     playlists.forEach { pl ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 5.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface2.copy(alpha = 0.30f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(pl.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text("${pl.type}  ·  ${pl.url.take(48)}", color = colors.muted, fontSize = 12.sp)
+                Text(
+                    pl.name,
+                    color = colors.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${pl.type}  ·  ${pl.url.take(48)}",
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
             Spacer(Modifier.width(8.dp))
@@ -486,29 +548,70 @@ private fun PlaylistsPane(
 }
 
 @Composable
-private fun <T> CycleRow(label: String, options: List<T>, value: T, onChange: (T) -> Unit) {
+private fun <T> CycleRow(
+    label: String,
+    options: List<T>,
+    value: T,
+    onChange: (T) -> Unit,
+    display: (T) -> String = { it.toString() },
+) {
     val colors = LocalNovaPalette.current
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .scaleOnFocus(1.02f)
-            .glowBorderOnFocus(radius = 8.dp)
+            .padding(vertical = 4.dp)
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 12.dp,
+                tint = colors.accent.copy(alpha = 0.16f),
+                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
+            )
+            .clip(RoundedCornerShape(12.dp))
             .dpadClickable {
                 val i = options.indexOf(value).let { if (it < 0) 0 else it }
                 onChange(options[(i + 1) % options.size])
             }
-            .padding(10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = colors.onBackground, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value.toString(), color = colors.accent, fontSize = 14.sp)
+        Text(
+            label,
+            color = colors.onBackground,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.accent.copy(alpha = 0.16f))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Text(
+                display(value),
+                color = colors.accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
 @Composable
 private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    CycleRow(label, listOf(false, true), value, onChange)
+    val on = stringResource(R.string.state_on)
+    val off = stringResource(R.string.state_off)
+    CycleRow(label, listOf(false, true), value, onChange, display = { if (it) on else off })
+}
+
+@Composable
+private fun DiagRow(label: String, value: String) {
+    val colors = LocalNovaPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(value, color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
 }
 
 @Composable
@@ -519,19 +622,26 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
     val colors = LocalNovaPalette.current
     Column(Modifier.fillMaxSize().background(colors.background).padding(28.dp)) {
         NovaTopBar(true)
-        Text("Diagnostics", color = colors.onBackground, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text("Diagnostics", color = colors.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.accent))
         Spacer(Modifier.height(16.dp))
         val s = snap
-        if (s == null) Text("…", color = colors.muted)
-        else {
-            Text("Heap ${s.heapUsedMb} / ${s.heapMaxMb} MB", color = colors.onBackground, fontSize = 14.sp)
-            Text("Decoders ${s.decoderCount}  preview=${s.previewActive}  multi=${s.multiViewActive}", color = colors.onBackground, fontSize = 14.sp)
-            Text("Last EPG ${s.lastEpgDurationMs} ms", color = colors.onBackground, fontSize = 14.sp)
-            Text("Playlist size ${s.playlistSize}", color = colors.onBackground, fontSize = 14.sp)
-            Text("Channels ${s.channelCount}  Movies ${s.movieCount}  Series ${s.seriesCount}", color = colors.onBackground, fontSize = 14.sp)
-            Text("Database ${s.databaseMb} MB  Image cache ${s.imageCacheMb} MB", color = colors.onBackground, fontSize = 14.sp)
-            Text("Physical RAM ${s.physicalRamMb} MB  App heap class ${s.heapClassMb} MB", color = colors.onBackground, fontSize = 14.sp)
-            Text("lowRam=${s.lowRam}", color = colors.onBackground, fontSize = 14.sp)
+        if (s == null) {
+            Text("…", color = colors.muted)
+        } else {
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp)) {
+                    DiagRow("Heap", "${s.heapUsedMb} / ${s.heapMaxMb} MB")
+                    DiagRow("Decoders", "${s.decoderCount}  ·  preview ${s.previewActive}  ·  multi ${s.multiViewActive}")
+                    DiagRow("Last EPG ingest", "${s.lastEpgDurationMs} ms")
+                    DiagRow("Channels", "${s.channelCount}")
+                    DiagRow("Movies · Series", "${s.movieCount} · ${s.seriesCount}")
+                    DiagRow("Database · Image cache", "${s.databaseMb} MB · ${s.imageCacheMb} MB")
+                    DiagRow("Physical RAM · Heap class", "${s.physicalRamMb} MB · ${s.heapClassMb} MB")
+                    DiagRow("Low-RAM device", "${s.lowRam}")
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         FocusButton(label = "Refresh", onClick = { refresh++ })

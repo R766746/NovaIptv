@@ -65,8 +65,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -268,7 +271,29 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
-            NovaTopBar(clock24h = state.settings.clock24h)
+            NovaTopBar(
+                clock24h = state.settings.clock24h,
+                trailing = {
+                    // Search/sort live in the top bar next to the clock so the
+                    // content pane keeps its full height.
+                    when (state.category) {
+                        HomeCategory.LIVE -> VodToolbar(
+                            query = liveQuery,
+                            onQueryChange = { liveQuery = it },
+                            sort = liveSort,
+                            onSort = { liveSort = it },
+                            liveMode = true,
+                        )
+                        HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
+                            query = vodQuery,
+                            onQueryChange = { vodQuery = it },
+                            sort = vodSort,
+                            onSort = { vodSort = it },
+                        )
+                        else -> {}
+                    }
+                },
+            )
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (!panelsHidden) {
                     CategoryPane(
@@ -319,17 +344,8 @@ fun HomeScreen(
                     } else {
                         when (state.category) {
                             HomeCategory.MOVIES, HomeCategory.SERIES -> Column(Modifier.fillMaxSize()) {
-                                // Info header removed per product decision: all
-                                // metadata now lives on the detail screen.
-                                Box(Modifier.fillMaxWidth().height(56.dp)) {
-                                    VodToolbar(
-                                        query = vodQuery,
-                                        onQueryChange = { vodQuery = it },
-                                        sort = vodSort,
-                                        onSort = { vodSort = it },
-                                        modifier = Modifier.align(Alignment.CenterEnd),
-                                    )
-                                }
+                                // All metadata and the toolbar moved: the grid
+                                // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
                                 if (pagedItems != null) {
                                     PagedVodPane(
@@ -358,8 +374,8 @@ fun HomeScreen(
                                 }
                             }
                             else -> Column(Modifier.fillMaxSize()) {
-                                Box(Modifier.fillMaxWidth().height(if (showPreview) 224.dp else 58.dp)) {
-                                    if (showPreview) {
+                                if (showPreview) {
+                                    Box(Modifier.fillMaxWidth().height(224.dp)) {
                                         PreviewPane(
                                             channel = state.previewChannel,
                                             nowNext = state.previewChannel?.let { state.nowNext[it.id] },
@@ -368,14 +384,6 @@ fun HomeScreen(
                                             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
                                         )
                                     }
-                                    VodToolbar(
-                                        query = liveQuery,
-                                        onQueryChange = { liveQuery = it },
-                                        sort = liveSort,
-                                        onSort = { liveSort = it },
-                                        liveMode = true,
-                                        modifier = Modifier.align(Alignment.TopEnd),
-                                    )
                                 }
                                 if (state.settings.listStyle == ListStyle.LIST) {
                                     LiveGuideHeader(state.settings.clock24h)
@@ -717,13 +725,16 @@ private fun VodToolbar(
     }
     LaunchedEffect(sortOpen) {
         if (sortOpen) {
-            delay(20)
+            // Wait for the popup content to attach before requesting focus,
+            // otherwise the menu opens with nothing selected.
+            withFrameNanos { }
+            delay(30)
             runCatching { firstSortFocus.requestFocus() }
         }
     }
     Box(
         modifier
-            .padding(top = 10.dp, end = 18.dp)
+            .padding(end = 16.dp)
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
                 when {
@@ -839,19 +850,31 @@ private fun VodToolbar(
             )
         }
         if (sortOpen) {
-            GlassPanel(Modifier.align(Alignment.TopEnd).padding(top = 46.dp).width(180.dp)) {
-                Column(Modifier.padding(6.dp)) {
-                    VodSort.entries.forEachIndexed { index, option ->
-                        SortMenuItem(
-                            label = if (liveMode && option == VodSort.NEWEST) "Channel number" else option.label,
-                            selected = option == sort,
-                            onClick = {
-                                onSort(option)
-                                sortOpen = false
-                                runCatching { sortIconFocus.requestFocus() }
-                            },
-                            modifier = if (index == 0) Modifier.focusRequester(firstSortFocus) else Modifier,
-                        )
+            // A focusable Popup renders in its own window layer: the poster
+            // grid can never draw over it and the D-pad enters it directly.
+            Popup(
+                alignment = Alignment.BottomEnd,
+                offset = IntOffset(0, 10),
+                onDismissRequest = {
+                    sortOpen = false
+                    runCatching { sortIconFocus.requestFocus() }
+                },
+                properties = PopupProperties(focusable = true),
+            ) {
+                GlassPanel(Modifier.width(196.dp)) {
+                    Column(Modifier.padding(8.dp)) {
+                        VodSort.entries.forEachIndexed { index, option ->
+                            SortMenuItem(
+                                label = if (liveMode && option == VodSort.NEWEST) "Channel number" else option.label,
+                                selected = option == sort,
+                                onClick = {
+                                    onSort(option)
+                                    sortOpen = false
+                                    runCatching { sortIconFocus.requestFocus() }
+                                },
+                                modifier = if (index == 0) Modifier.focusRequester(firstSortFocus) else Modifier,
+                            )
+                        }
                     }
                 }
             }
