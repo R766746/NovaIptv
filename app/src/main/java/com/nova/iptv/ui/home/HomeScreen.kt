@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -54,14 +53,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -83,9 +80,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
 import com.nova.iptv.R
-import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistImporter
@@ -247,8 +242,6 @@ fun HomeScreen(
     var returnChannelIndex by rememberSaveable { mutableIntStateOf(-1) }
     // Keep the actively selected channel independent from the currently visible
     // category. Browsing another Live group must not stop or replace playback.
-    var previewVodId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingVodId by remember { mutableStateOf<String?>(null) }
     var returnVodId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
@@ -256,13 +249,6 @@ fun HomeScreen(
     var liveQuery by rememberSaveable { mutableStateOf("") }
     var liveSort by rememberSaveable { mutableStateOf(VodSort.PROVIDER) }
     val groupListState = rememberLazyListState()
-    LaunchedEffect(pendingVodId) {
-        val id = pendingVodId ?: return@LaunchedEffect
-        // Focus is already on the card. Defer hero artwork and network/database
-        // work until key-repeat pauses so navigation always wins the frame.
-        delay(350)
-        previewVodId = id
-    }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
         if (vodQuery.isNotEmpty()) delay(180)
@@ -278,33 +264,9 @@ fun HomeScreen(
             onLiveBrowserChange(liveQuery, CatalogSort.valueOf(liveSort.name))
         }
     }
-    val activeVodItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
-    // derivedStateOf: previously every recomposition of this screen (which
-    // happens on every channel focus move) copied and scanned the entire paged
-    // snapshot list just to find the hero item.
-    val focusedVod by remember(activeVodItems) {
-        derivedStateOf {
-            val snapshot = activeVodItems?.itemSnapshotList ?: return@derivedStateOf null
-            snapshot.firstOrNull { it.id == previewVodId } ?: snapshot.firstOrNull()
-        }
-    }
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
-        if (!LowRam.isLowRam && focusedVod != null && focusedVod.backdropUrl.isNotBlank()) {
-            AsyncImage(
-                model = focusedVod.backdropUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alpha = 0.28f,
-            )
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(colors.background.copy(0.55f), colors.background)),
-            ),
-        )
         Column(Modifier.fillMaxSize()) {
             NovaTopBar(clock24h = state.settings.clock24h)
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -357,14 +319,15 @@ fun HomeScreen(
                     } else {
                         when (state.category) {
                             HomeCategory.MOVIES, HomeCategory.SERIES -> Column(Modifier.fillMaxSize()) {
-                                Box(Modifier.fillMaxWidth()) {
-                                    VodInfoHeader(focusedVod)
+                                // Info header removed per product decision: all
+                                // metadata now lives on the detail screen.
+                                Box(Modifier.fillMaxWidth().height(56.dp)) {
                                     VodToolbar(
                                         query = vodQuery,
                                         onQueryChange = { vodQuery = it },
                                         sort = vodSort,
                                         onSort = { vodSort = it },
-                                        modifier = Modifier.align(Alignment.TopEnd),
+                                        modifier = Modifier.align(Alignment.CenterEnd),
                                     )
                                 }
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
@@ -381,7 +344,6 @@ fun HomeScreen(
                                             onVod(item)
                                         },
                                         onFocus = {
-                                            pendingVodId = it
                                             if (it == returnVodId) {
                                                 returnVodId = null
                                                 returnVodIndex = -1
@@ -994,16 +956,8 @@ private fun GroupPane(
 ) {
     val colors = LocalNovaPalette.current
     val selectedRequester = remember { FocusRequester() }
-    var pendingGroup by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingGroup) {
-        val id = pendingGroup ?: return@LaunchedEffect
-        // Category focus always wins. Do not replace the right pane while a held
-        // D-pad is still traversing folders: every focus change cancels this
-        // effect, and content is selected only after navigation has settled.
-        // OK/click below bypasses the delay and remains immediate.
-        delay(280)
-        if (id != selected) onSelect(id)
-    }
+    // Groups load on explicit OK/click only. Browsing the list with the D-pad
+    // must never swap the content pane underneath the user.
     LaunchedEffect(restoreRequest, groups, selected) {
         if (restoreRequest > 0) {
             val index = groups.indexOfFirst { it.id == selected }.coerceAtLeast(0)
@@ -1030,7 +984,6 @@ private fun GroupPane(
                     .padding(vertical = 2.dp)
                     .onFocusChanged { focusState ->
                         focused = focusState.isFocused
-                        if (focusState.isFocused && g.id != selected) pendingGroup = g.id
                     }
                     .focusHighlight(
                         focusedScale = 1.02f,
@@ -1040,10 +993,7 @@ private fun GroupPane(
                         showBorder = false,
                     )
                     .clip(RoundedCornerShape(11.dp))
-                    .dpadClickable {
-                        pendingGroup = null
-                        onSelect(g.id)
-                    }
+                    .dpadClickable { onSelect(g.id) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1561,56 +1511,6 @@ private fun PagedVodPane(
                         }
                     },
             )
-        }
-    }
-}
-
-@Composable
-private fun VodInfoHeader(item: VodItem?) {
-    val colors = LocalNovaPalette.current
-    GlassPanel(Modifier.fillMaxWidth().height(236.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
-        if (item == null) return@GlassPanel
-        Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(0.46f).padding(horizontal = 10.dp)) {
-                Text(item.title, color = colors.onBackground, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                val facts = listOfNotNull(
-                    item.year.takeIf { it > 0 }?.toString(),
-                    item.rating.takeIf { it.isNotBlank() },
-                    item.durationMin.takeIf { it > 0 }?.let { "$it min" },
-                ).joinToString("  •  ")
-                if (facts.isNotBlank()) Text(facts, color = colors.accent, fontSize = 13.sp)
-                if (item.cast.isNotEmpty()) {
-                    Text("Cast: ${item.cast.take(4).joinToString(", ")}", color = colors.muted, fontSize = 12.sp, maxLines = 1)
-                }
-                if (item.director.isNotBlank()) Text("Director: ${item.director}", color = colors.muted, fontSize = 12.sp, maxLines = 1)
-                Spacer(Modifier.height(8.dp))
-                Text(item.description, color = colors.onBackground.copy(alpha = 0.86f), fontSize = 13.sp, maxLines = 5)
-            }
-            Spacer(Modifier.width(12.dp))
-            Box(
-                Modifier
-                    .weight(0.54f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp)),
-            ) {
-                AsyncImage(
-                    model = item.backdropUrl.ifBlank { item.posterUrl },
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                // Soft scrim blending the artwork into the panel so the hero
-                // reads as one surface instead of a pasted image.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(colors.background.copy(alpha = 0.55f), Color.Transparent),
-                            ),
-                        ),
-                )
-            }
         }
     }
 }

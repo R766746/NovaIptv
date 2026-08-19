@@ -184,6 +184,11 @@ class PlayerViewModel @Inject constructor(
             )
             if (!url.isNullOrBlank()) {
                 playerManager.play(play, headers)
+                // Apply a saved resume point before the first frame: ExoPlayer
+                // holds the seek while preparing and starts at that position.
+                play.resumeMs?.takeIf { it > 0L }?.let { resume ->
+                    runCatching { playerManager.mainPlayer().seekTo(resume) }
+                }
                 startPositionUpdates()
             }
             settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
@@ -349,6 +354,7 @@ class PlayerViewModel @Inject constructor(
     private fun startPositionUpdates() {
         positionJob?.cancel()
         positionJob = viewModelScope.launch {
+            var tick = 0
             while (true) {
                 val player = playerManager.mainPlayer()
                 val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: 0L
@@ -358,8 +364,35 @@ class PlayerViewModel @Inject constructor(
                     bufferedPosition = player.bufferedPosition.coerceAtLeast(0L),
                     isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 )
+                // Persist progress for seekable VOD/series every ~5 s so the
+                // detail screen can offer Resume and posters show real progress.
+                if (tick % 10 == 9) persistWatchProgress()
+                tick++
                 delay(500)
             }
+        }
+    }
+
+    private fun persistWatchProgress() {
+        val play = _state.value.target ?: return
+        val seekableKind = play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true)
+        if (!seekableKind) return
+        val player = playerManager.mainPlayer()
+        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return
+        val position = player.currentPosition.coerceIn(0L, duration)
+        if (duration <= 0L || position <= 0L) return
+        viewModelScope.launch {
+            playlists.recordWatch(
+                WatchHistory(
+                    id = newId(),
+                    kind = play.watchKind,
+                    refId = play.id,
+                    title = play.title.orEmpty(),
+                    positionMs = position,
+                    durationMs = duration,
+                    atMs = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 

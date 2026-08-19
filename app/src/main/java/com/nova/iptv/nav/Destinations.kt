@@ -37,6 +37,7 @@ data class PlayTarget(
     val channelId: String? = null,
     val startMs: Long? = null,
     val endMs: Long? = null,
+    val resumeMs: Long? = null,
     val title: String? = null,
     val url: String? = null,
     val subtitle: String? = null,
@@ -57,11 +58,11 @@ data class PlayTarget(
         fun live(channelId: String, title: String? = null, number: Int? = null, url: String? = null, groupId: String? = null) =
             PlayTarget(kind = "LIVE", id = channelId, channelId = channelId, title = title, number = number, url = url, groupId = groupId)
 
-        fun vod(id: String, title: String? = null, url: String? = null) =
-            PlayTarget(kind = "MOVIE", id = id, title = title, url = url)
+        fun vod(id: String, title: String? = null, url: String? = null, resumeMs: Long? = null) =
+            PlayTarget(kind = "MOVIE", id = id, title = title, url = url, resumeMs = resumeMs)
 
-        fun episode(id: String, title: String? = null, url: String? = null) =
-            PlayTarget(kind = "SERIES", id = id, title = title, url = url)
+        fun episode(id: String, title: String? = null, url: String? = null, resumeMs: Long? = null) =
+            PlayTarget(kind = "SERIES", id = id, title = title, url = url, resumeMs = resumeMs)
 
         fun catchup(channelId: String, programId: String, start: Long, end: Long, title: String?, url: String?) =
             PlayTarget(

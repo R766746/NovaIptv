@@ -128,6 +128,11 @@
     <string name="more_like_this">More like this</string>
     <string name="season">Season %1$d</string>
     <string name="episode_n">E%1$02d  %2$s</string>
+    <string name="resume">Resume</string>
+    <string name="play_from_start">Play from start</string>
+    <string name="watched_label">Watched</string>
+    <string name="episode_resume">Resume</string>
+    <string name="select_season">Season</string>
     <string name="runtime_min">%1$d min</string>
     <string name="year_rating">%1$d  ·  %2$s</string>
 

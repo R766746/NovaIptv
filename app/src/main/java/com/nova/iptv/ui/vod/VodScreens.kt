@@ -15,6 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,15 +51,19 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.data.remote.TmdbApi
 import com.nova.iptv.domain.model.Episode
+import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.nav.PlayTarget
+import com.nova.iptv.nav.dpadClickable
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.ui.components.EmptyState
 import com.nova.iptv.ui.components.FocusButton
+import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PosterCard
 import com.nova.iptv.ui.theme.LocalNovaPalette
@@ -92,12 +104,14 @@ class DetailViewModel @Inject constructor(
     var item by mutableStateOf<VodItem?>(null)
     var episodes by mutableStateOf<List<Episode>>(emptyList())
     var similar by mutableStateOf<List<VodItem>>(emptyList())
+    var history by mutableStateOf<Map<String, WatchHistory>>(emptyMap())
 
     fun load(id: String) {
         viewModelScope.launch {
             val vod = repo.getVod(id) ?: return@launch
             item = vod
             episodes = repo.episodes(id).first()
+            history = repo.history(500).first().associateBy { it.refId }
             enrichFromXtream(vod)
             enrichArtworkFromTmdb(item ?: vod)
             val enriched = item ?: vod
@@ -298,14 +312,29 @@ fun DetailRoute(
             EmptyState("Loading", "")
             return
         }
-        Column(Modifier.padding(36.dp)) {
+        val history = vm.history
+
+        // ---- Resume detection -------------------------------------------------
+        // A title is resumable when it was watched somewhere between 2% and 96%
+        // and has a real saved position. Finished items show Play again.
+        val resumeMovie = if (item.kind == VodKind.MOVIE) {
+            history[item.id]?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }
+        } else null
+        val resumeEpisode = if (item.kind == VodKind.SERIES) {
+            vm.episodes
+                .mapNotNull { ep -> history[ep.id]?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }?.let { ep to it } }
+                .maxByOrNull { it.second.atMs }
+                ?.first
+        } else null
+
+        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             NovaTopBar(true)
-            Row {
+            Row(Modifier.padding(vertical = 10.dp)) {
                 PosterCard(
                     item.title,
                     item.year,
                     item.posterUrl,
-                    0f,
+                    resumeMovie?.fraction ?: 0f,
                     onClick = {},
                     focusable = false,
                 )
@@ -324,15 +353,54 @@ fun DetailRoute(
                     Text(item.description, color = colors.onBackground, fontSize = 14.sp)
                     Spacer(Modifier.height(16.dp))
                     Row {
-                        FocusButton(label = stringResource(R.string.play), modifier = Modifier.focusRequester(playFocus), onClick = {
-                            if (item.kind == VodKind.SERIES) {
-                                vm.episodes.firstOrNull()?.let { first ->
-                                    onPlay(PlayTarget.episode(first.id, first.title, first.streamUrl))
-                                }
-                            } else {
-                                onPlay(PlayTarget.vod(item.id, item.title, item.streamUrl))
+                        when {
+                            resumeMovie != null -> {
+                                FocusButton(
+                                    label = stringResource(R.string.resume),
+                                    modifier = Modifier.focusRequester(playFocus),
+                                    onClick = { onPlay(PlayTarget.vod(item.id, item.title, item.streamUrl, resumeMs = resumeMovie.positionMs)) },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                FocusButton(
+                                    label = stringResource(R.string.play_from_start),
+                                    onClick = { onPlay(PlayTarget.vod(item.id, item.title, item.streamUrl)) },
+                                )
                             }
-                        })
+                            resumeEpisode != null -> {
+                                FocusButton(
+                                    label = stringResource(R.string.resume),
+                                    modifier = Modifier.focusRequester(playFocus),
+                                    onClick = {
+                                        onPlay(
+                                            PlayTarget.episode(
+                                                resumeEpisode.id,
+                                                resumeEpisode.title,
+                                                resumeEpisode.streamUrl,
+                                                resumeMs = history[resumeEpisode.id]?.positionMs,
+                                            ),
+                                        )
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                FocusButton(
+                                    label = stringResource(R.string.play_from_start),
+                                    onClick = {
+                                        vm.episodes.firstOrNull()?.let { first ->
+                                            onPlay(PlayTarget.episode(first.id, first.title, first.streamUrl))
+                                        }
+                                    },
+                                )
+                            }
+                            else -> FocusButton(label = stringResource(R.string.play), modifier = Modifier.focusRequester(playFocus), onClick = {
+                                if (item.kind == VodKind.SERIES) {
+                                    vm.episodes.firstOrNull()?.let { first ->
+                                        onPlay(PlayTarget.episode(first.id, first.title, first.streamUrl))
+                                    }
+                                } else {
+                                    onPlay(PlayTarget.vod(item.id, item.title, item.streamUrl))
+                                }
+                            })
+                        }
                         Spacer(Modifier.width(8.dp))
                         FocusButton(label = if (item.watchlist) stringResource(R.string.watchlist_added) else stringResource(R.string.watchlist), onClick = vm::toggleWatchlist)
                         Spacer(Modifier.width(8.dp))
@@ -340,20 +408,18 @@ fun DetailRoute(
                     }
                 }
             }
-            if (vm.episodes.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                Text(stringResource(R.string.season, 1), color = colors.onBackground, fontSize = 16.sp)
-                TvLazyColumn(Modifier.height(220.dp)) {
-                    items(vm.episodes, key = { it.id }, contentType = { "episode" }) { ep ->
-                        FocusButton(
-                            label = stringResource(R.string.episode_n, ep.episode, ep.title),
-                            onClick = { onPlay(PlayTarget.episode(ep.id, ep.title, ep.streamUrl)) },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        )
-                    }
-                }
-            }
-            if (vm.similar.isNotEmpty()) {
+
+            if (item.kind == VodKind.SERIES && vm.episodes.isNotEmpty()) {
+                SeriesEpisodeBrowser(
+                    episodes = vm.episodes,
+                    history = history,
+                    resumeSeason = resumeEpisode?.season,
+                    backdropUrl = item.backdropUrl,
+                    posterUrl = item.posterUrl,
+                    onPlay = onPlay,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (vm.similar.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.more_like_this), color = colors.onBackground, fontSize = 16.sp)
                 Row {
@@ -361,6 +427,253 @@ fun DetailRoute(
                         PosterCard(s.title, s.year, s.posterUrl, 0f, { onOpen(kind, s.id) }, Modifier.padding(6.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Season selector + episode list + preview panel for a series.
+ * All episodes of the chosen season only, with per-episode watched state and
+ * resume position, and a focused-episode info panel with artwork.
+ */
+@Composable
+private fun SeriesEpisodeBrowser(
+    episodes: List<Episode>,
+    history: Map<String, WatchHistory>,
+    resumeSeason: Int?,
+    backdropUrl: String,
+    posterUrl: String,
+    onPlay: (PlayTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    val seasons = remember(episodes) { episodes.map { it.season }.distinct().sorted() }
+    var selectedSeason by rememberSaveable { mutableStateOf(seasons.firstOrNull() ?: 1) }
+    var focusedEpisode by remember { mutableStateOf<Episode?>(null) }
+    var seasonAutoSet by remember { mutableStateOf(false) }
+    // Jump once to the season containing the last partially watched episode.
+    LaunchedEffect(resumeSeason, seasons) {
+        if (!seasonAutoSet) {
+            resumeSeason?.takeIf { it in seasons }?.let { selectedSeason = it }
+            if (resumeSeason != null) seasonAutoSet = true
+        }
+    }
+    val seasonEpisodes = remember(episodes, selectedSeason) { episodes.filter { it.season == selectedSeason } }
+
+    Column(modifier.fillMaxHeight()) {
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            seasons.forEach { s ->
+                SeasonChip(
+                    label = stringResource(R.string.season, s),
+                    selected = s == selectedSeason,
+                    onClick = {
+                        selectedSeason = s
+                        focusedEpisode = null
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.weight(1f)) {
+            TvLazyColumn(
+                modifier = Modifier.weight(0.52f),
+                contentPadding = PaddingValues(bottom = 20.dp),
+            ) {
+                items(seasonEpisodes, key = { it.id }, contentType = { "episode" }) { ep ->
+                    EpisodeRow(
+                        episode = ep,
+                        state = history[ep.id],
+                        onClick = {
+                            val resume = history[ep.id]
+                                ?.takeIf { it.positionMs > 10_000L && it.fraction in 0.02f..0.96f }
+                                ?.positionMs
+                            onPlay(PlayTarget.episode(ep.id, ep.title, ep.streamUrl, resumeMs = resume))
+                        },
+                        modifier = Modifier.onFocusChanged { if (it.isFocused) focusedEpisode = ep },
+                    )
+                }
+            }
+            Spacer(Modifier.width(20.dp))
+            EpisodePreviewPanel(
+                episode = focusedEpisode ?: seasonEpisodes.firstOrNull(),
+                backdropUrl = backdropUrl,
+                posterUrl = posterUrl,
+                modifier = Modifier.weight(0.48f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    Row(
+        modifier
+            .focusHighlight(
+                focusedScale = 1.02f,
+                cornerRadius = 18.dp,
+                tint = colors.accent,
+                unfocusedTint = if (selected) colors.accent.copy(alpha = 0.26f) else colors.surface2.copy(alpha = 0.5f),
+                showBorder = false,
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (focused) onTint else if (selected) colors.onBackground else colors.muted,
+            fontSize = 13.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    episode: Episode,
+    state: WatchHistory?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val fraction = state?.fraction ?: 0f
+    val watched = fraction >= 0.97f
+    val partial = !watched && (state?.positionMs ?: 0L) > 10_000L && fraction >= 0.02f
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 10.dp,
+                tint = colors.accent.copy(alpha = 0.16f),
+                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.episode_n, episode.episode, episode.title),
+                color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.9f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (episode.durationMin > 0) {
+                Spacer(Modifier.width(8.dp))
+                Text("${episode.durationMin} min", color = colors.muted, fontSize = 11.sp)
+            }
+            when {
+                watched -> {
+                    Spacer(Modifier.width(8.dp))
+                    Text("✓ ${stringResource(R.string.watched_label)}", color = colors.muted, fontSize = 11.sp)
+                }
+                partial -> {
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.resume), color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (partial) {
+            Spacer(Modifier.height(5.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.surface2),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(3.dp)
+                        .background(colors.accent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodePreviewPanel(
+    episode: Episode?,
+    backdropUrl: String,
+    posterUrl: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    if (episode == null) return
+    GlassPanel(modifier.fillMaxHeight().padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface2),
+            ) {
+                val artwork = backdropUrl.ifBlank { posterUrl }
+                if (artwork.isNotBlank()) {
+                    AsyncImage(
+                        model = artwork,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Text(
+                        "S${episode.season} · E${episode.episode}",
+                        color = colors.onBackground.copy(alpha = 0.35f),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.season, episode.season) + "  ·  " +
+                    stringResource(R.string.episode_n, episode.episode, episode.title),
+                color = colors.muted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                episode.title,
+                color = colors.onBackground,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (episode.durationMin > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text("${episode.durationMin} min", color = colors.muted, fontSize = 12.sp)
+            }
+            if (episode.description.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    episode.description,
+                    color = colors.onBackground.copy(alpha = 0.82f),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
             }
         }
     }
