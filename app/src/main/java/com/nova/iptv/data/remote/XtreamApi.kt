@@ -1,7 +1,11 @@
 package com.nova.iptv.data.remote
 
+import com.squareup.moshi.FromJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import com.squareup.moshi.ToJson
 import retrofit2.http.GET
 import retrofit2.http.Query
 import retrofit2.http.Url
@@ -210,8 +214,77 @@ data class XtreamEpisode(
     val container_extension: String? = null,
     val season: Int? = null,
     val plot: String? = null,
+    val overview: String? = null,
+    val description: String? = null,
     val duration: String? = null,
-)
+    val info: XtreamLooseMap? = null,
+) {
+    fun resolvedPlot(): String {
+        listOf(plot, overview, description).firstOrNull { !it.isNullOrBlank() }?.let { return it.trim() }
+        val map = info?.values ?: return ""
+        return listOf("plot", "overview", "description", "Plot", "short_plot")
+            .mapNotNull { key -> map[key]?.trim()?.takeIf { it.isNotEmpty() && it != "null" } }
+            .firstOrNull()
+            .orEmpty()
+    }
+
+    fun resolvedDuration(): String? {
+        duration?.takeIf { it.isNotBlank() }?.let { return it }
+        return info?.values?.get("duration")?.takeIf { it.isNotBlank() && it != "null" }
+    }
+}
+
+/** Object / array / string bag so a messy Xtream `info` field cannot fail the season. */
+data class XtreamLooseMap(val values: Map<String, String> = emptyMap())
+
+class XtreamLooseMapAdapter {
+    @FromJson
+    fun fromJson(reader: JsonReader): XtreamLooseMap? {
+        return when (reader.peek()) {
+            JsonReader.Token.NULL -> {
+                reader.nextNull<Unit>()
+                null
+            }
+            JsonReader.Token.BEGIN_OBJECT -> {
+                val out = LinkedHashMap<String, String>()
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val name = reader.nextName()
+                    out[name] = when (reader.peek()) {
+                        JsonReader.Token.STRING -> reader.nextString()
+                        JsonReader.Token.NUMBER -> reader.nextDouble().toString()
+                        JsonReader.Token.BOOLEAN -> reader.nextBoolean().toString()
+                        JsonReader.Token.NULL -> {
+                            reader.nextNull<Unit>()
+                            ""
+                        }
+                        else -> {
+                            reader.skipValue()
+                            ""
+                        }
+                    }
+                }
+                reader.endObject()
+                XtreamLooseMap(out)
+            }
+            else -> {
+                reader.skipValue()
+                null
+            }
+        }
+    }
+
+    @ToJson
+    fun toJson(writer: JsonWriter, value: XtreamLooseMap?) {
+        if (value == null) {
+            writer.nullValue()
+            return
+        }
+        writer.beginObject()
+        value.values.forEach { (key, text) -> writer.name(key).value(text) }
+        writer.endObject()
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class XtreamShortEpg(

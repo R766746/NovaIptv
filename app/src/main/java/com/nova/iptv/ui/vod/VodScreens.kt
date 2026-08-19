@@ -169,8 +169,8 @@ class DetailViewModel @Inject constructor(
                             season = ep.season ?: seasonKey.toIntOrNull() ?: 0,
                             episode = ep.episodeNum ?: index + 1,
                             title = ep.title.orEmpty().ifBlank { "Episode ${index + 1}" },
-                            durationMin = durationMinutes(ep.duration),
-                            description = ep.plot.orEmpty(),
+                            durationMin = durationMinutes(ep.resolvedDuration()),
+                            description = ep.resolvedPlot(),
                             streamUrl = "$base/series/${playlist.username}/$password/$episodeId.$ext",
                         )
                     }
@@ -525,7 +525,7 @@ private fun SeriesEpisodeBrowser(
             Spacer(Modifier.width(16.dp))
             EpisodeInfoPanel(
                 episode = focusedEpisode ?: seasonEpisodes.firstOrNull(),
-                fallbackDescription = seriesDescription,
+                seriesDescription = seriesDescription,
                 modifier = Modifier.weight(0.44f),
             )
         }
@@ -577,6 +577,7 @@ private fun EpisodeRow(
         modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
+            .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.0f,
                 cornerRadius = 10.dp,
@@ -645,12 +646,12 @@ private fun EpisodeRow(
 @Composable
 private fun EpisodeInfoPanel(
     episode: Episode?,
-    fallbackDescription: String,
+    seriesDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
     if (episode == null) return
-    val plot = episode.description.ifBlank { fallbackDescription }
+    val episodePlot = episode.description.trim()
     GlassPanel(modifier.fillMaxHeight().padding(vertical = 2.dp)) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
@@ -682,21 +683,38 @@ private fun EpisodeInfoPanel(
                     .background(colors.accent.copy(alpha = 0.35f)),
             )
             Spacer(Modifier.height(10.dp))
-            if (plot.isNotBlank()) {
-                Text(
-                    plot,
-                    color = colors.onBackground.copy(alpha = 0.88f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                )
-            } else {
-                Text(
-                    stringResource(R.string.episode_no_description),
-                    color = colors.muted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                )
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                if (episodePlot.isNotBlank()) {
+                    Text(
+                        episodePlot,
+                        color = colors.onBackground.copy(alpha = 0.90f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.episode_no_description),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                    )
+                    if (seriesDescription.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            stringResource(R.string.series_overview_label),
+                            color = colors.muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            seriesDescription,
+                            color = colors.onBackground.copy(alpha = 0.62f),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.episode_play_hint), color = colors.muted, fontSize = 11.sp)

@@ -221,11 +221,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
         return Pager(
             PagingConfig(
-                pageSize = 60,
-                initialLoadSize = 120,
-                prefetchDistance = 15,
+                pageSize = 80,
+                initialLoadSize = 160,
+                prefetchDistance = 40,
                 enablePlaceholders = false,
-                maxSize = 240,
+                maxSize = 600,
             ),
         ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }
             .flow

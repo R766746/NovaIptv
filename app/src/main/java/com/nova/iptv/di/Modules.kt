@@ -48,6 +48,7 @@ object NetworkModule {
     @Provides
     @Singleton
     fun moshi(): Moshi = Moshi.Builder()
+        .add(com.nova.iptv.data.remote.XtreamLooseMapAdapter())
         .addLast(KotlinJsonAdapterFactory())
         .build()
 

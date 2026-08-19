@@ -1013,6 +1013,25 @@ private fun GroupPane(
     val displayed = draft ?: groups
     val reordering = draft != null
     BackHandler(enabled = reordering) { draft = null; movingId = null }
+    LaunchedEffect(movingId, displayed, reordering) {
+        if (!reordering) return@LaunchedEffect
+        val index = displayed.indexOfFirst { it.id == movingId }
+        if (index < 0) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.isEmpty()) {
+            listState.scrollToItem(index)
+            return@LaunchedEffect
+        }
+        val first = visible.first().index
+        val last = visible.last().index
+        when {
+            index <= first -> listState.scrollToItem(index)
+            index >= last -> {
+                val window = (last - first).coerceAtLeast(1)
+                listState.scrollToItem((index - window + 1).coerceAtLeast(0))
+            }
+        }
+    }
     // Groups load on explicit OK/click only. Browsing the list with the D-pad
     // must never swap the content pane underneath the user.
     LaunchedEffect(restoreRequest, displayed, selected) {
@@ -1049,7 +1068,13 @@ private fun GroupPane(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .then(if (g.id == selected) Modifier.focusRequester(selectedRequester) else Modifier)
+                        .then(
+                            if (g.id == selected || (reordering && g.id == movingId)) {
+                                Modifier.focusRequester(selectedRequester)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .padding(vertical = 2.dp)
                         .onFocusChanged { focusState ->
                             focused = focusState.isFocused
@@ -1567,17 +1592,19 @@ private fun PagedVodPane(
     // Focus-driven navigation only: LazyVerticalGrid performs beyond-bounds
     // focus search and scrolls just enough to reveal the target.
     var pendingFocusIndex by remember { mutableIntStateOf(-1) }
-    var lastFocusedIndex by remember { mutableIntStateOf(-1) }
+    // Not snapshot state: writing this on every D-pad move used to recompose
+    // the whole poster grid and made hold-to-scroll feel stuck.
+    val lastFocusedIndex = remember { intArrayOf(-1) }
     LaunchedEffect(restoreFocusId, restoreFocusIndex, items.itemCount) {
         if (restoreFocusId != null && restoreFocusIndex >= 0 && restoreFocusIndex < items.itemCount) {
             pendingFocusIndex = restoreFocusIndex
-            gridState.scrollToItem(restoreFocusIndex)
+            runCatching { gridState.scrollToItem(restoreFocusIndex) }
         }
     }
     // Returning from the toolbar: refocus the last browsed poster.
     LaunchedEffect(refocusRequest) {
-        if (refocusRequest > 0 && lastFocusedIndex in 0 until items.itemCount) {
-            pendingFocusIndex = lastFocusedIndex
+        if (refocusRequest > 0 && lastFocusedIndex[0] in 0 until items.itemCount) {
+            pendingFocusIndex = lastFocusedIndex[0]
         }
     }
     TvLazyVerticalGrid(
@@ -1591,9 +1618,11 @@ private fun PagedVodPane(
             key = { idx -> (items.peek(idx)?.id ?: "vod").toString() + "~" + idx },
             contentType = items.itemContentType { "poster" },
         ) { idx ->
-            val item = items[idx] ?: return@items
+            if (idx !in 0 until items.itemCount) return@items
+            val item = items.peek(idx) ?: runCatching { items[idx] }.getOrNull() ?: return@items
             val returnFocus = remember(item.id) { FocusRequester() }
-            if (item.id == restoreFocusId || idx == pendingFocusIndex) {
+            val restoreHere = pendingFocusIndex == idx || item.id == restoreFocusId
+            if (restoreHere) {
                 LaunchedEffect(item.id, restoreFocusId, pendingFocusIndex) {
                     // Retry: during the return transition the window may not be
                     // focusable on the first frame, which used to leave focus
@@ -1615,7 +1644,7 @@ private fun PagedVodPane(
                 posterWidth = width,
                 loadImage = true,
                 modifier = Modifier
-                    .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
+                    .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == idx }?.column == 0
@@ -1626,8 +1655,8 @@ private fun PagedVodPane(
                     }
                     .onFocusChanged {
                         if (it.isFocused) {
-                            lastFocusedIndex = idx
-                            pendingFocusIndex = -1
+                            lastFocusedIndex[0] = idx
+                            if (pendingFocusIndex != -1) pendingFocusIndex = -1
                             onFocus(item.id)
                         }
                     },

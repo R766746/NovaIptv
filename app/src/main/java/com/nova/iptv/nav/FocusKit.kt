@@ -371,7 +371,7 @@ private fun Modifier.limitDpadRepeatRate(
         false
     } else {
         val eventTime = native.eventTime
-        if (eventTime - lastAcceptedAt() < 72L) {
+        if (eventTime - lastAcceptedAt() < 48L) {
             true
         } else {
             onAccepted(eventTime)

@@ -139,6 +139,7 @@
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
     <string name="episode_no_description">No episode description from the provider.</string>
+    <string name="series_overview_label">SERIES OVERVIEW</string>
     <string name="episode_play_hint">Press OK on an episode to play</string>
     <string name="state_off">Off</string>
     <string name="play_from_start">Play from start</string>
