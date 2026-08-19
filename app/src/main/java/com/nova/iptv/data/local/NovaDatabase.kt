@@ -44,7 +44,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -68,6 +68,13 @@ abstract class NovaDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_programs_sourceId_syncToken " +
                         "ON programs(sourceId, syncToken)",
                 )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vod ADD COLUMN addedMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_vod_addedMs ON vod(addedMs)")
             }
         }
     }

@@ -84,6 +84,7 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nova.iptv.R
+import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistImporter
@@ -175,6 +176,7 @@ fun HomeRoute(
             }
         },
         onGroup = vm::selectGroup,
+        onReorderGroups = vm::saveGroupOrder,
         onChannelFocus = vm::focusChannel,
         onChannelVisible = vm::prefetchChannelEpg,
         onPreviewChannel = vm::selectPreviewChannel,
@@ -212,6 +214,7 @@ fun HomeScreen(
     onLiveBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
     onCategory: (HomeCategory) -> Unit,
     onGroup: (String) -> Unit,
+    onReorderGroups: (List<String>) -> Unit = {},
     onChannelFocus: (String?) -> Unit,
     onChannelVisible: (String) -> Unit,
     onPreviewChannel: (String) -> Unit,
@@ -327,6 +330,7 @@ fun HomeScreen(
                         groups = state.groups,
                         selected = state.groupId,
                         onSelect = onGroup,
+                        onReorder = onReorderGroups,
                         isLoading = state.isLoading,
                         restoreRequest = restoreGroupRequest,
                         listState = groupListState,
@@ -996,6 +1000,7 @@ private fun GroupPane(
     groups: List<GroupItem>,
     selected: String,
     onSelect: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
     isLoading: Boolean,
     restoreRequest: Int,
     listState: androidx.compose.foundation.lazy.LazyListState,
@@ -1003,11 +1008,16 @@ private fun GroupPane(
 ) {
     val colors = LocalNovaPalette.current
     val selectedRequester = remember { FocusRequester() }
+    var draft by remember { mutableStateOf<List<GroupItem>?>(null) }
+    var movingId by remember { mutableStateOf<String?>(null) }
+    val displayed = draft ?: groups
+    val reordering = draft != null
+    BackHandler(enabled = reordering) { draft = null; movingId = null }
     // Groups load on explicit OK/click only. Browsing the list with the D-pad
     // must never swap the content pane underneath the user.
-    LaunchedEffect(restoreRequest, groups, selected) {
-        if (restoreRequest > 0) {
-            val index = groups.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    LaunchedEffect(restoreRequest, displayed, selected) {
+        if (restoreRequest > 0 && !reordering) {
+            val index = displayed.indexOfFirst { it.id == selected }.coerceAtLeast(0)
             val selectedIsVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == index }
             if (!selectedIsVisible) listState.scrollToItem(index)
             delay(40)
@@ -1020,40 +1030,114 @@ private fun GroupPane(
         EmptyState(stringResource(R.string.empty_channels), stringResource(R.string.empty_channels_hint), modifier)
         return
     }
-    TvLazyColumn(state = listState, modifier = modifier.padding(end = 8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(groups, key = { it.id }, contentType = { "group" }) { g ->
-            var focused by remember { mutableStateOf(false) }
-            val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (g.id == selected) Modifier.focusRequester(selectedRequester) else Modifier)
-                    .padding(vertical = 2.dp)
-                    .onFocusChanged { focusState ->
-                        focused = focusState.isFocused
-                    }
-                    .focusHighlight(
-                        focusedScale = 1.02f,
-                        cornerRadius = 11.dp,
-                        tint = colors.accent,
-                        unfocusedTint = if (g.id == selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
-                        showBorder = false,
-                    )
-                    .clip(RoundedCornerShape(11.dp))
-                    .dpadClickable { onSelect(g.id) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+    Column(modifier.padding(end = 8.dp)) {
+        if (reordering) {
+            Text(
+                stringResource(R.string.reorder_hint_active),
+                color = colors.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 6.dp),
+            )
+        }
+        TvLazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(displayed, key = { it.id }, contentType = { "group" }) { g ->
+                var focused by remember { mutableStateOf(false) }
+                val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                val moving = reordering && g.id == movingId
+                val pinned = GroupOrder.isPinned(g.id)
+                Row(
                     Modifier
-                        .width(3.dp)
-                        .height(18.dp)
-                        .background(if (g.id == selected && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(g.label, color = if (focused) onTint else colors.onBackground, fontSize = 14.sp, fontWeight = if (g.id == selected || focused) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(g.count.toString(), color = if (focused) onTint.copy(alpha = 0.7f) else colors.muted, fontSize = 12.sp)
+                        .fillMaxWidth()
+                        .then(if (g.id == selected) Modifier.focusRequester(selectedRequester) else Modifier)
+                        .padding(vertical = 2.dp)
+                        .onFocusChanged { focusState ->
+                            focused = focusState.isFocused
+                            if (focusState.isFocused && reordering && !pinned) movingId = g.id
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (!reordering || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.nativeKeyEvent.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_UP -> {
+                                    val next = GroupOrder.move(displayed, g.id, -1) { it.id }
+                                    if (next !== displayed) {
+                                        draft = next
+                                        movingId = g.id
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    val next = GroupOrder.move(displayed, g.id, 1) { it.id }
+                                    if (next !== displayed) {
+                                        draft = next
+                                        movingId = g.id
+                                    }
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusHighlight(
+                            focusedScale = 1.02f,
+                            cornerRadius = 11.dp,
+                            tint = colors.accent,
+                            unfocusedTint = when {
+                                moving -> colors.accent.copy(alpha = 0.28f)
+                                g.id == selected -> colors.accent.copy(alpha = 0.14f)
+                                else -> Color.Transparent
+                            },
+                            showBorder = moving,
+                        )
+                        .clip(RoundedCornerShape(11.dp))
+                        .dpadClickable(
+                            onLongPress = {
+                                if (!pinned && displayed.any { !GroupOrder.isPinned(it.id) }) {
+                                    draft = displayed
+                                    movingId = g.id
+                                }
+                            },
+                            onClick = {
+                                if (reordering) {
+                                    onReorder(displayed.map { it.id })
+                                    draft = null
+                                    movingId = null
+                                } else {
+                                    onSelect(g.id)
+                                }
+                            },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .width(3.dp)
+                            .height(18.dp)
+                            .background(
+                                if ((g.id == selected && !focused) || moving) colors.accent else Color.Transparent,
+                                RoundedCornerShape(2.dp),
+                            ),
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        if (reordering && !pinned) "↕  ${g.label}" else g.label,
+                        color = if (focused) onTint else colors.onBackground,
+                        fontSize = 14.sp,
+                        fontWeight = if (g.id == selected || focused || moving) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                    )
+                    Text(g.count.toString(), color = if (focused) onTint.copy(alpha = 0.7f) else colors.muted, fontSize = 12.sp)
+                }
             }
+        }
+        if (!reordering && displayed.any { !GroupOrder.isPinned(it.id) }) {
+            Text(
+                stringResource(R.string.reorder_hint),
+                color = colors.muted,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 2.dp),
+            )
         }
     }
 }

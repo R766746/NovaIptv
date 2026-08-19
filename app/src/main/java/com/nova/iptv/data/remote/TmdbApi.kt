@@ -11,6 +11,9 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("query") query: String,
         @Query("year") year: Int? = null,
+        @Query("language") language: String? = null,
+        @Query("region") region: String? = null,
+        @Query("include_adult") includeAdult: Boolean = true,
     ): TmdbSearchResponse
 
     @GET("3/search/tv")
@@ -18,6 +21,9 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("query") query: String,
         @Query("first_air_date_year") year: Int? = null,
+        @Query("language") language: String? = null,
+        @Query("region") region: String? = null,
+        @Query("include_adult") includeAdult: Boolean = true,
     ): TmdbSearchResponse
 }
 

@@ -2,6 +2,7 @@ package com.nova.iptv.data.playlist
 
 import android.content.Context
 import android.net.Uri
+import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
@@ -253,6 +254,7 @@ class PlaylistImporter @Inject constructor(
                     director = v.director.orEmpty(),
                     streamUrl = "$root/movie/$username/$password/$sid.$ext",
                     xtreamId = sid,
+                    addedMs = ArtworkTitle.parseProviderTimestamp(v.added),
                 )
             } + series.sortedBy { seriesOrder[it.categoryId.orEmpty()] ?: seriesCats.size }.map { s ->
                 val sid = s.seriesId?.toString().orEmpty()
@@ -270,6 +272,9 @@ class PlaylistImporter @Inject constructor(
                     cast = s.cast.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
                     director = s.director.orEmpty(),
                     xtreamId = sid,
+                    addedMs = ArtworkTitle.parseProviderTimestamp(s.added)
+                        .takeIf { it > 0 }
+                        ?: ArtworkTitle.parseProviderTimestamp(s.lastModified),
                 )
             }
             persist(

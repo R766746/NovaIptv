@@ -128,6 +128,8 @@ data class VodItem(
     val watchlist: Boolean = false,
     val localRating: Float = 0f,
     val xtreamId: String = "",
+    /** Provider "date added" in epoch millis. 0 when unknown. */
+    val addedMs: Long = 0L,
 ) {
     val genresCsv: String get() = genres.joinToString(",")
     val castCsv: String get() = cast.joinToString(",")

@@ -73,6 +73,7 @@ class BackupManager @Inject constructor(
                 "clock24h" to s.clock24h.toString(),
                 "startup" to s.startupMode.name,
                 "listStyle" to s.listStyle.name,
+                "groupOrder" to s.groupOrderJson,
             ),
         )
         context.contentResolver.openOutputStream(uri)?.use { os ->
@@ -119,6 +120,7 @@ class BackupManager @Inject constructor(
                 listStyle = payload.settings["listStyle"]?.let {
                     runCatching { com.nova.iptv.domain.model.ListStyle.valueOf(it) }.getOrNull()
                 } ?: current.listStyle,
+                groupOrderJson = payload.settings["groupOrder"] ?: current.groupOrderJson,
             )
         }
     }.onFailure { Timber.e(it, "backup restore") }

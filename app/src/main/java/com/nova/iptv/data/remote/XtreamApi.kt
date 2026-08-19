@@ -150,6 +150,7 @@ data class XtreamVod(
     val director: String? = null,
     val genre: String? = null,
     val duration: String? = null,
+    val added: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -166,6 +167,8 @@ data class XtreamSeries(
     val year: String? = null,
     @Json(name = "category_id") val categoryId: String? = null,
     val backdrop_path: List<String>? = null,
+    val added: String? = null,
+    @Json(name = "last_modified") val lastModified: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

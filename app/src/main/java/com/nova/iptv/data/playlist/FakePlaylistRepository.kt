@@ -73,7 +73,11 @@ class FakePlaylistRepository : PlaylistRepository {
         val sorted = when (sort) {
             CatalogSort.PROVIDER -> filtered
             CatalogSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
-            CatalogSort.NEWEST -> filtered.sortedWith(compareByDescending<VodItem> { it.year }.thenBy { it.title })
+            CatalogSort.NEWEST -> filtered.sortedWith(
+                compareByDescending<VodItem> { it.addedMs }
+                    .thenByDescending { it.xtreamId.toLongOrNull() ?: 0L }
+                    .thenBy { it.title },
+            )
         }
         PagingData.from(sorted)
     }

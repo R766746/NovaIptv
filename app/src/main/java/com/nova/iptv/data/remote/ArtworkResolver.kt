@@ -1,0 +1,201 @@
+package com.nova.iptv.data.remote
+
+import com.nova.iptv.BuildConfig
+import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.data.local.SettingsRepository
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class ArtworkHit(
+    val posterUrl: String,
+    val backdropUrl: String = "",
+    val rating: String = "",
+    val tmdbId: String = "",
+    val source: String,
+)
+
+/**
+ * Poster lookup chain for titles TMDB does not know — especially Tamil /
+ * other Indian-language catalogues.
+ *
+ * Order is deliberate:
+ *  1. TMDB (en + ta, India region) — best metadata when the title exists
+ *  2. iTunes India — free, no key, strong Kollywood / Tollywood cover art
+ *  3. iTunes US — Hollywood fallback
+ *  4. OMDb — optional user key, IMDb posters
+ *  5. TVMaze — series only, free
+ *  6. Wikipedia (en, then ta) — last-resort page thumbnail
+ */
+@Singleton
+class ArtworkResolver @Inject constructor(
+    private val tmdb: TmdbApi,
+    private val itunes: ItunesApi,
+    private val tvmaze: TvMazeApi,
+    private val omdb: OmdbApi,
+    private val wikipedia: WikipediaApi,
+    private val settings: SettingsRepository,
+) {
+    suspend fun find(title: String, year: Int?, movie: Boolean): ArtworkHit? {
+        val queries = ArtworkTitle.variants(title)
+        if (queries.isEmpty()) return null
+        val yr = year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(title)
+        val tmdbKey = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
+        val omdbKey = settings.settings.value.omdbKey.trim()
+
+        if (tmdbKey.isNotBlank()) {
+            tmdbSearch(tmdbKey, queries, yr, movie)?.let { return it }
+        }
+        itunesSearch(queries, yr, movie, country = "in")?.let { return it }
+        itunesSearch(queries, yr, movie, country = "us")?.let { return it }
+        if (omdbKey.isNotBlank()) {
+            omdbSearch(omdbKey, queries, yr, movie)?.let { return it }
+        }
+        if (!movie) tvmazeSearch(queries)?.let { return it }
+        wikipediaSearch(queries, lang = "en")?.let { return it }
+        wikipediaSearch(queries, lang = "ta")?.let { return it }
+        return null
+    }
+
+    private suspend fun tmdbSearch(
+        key: String,
+        queries: List<String>,
+        year: Int?,
+        movie: Boolean,
+    ): ArtworkHit? {
+        val languages = listOf("en-US", "ta-IN")
+        for (query in queries.take(3)) {
+            for (language in languages) {
+                val hit = tmdbOnce(key, query, year, movie, language)
+                    ?: if (year != null) tmdbOnce(key, query, null, movie, language) else null
+                if (hit != null) return hit
+            }
+        }
+        return null
+    }
+
+    private suspend fun tmdbOnce(
+        key: String,
+        query: String,
+        year: Int?,
+        movie: Boolean,
+        language: String,
+    ): ArtworkHit? = withTimeoutOrNull(4_000) {
+        runCatching {
+            val results = if (movie) {
+                tmdb.searchMovies(key, query, year, language, "IN").results
+            } else {
+                tmdb.searchSeries(key, query, year, language, "IN").results
+            }
+            val result = results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching null
+            ArtworkHit(
+                posterUrl = "https://image.tmdb.org/t/p/w500${result.posterPath}",
+                backdropUrl = result.backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }.orEmpty(),
+                rating = result.voteAverage?.takeIf { it > 0.0 }
+                    ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                    .orEmpty(),
+                tmdbId = result.id.toString(),
+                source = "tmdb",
+            )
+        }.onFailure { Timber.d(it, "tmdb artwork miss for %s", query) }.getOrNull()
+    }
+
+    private suspend fun itunesSearch(
+        queries: List<String>,
+        year: Int?,
+        movie: Boolean,
+        country: String,
+    ): ArtworkHit? {
+        val media = if (movie) "movie" else "tvShow"
+        val entity = if (movie) "movie" else "tvSeason"
+        for (query in queries.take(3)) {
+            val term = if (year != null) "$query $year" else query
+            val hit = withTimeoutOrNull(4_000) {
+                runCatching {
+                    val results = itunes.search(term, country, media, entity).results
+                    val art = results.asSequence()
+                        .mapNotNull { it.hiResArtwork() }
+                        .firstOrNull()
+                        ?: return@runCatching null
+                    ArtworkHit(posterUrl = art, source = "itunes:$country")
+                }.onFailure { Timber.d(it, "itunes artwork miss for %s", term) }.getOrNull()
+            }
+            if (hit != null) return hit
+        }
+        return null
+    }
+
+    private suspend fun omdbSearch(
+        key: String,
+        queries: List<String>,
+        year: Int?,
+        movie: Boolean,
+    ): ArtworkHit? {
+        val type = if (movie) "movie" else "series"
+        for (query in queries.take(2)) {
+            val hit = withTimeoutOrNull(4_000) {
+                runCatching {
+                    val result = omdb.byTitle(key, query, year, type)
+                    if (!result.isHit) return@runCatching null
+                    ArtworkHit(
+                        posterUrl = result.poster.orEmpty(),
+                        rating = result.imdbRating?.takeIf { it != "N/A" }.orEmpty(),
+                        source = "omdb",
+                    )
+                }.onFailure { Timber.d(it, "omdb artwork miss for %s", query) }.getOrNull()
+            }
+            if (hit != null) return hit
+        }
+        return null
+    }
+
+    private suspend fun tvmazeSearch(queries: List<String>): ArtworkHit? {
+        for (query in queries.take(2)) {
+            val hit = withTimeoutOrNull(4_000) {
+                runCatching {
+                    val show = tvmaze.searchShows(query).firstOrNull()?.show ?: return@runCatching null
+                    val art = show.image?.original.orEmpty().ifBlank { show.image?.medium.orEmpty() }
+                    if (art.isBlank()) return@runCatching null
+                    ArtworkHit(
+                        posterUrl = art,
+                        rating = show.rating?.average?.takeIf { it > 0.0 }
+                            ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                            .orEmpty(),
+                        source = "tvmaze",
+                    )
+                }.onFailure { Timber.d(it, "tvmaze artwork miss for %s", query) }.getOrNull()
+            }
+            if (hit != null) return hit
+        }
+        return null
+    }
+
+    private suspend fun wikipediaSearch(queries: List<String>, lang: String): ArtworkHit? {
+        for (query in queries.take(2)) {
+            val encoded = URLEncoder.encode(query.replace(' ', '_'), StandardCharsets.UTF_8.name())
+            val url = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$encoded"
+            val hit = withTimeoutOrNull(4_000) {
+                runCatching {
+                    val page = wikipedia.summary(url)
+                    val art = page.originalimage?.source.orEmpty().ifBlank { page.thumbnail?.source.orEmpty() }
+                    if (art.isBlank()) return@runCatching null
+                    ArtworkHit(posterUrl = art, source = "wikipedia:$lang")
+                }.onFailure { Timber.d(it, "wiki artwork miss for %s", query) }.getOrNull()
+            }
+            if (hit != null) return hit
+        }
+        return null
+    }
+}
+
+private fun ItunesResult.hiResArtwork(): String? {
+    val raw = artworkUrl100.orEmpty().ifBlank { artworkUrl60.orEmpty() }
+    if (raw.isBlank()) return null
+    return raw
+        .replace("100x100bb", "600x600bb")
+        .replace("60x60bb", "600x600bb")
+        .replace("100x100", "600x600")
+}

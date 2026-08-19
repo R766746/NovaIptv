@@ -10,8 +10,12 @@ import com.nova.iptv.data.epg.EpgRepositoryImpl
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistRepositoryImpl
-import com.nova.iptv.data.remote.XtreamApi
+import com.nova.iptv.data.remote.ItunesApi
+import com.nova.iptv.data.remote.OmdbApi
 import com.nova.iptv.data.remote.TmdbApi
+import com.nova.iptv.data.remote.TvMazeApi
+import com.nova.iptv.data.remote.WikipediaApi
+import com.nova.iptv.data.remote.XtreamApi
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Binds
@@ -34,7 +38,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): NovaDatabase =
         Room.databaseBuilder(context, NovaDatabase::class.java, "nova.db")
-            .addMigrations(NovaDatabase.MIGRATION_1_2)
+            .addMigrations(NovaDatabase.MIGRATION_1_2, NovaDatabase.MIGRATION_2_3)
             .build()
 }
 
@@ -99,6 +103,46 @@ object NetworkModule {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(TmdbApi::class.java)
+
+    @Provides
+    @Singleton
+    fun itunesApi(client: OkHttpClient, moshi: Moshi): ItunesApi =
+        Retrofit.Builder()
+            .baseUrl("https://itunes.apple.com/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
+            .build()
+            .create(ItunesApi::class.java)
+
+    @Provides
+    @Singleton
+    fun tvMazeApi(client: OkHttpClient, moshi: Moshi): TvMazeApi =
+        Retrofit.Builder()
+            .baseUrl("https://api.tvmaze.com/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
+            .build()
+            .create(TvMazeApi::class.java)
+
+    @Provides
+    @Singleton
+    fun omdbApi(client: OkHttpClient, moshi: Moshi): OmdbApi =
+        Retrofit.Builder()
+            .baseUrl("https://www.omdbapi.com/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
+            .build()
+            .create(OmdbApi::class.java)
+
+    @Provides
+    @Singleton
+    fun wikipediaApi(client: OkHttpClient, moshi: Moshi): WikipediaApi =
+        Retrofit.Builder()
+            .baseUrl("https://en.wikipedia.org/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
+            .build()
+            .create(WikipediaApi::class.java)
 
     @Provides
     @Singleton

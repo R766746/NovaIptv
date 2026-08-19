@@ -212,7 +212,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         val order = when (sort) {
             CatalogSort.PROVIDER -> "pk"
             CatalogSort.TITLE -> "title COLLATE NOCASE, pk"
-            CatalogSort.NEWEST -> "year DESC, title COLLATE NOCASE, pk"
+            // Recently added first. addedMs is the provider timestamp when
+            // known; Xtream stream ids climb over time so they break ties
+            // (and cover libraries imported before addedMs existed).
+            CatalogSort.NEWEST ->
+                "addedMs DESC, CASE WHEN xtreamId GLOB '[0-9]*' THEN CAST(xtreamId AS INTEGER) ELSE 0 END DESC, pk DESC"
         }
         val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
         return Pager(
@@ -343,12 +347,18 @@ class PlaylistRepositoryImpl @Inject constructor(
         if (vod.isNotEmpty()) {
             val prevVod = db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
             val keep = prevVod.associateBy { it.id }
+            val now = System.currentTimeMillis()
             val mergedVod = vod.map { v ->
                 val p = keep[v.id]
                 VodEntity.from(v).copy(
                     pk = p?.pk ?: 0,
                     watchlist = p?.watchlist == true,
                     localRating = p?.localRating ?: 0f,
+                    addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
+                    posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
+                    backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
+                    tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
+                    description = v.description.ifBlank { p?.description.orEmpty() },
                 )
             }
             db.vod().replacePlaylistVod(playlist.id, mergedVod.distinctBy { it.id })
@@ -395,6 +405,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                     genresCsv = existing?.genresCsv ?: item.genresCsv,
                     watchlist = existing?.watchlist ?: item.watchlist,
                     localRating = existing?.localRating ?: item.localRating,
+                    addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
                 ),
             ),
         )

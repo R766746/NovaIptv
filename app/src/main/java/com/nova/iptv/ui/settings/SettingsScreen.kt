@@ -61,8 +61,7 @@ import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.remote.TmdbApi
-import com.nova.iptv.data.remote.TmdbSearchResult
+import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
@@ -118,49 +117,19 @@ class SettingsViewModel @Inject constructor(
     private val backup: BackupManager,
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
-    private val tmdb: TmdbApi,
+    private val artwork: ArtworkResolver,
 ) : ViewModel() {
     private val _enrich = MutableStateFlow(TmdbEnrichUi())
     val enrich: StateFlow<TmdbEnrichUi> = _enrich
 
-    private suspend fun tmdbSearchPoster(key: String, title: String, movie: Boolean, year: Int?): TmdbSearchResult? {
-        if (title.isBlank()) return null
-        val results = if (movie) {
-            tmdb.searchMovies(key, title, year).results
-        } else {
-            tmdb.searchSeries(key, title, year).results
-        }
-        return results.firstOrNull { !it.posterPath.isNullOrBlank() }
-    }
-
-    /** Strips release tags providers append, e.g. "Movie (2019) 1080p HEVC". */
-    private fun tmdbSearchTitle(raw: String): String {
-        var t = raw
-        t = Regex("\\(|\\)|\\[|\\]").replace(t, " ")
-        t = Regex(
-            "\\b(2160p|1080p|720p|480p|4k|uhd|hdr10?|sdr|hevc|x26[45]|h.?26[45]|avc|web.?dl|web.?rip|blu.?ray|br.?rip|dvd.?rip|hd.?rip|cam.?rip|hdrip|dts(?:-hd)?|aac2?|ac3|eac3|truehd|atmos|multi|dual|audio|subs?|subbed|dubbed|remastered|unrated|extended|nordic|multiSUB)\\b",
-            RegexOption.IGNORE_CASE,
-        ).replace(t, " ")
-        t = t.replace(Regex("\\s{2,}"), " ").trim().trim('-', '.', ':', '|', ' ')
-        return t
-    }
-
     /**
-     * Walks every movie/series with a blank poster and fills artwork, backdrop,
-     * TMDB id, and (when the provider gave none) the rating, via TMDB search.
-     * Runs politely: one item at a time with a short pause between requests.
+     * Walks every movie/series with a blank poster and fills artwork via
+     * TMDB → iTunes India → OMDb → TVMaze → Wikipedia. One item at a time.
      */
     fun fillMissingArtwork() {
         if (_enrich.value.running) return
         viewModelScope.launch {
             val s = settings.settings.value
-            // A key entered in Settings overrides the one embedded at build
-            // time; end users never need either.
-            val key = s.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
-            if (key.isBlank()) {
-                _enrich.value = TmdbEnrichUi(message = "No TMDB key configured. Add one in Settings (free at themoviedb.org).")
-                return@launch
-            }
             val pid = s.lastPlaylistId
             val missing = (playlists.vod(pid, "MOVIE").first() + playlists.vod(pid, "SERIES").first())
                 .filter { it.posterUrl.isBlank() }
@@ -173,34 +142,22 @@ class SettingsViewModel @Inject constructor(
             var matched = 0
             missing.forEachIndexed { index, item ->
                 runCatching {
-                    val cleaned = tmdbSearchTitle(item.title)
-                    val year = item.year.takeIf { it > 0 }
-                    val hit = tmdbSearchPoster(key, cleaned, item.kind.name == "MOVIE", year)
-                        // Provider years are often wrong: retry without it.
-                        ?: tmdbSearchPoster(key, cleaned, item.kind.name == "MOVIE", null)
-                        ?: tmdbSearchPoster(key, item.title, item.kind.name == "MOVIE", null)
+                    val hit = artwork.find(item.title, item.year.takeIf { it > 0 }, item.kind.name == "MOVIE")
                         ?: return@runCatching
                     playlists.saveVodDetails(
                         item.copy(
-                            posterUrl = "https://image.tmdb.org/t/p/w500${hit.posterPath}",
-                            backdropUrl = hit.backdropPath
-                                ?.let { path -> "https://image.tmdb.org/t/p/w1280$path" }
-                                .orEmpty()
-                                .ifBlank { item.backdropUrl },
-                            tmdbId = hit.id.toString(),
-                            rating = item.rating.ifBlank {
-                                hit.voteAverage?.takeIf { it > 0.0 }
-                                    ?.let { votes -> String.format(java.util.Locale.US, "%.1f", votes) }
-                                    .orEmpty()
-                            },
+                            posterUrl = hit.posterUrl,
+                            backdropUrl = hit.backdropUrl.ifBlank { item.backdropUrl },
+                            tmdbId = hit.tmdbId.ifBlank { item.tmdbId },
+                            rating = item.rating.ifBlank { hit.rating },
                         ),
                     )
                     matched++
                 }
-                if ((index + 1) % 10 == 0) {
+                if ((index + 1) % 5 == 0) {
                     _enrich.value = TmdbEnrichUi(running = true, message = "Enriching ${index + 1}/${missing.size}")
                 }
-                delay(120)
+                delay(80)
             }
             _enrich.value = TmdbEnrichUi(message = "Artwork added for $matched of ${missing.size} items.")
         }
@@ -515,6 +472,13 @@ fun SettingsScreen(
                                 onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
                             )
                             Text(stringResource(R.string.tmdb_key_hint), color = colors.muted, fontSize = 11.sp)
+                            Spacer(Modifier.height(8.dp))
+                            KeyRow(
+                                label = stringResource(R.string.omdb_key),
+                                value = settings.omdbKey,
+                                onChange = { v -> onUpdate { s -> s.copy(omdbKey = v.trim()) } },
+                            )
+                            Text(stringResource(R.string.omdb_key_hint), color = colors.muted, fontSize = 11.sp)
                             Spacer(Modifier.height(8.dp))
                             FocusButton(
                                 label = stringResource(R.string.tmdb_fill),

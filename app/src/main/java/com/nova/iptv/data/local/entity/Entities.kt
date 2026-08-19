@@ -197,6 +197,7 @@ data class ProgramFts(
         Index("playlistId"),
         Index("kind"),
         Index("title"),
+        Index("addedMs"),
     ],
 )
 data class VodEntity(
@@ -219,6 +220,7 @@ data class VodEntity(
     val watchlist: Boolean = false,
     val localRating: Float = 0f,
     val xtreamId: String = "",
+    val addedMs: Long = 0L,
 ) {
     fun toModel() = VodItem(
         id, playlistId,
@@ -227,7 +229,7 @@ data class VodEntity(
         genresCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
         posterUrl, backdropUrl, description,
         castCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-        director, streamUrl, tmdbId, watchlist, localRating, xtreamId,
+        director, streamUrl, tmdbId, watchlist, localRating, xtreamId, addedMs,
     )
 
     companion object {
@@ -250,6 +252,7 @@ data class VodEntity(
             watchlist = m.watchlist,
             localRating = m.localRating,
             xtreamId = m.xtreamId,
+            addedMs = m.addedMs,
         )
     }
 }

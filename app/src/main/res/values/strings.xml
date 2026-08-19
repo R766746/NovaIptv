@@ -132,8 +132,14 @@
     <string name="state_on">On</string>
     <string name="tmdb_key">TMDB API key</string>
     <string name="tmdb_key_hint">Optional — overrides the key bundled with this build. Free key: themoviedb.org/settings/api</string>
-    <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
-    <string name="tmdb_fill">Fill missing artwork &amp; ratings</string>
+    <string name="omdb_key">OMDb API key</string>
+    <string name="omdb_key_hint">Optional extra source for regional posters. Free key: omdbapi.com/apikey.aspx</string>
+    <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
+    <string name="tmdb_fill">Fill missing posters (TMDB, iTunes, Wikipedia…)</string>
+    <string name="reorder_hint">Hold OK to rearrange folders</string>
+    <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
+    <string name="episode_no_description">No episode description from the provider.</string>
+    <string name="episode_play_hint">Press OK on an episode to play</string>
     <string name="state_off">Off</string>
     <string name="play_from_start">Play from start</string>
     <string name="watched_label">Watched</string>

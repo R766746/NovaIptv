@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
+import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -12,6 +13,7 @@ import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderWorker
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.model.CatalogGroup
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.HomeCategory
@@ -161,36 +163,57 @@ class HomeViewModel @Inject constructor(
         .flatMapLatest { request -> playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort) }
         .cachedIn(viewModelScope)
 
-    private val liveGroups = combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
-        buildList {
+    private val liveGroups = combine(
+        combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
+            Triple(groups, Triple(all, favs, recent), Unit)
+        },
+        settingsRepo.settings,
+        playlistId,
+    ) { counts, settings, pid ->
+        val groups = counts.first
+        val (all, favs, recent) = counts.second
+        val built = buildList {
             add(GroupItem("favorites", "Favorites", favs))
             add(GroupItem("all", "All Channels", all))
             add(GroupItem("recent", "Recently Watched", recent))
             groups.forEach { group -> add(GroupItem("g:${group.name}", group.name, group.count)) }
         }
+        GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid)) { it.id }
     }
 
     private val watchlistCounts = combine(movieWatchlistCount, seriesWatchlistCount, ::Pair)
     private val vodGroups = combine(
-        category, movieGroups, seriesGroups, cachedHistory, watchlistCounts
-    ) { cat, movies, series, hist, watchlist ->
-        if (cat != HomeCategory.MOVIES && cat != HomeCategory.SERIES) return@combine emptyList<GroupItem>()
+        combine(category, movieGroups, seriesGroups, cachedHistory, watchlistCounts) { cat, movies, series, hist, watchlist ->
+            VodGroupSnapshot(cat, movies, series, hist, watchlist)
+        },
+        settingsRepo.settings,
+        playlistId,
+    ) { snap, settings, pid ->
+        if (snap.cat != HomeCategory.MOVIES && snap.cat != HomeCategory.SERIES) return@combine emptyList<GroupItem>()
         withContext(Dispatchers.Default) {
-            val kind = if (cat == HomeCategory.MOVIES) VodKind.MOVIE.name else VodKind.SERIES.name
-            if (cat == HomeCategory.MOVIES) {
-                return@withContext buildList {
-                    add(GroupItem("all", "All", movies.sumOf { it.count }))
-                    add(GroupItem("watchlist", "Watchlist", watchlist.first))
-                    add(GroupItem("continue", "Continue Watching", hist.count { it.kind.name == kind }))
-                    movies.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
+            val kind = if (snap.cat == HomeCategory.MOVIES) VodKind.MOVIE.name else VodKind.SERIES.name
+            if (snap.cat == HomeCategory.MOVIES) {
+                val built = buildList {
+                    add(GroupItem("all", "All", snap.movies.sumOf { it.count }))
+                    add(GroupItem("watchlist", "Watchlist", snap.watchlist.first))
+                    add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
+                    snap.movies.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
                 }
+                return@withContext GroupOrder.apply(
+                    built,
+                    GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid),
+                ) { it.id }
             }
-            buildList {
-                add(GroupItem("all", "All", series.sumOf { it.count }))
-                add(GroupItem("watchlist", "Watchlist", watchlist.second))
-                add(GroupItem("continue", "Continue Watching", hist.count { it.kind.name == kind }))
-                series.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
+            val built = buildList {
+                add(GroupItem("all", "All", snap.series.sumOf { it.count }))
+                add(GroupItem("watchlist", "Watchlist", snap.watchlist.second))
+                add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
+                snap.series.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
             }
+            GroupOrder.apply(
+                built,
+                GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid),
+            ) { it.id }
         }
     }
 
@@ -299,6 +322,22 @@ class HomeViewModel @Inject constructor(
         if (groupId.value == id) return
         groupId.value = id
         viewModelScope.launch { settingsRepo.update { it.copy(lastGroup = id) } }
+    }
+
+    fun saveGroupOrder(ids: List<String>) {
+        val kind = when (category.value) {
+            HomeCategory.LIVE -> GroupOrder.KIND_LIVE
+            HomeCategory.MOVIES -> GroupOrder.KIND_MOVIES
+            HomeCategory.SERIES -> GroupOrder.KIND_SERIES
+            else -> return
+        }
+        val pid = playlistId.value
+        if (pid.isBlank()) return
+        viewModelScope.launch {
+            settingsRepo.update { current ->
+                current.copy(groupOrderJson = GroupOrder.put(current.groupOrderJson, kind, pid, ids))
+            }
+        }
     }
 
     fun openLiveFavorites() {
@@ -424,6 +463,14 @@ class HomeViewModel @Inject constructor(
         onResult(epg.searchXmltvNames(q))
     }
 }
+
+private data class VodGroupSnapshot(
+    val cat: HomeCategory,
+    val movies: List<CatalogGroup>,
+    val series: List<CatalogGroup>,
+    val hist: List<WatchHistory>,
+    val watchlist: Pair<Int, Int>,
+)
 
 private data class MoviePageRequest(
     val playlistId: String,

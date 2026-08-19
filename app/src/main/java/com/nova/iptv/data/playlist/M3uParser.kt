@@ -208,6 +208,9 @@ object M3uParser {
             streamUrl = url,
             genres = listOfNotNull(group.takeIf { it.isNotBlank() }),
             description = "",
+            addedMs = ArtworkTitle.parseProviderTimestamp(
+                info.attrs["tvg-rec"] ?: info.attrs["added"] ?: info.attrs["tvg-added"],
+            ),
         )
     }
 

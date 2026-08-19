@@ -103,6 +103,8 @@ class SettingsRepository @Inject constructor(
             p[Keys.updateOnStart] = next.updateOnStart
             p[Keys.firstRun] = next.firstRunDone
             p[Keys.tmdb] = next.tmdbKey
+            p[Keys.omdb] = next.omdbKey
+            p[Keys.groupOrder] = next.groupOrderJson
             p[Keys.strip] = next.nameStripTokens
             p[Keys.debugEpg] = next.debugEpgTimes
         }
@@ -176,6 +178,8 @@ class SettingsRepository @Inject constructor(
             updateOnStart = getOr(Keys.updateOnStart, false),
             firstRunDone = getOr(Keys.firstRun, false),
             tmdbKey = getOr(Keys.tmdb, ""),
+            omdbKey = getOr(Keys.omdb, ""),
+            groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
             debugEpgTimes = getOr(Keys.debugEpg, false),
         )
@@ -235,6 +239,8 @@ class SettingsRepository @Inject constructor(
         val updateOnStart = booleanPreferencesKey("updateOnStart")
         val firstRun = booleanPreferencesKey("firstRun")
         val tmdb = stringPreferencesKey("tmdb")
+        val omdb = stringPreferencesKey("omdb")
+        val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")
     }

@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.nova.iptv.nav.TvLazyRow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -48,8 +51,8 @@ import coil.compose.AsyncImage
 import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
-import com.nova.iptv.data.remote.TmdbApi
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.VodItem
@@ -98,8 +101,7 @@ class VodGridViewModel @Inject constructor(
 class DetailViewModel @Inject constructor(
     private val repo: PlaylistRepository,
     private val xtream: XtreamApi,
-    private val tmdb: TmdbApi,
-    private val settings: SettingsRepository,
+    private val artwork: ArtworkResolver,
 ) : ViewModel() {
     var item by mutableStateOf<VodItem?>(null)
     var episodes by mutableStateOf<List<Episode>>(emptyList())
@@ -113,7 +115,7 @@ class DetailViewModel @Inject constructor(
             episodes = repo.episodes(id).first()
             history = repo.history(500).first().associateBy { it.refId }
             enrichFromXtream(vod)
-            enrichArtworkFromTmdb(item ?: vod)
+            enrichArtwork(item ?: vod)
             val enriched = item ?: vod
             val all = repo.vod(enriched.playlistId, enriched.kind.name).first()
             similar = all.filter { it.id != id && it.genres.any { g -> g in enriched.genres } }.take(8)
@@ -189,37 +191,17 @@ class DetailViewModel @Inject constructor(
         }
     }
 
-    private suspend fun enrichArtworkFromTmdb(vod: VodItem) {
+    private suspend fun enrichArtwork(vod: VodItem) {
         if (vod.posterUrl.isNotBlank()) return
-        val key = settings.settings.value.tmdbKey.trim().ifBlank { com.nova.iptv.BuildConfig.TMDB_API_KEY }
-        if (key.isBlank()) return
-        runCatching {
-            val year = vod.year.takeIf { it > 0 }
-            val results = if (vod.kind == VodKind.MOVIE) {
-                tmdb.searchMovies(key, vod.title, year).results.ifEmpty {
-                    // Provider years are frequently wrong - retry without it.
-                    tmdb.searchMovies(key, vod.title, null).results
-                }
-            } else {
-                tmdb.searchSeries(key, vod.title, year).results.ifEmpty {
-                    tmdb.searchSeries(key, vod.title, null).results
-                }
-            }
-            val result = results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching
-            val updated = vod.copy(
-                posterUrl = "https://image.tmdb.org/t/p/w500${result.posterPath}",
-                backdropUrl = result.backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }
-                    .orEmpty().ifBlank { vod.backdropUrl },
-                tmdbId = result.id.toString(),
-                rating = vod.rating.ifBlank {
-                    result.voteAverage?.takeIf { it > 0.0 }
-                        ?.let { votes -> String.format(java.util.Locale.US, "%.1f", votes) }
-                        .orEmpty()
-                },
-            )
-            repo.saveVodDetails(updated, episodes)
-            item = updated
-        }
+        val hit = artwork.find(vod.title, vod.year.takeIf { it > 0 }, vod.kind == VodKind.MOVIE) ?: return
+        val updated = vod.copy(
+            posterUrl = hit.posterUrl,
+            backdropUrl = hit.backdropUrl.ifBlank { vod.backdropUrl },
+            tmdbId = hit.tmdbId.ifBlank { vod.tmdbId },
+            rating = vod.rating.ifBlank { hit.rating },
+        )
+        repo.saveVodDetails(updated, episodes)
+        item = updated
     }
 
     fun toggleWatchlist() = viewModelScope.launch {
@@ -353,7 +335,8 @@ fun DetailRoute(
 
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             NovaTopBar(true)
-            Row(Modifier.padding(vertical = 10.dp)) {
+            val seriesMode = item.kind == VodKind.SERIES && vm.episodes.isNotEmpty()
+            Row(Modifier.padding(vertical = if (seriesMode) 6.dp else 10.dp)) {
                 PosterCard(
                     item.title,
                     item.year,
@@ -362,21 +345,40 @@ fun DetailRoute(
                     resumeMovie?.fraction ?: 0f,
                     onClick = {},
                     focusable = false,
+                    posterWidth = if (seriesMode) 92.dp else 140.dp,
                 )
-                Spacer(Modifier.width(24.dp))
+                Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, color = colors.onBackground, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        item.title,
+                        color = colors.onBackground,
+                        fontSize = if (seriesMode) 24.sp else 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         listOfNotNull(item.year.takeIf { it > 0 }?.toString(), item.rating, item.durationMin.takeIf { it > 0 }?.let { "$it min" }, item.director.takeIf { it.isNotBlank() })
                             .joinToString("  ·  "),
                         color = colors.muted,
                         fontSize = 13.sp,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(item.cast.joinToString(", "), color = colors.muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(item.description, color = colors.onBackground, fontSize = 14.sp)
-                    Spacer(Modifier.height(16.dp))
+                    if (item.cast.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(item.cast.joinToString(", "), color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (item.description.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            item.description,
+                            color = colors.onBackground,
+                            fontSize = 13.sp,
+                            maxLines = if (seriesMode) 2 else 8,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(if (seriesMode) 10.dp else 16.dp))
                     Row {
                         when {
                             resumeMovie != null -> {
@@ -439,8 +441,7 @@ fun DetailRoute(
                     episodes = vm.episodes,
                     history = history,
                     resumeSeason = resumeEpisode?.season,
-                    backdropUrl = item.backdropUrl,
-                    posterUrl = item.posterUrl,
+                    seriesDescription = item.description,
                     onPlay = onPlay,
                     modifier = Modifier.weight(1f),
                 )
@@ -458,21 +459,18 @@ fun DetailRoute(
 }
 
 /**
- * Season selector + episode list + preview panel for a series.
- * All episodes of the chosen season only, with per-episode watched state and
- * resume position, and a focused-episode info panel with artwork.
+ * Season chips + episode list + a description panel that follows focus.
+ * Artwork stays on the series header so the right pane can show the plot.
  */
 @Composable
 private fun SeriesEpisodeBrowser(
     episodes: List<Episode>,
     history: Map<String, WatchHistory>,
     resumeSeason: Int?,
-    backdropUrl: String,
-    posterUrl: String,
+    seriesDescription: String,
     onPlay: (PlayTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalNovaPalette.current
     val seasons = remember(episodes) { episodes.map { it.season }.distinct().sorted() }
     var selectedSeason by rememberSaveable { mutableStateOf(seasons.firstOrNull() ?: 1) }
     var focusedEpisode by remember { mutableStateOf<Episode?>(null) }
@@ -487,12 +485,12 @@ private fun SeriesEpisodeBrowser(
     val seasonEpisodes = remember(episodes, selectedSeason) { episodes.filter { it.season == selectedSeason } }
 
     Column(modifier.fillMaxHeight()) {
-        Spacer(Modifier.height(6.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Spacer(Modifier.height(4.dp))
+        TvLazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 12.dp),
         ) {
-            seasons.forEach { s ->
+            items(seasons, key = { it }, contentType = { "season" }) { s ->
                 SeasonChip(
                     label = stringResource(R.string.season, s),
                     selected = s == selectedSeason,
@@ -503,16 +501,17 @@ private fun SeriesEpisodeBrowser(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.weight(1f)) {
             TvLazyColumn(
-                modifier = Modifier.weight(0.52f),
+                modifier = Modifier.weight(0.56f),
                 contentPadding = PaddingValues(bottom = 20.dp),
             ) {
                 items(seasonEpisodes, key = { it.id }, contentType = { "episode" }) { ep ->
                     EpisodeRow(
                         episode = ep,
                         state = history[ep.id],
+                        selected = (focusedEpisode ?: seasonEpisodes.firstOrNull())?.id == ep.id,
                         onClick = {
                             val resume = history[ep.id]
                                 ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
@@ -523,12 +522,11 @@ private fun SeriesEpisodeBrowser(
                     )
                 }
             }
-            Spacer(Modifier.width(20.dp))
-            EpisodePreviewPanel(
+            Spacer(Modifier.width(16.dp))
+            EpisodeInfoPanel(
                 episode = focusedEpisode ?: seasonEpisodes.firstOrNull(),
-                backdropUrl = backdropUrl,
-                posterUrl = posterUrl,
-                modifier = Modifier.weight(0.48f),
+                fallbackDescription = seriesDescription,
+                modifier = Modifier.weight(0.44f),
             )
         }
     }
@@ -566,6 +564,7 @@ private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit, mo
 private fun EpisodeRow(
     episode: Episode,
     state: WatchHistory?,
+    selected: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -582,7 +581,7 @@ private fun EpisodeRow(
                 focusedScale = 1.0f,
                 cornerRadius = 10.dp,
                 tint = colors.accent.copy(alpha = 0.16f),
-                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
+                unfocusedTint = if (selected) colors.accent.copy(alpha = 0.08f) else colors.surface2.copy(alpha = 0.30f),
             )
             .clip(RoundedCornerShape(10.dp))
             .dpadClickable(onClick = onClick)
@@ -613,6 +612,16 @@ private fun EpisodeRow(
                 }
             }
         }
+        if (episode.description.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                episode.description,
+                color = colors.muted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (partial) {
             Spacer(Modifier.height(5.dp))
             Box(
@@ -634,72 +643,63 @@ private fun EpisodeRow(
 }
 
 @Composable
-private fun EpisodePreviewPanel(
+private fun EpisodeInfoPanel(
     episode: Episode?,
-    backdropUrl: String,
-    posterUrl: String,
+    fallbackDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
     if (episode == null) return
-    GlassPanel(modifier.fillMaxHeight().padding(vertical = 4.dp)) {
-        Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface2),
-            ) {
-                val artwork = backdropUrl.ifBlank { posterUrl }
-                if (artwork.isNotBlank()) {
-                    AsyncImage(
-                        model = artwork,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Text(
-                        "S${episode.season} · E${episode.episode}",
-                        color = colors.onBackground.copy(alpha = 0.35f),
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+    val plot = episode.description.ifBlank { fallbackDescription }
+    GlassPanel(modifier.fillMaxHeight().padding(vertical = 2.dp)) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
-                stringResource(R.string.season, episode.season) + "  ·  " +
-                    stringResource(R.string.episode_n, episode.episode, episode.title),
-                color = colors.muted,
+                stringResource(R.string.season, episode.season) + "  ·  E${episode.episode.toString().padStart(2, '0')}",
+                color = colors.accent,
                 fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 episode.title,
                 color = colors.onBackground,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
             if (episode.durationMin > 0) {
                 Spacer(Modifier.height(4.dp))
-                Text("${episode.durationMin} min", color = colors.muted, fontSize = 12.sp)
+                Text(stringResource(R.string.runtime_min, episode.durationMin), color = colors.muted, fontSize = 12.sp)
             }
-            if (episode.description.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(colors.accent.copy(alpha = 0.35f)),
+            )
+            Spacer(Modifier.height(10.dp))
+            if (plot.isNotBlank()) {
                 Text(
-                    episode.description,
-                    color = colors.onBackground.copy(alpha = 0.82f),
+                    plot,
+                    color = colors.onBackground.copy(alpha = 0.88f),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                )
+            } else {
+                Text(
+                    stringResource(R.string.episode_no_description),
+                    color = colors.muted,
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    modifier = Modifier.weight(1f),
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.episode_play_hint), color = colors.muted, fontSize = 11.sp)
         }
     }
 }

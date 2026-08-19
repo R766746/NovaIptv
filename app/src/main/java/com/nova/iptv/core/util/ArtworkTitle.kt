@@ -1,0 +1,83 @@
+package com.nova.iptv.core.util
+
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Cleans IPTV titles for artwork lookup and parses provider "added" timestamps.
+ *
+ * Playlists routinely append quality, language, and release tags
+ * (`Leo (2023) Tamil 1080p HEVC`). Those suffixes make TMDB miss; stripping
+ * them and offering a few regional variants is the difference between a
+ * poster and a blank card for Kollywood / other regional catalogues.
+ */
+object ArtworkTitle {
+    private val brackets = Regex("""[\[(].*?[\])]""")
+    private val yearParen = Regex("""\((?:19|20)\d{2}\)""")
+    private val yearToken = Regex("""\b(?:19|20)\d{2}\b""")
+    private val extraSpace = Regex("""\s{2,}""")
+    private val quality = Regex(
+        """\b(?:2160p|1080p|720p|480p|360p|4k|8k|uhd|hdr10\+?|hdr|sdr|hevc|x26[45]|h\.?26[45]|avc|web-?dl|web-?rip|blu-?ray|br-?rip|dvd-?rip|hd-?rip|cam-?rip|hdrip|dts(?:-hd)?|aac2?|ac3|eac3|truehd|atmos|multi|dual|audio|subs?|subbed|dubbed|remastered|unrated|extended|nordic|multisub|hq|lq|cam|ts|tc|s\d{1,2}\s?e\d{1,3}|season\s+\d+)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val languageTag = Regex(
+        """\b(?:tamil|hindi|telugu|malayalam|kannada|marathi|bengali|punjabi|gujarati|english|korean|japanese|chinese|thai|spanish|french|german|italian|arabic|turkish)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun clean(raw: String): String {
+        var t = raw
+        t = yearParen.replace(t, " ")
+        t = brackets.replace(t, " ")
+        t = quality.replace(t, " ")
+        t = t.replace(Regex("""[-_|./]+"""), " ")
+        return extraSpace.replace(t, " ").trim().trim('-', '.', ':', '|', ' ')
+    }
+
+    /** Title with language tags removed — better for TMDB / Wikipedia. */
+    fun withoutLanguage(raw: String): String =
+        extraSpace.replace(languageTag.replace(clean(raw), " "), " ").trim()
+
+    /**
+     * Ordered unique queries to try against artwork providers.
+     * Keeps a `Tamil` variant because iTunes India often indexes Kollywood
+     * under that suffix when the English title alone is ambiguous.
+     */
+    fun variants(raw: String): List<String> {
+        val cleaned = clean(raw)
+        val noLang = withoutLanguage(raw)
+        val out = LinkedHashSet<String>(4)
+        if (noLang.isNotBlank()) out += noLang
+        if (cleaned.isNotBlank()) out += cleaned
+        if (noLang.isNotBlank() && !noLang.contains("tamil", true)) out += "$noLang Tamil"
+        raw.trim().takeIf { it.isNotBlank() && it != cleaned }?.let { out += it }
+        return out.filter { it.length >= 2 }
+    }
+
+    fun yearOf(raw: String): Int? =
+        yearToken.find(raw)?.value?.toIntOrNull()?.takeIf { it in 1900..2100 }
+
+    /**
+     * Xtream `added` / `last_modified` is usually unix seconds, sometimes
+     * milliseconds, sometimes `yyyy-MM-dd`. Returns 0 when unknown.
+     */
+    fun parseProviderTimestamp(raw: String?): Long {
+        val v = raw?.trim().orEmpty()
+        if (v.isEmpty() || v == "0") return 0L
+        v.toLongOrNull()?.let { n ->
+            return when {
+                n > 10_000_000_000L -> n
+                n > 1_000_000_000L -> n * 1000L
+                else -> 0L
+            }
+        }
+        val date = v.take(10)
+        return runCatching {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }.parse(date)?.time ?: 0L
+        }.getOrDefault(0L)
+    }
+}
