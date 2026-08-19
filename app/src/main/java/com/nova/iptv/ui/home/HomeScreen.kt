@@ -1306,8 +1306,11 @@ private fun VodPane(
     }
     val gridState = rememberLazyGridState()
     // Focus-driven navigation, mirroring PagedVodPane.
+    var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+    var lastFocusedIndex by remember { mutableIntStateOf(-1) }
     LaunchedEffect(restoreFocusId, restoreFocusIndex, items.size) {
         if (restoreFocusId != null && restoreFocusIndex in items.indices) {
+            pendingFocusIndex = restoreFocusIndex
             gridState.scrollToItem(restoreFocusIndex)
         }
     }
@@ -1320,10 +1323,13 @@ private fun VodPane(
         items(items.size, key = { idx -> items[idx].id.toString() + "~" + idx }, contentType = { "poster" }) { idx ->
             val item = items[idx]
             val returnFocus = remember { FocusRequester() }
-            if (item.id == restoreFocusId) {
-                LaunchedEffect(item.id, restoreFocusId) {
-                    withFrameNanos { }
-                    runCatching { returnFocus.requestFocus() }
+            if (item.id == restoreFocusId || idx == pendingFocusIndex) {
+                LaunchedEffect(item.id, restoreFocusId, pendingFocusIndex) {
+                    repeat(3) {
+                        withFrameNanos { }
+                        runCatching { returnFocus.requestFocus() }
+                        delay(50)
+                    }
                 }
             }
             PosterCard(
@@ -1525,7 +1531,7 @@ private fun PagedVodPane(
                 posterWidth = width,
                 loadImage = true,
                 modifier = Modifier
-                    .then(if (item.id == restoreFocusId) Modifier.focusRequester(returnFocus) else Modifier)
+                    .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
                         val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.index == idx }?.column == 0
@@ -1535,7 +1541,11 @@ private fun PagedVodPane(
                         } else false
                     }
                     .onFocusChanged {
-                        if (it.isFocused) onFocus(item.id)
+                        if (it.isFocused) {
+                            lastFocusedIndex = idx
+                            pendingFocusIndex = -1
+                            onFocus(item.id)
+                        }
                     },
             )
         }

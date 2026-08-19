@@ -123,7 +123,7 @@ class SettingsViewModel @Inject constructor(
     private val _enrich = MutableStateFlow(TmdbEnrichUi())
     val enrich: StateFlow<TmdbEnrichUi> = _enrich
 
-    private fun tmdbSearchPoster(key: String, title: String, movie: Boolean, year: Int?): TmdbSearchResult? {
+    private suspend fun tmdbSearchPoster(key: String, title: String, movie: Boolean, year: Int?): TmdbSearchResult? {
         if (title.isBlank()) return null
         val results = if (movie) {
             tmdb.searchMovies(key, title, year).results
