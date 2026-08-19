@@ -552,8 +552,8 @@ private fun <T> CycleRow(
     label: String,
     options: List<T>,
     value: T,
-    onChange: (T) -> Unit,
     display: (T) -> String = { it.toString() },
+    onChange: (T) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
     Row(
@@ -602,7 +602,7 @@ private fun <T> CycleRow(
 private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
-    CycleRow(label, listOf(false, true), value, onChange, display = { if (it) on else off })
+    CycleRow(label, listOf(false, true), value, display = { if (it) on else off }, onChange = onChange)
 }
 
 @Composable
