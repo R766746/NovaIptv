@@ -3,19 +3,16 @@ package com.nova.iptv.data.remote
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.nova.iptv.R
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -34,25 +31,10 @@ class ArtworkEnrichWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         if (enrichment.isRunning) return Result.success()
-        setForeground(notification("Finding missing posters"))
+        // No system notification — Android TV parks those in the top-right
+        // corner. Progress stays inside the app chrome instead.
         enrichment.fillBatch(BATCH)
         return Result.success()
-    }
-
-    private fun notification(text: String): ForegroundInfo {
-        ensureChannel(applicationContext)
-        val n = NotificationCompat.Builder(applicationContext, CHANNEL)
-            .setContentTitle(applicationContext.getString(R.string.app_name))
-            .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_gallery)
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
-        return if (android.os.Build.VERSION.SDK_INT >= 34) {
-            ForegroundInfo(73, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(73, n)
-        }
     }
 
     companion object {

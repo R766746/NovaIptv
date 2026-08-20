@@ -55,6 +55,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +88,7 @@ import com.nova.iptv.domain.model.DiagnosticsSnapshot
 import kotlinx.coroutines.flow.first
 import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.ListStyle
+import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.StartupMode
@@ -129,6 +132,7 @@ class SettingsViewModel @Inject constructor(
     private val artworkEnrichment: ArtworkEnrichment,
 ) : ViewModel() {
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
+    val playlistSync = importer.syncProgress
 
     fun fillMissingArtwork() {
         if (artworkEnrichment.isRunning) return
@@ -243,12 +247,14 @@ fun SettingsRoute(
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
+    val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         playlists = lists,
         groups = groups,
         epgRefresh = epgRefresh,
         enrich = enrich,
+        playlistSync = playlistSync,
         onFillArtwork = vm::fillMissingArtwork,
         onUpdate = vm::update,
         onAdd = onAddPlaylist,
@@ -285,6 +291,7 @@ fun SettingsScreen(
     groups: List<String>,
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
     enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
+    playlistSync: ImportProgress? = null,
     onFillArtwork: () -> Unit = {},
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
@@ -394,7 +401,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     when (section) {
-                        SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, onAdd, onRefresh, onDelete, onUpdate)
+                        SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, playlistSync, onAdd, onRefresh, onDelete, onUpdate)
                         SettingsSection.EPG -> {
                             ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
                             ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
@@ -560,6 +567,39 @@ fun SettingsScreen(
             }
         }
     }
+    if (playlistSync?.active == true) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                GlassPanel(Modifier.width(460.dp)) {
+                    Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(48.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "Updating playlist",
+                            color = colors.onBackground,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            playlistSync?.userMessage().orEmpty(),
+                            color = colors.muted,
+                            fontSize = 14.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Please wait — the library is being replaced.",
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
     if (pinGate) {
         PinDialog(
             title = stringResource(R.string.parental_enter_pin),
@@ -578,6 +618,7 @@ fun SettingsScreen(
 @Composable
 private fun PlaylistsPane(
     playlists: List<Playlist>,
+    playlistSync: ImportProgress?,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
@@ -587,6 +628,24 @@ private fun PlaylistsPane(
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
     FocusButton(label = stringResource(R.string.playlists_add), onClick = onAdd)
     Spacer(Modifier.height(12.dp))
+    if (playlistSync != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (playlistSync.active) {
+                com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                playlistSync.userMessage(),
+                color = if (playlistSync.active) colors.accent else if (playlistSync.stage == ImportProgress.Stage.ERROR) colors.danger else colors.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+                maxLines = 3,
+            )
+        }
+    }
     playlists.forEach { pl ->
         Row(
             Modifier

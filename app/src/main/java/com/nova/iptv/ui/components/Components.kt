@@ -91,6 +91,8 @@ import kotlinx.coroutines.delay
 fun NovaTopBar(
     clock24h: Boolean,
     modifier: Modifier = Modifier,
+    showClock: Boolean = true,
+    headline: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -125,14 +127,29 @@ fun NovaTopBar(
                 fontSize = 18.sp,
                 letterSpacing = 3.sp,
             )
-            Spacer(Modifier.weight(1f))
+            if (!headline.isNullOrBlank()) {
+                Spacer(Modifier.width(18.dp))
+                Text(
+                    text = headline,
+                    color = colors.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             trailing()
-            Text(
-                text = TimeFmt.clockWithDate(now, clock24h),
-                color = colors.muted,
-                fontSize = 14.sp,
-                fontFamily = NovaFontFamily,
-            )
+            if (showClock && headline.isNullOrBlank()) {
+                Text(
+                    text = TimeFmt.clockWithDate(now, clock24h),
+                    color = colors.muted,
+                    fontSize = 14.sp,
+                    fontFamily = NovaFontFamily,
+                )
+            }
         }
         // Accent gradient hairline: a premium cue without a heavy scrim.
         Box(

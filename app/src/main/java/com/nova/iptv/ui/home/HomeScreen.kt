@@ -255,6 +255,8 @@ fun HomeScreen(
     var returnVodId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
+    var focusedPosterIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var catPaneFocused by remember { mutableStateOf(true) }
     // Bumped when Back leaves the toolbar: the content pane refocuses the
     // last browsed item instead of the app exiting.
     var contentRefocusRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -273,6 +275,9 @@ fun HomeScreen(
         }
         lastBrowserSignature = browserSignature
     }
+    LaunchedEffect(state.category, state.groupId) {
+        focusedPosterIndex = -1
+    }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
         if (vodQuery.isNotEmpty()) delay(180)
@@ -289,12 +294,38 @@ fun HomeScreen(
         }
     }
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
+    val posterMode = state.category == HomeCategory.MOVIES || state.category == HomeCategory.SERIES
+    val selectedFolder = state.groups.firstOrNull { it.id == state.groupId }
+    val posterHeadline = if (posterMode && selectedFolder != null) {
+        val total = selectedFolder.count
+        val pos = (focusedPosterIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
+        "${selectedFolder.label}  ·  $pos / $total"
+    } else null
+    val catCollapsed = !catPaneFocused
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
             NovaTopBar(
                 clock24h = state.settings.clock24h,
+                showClock = !posterMode,
+                headline = posterHeadline,
                 trailing = {
+                    if (artworkStatus.running) {
+                        Row(
+                            Modifier.padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CenteredProgressIndicator(Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                artworkStatus.message.ifBlank { "Finding posters…" },
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.width(220.dp),
+                            )
+                        }
+                    }
                     // Search/sort live in the top bar next to the clock so the
                     // content pane keeps its full height.
                     when (state.category) {
@@ -304,38 +335,33 @@ fun HomeScreen(
                             sort = liveSort,
                             onSort = { liveSort = it },
                             liveMode = true,
-                            onExit = {
-                                panelsHidden = false
-                                restoreGroupRequest++
-                            },
+                            onExit = { contentRefocusRequest++ },
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
                             query = vodQuery,
                             onQueryChange = { vodQuery = it },
                             sort = vodSort,
                             onSort = { vodSort = it },
-                            onExit = {
-                                panelsHidden = false
-                                restoreGroupRequest++
-                            },
+                            onExit = { contentRefocusRequest++ },
                         )
                         else -> {}
                     }
                 },
             )
             Row(Modifier.weight(1f).fillMaxWidth()) {
+                CategoryPane(
+                    selected = state.category,
+                    collapsed = catCollapsed,
+                    recordingActive = state.recordingInProgress,
+                    onSelect = onCategory,
+                    modifier = Modifier
+                        .width(if (catCollapsed) 72.dp else 156.dp)
+                        .fillMaxHeight()
+                        .onFocusChanged { catPaneFocused = it.hasFocus }
+                        .focusRequester(catFocus)
+                        .focusProperties { right = groupFocus },
+                )
                 if (!panelsHidden) {
-                    CategoryPane(
-                        selected = state.category,
-                        collapsed = false,
-                        recordingActive = state.recordingInProgress,
-                        onSelect = onCategory,
-                        modifier = Modifier
-                            .width(156.dp)
-                            .fillMaxHeight()
-                            .focusRequester(catFocus)
-                            .focusProperties { right = groupFocus },
-                    )
                     GroupPane(
                         groups = state.groups,
                         selected = state.groupId,
@@ -390,8 +416,9 @@ fun HomeScreen(
                                             returnVodId = item.id
                                             onVod(item)
                                         },
-                                        onFocus = {
-                                            if (it == returnVodId) {
+                                        onFocus = { id, index ->
+                                            focusedPosterIndex = index
+                                            if (id == returnVodId) {
                                                 returnVodId = null
                                                 returnVodIndex = -1
                                             }
@@ -767,7 +794,7 @@ private fun VodToolbar(
             searchOpen -> {
                 searchEditing = false
                 keyboard?.hide()
-                searchOpen = false
+                if (query.isBlank()) searchOpen = false
                 onExit()
             }
             else -> onExit()
@@ -793,7 +820,7 @@ private fun VodToolbar(
                         if (event.type == KeyEventType.KeyDown) {
                             searchEditing = false
                             keyboard?.hide()
-                            searchOpen = false
+                            if (query.isBlank()) searchOpen = false
                             onExit()
                         }
                         true
@@ -851,7 +878,8 @@ private fun VodToolbar(
                         description = "Clear search",
                         onClick = {
                             onQueryChange("")
-                            runCatching { searchFieldFocus.requestFocus() }
+                            searchOpen = false
+                            runCatching { searchIconFocus.requestFocus() }
                         },
                         modifier = Modifier
                             .focusRequester(clearSearchFocus)
@@ -997,13 +1025,7 @@ private fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, 
 
 @Composable
 private fun SyncStatusBanner(progress: ImportProgress, modifier: Modifier = Modifier) {
-    val label = when (progress.stage) {
-        ImportProgress.Stage.CONNECTING -> "Connecting to playlist"
-        ImportProgress.Stage.DOWNLOADING -> "Downloading ${progress.message.ifBlank { "playlist" }}"
-        ImportProgress.Stage.PARSING -> if (progress.parsed > 0) "Indexing ${progress.parsed} items" else "Indexing playlist"
-        ImportProgress.Stage.SAVING -> "Saving library"
-        else -> "Synchronizing library"
-    }
+    val label = progress.userMessage()
     GlassPanel(modifier = modifier.width(260.dp).height(48.dp)) {
         Row(
             Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -1587,7 +1609,7 @@ private fun PagedVodPane(
     restoreFocusIndex: Int,
     refocusRequest: Int = 0,
     onClick: (VodItem, Int) -> Unit,
-    onFocus: (String) -> Unit,
+    onFocus: (String, Int) -> Unit,
     onExitLeft: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1624,8 +1646,9 @@ private fun PagedVodPane(
     }
     // Returning from the toolbar: refocus the last browsed poster.
     LaunchedEffect(refocusRequest) {
-        if (refocusRequest > 0 && lastFocusedIndex[0] in 0 until items.itemCount) {
-            pendingFocusIndex = lastFocusedIndex[0]
+        if (refocusRequest > 0 && items.itemCount > 0) {
+            val target = lastFocusedIndex[0].takeIf { it in 0 until items.itemCount } ?: 0
+            pendingFocusIndex = target
         }
     }
     TvLazyVerticalGrid(
@@ -1644,7 +1667,9 @@ private fun PagedVodPane(
             contentType = items.itemContentType { "poster" },
         ) { idx ->
             if (idx !in 0 until items.itemCount) return@items
-            val item = runCatching { items.peek(idx) ?: items[idx] }.getOrNull() ?: return@items
+            // Must use get() (items[idx]), not peek(): peek never asks Paging
+            // for the next page, so folders froze at the first 160 posters.
+            val item = items[idx] ?: return@items
             val returnFocus = remember(item.id) { FocusRequester() }
             val restoreHere = pendingFocusIndex == idx || item.id == restoreFocusId
             if (restoreHere) {
@@ -1688,7 +1713,7 @@ private fun PagedVodPane(
                         if (it.isFocused) {
                             lastFocusedIndex[0] = idx
                             if (pendingFocusIndex != -1) pendingFocusIndex = -1
-                            onFocus(item.id)
+                            onFocus(item.id, idx)
                         }
                     },
             )

@@ -206,6 +206,18 @@ data class ImportProgress(
     val message: String = "",
 ) {
     enum class Stage { CONNECTING, DOWNLOADING, PARSING, SAVING, DONE, ERROR }
+
+    val active: Boolean get() = stage == Stage.CONNECTING || stage == Stage.DOWNLOADING ||
+        stage == Stage.PARSING || stage == Stage.SAVING
+
+    fun userMessage(): String = when (stage) {
+        Stage.CONNECTING -> "Connecting to playlist…"
+        Stage.DOWNLOADING -> "Downloading ${message.ifBlank { "playlist" }}…"
+        Stage.PARSING -> if (parsed > 0) "Indexing $parsed items…" else "Indexing playlist…"
+        Stage.SAVING -> "Saving library…"
+        Stage.DONE -> if (parsed > 0) "Update complete · $parsed items" else "Update complete"
+        Stage.ERROR -> "Update failed${if (message.isNotBlank()) ": $message" else ""}"
+    }
 }
 
 data class GuideRow(

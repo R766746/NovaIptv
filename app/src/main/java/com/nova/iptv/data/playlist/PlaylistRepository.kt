@@ -226,9 +226,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
         return Pager(
             PagingConfig(
-                pageSize = 80,
-                initialLoadSize = 160,
-                prefetchDistance = 40,
+                pageSize = 120,
+                initialLoadSize = 240,
+                prefetchDistance = 80,
                 enablePlaceholders = false,
                 maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
             ),
