@@ -340,8 +340,8 @@ private fun ProgramCell(
     Box(
         modifier
             .scaleOnFocus(1.02f)
-            .glowBorderOnFocus(radius = 6.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .glowBorderOnFocus(radius = 0.dp)
+            .clip(RoundedCornerShape(0.dp))
             .background(if (program.isNow(now)) colors.accentDim else colors.surface2)
             .alpha(if (past) 0.55f else 1f)
             .dpadClickable(onClick = onClick)

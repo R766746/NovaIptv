@@ -30,9 +30,12 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
+import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val SAVE_BATCH = 500
 
 interface PlaylistRepository {
     fun playlists(): Flow<List<Playlist>>
@@ -85,6 +88,7 @@ interface PlaylistRepository {
         vod: List<VodItem>,
         episodes: List<Episode> = emptyList(),
         plaintextPassword: String = "",
+        onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)? = null,
     )
     suspend fun toggleFavorite(channelId: String)
     suspend fun hideChannel(channelId: String)
@@ -226,9 +230,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
         return Pager(
             PagingConfig(
-                pageSize = 120,
-                initialLoadSize = 240,
-                prefetchDistance = 80,
+                pageSize = 160,
+                initialLoadSize = 320,
+                prefetchDistance = 160,
                 enablePlaceholders = false,
                 maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
             ),
@@ -336,6 +340,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         vod: List<VodItem>,
         episodes: List<Episode>,
         plaintextPassword: String,
+        onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         val existing = db.channels().byPlaylist(playlist.id)
         val byKey = existing.associateBy { it.streamUrl + "|" + it.name }
@@ -358,26 +363,49 @@ class PlaylistRepositoryImpl @Inject constructor(
         // Providers routinely return duplicate rows (same stream repeated).
         // Duplicate primary ids would crash lazy lists ("key already used").
         val dedupedChannels = merged.distinctBy { it.id }
-        db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
-        if (vod.isNotEmpty()) {
-            val prevVod = db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
-            val keep = prevVod.associateBy { it.id }
-            val now = System.currentTimeMillis()
-            val mergedVod = vod.map { v ->
-                val p = keep[v.id]
-                VodEntity.from(v).copy(
-                    pk = p?.pk ?: 0,
-                    watchlist = p?.watchlist == true,
-                    localRating = p?.localRating ?: 0f,
-                    addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
-                    posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
-                    backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
-                    tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
-                    description = v.description.ifBlank { p?.description.orEmpty() },
-                )
-            }
-            db.vod().replacePlaylistVod(playlist.id, mergedVod.distinctBy { it.id })
+        val prevVod = if (vod.isNotEmpty()) {
+            db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
+        } else emptyList()
+        val keep = prevVod.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val mergedVod = vod.map { v ->
+            val p = keep[v.id]
+            VodEntity.from(v).copy(
+                pk = p?.pk ?: 0,
+                watchlist = p?.watchlist == true,
+                localRating = p?.localRating ?: 0f,
+                addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
+                posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
+                backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
+                tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
+                description = v.description.ifBlank { p?.description.orEmpty() },
+            )
+        }.distinctBy { it.id }
+        val movies = mergedVod.filter { it.kind == "MOVIE" }
+        val series = mergedVod.filter { it.kind == "SERIES" }
+        val liveTotal = dedupedChannels.size
+        val movieTotal = movies.size
+        val seriesTotal = series.size
+        fun report(live: Int, movie: Int, show: Int) {
+            onKindProgress?.invoke(live, movie, show, liveTotal, movieTotal, seriesTotal)
         }
+        report(0, 0, 0)
+        db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
+        report(liveTotal, 0, 0)
+        if (vod.isNotEmpty()) {
+            db.withTransaction {
+                db.vod().deleteByPlaylist(playlist.id)
+                movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+                    report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
+                }
+                series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+                    report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
+                }
+            }
+        }
+        report(liveTotal, movieTotal, seriesTotal)
         if (episodes.isNotEmpty()) {
             episodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
                 db.episodes().deleteForSeries(sid)

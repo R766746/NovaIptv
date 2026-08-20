@@ -188,16 +188,19 @@ fun AddPlaylistRoute(
                     }
                     vm.progress?.let { p ->
                 Text(
-                    when (p.stage) {
-                        ImportProgress.Stage.CONNECTING -> stringResource(R.string.progress_connecting)
-                        ImportProgress.Stage.DOWNLOADING -> stringResource(R.string.progress_downloading, p.downloadedKb)
-                        ImportProgress.Stage.PARSING -> stringResource(R.string.progress_parsing, p.parsed, p.total)
-                        ImportProgress.Stage.SAVING -> stringResource(R.string.progress_saving)
-                        else -> p.stage.name
-                    },
+                    p.userMessage(),
                     color = colors.muted,
                     modifier = Modifier.padding(top = 18.dp),
                 )
+                if (p.hasKindCounts) {
+                    Text(
+                        "Live TVs ${p.liveDone}/${p.liveTotal}   Movies ${p.moviesDone}/${p.moviesTotal}   Series ${p.seriesDone}/${p.seriesTotal}",
+                        color = colors.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
             vm.error?.let { err ->
                 val mapped = when (err) {
@@ -226,7 +229,7 @@ private fun ModeTile(label: String, modifier: Modifier = Modifier, onClick: () -
         modifier
             .height(112.dp)
             .scaleOnFocus(1.04f)
-            .glowBorderOnFocus(radius = 12.dp)
+            .glowBorderOnFocus(radius = 0.dp)
             .dpadClickable(onClick = onClick),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

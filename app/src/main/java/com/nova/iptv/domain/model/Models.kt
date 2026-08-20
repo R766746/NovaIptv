@@ -204,19 +204,54 @@ data class ImportProgress(
     val parsed: Int = 0,
     val total: Int = 0,
     val message: String = "",
+    val liveDone: Int = 0,
+    val liveTotal: Int = 0,
+    val moviesDone: Int = 0,
+    val moviesTotal: Int = 0,
+    val seriesDone: Int = 0,
+    val seriesTotal: Int = 0,
 ) {
     enum class Stage { CONNECTING, DOWNLOADING, PARSING, SAVING, DONE, ERROR }
 
     val active: Boolean get() = stage == Stage.CONNECTING || stage == Stage.DOWNLOADING ||
         stage == Stage.PARSING || stage == Stage.SAVING
 
-    fun userMessage(): String = when (stage) {
-        Stage.CONNECTING -> "Connecting to playlist…"
-        Stage.DOWNLOADING -> "Downloading ${message.ifBlank { "playlist" }}…"
-        Stage.PARSING -> if (parsed > 0) "Indexing $parsed items…" else "Indexing playlist…"
-        Stage.SAVING -> "Saving library…"
-        Stage.DONE -> if (parsed > 0) "Update complete · $parsed items" else "Update complete"
-        Stage.ERROR -> "Update failed${if (message.isNotBlank()) ": $message" else ""}"
+    val hasKindCounts: Boolean
+        get() = liveTotal > 0 || moviesTotal > 0 || seriesTotal > 0 ||
+            liveDone > 0 || moviesDone > 0 || seriesDone > 0
+
+    fun countsLine(final: Boolean = false): String = buildList {
+        if (liveTotal > 0 || liveDone > 0) {
+            add(if (final) "Live TVs $liveDone" else "Live TVs $liveDone/$liveTotal")
+        }
+        if (moviesTotal > 0 || moviesDone > 0) {
+            add(if (final) "Movies $moviesDone" else "Movies $moviesDone/$moviesTotal")
+        }
+        if (seriesTotal > 0 || seriesDone > 0) {
+            add(if (final) "Series $seriesDone" else "Series $seriesDone/$seriesTotal")
+        }
+    }.joinToString("  ·  ")
+
+    fun userMessage(): String {
+        val counts = countsLine(final = stage == Stage.DONE)
+        return when (stage) {
+            Stage.CONNECTING -> "Connecting to playlist…"
+            Stage.DOWNLOADING -> when {
+                counts.isNotBlank() -> "Downloading…  $counts"
+                message.isNotBlank() -> "Downloading $message…"
+                else -> "Downloading playlist…"
+            }
+            Stage.PARSING -> when {
+                counts.isNotBlank() -> "Indexing…  $counts"
+                parsed > 0 -> "Indexing $parsed items…"
+                else -> "Indexing playlist…"
+            }
+            Stage.SAVING -> if (counts.isNotBlank()) "Saving…  $counts" else "Saving library…"
+            Stage.DONE -> if (counts.isNotBlank()) "Update complete  ·  $counts"
+                else if (parsed > 0) "Update complete · $parsed items"
+                else "Update complete"
+            Stage.ERROR -> "Update failed${if (message.isNotBlank()) ": $message" else ""}"
+        }
     }
 }
 

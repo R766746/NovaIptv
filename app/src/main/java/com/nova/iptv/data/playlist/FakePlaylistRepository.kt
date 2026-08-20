@@ -123,6 +123,7 @@ class FakePlaylistRepository : PlaylistRepository {
         vod: List<VodItem>,
         episodes: List<Episode>,
         plaintextPassword: String,
+        onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         upsertPlaylist(playlist)
         channelList.value = channelList.value.filterNot { it.playlistId == playlist.id } + channels

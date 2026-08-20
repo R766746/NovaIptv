@@ -60,6 +60,18 @@ class PlaylistImporter @Inject constructor(
         callback(progress)
     }
 
+    private class KindProgress(private val emit: (ImportProgress) -> Unit) {
+        private val lock = Any()
+        @Volatile private var current = ImportProgress(ImportProgress.Stage.CONNECTING)
+
+        fun update(block: ImportProgress.() -> ImportProgress) {
+            val next = synchronized(lock) {
+                current.block().also { current = it }
+            }
+            emit(next)
+        }
+    }
+
     suspend fun importRemoteM3u(
         name: String,
         url: String,
@@ -171,14 +183,54 @@ class PlaylistImporter @Inject constructor(
             if (!ok && auth.userInfo != null) {
                 error("invalid credentials")
             }
-            onProgress(ImportProgress(ImportProgress.Stage.DOWNLOADING, message = "live"))
+            val kinds = KindProgress(onProgress)
+            kinds.update { copy(stage = ImportProgress.Stage.DOWNLOADING, message = "live") }
             val (categoryResults, streamResults) = coroutineScope {
                 val liveCats = async { runCatching { xtreamApi.liveCategories(api, username, password) } }
                 val vodCats = async { runCatching { xtreamApi.vodCategories(api, username, password) } }
                 val seriesCats = async { runCatching { xtreamApi.seriesCategories(api, username, password) } }
-                val live = async { runCatching { xtreamApi.liveStreams(api, username, password) } }
-                val vod = async { runCatching { xtreamApi.vodStreams(api, username, password) } }
-                val series = async { runCatching { xtreamApi.series(api, username, password) } }
+                val live = async {
+                    runCatching { xtreamApi.liveStreams(api, username, password) }.also { result ->
+                        result.getOrNull()?.let { rows ->
+                            kinds.update {
+                                copy(
+                                    stage = ImportProgress.Stage.DOWNLOADING,
+                                    message = "live",
+                                    liveDone = rows.size,
+                                    liveTotal = rows.size,
+                                )
+                            }
+                        }
+                    }
+                }
+                val vod = async {
+                    runCatching { xtreamApi.vodStreams(api, username, password) }.also { result ->
+                        result.getOrNull()?.let { rows ->
+                            kinds.update {
+                                copy(
+                                    stage = ImportProgress.Stage.DOWNLOADING,
+                                    message = "movies",
+                                    moviesDone = rows.size,
+                                    moviesTotal = rows.size,
+                                )
+                            }
+                        }
+                    }
+                }
+                val series = async {
+                    runCatching { xtreamApi.series(api, username, password) }.also { result ->
+                        result.getOrNull()?.let { rows ->
+                            kinds.update {
+                                copy(
+                                    stage = ImportProgress.Stage.DOWNLOADING,
+                                    message = "series",
+                                    seriesDone = rows.size,
+                                    seriesTotal = rows.size,
+                                )
+                            }
+                        }
+                    }
+                }
                 Triple(liveCats.await(), vodCats.await(), seriesCats.await()) to
                     Triple(live.await(), vod.await(), series.await())
             }
@@ -196,9 +248,21 @@ class PlaylistImporter @Inject constructor(
                 Timber.w(it, "live streams failed, trying m3u_plus fallback")
                 return@runCatching importM3uPlus(id, name, base, username, password, onProgress)
             }
-            onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = live.size))
             val vods = streamResults.second.getOrDefault(emptyList())
             val series = streamResults.third.getOrDefault(emptyList())
+            kinds.update {
+                copy(
+                    stage = ImportProgress.Stage.PARSING,
+                    parsed = live.size + vods.size + series.size,
+                    total = live.size + vods.size + series.size,
+                    liveDone = live.size,
+                    liveTotal = live.size,
+                    moviesDone = vods.size,
+                    moviesTotal = vods.size,
+                    seriesDone = series.size,
+                    seriesTotal = series.size,
+                )
+            }
 
             val proto = auth.serverInfo?.server_protocol?.takeIf { it.isNotBlank() }
                 ?: Uri.parse(base).scheme.orEmpty().ifBlank { "http" }
@@ -358,10 +422,50 @@ class PlaylistImporter @Inject constructor(
         episodes: List<Episode> = emptyList(),
     ): Playlist {
         if (channels.isEmpty() && vod.isEmpty()) error("empty playlist")
-        onProgress(ImportProgress(ImportProgress.Stage.SAVING, parsed = channels.size, total = channels.size))
         val unique = channels.distinctBy { it.streamUrl + "|" + it.name }
-        repo.saveImported(playlist, unique, vod, episodes, password)
-        onProgress(ImportProgress(ImportProgress.Stage.DONE, parsed = unique.size, total = unique.size))
+        val movieTotal = vod.count { it.kind == VodKind.MOVIE }
+        val seriesTotal = vod.count { it.kind == VodKind.SERIES }
+        onProgress(
+            ImportProgress(
+                ImportProgress.Stage.SAVING,
+                parsed = unique.size + vod.size,
+                total = unique.size + vod.size,
+                liveDone = 0,
+                liveTotal = unique.size,
+                moviesDone = 0,
+                moviesTotal = movieTotal,
+                seriesDone = 0,
+                seriesTotal = seriesTotal,
+            ),
+        )
+        repo.saveImported(playlist, unique, vod, episodes, password) { live, movies, series, liveT, movieT, seriesT ->
+            onProgress(
+                ImportProgress(
+                    ImportProgress.Stage.SAVING,
+                    parsed = live + movies + series,
+                    total = liveT + movieT + seriesT,
+                    liveDone = live,
+                    liveTotal = liveT,
+                    moviesDone = movies,
+                    moviesTotal = movieT,
+                    seriesDone = series,
+                    seriesTotal = seriesT,
+                ),
+            )
+        }
+        onProgress(
+            ImportProgress(
+                ImportProgress.Stage.DONE,
+                parsed = unique.size + vod.size,
+                total = unique.size + vod.size,
+                liveDone = unique.size,
+                liveTotal = unique.size,
+                moviesDone = movieTotal,
+                moviesTotal = movieTotal,
+                seriesDone = seriesTotal,
+                seriesTotal = seriesTotal,
+            ),
+        )
         // The saved catalog is usable immediately. XMLTV parsing can be much
         // slower than the channel import and must not hold the UI on "Saving".
         if (playlist.epgUrl.isNotBlank() && settings.settings.value.updateEpgOnPlaylistChange) {

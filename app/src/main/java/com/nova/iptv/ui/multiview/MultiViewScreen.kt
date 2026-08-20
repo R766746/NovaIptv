@@ -109,7 +109,7 @@ private fun MultiViewLayoutIcon(
             .semantics { contentDescription = label }
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) colors.surface2 else androidx.compose.ui.graphics.Color.Transparent)
-            .glowBorderOnFocus(radius = 8.dp)
+            .glowBorderOnFocus(radius = 0.dp)
             .onFocusChanged { focused = it.isFocused }
             .dpadClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -433,8 +433,8 @@ fun MultiViewRoute(
                     Modifier
                         .padding(6.dp)
                         .aspectRatio(if (layout == 4) 1.92f else 16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .glowBorderOnFocus(radius = 10.dp)
+                        .clip(RoundedCornerShape(0.dp))
+                        .glowBorderOnFocus(radius = 0.dp)
                         .onFocusChanged {
                             focused = it.isFocused
                             players.getOrNull(idx)?.volume = if (it.isFocused) 1f else 0f

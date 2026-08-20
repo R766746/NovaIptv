@@ -25,8 +25,8 @@ object CoilConfig {
             // A rapidly moving TV focus can expose dozens of lazy-grid items at
             // once. Keep image I/O behind rendering/input instead of allowing an
             // unbounded decode/download wave to saturate small TV devices.
-            maxRequests = if (LowRam.isLowRam) 3 else 6
-            maxRequestsPerHost = if (LowRam.isLowRam) 2 else 4
+            maxRequests = if (LowRam.isLowRam) 4 else 8
+            maxRequestsPerHost = if (LowRam.isLowRam) 2 else 6
         }
         return ImageLoader.Builder(context)
             .okHttpClient(

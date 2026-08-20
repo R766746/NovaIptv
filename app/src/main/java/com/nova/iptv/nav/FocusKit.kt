@@ -100,7 +100,7 @@ fun Modifier.scaleOnFocus(
 
 fun Modifier.glowBorderOnFocus(
     accent: Color? = null,
-    radius: Dp = 8.dp,
+    radius: Dp = 0.dp,
     width: Dp = FocusRing,
     glow: Dp = FocusGlow,
 ): Modifier = composed {
@@ -143,7 +143,7 @@ fun Modifier.glowBorderOnFocus(
  */
 fun Modifier.focusHighlight(
     focusedScale: Float = 1.02f,
-    cornerRadius: Dp = 10.dp,
+    cornerRadius: Dp = 0.dp,
     tint: Color? = null,
     unfocusedTint: Color = Color.Transparent,
     showBorder: Boolean = true,
@@ -340,6 +340,7 @@ fun TvLazyVerticalGrid(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(12.dp),
+    beyondBoundsItemCount: Int = 0,
     content: LazyGridScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
@@ -353,6 +354,7 @@ fun TvLazyVerticalGrid(
         contentPadding = contentPadding,
         verticalArrangement = verticalArrangement,
         horizontalArrangement = horizontalArrangement,
+        beyondBoundsItemCount = beyondBoundsItemCount,
         content = content,
     )
 }

@@ -45,11 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -83,6 +85,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.TimeFmt
@@ -256,7 +261,7 @@ fun HomeScreen(
     var returnVodId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
-    var focusedPosterIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var focusedContentIndex by rememberSaveable { mutableIntStateOf(-1) }
 
     // Bumped when Back leaves the toolbar: the content pane refocuses the
     // last browsed item instead of the app exiting.
@@ -277,7 +282,7 @@ fun HomeScreen(
         lastBrowserSignature = browserSignature
     }
     LaunchedEffect(state.category, state.groupId) {
-        focusedPosterIndex = -1
+        focusedContentIndex = -1
     }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
@@ -297,13 +302,15 @@ fun HomeScreen(
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
     val posterMode = state.category == HomeCategory.MOVIES || state.category == HomeCategory.SERIES
     val selectedFolder = state.groups.firstOrNull { it.id == state.groupId }
-    val posterHeadline = if (posterMode && selectedFolder != null) {
+    val contentCatalog = state.category == HomeCategory.LIVE || posterMode
+    val folderHeadline = if (chrome == "content" && contentCatalog && selectedFolder != null) {
         val total = selectedFolder.count
-        val pos = (focusedPosterIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
+        val pos = (focusedContentIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
         "${selectedFolder.label}  ·  $pos / $total"
     } else null
     val catCollapsed = chrome != "main"
     val showNav = chrome != "content"
+    val syncActive = syncProgress?.active == true
     BackHandler(enabled = chrome == "folders") {
         chrome = "main"
         runCatching { catFocus.requestFocus() }
@@ -313,11 +320,26 @@ fun HomeScreen(
         Column(Modifier.fillMaxSize()) {
             NovaTopBar(
                 clock24h = state.settings.clock24h,
-                showClock = !posterMode,
+                showClock = chrome != "content",
                 showBrand = chrome != "content",
-                headline = posterHeadline,
+                headline = folderHeadline,
                 trailing = {
-                    if (artworkStatus.running) {
+                    if (syncActive) {
+                        Row(
+                            Modifier.padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CenteredProgressIndicator(Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                syncProgress?.userMessage().orEmpty(),
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.width(280.dp),
+                            )
+                        }
+                    } else if (artworkStatus.running) {
                         Row(
                             Modifier.padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -425,7 +447,7 @@ fun HomeScreen(
                                             onVod(item)
                                         },
                                         onFocus = { id, index ->
-                                            focusedPosterIndex = index
+                                            focusedContentIndex = index
                                             if (id == returnVodId) {
                                                 returnVodId = null
                                                 returnVodIndex = -1
@@ -475,6 +497,7 @@ fun HomeScreen(
                                     onFocus = { id, index ->
                                         // This ID only exists for focus restoration. Keeping it
                                         // local avoids recomposing HomeUiState on every key repeat.
+                                        focusedContentIndex = index
                                         returnChannelId = id
                                         returnChannelIndex = index
                                         onChannelFocus(id)
@@ -495,32 +518,6 @@ fun HomeScreen(
 
         if (state.firstRun) {
             FirstRunCard(onAdd = onAddPlaylist)
-        }
-
-        val syncBanner = syncProgress?.takeUnless {
-            it.stage == ImportProgress.Stage.DONE || it.stage == ImportProgress.Stage.ERROR
-        }
-        syncBanner?.let {
-            SyncStatusBanner(it, Modifier.align(Alignment.TopCenter).padding(top = 58.dp))
-        }
-
-        if (syncBanner == null && artworkStatus.running && artworkStatus.message.isNotBlank()) {
-            GlassPanel(Modifier.align(Alignment.TopCenter).padding(top = 58.dp).width(420.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CenteredProgressIndicator(Modifier.size(22.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        artworkStatus.message,
-                        color = LocalNovaPalette.current.onBackground,
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
         }
 
         actionsFor?.let { ch ->
@@ -621,12 +618,12 @@ private fun CategoryPane(
                     .onFocusChanged { focused = it.isFocused }
                     .focusHighlight(
                         focusedScale = 1.02f,
-                        cornerRadius = 11.dp,
+                        cornerRadius = 0.dp,
                         tint = colors.accent,
                         unfocusedTint = if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
                         showBorder = false,
                     )
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(0.dp))
                     .dpadClickable { onSelect(cat) }
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -869,8 +866,8 @@ private fun VodToolbar(
                             } else false
                         }
                         .onFocusChanged { searchFocused = it.isFocused }
-                        .background(colors.surface2.copy(alpha = 0.94f), RoundedCornerShape(8.dp))
-                        .border(1.dp, if (searchFocused) colors.accent else colors.muted.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .background(colors.surface2.copy(alpha = 0.94f), RoundedCornerShape(0.dp))
+                        .border(1.dp, if (searchFocused) colors.accent else colors.muted.copy(alpha = 0.4f), RoundedCornerShape(0.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     decorationBox = { inner ->
                         Box {
@@ -984,7 +981,7 @@ private fun ToolbarIconButton(
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.05f,
-                cornerRadius = 21.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent,
                 unfocusedTint = if (active) colors.surface2.copy(alpha = 0.85f) else colors.surface2.copy(alpha = 0.45f),
                 showBorder = false,
@@ -1012,12 +1009,12 @@ private fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, 
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.0f,
-                cornerRadius = 9.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent,
                 unfocusedTint = if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
                 showBorder = false,
             )
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1028,21 +1025,6 @@ private fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, 
             fontSize = 13.sp,
             fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,
         )
-    }
-}
-
-@Composable
-private fun SyncStatusBanner(progress: ImportProgress, modifier: Modifier = Modifier) {
-    val label = progress.userMessage()
-    GlassPanel(modifier = modifier.width(260.dp).height(48.dp)) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CenteredProgressIndicator(Modifier.size(26.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(label, color = LocalNovaPalette.current.onBackground, fontSize = 12.sp, maxLines = 1)
-        }
     }
 }
 
@@ -1155,7 +1137,7 @@ private fun GroupPane(
                         }
                         .focusHighlight(
                             focusedScale = 1.02f,
-                            cornerRadius = 11.dp,
+                            cornerRadius = 0.dp,
                             tint = colors.accent,
                             unfocusedTint = when {
                                 moving -> colors.accent.copy(alpha = 0.28f)
@@ -1164,7 +1146,7 @@ private fun GroupPane(
                             },
                             showBorder = moving,
                         )
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(0.dp))
                         .dpadClickable(
                             onLongPress = {
                                 if (!pinned && displayed.any { !GroupOrder.isPinned(it.id) }) {
@@ -1199,11 +1181,16 @@ private fun GroupPane(
                         if (reordering && !pinned) "↕  ${g.label}" else g.label,
                         color = if (focused) onTint else colors.onBackground,
                         fontSize = 14.sp,
-                        fontWeight = if (g.id == selected || focused || moving) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (g.id == selected || focused || moving) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                     )
-                    Text(g.count.toString(), color = if (focused) onTint.copy(alpha = 0.7f) else colors.muted, fontSize = 12.sp)
+                    Text(
+                        g.count.toString(),
+                        color = if (focused) onTint.copy(alpha = 0.7f) else colors.muted,
+                        fontSize = 12.sp,
+                        fontWeight = if (g.id == selected || focused || moving) FontWeight.Bold else FontWeight.Normal,
+                    )
                 }
             }
         }
@@ -1639,7 +1626,34 @@ private fun PagedVodPane(
         PosterSize.MEDIUM -> 132.dp
         PosterSize.LARGE -> 156.dp
     }
+    val colors = LocalNovaPalette.current
     val gridState = rememberLazyGridState()
+    val context = LocalContext.current
+    val imageLoader = context.imageLoader
+    val density = LocalDensity.current
+    val posterWidthPx = remember(width, density) { with(density) { width.roundToPx() } }
+    // Same folder, same order: warm Coil for the next couple of rows so
+    // hold-to-scroll does not wait on first decode.
+    LaunchedEffect(items.itemCount, posterWidthPx) {
+        snapshotFlow { gridState.firstVisibleItemIndex / 8 }
+            .distinctUntilChanged()
+            .collect { bucket ->
+                val start = (bucket * 8).coerceAtLeast(0)
+                val end = (start + 72).coerceAtMost(items.itemCount)
+                for (index in start until end) {
+                    val url = runCatching { items.peek(index)?.posterUrl }.getOrNull().orEmpty()
+                    if (url.isBlank()) continue
+                    imageLoader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
+                            .precision(Precision.INEXACT)
+                            .crossfade(false)
+                            .build(),
+                    )
+                }
+            }
+    }
     // Focus-driven navigation only: LazyVerticalGrid performs beyond-bounds
     // focus search and scrolls just enough to reveal the target.
     var pendingFocusIndex by remember { mutableIntStateOf(-1) }
@@ -1664,6 +1678,7 @@ private fun PagedVodPane(
         state = gridState,
         modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
+        beyondBoundsItemCount = 16,
     ) {
         items(
             count = items.itemCount,
@@ -1677,7 +1692,16 @@ private fun PagedVodPane(
             if (idx !in 0 until items.itemCount) return@items
             // Must use get() (items[idx]), not peek(): peek never asks Paging
             // for the next page, so folders froze at the first 160 posters.
-            val item = items[idx] ?: return@items
+            val item = runCatching { items[idx] }.getOrNull()
+            if (item == null) {
+                Box(
+                    Modifier
+                        .width(width)
+                        .height(width * 1.5f)
+                        .background(colors.surface),
+                )
+                return@items
+            }
             val returnFocus = remember(item.id) { FocusRequester() }
             val restoreHere = pendingFocusIndex == idx || item.id == restoreFocusId
             if (restoreHere) {

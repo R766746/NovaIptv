@@ -581,12 +581,12 @@ private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit, mo
         modifier
             .focusHighlight(
                 focusedScale = 1.02f,
-                cornerRadius = 18.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent,
                 unfocusedTint = if (selected) colors.accent.copy(alpha = 0.26f) else colors.surface2.copy(alpha = 0.5f),
                 showBorder = false,
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -620,11 +620,11 @@ private fun EpisodeRow(
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.0f,
-                cornerRadius = 10.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent.copy(alpha = 0.16f),
                 unfocusedTint = if (selected) colors.accent.copy(alpha = 0.08f) else colors.surface2.copy(alpha = 0.30f),
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {

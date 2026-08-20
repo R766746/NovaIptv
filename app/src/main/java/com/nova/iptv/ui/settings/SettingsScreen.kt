@@ -55,8 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -567,39 +566,6 @@ fun SettingsScreen(
             }
         }
     }
-    if (playlistSync?.active == true) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-                GlassPanel(Modifier.width(460.dp)) {
-                    Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(48.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "Updating playlist",
-                            color = colors.onBackground,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            playlistSync?.userMessage().orEmpty(),
-                            color = colors.muted,
-                            fontSize = 14.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Please wait — the library is being replaced.",
-                            color = colors.muted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
-        }
-    }
     if (pinGate) {
         PinDialog(
             title = stringResource(R.string.parental_enter_pin),
@@ -631,19 +597,26 @@ private fun PlaylistsPane(
     if (playlistSync != null) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             if (playlistSync.active) {
                 com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
                 Spacer(Modifier.width(10.dp))
             }
-            Text(
-                playlistSync.userMessage(),
-                color = if (playlistSync.active) colors.accent else if (playlistSync.stage == ImportProgress.Stage.ERROR) colors.danger else colors.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.weight(1f),
-                maxLines = 3,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    playlistSync.userMessage(),
+                    color = if (playlistSync.active) colors.accent else if (playlistSync.stage == ImportProgress.Stage.ERROR) colors.danger else colors.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (playlistSync.hasKindCounts) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Live TVs  ${playlistSync.liveDone}/${playlistSync.liveTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Movies  ${playlistSync.moviesDone}/${playlistSync.moviesTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Series  ${playlistSync.seriesDone}/${playlistSync.seriesTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
     playlists.forEach { pl ->
@@ -707,11 +680,11 @@ private fun <T> CycleRow(
             .padding(vertical = 4.dp)
             .focusHighlight(
                 focusedScale = 1.0f,
-                cornerRadius = 12.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent.copy(alpha = 0.16f),
                 unfocusedTint = colors.surface2.copy(alpha = 0.30f),
             )
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable {
                 val i = options.indexOf(value).let { if (it < 0) 0 else it }
                 onChange(options[(i + 1) % options.size])
@@ -781,7 +754,7 @@ private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
                     .background(colors.background.copy(alpha = 0.55f))
                     .focusHighlight(
                         focusedScale = 1.0f,
-                        cornerRadius = 8.dp,
+                        cornerRadius = 0.dp,
                         tint = colors.accent.copy(alpha = 0.18f),
                         unfocusedTint = Color.Transparent,
                     )

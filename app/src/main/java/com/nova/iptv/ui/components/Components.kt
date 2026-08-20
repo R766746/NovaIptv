@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -136,7 +137,7 @@ fun NovaTopBar(
                     text = headline,
                     color = colors.onBackground,
                     fontSize = if (showBrand) 15.sp else 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -269,11 +270,11 @@ fun ChannelRow(
             .height(height)
             .focusHighlight(
                 focusedScale = 1.01f,
-                cornerRadius = 10.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent.copy(alpha = 0.16f),
                 unfocusedTint = colors.surface2.copy(alpha = 0.30f),
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onLongPress = onLongPress, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -382,6 +383,7 @@ fun PosterCard(
             .data(posterUrl)
             .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
             .precision(Precision.INEXACT)
+            .crossfade(false)
             .build()
     }
     Column(
@@ -566,20 +568,25 @@ fun CenteredProgressIndicator(modifier: Modifier = Modifier) {
     )
 
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(48.dp)) {
+        Canvas(
+            Modifier
+                .sizeIn(maxWidth = 48.dp, maxHeight = 48.dp)
+                .fillMaxSize(),
+        ) {
+            val stroke = (size.minDimension * 0.12f).coerceIn(2.5f, 5f)
             drawArc(
                 color = colors.accent.copy(alpha = 0.2f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
-                style = Stroke(width = 4.dp.toPx())
+                style = Stroke(width = stroke)
             )
             drawArc(
                 color = colors.accent,
                 startAngle = rotation,
                 sweepAngle = 90f,
                 useCenter = false,
-                style = Stroke(width = 4.dp.toPx())
+                style = Stroke(width = stroke)
             )
         }
     }
@@ -592,14 +599,15 @@ fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
     Row(
         modifier
+            .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.02f,
-                cornerRadius = 22.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent,
                 unfocusedTint = colors.surface2,
                 showBorder = false,
             )
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -707,11 +715,11 @@ private fun LiveGuideChannelRow(
             .height(72.dp)
             .focusHighlight(
                 focusedScale = 1.0f,
-                cornerRadius = 10.dp,
+                cornerRadius = 0.dp,
                 tint = colors.accent.copy(alpha = 0.14f),
                 unfocusedTint = colors.surface2.copy(alpha = 0.22f),
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(0.dp))
             .dpadClickable(
                 onLongPress = onLongPress,
                 onClick = {
