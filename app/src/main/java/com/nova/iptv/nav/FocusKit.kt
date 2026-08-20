@@ -361,6 +361,7 @@ fun TvLazyVerticalGrid(
 private fun Modifier.limitDpadRepeatRate(
     lastAcceptedAt: () -> Long,
     onAccepted: (Long) -> Unit,
+    minIntervalMs: Long = 48L,
 ): Modifier = onPreviewKeyEvent { event ->
     val native = event.nativeKeyEvent
     val isDirection = native.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
@@ -371,7 +372,7 @@ private fun Modifier.limitDpadRepeatRate(
         false
     } else {
         val eventTime = native.eventTime
-        if (eventTime - lastAcceptedAt() < 48L) {
+        if (eventTime - lastAcceptedAt() < minIntervalMs) {
             true
         } else {
             onAccepted(eventTime)

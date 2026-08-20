@@ -31,7 +31,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
@@ -107,6 +110,8 @@ class DetailViewModel @Inject constructor(
     var episodes by mutableStateOf<List<Episode>>(emptyList())
     var similar by mutableStateOf<List<VodItem>>(emptyList())
     var history by mutableStateOf<Map<String, WatchHistory>>(emptyMap())
+    var trailerBusy by mutableStateOf(false)
+    var trailerMessage by mutableStateOf("")
 
     fun load(id: String) {
         viewModelScope.launch {
@@ -215,6 +220,31 @@ class DetailViewModel @Inject constructor(
         repo.setRating(v.id, r)
         item = v.copy(localRating = r)
     }
+
+    fun playTrailer(context: android.content.Context) {
+        val v = item ?: return
+        if (trailerBusy) return
+        viewModelScope.launch {
+            trailerBusy = true
+            trailerMessage = ""
+            val key = artwork.youtubeTrailerKey(
+                v.title,
+                v.year.takeIf { it > 0 },
+                v.kind == VodKind.MOVIE,
+                v.tmdbId,
+            )
+            trailerBusy = false
+            if (key.isNullOrBlank()) {
+                trailerMessage = context.getString(R.string.trailer_missing)
+                return@launch
+            }
+            val app = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$key")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching { context.startActivity(app) }.isSuccess ||
+                runCatching { context.startActivity(web) }.isSuccess
+            if (!launched) trailerMessage = context.getString(R.string.trailer_unavailable)
+        }
+    }
 }
 
 @Composable
@@ -294,6 +324,7 @@ fun DetailRoute(
     androidx.compose.runtime.LaunchedEffect(id) { vm.load(id) }
     val item = vm.item
     val colors = LocalNovaPalette.current
+    val ctx = LocalContext.current
     val playFocus = remember { FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(item?.id) {
         if (item != null) playFocus.requestFocus()
@@ -429,9 +460,18 @@ fun DetailRoute(
                             })
                         }
                         Spacer(Modifier.width(8.dp))
+                        FocusButton(
+                            label = if (vm.trailerBusy) "…" else stringResource(R.string.trailer),
+                            onClick = { vm.playTrailer(ctx) },
+                        )
+                        Spacer(Modifier.width(8.dp))
                         FocusButton(label = if (item.watchlist) stringResource(R.string.watchlist_added) else stringResource(R.string.watchlist), onClick = vm::toggleWatchlist)
                         Spacer(Modifier.width(8.dp))
                         FocusButton(label = stringResource(R.string.rate), onClick = { vm.rate(4f) })
+                    }
+                    if (vm.trailerMessage.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(vm.trailerMessage, color = colors.muted, fontSize = 12.sp)
                     }
                 }
             }

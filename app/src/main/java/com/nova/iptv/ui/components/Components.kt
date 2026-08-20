@@ -92,6 +92,7 @@ fun NovaTopBar(
     clock24h: Boolean,
     modifier: Modifier = Modifier,
     showClock: Boolean = true,
+    showBrand: Boolean = true,
     headline: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -112,28 +113,30 @@ fun NovaTopBar(
                 .padding(horizontal = 28.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(colors.accent),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.app_mark),
-                color = colors.onBackground,
-                fontFamily = NovaFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 18.sp,
-                letterSpacing = 3.sp,
-            )
+            if (showBrand) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(colors.accent),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.app_mark),
+                    color = colors.onBackground,
+                    fontFamily = NovaFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    letterSpacing = 3.sp,
+                )
+            }
             if (!headline.isNullOrBlank()) {
-                Spacer(Modifier.width(18.dp))
+                if (showBrand) Spacer(Modifier.width(18.dp))
                 Text(
                     text = headline,
                     color = colors.onBackground,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = if (showBrand) 15.sp else 16.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -393,7 +396,7 @@ fun PosterCard(
                         // The accent ring + bold title carry focus instead.
                         .focusHighlight(
                             focusedScale = 1.0f,
-                            cornerRadius = 14.dp,
+                            cornerRadius = 0.dp,
                             tint = null,
                             showBorder = true,
                         )
@@ -405,7 +408,7 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .height(posterWidth * 1.5f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(0.dp))
                 .background(
                     Brush.radialGradient(
                         listOf(accentFallback.copy(0.45f), colors.surface),
@@ -438,18 +441,6 @@ fun PosterCard(
                     if (year > 0) Text(year.toString(), color = Color.White.copy(0.65f), fontSize = 11.sp)
                 }
             }
-            if (rating.isNotBlank()) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.58f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text("★ $rating", color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
             if (progress > 0f) {
                 Box(
                     Modifier
@@ -464,6 +455,18 @@ fun PosterCard(
                             .height(4.dp)
                             .background(colors.accent),
                     )
+                }
+            }
+            if (rating.isNotBlank()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 6.dp, bottom = if (progress > 0f) 10.dp else 6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("★ $rating", color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

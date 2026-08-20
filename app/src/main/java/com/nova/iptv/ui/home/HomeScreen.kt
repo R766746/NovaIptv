@@ -246,7 +246,8 @@ fun HomeScreen(
     var pinFor by remember { mutableStateOf<Channel?>(null) }
     var pinError by remember { mutableStateOf(false) }
     var selectedProgram by remember { mutableStateOf<Pair<Channel, Program>?>(null) }
-    var panelsHidden by rememberSaveable { mutableStateOf(false) }
+    // main = full Live/Movies labels; folders = icon rail + groups; content = both hidden.
+    var chrome by rememberSaveable { mutableStateOf("main") }
     var restoreGroupRequest by rememberSaveable { mutableStateOf(0) }
     var returnChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnChannelIndex by rememberSaveable { mutableIntStateOf(-1) }
@@ -256,7 +257,7 @@ fun HomeScreen(
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
     var focusedPosterIndex by rememberSaveable { mutableIntStateOf(-1) }
-    var catPaneFocused by remember { mutableStateOf(true) }
+
     // Bumped when Back leaves the toolbar: the content pane refocuses the
     // last browsed item instead of the app exiting.
     var contentRefocusRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -301,13 +302,19 @@ fun HomeScreen(
         val pos = (focusedPosterIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
         "${selectedFolder.label}  ·  $pos / $total"
     } else null
-    val catCollapsed = !catPaneFocused
+    val catCollapsed = chrome != "main"
+    val showNav = chrome != "content"
+    BackHandler(enabled = chrome == "folders") {
+        chrome = "main"
+        runCatching { catFocus.requestFocus() }
+    }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
             NovaTopBar(
                 clock24h = state.settings.clock24h,
                 showClock = !posterMode,
+                showBrand = chrome != "content",
                 headline = posterHeadline,
                 trailing = {
                     if (artworkStatus.running) {
@@ -349,19 +356,19 @@ fun HomeScreen(
                 },
             )
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                CategoryPane(
-                    selected = state.category,
-                    collapsed = catCollapsed,
-                    recordingActive = state.recordingInProgress,
-                    onSelect = onCategory,
-                    modifier = Modifier
-                        .width(if (catCollapsed) 72.dp else 156.dp)
-                        .fillMaxHeight()
-                        .onFocusChanged { catPaneFocused = it.hasFocus }
-                        .focusRequester(catFocus)
-                        .focusProperties { right = groupFocus },
-                )
-                if (!panelsHidden) {
+                if (showNav) {
+                    CategoryPane(
+                        selected = state.category,
+                        collapsed = catCollapsed,
+                        recordingActive = state.recordingInProgress,
+                        onSelect = onCategory,
+                        modifier = Modifier
+                            .width(if (catCollapsed) 72.dp else 156.dp)
+                            .fillMaxHeight()
+                            .onFocusChanged { if (it.hasFocus) chrome = "main" }
+                            .focusRequester(catFocus)
+                            .focusProperties { right = groupFocus },
+                    )
                     GroupPane(
                         groups = state.groups,
                         selected = state.groupId,
@@ -373,6 +380,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .width(PaneGroups)
                             .fillMaxHeight()
+                            .onFocusChanged { if (it.hasFocus) chrome = "folders" }
                             .focusRequester(groupFocus)
                             .focusProperties {
                                 left = catFocus
@@ -384,10 +392,10 @@ fun HomeScreen(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .onFocusChanged { if (it.hasFocus) panelsHidden = true }
+                        .onFocusChanged { if (it.hasFocus) chrome = "content" }
                         .onKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                                panelsHidden = false
+                                chrome = "folders"
                                 restoreGroupRequest++
                                 true
                             } else false
@@ -424,7 +432,7 @@ fun HomeScreen(
                                             }
                                         },
                                         onExitLeft = {
-                                            panelsHidden = false
+                                            chrome = "folders"
                                             restoreGroupRequest++
                                         },
                                         modifier = Modifier.weight(1f),
@@ -473,7 +481,7 @@ fun HomeScreen(
                                     },
                                     onVisible = onChannelVisible,
                                     onExitLeft = {
-                                        panelsHidden = false
+                                        chrome = "folders"
                                         restoreGroupRequest++
                                     },
                                     modifier = Modifier.weight(1f),

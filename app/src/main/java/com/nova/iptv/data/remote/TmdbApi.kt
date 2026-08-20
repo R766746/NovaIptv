@@ -3,6 +3,7 @@ package com.nova.iptv.data.remote
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface TmdbApi {
@@ -25,6 +26,18 @@ interface TmdbApi {
         @Query("region") region: String? = null,
         @Query("include_adult") includeAdult: Boolean = true,
     ): TmdbSearchResponse
+
+    @GET("3/movie/{id}/videos")
+    suspend fun movieVideos(
+        @Path("id") id: String,
+        @Query("api_key") apiKey: String,
+    ): TmdbVideosResponse
+
+    @GET("3/tv/{id}/videos")
+    suspend fun tvVideos(
+        @Path("id") id: String,
+        @Query("api_key") apiKey: String,
+    ): TmdbVideosResponse
 }
 
 @JsonClass(generateAdapter = true)
@@ -36,4 +49,16 @@ data class TmdbSearchResult(
     @Json(name = "poster_path") val posterPath: String? = null,
     @Json(name = "backdrop_path") val backdropPath: String? = null,
     @Json(name = "vote_average") val voteAverage: Double? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbVideosResponse(val results: List<TmdbVideo> = emptyList())
+
+@JsonClass(generateAdapter = true)
+data class TmdbVideo(
+    val key: String? = null,
+    val site: String? = null,
+    val type: String? = null,
+    val official: Boolean? = null,
+    val name: String? = null,
 )

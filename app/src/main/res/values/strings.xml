@@ -122,6 +122,9 @@
 
     <!-- Detail / VOD -->
     <string name="play">Play</string>
+    <string name="trailer">Trailer</string>
+    <string name="trailer_missing">No trailer found</string>
+    <string name="trailer_unavailable">YouTube is not available on this TV</string>
     <string name="watchlist">Watchlist</string>
     <string name="watchlist_added">On watchlist</string>
     <string name="rate">Rate</string>

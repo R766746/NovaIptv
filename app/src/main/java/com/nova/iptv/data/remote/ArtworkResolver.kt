@@ -60,6 +60,29 @@ class ArtworkResolver @Inject constructor(
         return null
     }
 
+    /** YouTube video key for a title, or null when TMDB has no trailer. */
+    suspend fun youtubeTrailerKey(title: String, year: Int?, movie: Boolean, tmdbId: String = ""): String? {
+        val key = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
+        if (key.isBlank()) return null
+        val id = tmdbId.ifBlank {
+            tmdbSearch(key, ArtworkTitle.variants(title), year?.takeIf { it > 0 }, movie)?.tmdbId.orEmpty()
+        }
+        if (id.isBlank()) return null
+        return withTimeoutOrNull(5_000) {
+            runCatching {
+                val videos = if (movie) tmdb.movieVideos(id, key).results else tmdb.tvVideos(id, key).results
+                videos
+                    .filter { it.site.equals("YouTube", true) && !it.key.isNullOrBlank() }
+                    .sortedWith(
+                        compareByDescending<TmdbVideo> { it.type.equals("Trailer", true) }
+                            .thenByDescending { it.official == true },
+                    )
+                    .firstOrNull()
+                    ?.key
+            }.onFailure { Timber.d(it, "tmdb trailer miss for %s", title) }.getOrNull()
+        }
+    }
+
     private suspend fun tmdbSearch(
         key: String,
         queries: List<String>,
