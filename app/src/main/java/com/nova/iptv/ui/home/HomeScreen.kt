@@ -129,6 +129,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private enum class VodSort(val label: String) {
     PROVIDER("Provider"), TITLE("A–Z"), NEWEST("Newest")
