@@ -13,6 +13,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.remote.ArtworkEnrichWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistUpdateWorker
@@ -61,6 +62,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 settings.update { it.copy(lastPlaylistId = "", lastChannelId = "", firstRunDone = false) }
             }
             PlaylistUpdateWorker.schedule(this@NovaApplication, s.updateOnStart)
+            ArtworkEnrichWorker.schedule(this@NovaApplication)
             if (s.updateEpgOnStart) {
                 EpgRefreshWorker.enqueueNow(this@NovaApplication)
             }

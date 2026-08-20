@@ -120,11 +120,15 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val movieWatchlistCount = playlistId.flatMapLatest { playlists.watchlistCount(it, VodKind.MOVIE.name) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    private val movieCount = playlistId.flatMapLatest { playlists.vodCount(it, VodKind.MOVIE.name) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     private val seriesQuery = MutableStateFlow("")
     private val seriesSort = MutableStateFlow(CatalogSort.PROVIDER)
     private val seriesGroups = playlistId.flatMapLatest { playlists.vodGroups(it, VodKind.SERIES.name) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val seriesWatchlistCount = playlistId.flatMapLatest { playlists.watchlistCount(it, VodKind.SERIES.name) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    private val seriesCount = playlistId.flatMapLatest { playlists.vodCount(it, VodKind.SERIES.name) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     private val liveQuery = MutableStateFlow("")
     private val liveSort = MutableStateFlow(CatalogSort.PROVIDER)
@@ -188,13 +192,17 @@ class HomeViewModel @Inject constructor(
         },
         settingsRepo.settings,
         playlistId,
-    ) { snap, settings, pid ->
+        movieCount,
+        seriesCount,
+    ) { snap, settings, pid, movieTotal, seriesTotal ->
         if (snap.cat != HomeCategory.MOVIES && snap.cat != HomeCategory.SERIES) return@combine emptyList<GroupItem>()
         withContext(Dispatchers.Default) {
             val kind = if (snap.cat == HomeCategory.MOVIES) VodKind.MOVIE.name else VodKind.SERIES.name
             if (snap.cat == HomeCategory.MOVIES) {
                 val built = buildList {
-                    add(GroupItem("all", "All", snap.movies.sumOf { it.count }))
+                    // Total from vodCount, not the sum of folders: titles with a
+                    // blank category were missing from "All" but still shown.
+                    add(GroupItem("all", "All", movieTotal))
                     add(GroupItem("watchlist", "Watchlist", snap.watchlist.first))
                     add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
                     snap.movies.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
@@ -205,7 +213,7 @@ class HomeViewModel @Inject constructor(
                 ) { it.id }
             }
             val built = buildList {
-                add(GroupItem("all", "All", snap.series.sumOf { it.count }))
+                add(GroupItem("all", "All", seriesTotal))
                 add(GroupItem("watchlist", "Watchlist", snap.watchlist.second))
                 add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
                 snap.series.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }

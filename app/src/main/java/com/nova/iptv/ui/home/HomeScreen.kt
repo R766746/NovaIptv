@@ -134,6 +134,7 @@ class HomePlayerBridge @Inject constructor(
     val playerManager: PlayerManager,
     val settings: com.nova.iptv.data.local.SettingsRepository,
     val importer: PlaylistImporter,
+    val artworkEnrichment: com.nova.iptv.data.remote.ArtworkEnrichment,
 ) : ViewModel()
 
 @Composable
@@ -157,6 +158,7 @@ fun HomeRoute(
     val seriesItems = vm.seriesPaging.collectAsLazyPagingItems()
     val liveItems = vm.livePaging.collectAsLazyPagingItems()
     val syncProgress by bridge.importer.syncProgress.collectAsStateWithLifecycle()
+    val artworkStatus by bridge.artworkEnrichment.status.collectAsStateWithLifecycle()
     HomeScreen(
         state = state,
         movieItems = movieItems,
@@ -200,6 +202,7 @@ fun HomeRoute(
         playerManager = bridge.playerManager,
         verifyPin = { pin -> bridge.settings.verifyPin(pin) },
         syncProgress = syncProgress,
+        artworkStatus = artworkStatus,
     )
 }
 
@@ -232,6 +235,7 @@ fun HomeScreen(
     playerManager: PlayerManager,
     verifyPin: (String) -> Boolean,
     syncProgress: ImportProgress?,
+    artworkStatus: com.nova.iptv.data.remote.ArtworkEnrichStatus = com.nova.iptv.data.remote.ArtworkEnrichStatus(),
 ) {
     val colors = LocalNovaPalette.current
     val catFocus = rememberFocusRestorer()
@@ -300,14 +304,20 @@ fun HomeScreen(
                             sort = liveSort,
                             onSort = { liveSort = it },
                             liveMode = true,
-                            onExit = { contentRefocusRequest++ },
+                            onExit = {
+                                panelsHidden = false
+                                restoreGroupRequest++
+                            },
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
                             query = vodQuery,
                             onQueryChange = { vodQuery = it },
                             sort = vodSort,
                             onSort = { vodSort = it },
-                            onExit = { contentRefocusRequest++ },
+                            onExit = {
+                                panelsHidden = false
+                                restoreGroupRequest++
+                            },
                         )
                         else -> {}
                     }
@@ -452,10 +462,30 @@ fun HomeScreen(
             FirstRunCard(onAdd = onAddPlaylist)
         }
 
-        syncProgress?.takeUnless {
+        val syncBanner = syncProgress?.takeUnless {
             it.stage == ImportProgress.Stage.DONE || it.stage == ImportProgress.Stage.ERROR
-        }?.let {
+        }
+        syncBanner?.let {
             SyncStatusBanner(it, Modifier.align(Alignment.TopCenter).padding(top = 58.dp))
+        }
+
+        if (syncBanner == null && artworkStatus.running && artworkStatus.message.isNotBlank()) {
+            GlassPanel(Modifier.align(Alignment.TopCenter).padding(top = 58.dp).width(420.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CenteredProgressIndicator(Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        artworkStatus.message,
+                        color = LocalNovaPalette.current.onBackground,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         actionsFor?.let { ch ->
@@ -735,17 +765,10 @@ private fun VodToolbar(
                 runCatching { sortIconFocus.requestFocus() }
             }
             searchOpen -> {
-                if (query.isBlank()) {
-                    searchEditing = false
-                    keyboard?.hide()
-                    searchOpen = false
-                    runCatching { searchIconFocus.requestFocus() }
-                } else {
-                    // Keep a live query visible until the user clears it.
-                    searchEditing = false
-                    keyboard?.hide()
-                    runCatching { searchFieldFocus.requestFocus() }
-                }
+                searchEditing = false
+                keyboard?.hide()
+                searchOpen = false
+                onExit()
             }
             else -> onExit()
         }
@@ -770,10 +793,8 @@ private fun VodToolbar(
                         if (event.type == KeyEventType.KeyDown) {
                             searchEditing = false
                             keyboard?.hide()
-                            if (query.isBlank()) {
-                                searchOpen = false
-                                runCatching { searchIconFocus.requestFocus() }
-                            }
+                            searchOpen = false
+                            onExit()
                         }
                         true
                     }
@@ -1615,11 +1636,15 @@ private fun PagedVodPane(
     ) {
         items(
             count = items.itemCount,
-            key = { idx -> (items.peek(idx)?.id ?: "vod").toString() + "~" + idx },
+            key = { idx ->
+                val id = runCatching { items.peek(idx)?.id }.getOrNull()
+                // Index-qualified: duplicate provider ids crash LazyGrid.
+                if (id.isNullOrBlank()) "vod-slot-$idx" else "$id~$idx"
+            },
             contentType = items.itemContentType { "poster" },
         ) { idx ->
             if (idx !in 0 until items.itemCount) return@items
-            val item = items.peek(idx) ?: runCatching { items[idx] }.getOrNull() ?: return@items
+            val item = runCatching { items.peek(idx) ?: items[idx] }.getOrNull() ?: return@items
             val returnFocus = remember(item.id) { FocusRequester() }
             val restoreHere = pendingFocusIndex == idx || item.id == restoreFocusId
             if (restoreHere) {
@@ -1646,9 +1671,15 @@ private fun PagedVodPane(
                 modifier = Modifier
                     .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
-                        val atLeftEdge = gridState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == idx }?.column == 0
-                        if (atLeftEdge && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        if (event.type != KeyEventType.KeyDown ||
+                            event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_DPAD_LEFT
+                        ) {
+                            return@onPreviewKeyEvent false
+                        }
+                        val atLeftEdge = runCatching {
+                            gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }?.column == 0
+                        }.getOrDefault(false)
+                        if (atLeftEdge) {
                             onExitLeft()
                             true
                         } else false

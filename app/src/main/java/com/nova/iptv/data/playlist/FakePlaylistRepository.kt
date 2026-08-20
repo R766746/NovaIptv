@@ -1,5 +1,6 @@
 package com.nova.iptv.data.playlist
 
+import com.nova.iptv.core.util.CatalogFolder
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.CatalogSort
@@ -66,7 +67,7 @@ class FakePlaylistRepository : PlaylistRepository {
         sort: CatalogSort,
     ) = vod(playlistId, kind).map { source ->
         val filtered = source.filter { item ->
-            (genre.isNullOrBlank() || genre in item.genres) &&
+            (genre.isNullOrBlank() || CatalogFolder.matches(item.genresCsv, genre)) &&
                 (!watchlist || item.watchlist) &&
                 (query.isBlank() || item.title.contains(query, ignoreCase = true))
         }
@@ -86,6 +87,12 @@ class FakePlaylistRepository : PlaylistRepository {
         vod(playlistId, kind).map { items ->
             items.flatMap { it.genres }.groupingBy { it }.eachCount().map { CatalogGroup(it.key, it.value) }
         }
+    override fun vodCount(playlistId: String, kind: String) =
+        vod(playlistId, kind).map { it.size }
+    override suspend fun missingWithoutPoster(playlistId: String, limit: Int) =
+        vodList.value.filter { (playlistId.isBlank() || it.playlistId == playlistId) && it.posterUrl.isBlank() }.take(limit)
+    override suspend fun countMissingPosters(playlistId: String) =
+        vodList.value.count { (playlistId.isBlank() || it.playlistId == playlistId) && it.posterUrl.isBlank() }
     override fun watchlistCount(playlistId: String, kind: String) =
         vod(playlistId, kind).map { items -> items.count { it.watchlist } }
     override suspend fun watchlistIds(playlistId: String) =

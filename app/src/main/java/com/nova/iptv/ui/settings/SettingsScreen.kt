@@ -5,11 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,19 +29,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +74,8 @@ import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.remote.ArtworkResolver
+import com.nova.iptv.data.remote.ArtworkEnrichment
+import com.nova.iptv.data.remote.ArtworkEnrichStatus
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
@@ -89,23 +103,18 @@ import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, ABOUT }
 
 data class EpgRefreshUi(val message: String = "Ready", val active: Boolean = false)
-
-data class TmdbEnrichUi(val running: Boolean = false, val message: String = "")
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -117,50 +126,13 @@ class SettingsViewModel @Inject constructor(
     private val backup: BackupManager,
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
-    private val artwork: ArtworkResolver,
+    private val artworkEnrichment: ArtworkEnrichment,
 ) : ViewModel() {
-    private val _enrich = MutableStateFlow(TmdbEnrichUi())
-    val enrich: StateFlow<TmdbEnrichUi> = _enrich
+    val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
 
-    /**
-     * Walks every movie/series with a blank poster and fills artwork via
-     * TMDB → iTunes India → OMDb → TVMaze → Wikipedia. One item at a time.
-     */
     fun fillMissingArtwork() {
-        if (_enrich.value.running) return
-        viewModelScope.launch {
-            val s = settings.settings.value
-            val pid = s.lastPlaylistId
-            val missing = (playlists.vod(pid, "MOVIE").first() + playlists.vod(pid, "SERIES").first())
-                .filter { it.posterUrl.isBlank() }
-                .take(500)
-            if (missing.isEmpty()) {
-                _enrich.value = TmdbEnrichUi(message = "No missing artwork found.")
-                return@launch
-            }
-            _enrich.value = TmdbEnrichUi(running = true, message = "Enriching 0/${missing.size}")
-            var matched = 0
-            missing.forEachIndexed { index, item ->
-                runCatching {
-                    val hit = artwork.find(item.title, item.year.takeIf { it > 0 }, item.kind.name == "MOVIE")
-                        ?: return@runCatching
-                    playlists.saveVodDetails(
-                        item.copy(
-                            posterUrl = hit.posterUrl,
-                            backdropUrl = hit.backdropUrl.ifBlank { item.backdropUrl },
-                            tmdbId = hit.tmdbId.ifBlank { item.tmdbId },
-                            rating = item.rating.ifBlank { hit.rating },
-                        ),
-                    )
-                    matched++
-                }
-                if ((index + 1) % 5 == 0) {
-                    _enrich.value = TmdbEnrichUi(running = true, message = "Enriching ${index + 1}/${missing.size}")
-                }
-                delay(80)
-            }
-            _enrich.value = TmdbEnrichUi(message = "Artwork added for $matched of ${missing.size} items.")
-        }
+        if (artworkEnrichment.isRunning) return
+        viewModelScope.launch { artworkEnrichment.fillAll() }
     }
 
     private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
@@ -232,8 +204,8 @@ class SettingsViewModel @Inject constructor(
         val rt = Runtime.getRuntime()
         val allPlaylists = playlists.playlists().first()
         val channelCount = allPlaylists.sumOf { playlists.channelCount(it.id).first() }
-        val movieCount = allPlaylists.sumOf { playlists.vodGroups(it.id, "MOVIE").first().sumOf { group -> group.count } }
-        val seriesCount = allPlaylists.sumOf { playlists.vodGroups(it.id, "SERIES").first().sumOf { group -> group.count } }
+        val movieCount = allPlaylists.sumOf { playlists.vodCount(it.id, "MOVIE").first() }
+        val seriesCount = allPlaylists.sumOf { playlists.vodCount(it.id, "SERIES").first() }
         val dbFile = appContext.getDatabasePath("nova.db")
         val databaseBytes = listOf(dbFile, java.io.File(dbFile.path + "-wal"), java.io.File(dbFile.path + "-shm"))
             .sumOf { if (it.exists()) it.length() else 0L }
@@ -312,7 +284,7 @@ fun SettingsScreen(
     playlists: List<Playlist>,
     groups: List<String>,
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
-    enrich: TmdbEnrichUi = TmdbEnrichUi(),
+    enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
     onFillArtwork: () -> Unit = {},
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
@@ -484,9 +456,19 @@ fun SettingsScreen(
                                 label = stringResource(R.string.tmdb_fill),
                                 onClick = onFillArtwork,
                             )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.tmdb_fill_idle_hint),
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             if (enrich.message.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
                                     if (enrich.running) {
                                         com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
                                         Spacer(Modifier.width(10.dp))
@@ -495,6 +477,8 @@ fun SettingsScreen(
                                         enrich.message,
                                         color = if (enrich.running) colors.accent else colors.muted,
                                         fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        maxLines = 4,
                                     )
                                 }
                             }
@@ -710,6 +694,16 @@ private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
 @Composable
 private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
     val colors = LocalNovaPalette.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var editing by remember { mutableStateOf(false) }
+    val fieldFocus = remember { FocusRequester() }
+    LaunchedEffect(editing) {
+        if (editing) {
+            withFrameNanos { }
+            runCatching { fieldFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -720,17 +714,66 @@ private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
-            modifier = Modifier
-                .width(320.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.background.copy(alpha = 0.55f))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
+        if (!editing) {
+            Box(
+                Modifier
+                    .width(320.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.background.copy(alpha = 0.55f))
+                    .focusHighlight(
+                        focusedScale = 1.0f,
+                        cornerRadius = 8.dp,
+                        tint = colors.accent.copy(alpha = 0.18f),
+                        unfocusedTint = Color.Transparent,
+                    )
+                    .dpadClickable { editing = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    value.ifBlank { stringResource(R.string.key_press_ok) },
+                    color = if (value.isBlank()) colors.muted else colors.onBackground,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        editing = false
+                        keyboard?.hide()
+                    },
+                ),
+                modifier = Modifier
+                    .width(320.dp)
+                    .focusRequester(fieldFocus)
+                    .onFocusChanged { state ->
+                        if (!state.isFocused) {
+                            editing = false
+                            keyboard?.hide()
+                        }
+                    }
+                    .onPreviewKeyEvent { event ->
+                        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK &&
+                            event.type == KeyEventType.KeyDown
+                        ) {
+                            editing = false
+                            keyboard?.hide()
+                            true
+                        } else false
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.background.copy(alpha = 0.55f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

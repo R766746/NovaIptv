@@ -136,6 +136,8 @@
     <string name="omdb_key_hint">Optional extra source for regional posters. Free key: omdbapi.com/apikey.aspx</string>
     <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
     <string name="tmdb_fill">Fill missing posters (TMDB, iTunes, Wikipedia…)</string>
+    <string name="tmdb_fill_idle_hint">Nova also looks up a few missing posters automatically in the background when the TV is online. A large library can take several passes.</string>
+    <string name="key_press_ok">Press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
     <string name="episode_no_description">No episode description from the provider.</string>

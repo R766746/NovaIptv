@@ -61,6 +61,9 @@ interface PlaylistRepository {
         sort: CatalogSort = CatalogSort.PROVIDER,
     ): Flow<PagingData<VodItem>>
     fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
+    fun vodCount(playlistId: String, kind: String): Flow<Int>
+    suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
+    suspend fun countMissingPosters(playlistId: String): Int
     fun watchlistCount(playlistId: String, kind: String): Flow<Int>
     suspend fun watchlistIds(playlistId: String): List<String>
     fun episodes(seriesId: String): Flow<List<Episode>>
@@ -197,8 +200,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         val clauses = mutableListOf("playlistId = ?", "kind = ?")
         val args = mutableListOf<Any>(playlistId, kind)
         genre?.takeIf(String::isNotBlank)?.let {
-            clauses += "genresCsv LIKE ?"
-            args += "%$it%"
+            // Exact folder match. LIKE '%Tamil 2026%' also pulled
+            // "Tamil 2026 Cam" into the parent folder.
+            clauses += "genresCsv = ?"
+            args += it
         }
         if (continueWatching) {
             clauses += "id IN (SELECT refId FROM watch_history WHERE kind = ?)"
@@ -225,7 +230,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 initialLoadSize = 160,
                 prefetchDistance = 40,
                 enablePlaceholders = false,
-                maxSize = 600,
+                maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
             ),
         ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }
             .flow
@@ -237,6 +242,16 @@ class PlaylistRepositoryImpl @Inject constructor(
         else db.vod().observeGroupCounts(playlistId, kind).map { groups ->
             groups.map { CatalogGroup(it.name, it.count) }
         }
+
+    override fun vodCount(playlistId: String, kind: String): Flow<Int> =
+        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
+        else db.vod().observeCount(playlistId, kind)
+
+    override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> =
+        db.vod().missingPosters(playlistId, limit).map { it.toModel() }
+
+    override suspend fun countMissingPosters(playlistId: String): Int =
+        db.vod().missingPosterCount(playlistId)
 
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)

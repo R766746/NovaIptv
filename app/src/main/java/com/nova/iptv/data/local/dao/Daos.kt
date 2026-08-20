@@ -238,6 +238,9 @@ interface VodDao {
     )
     fun observeGroupCounts(playlistId: String, kind: String): Flow<List<GroupCount>>
 
+    @Query("SELECT COUNT(*) FROM vod WHERE playlistId = :playlistId AND kind = :kind")
+    fun observeCount(playlistId: String, kind: String): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM vod WHERE playlistId = :playlistId AND kind = :kind AND watchlist = 1")
     fun observeWatchlistCount(playlistId: String, kind: String): Flow<Int>
 
@@ -263,8 +266,14 @@ interface VodDao {
     )
     suspend fun search(playlistId: String, q: String): List<VodEntity>
 
-    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND genresCsv LIKE '%' || :genre || '%' ORDER BY title")
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND genresCsv = :genre ORDER BY title")
     suspend fun byGenre(playlistId: String, kind: String, genre: String): List<VodEntity>
+
+    @Query("SELECT * FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = '' ORDER BY pk LIMIT :limit")
+    suspend fun missingPosters(playlistId: String, limit: Int): List<VodEntity>
+
+    @Query("SELECT COUNT(*) FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = ''")
+    suspend fun missingPosterCount(playlistId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<VodEntity>)
