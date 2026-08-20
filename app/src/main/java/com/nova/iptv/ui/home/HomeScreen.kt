@@ -1678,7 +1678,6 @@ private fun PagedVodPane(
         state = gridState,
         modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
-        beyondBoundsItemCount = 16,
     ) {
         items(
             count = items.itemCount,

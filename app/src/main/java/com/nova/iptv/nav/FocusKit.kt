@@ -340,7 +340,6 @@ fun TvLazyVerticalGrid(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(12.dp),
-    beyondBoundsItemCount: Int = 0,
     content: LazyGridScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
@@ -354,7 +353,6 @@ fun TvLazyVerticalGrid(
         contentPadding = contentPadding,
         verticalArrangement = verticalArrangement,
         horizontalArrangement = horizontalArrangement,
-        beyondBoundsItemCount = beyondBoundsItemCount,
         content = content,
     )
 }
