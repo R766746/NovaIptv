@@ -1553,7 +1553,11 @@ private fun PreviewPane(
                     }
                 },
                 update = { view ->
-                    view.player = if (previewAlive) previewPlayer else null
+                    view.player = if (previewAlive) {
+                        playerManager.currentPreviewPlayer() ?: previewPlayer
+                    } else {
+                        null
+                    }
                 },
                 modifier = Modifier.width(230.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)),
             )

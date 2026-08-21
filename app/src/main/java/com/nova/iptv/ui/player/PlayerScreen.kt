@@ -95,7 +95,11 @@ fun PlayerRoute(
     val noTimeshift = stringResource(R.string.player_no_timeshift)
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
     DisposableEffect(vm.playerManager) {
-        onDispose { vm.playerManager.releaseMain() }
+        onDispose {
+            if (vm.playerManager.currentPreviewPlayer() == null) {
+                vm.playerManager.releaseMain()
+            }
+        }
     }
     PlayerScreen(
         state = state,
@@ -187,8 +191,9 @@ fun PlayerRoute(
             }
         },
         onBack = {
-            // Stop decoding before Home restores its catalog and image requests.
-            vm.playerManager.stopMain()
+            if (!vm.playerManager.returnLiveToPreview()) {
+                vm.playerManager.stopMain()
+            }
             onBack()
         },
         onFavorite = vm::toggleFavorite,

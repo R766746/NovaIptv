@@ -104,13 +104,31 @@ class PlayerManager @Inject constructor(
     }
 
     /**
-     * Detach the mini-preview surface but keep the decoder running so OK on the
-     * already-playing channel can become fullscreen without rebuffering.
+     * Home preview PlayerView should detach. Do not clearVideoSurface here —
+     * ripping the surface while the decoder is live is what left fullscreen
+     * with sound and a black picture.
      */
     fun beginPreviewHandoff() {
         previewHandoff = preview != null
-        preview?.clearVideoSurface()
         _previewAlive.value = false
+    }
+
+    /**
+     * Back from live fullscreen: keep the same decoder running in the mini
+     * preview instead of stopping the stream.
+     */
+    fun returnLiveToPreview(): Boolean {
+        val p = main ?: return false
+        if (_target.value?.kind.equals("LIVE", true) != true) return false
+        if (!settings.settings.value.preview) return false
+        previewUrl = _target.value?.url ?: previewUrl
+        preview = p
+        main = null
+        previewHandoff = false
+        p.volume = 1f
+        p.playWhenReady = true
+        _previewAlive.value = true
+        return true
     }
 
     private fun tryPromotePreview(target: PlayTarget, headers: Map<String, String>): Boolean {
@@ -121,12 +139,10 @@ class PlayerManager @Inject constructor(
         if (unusedMain != null && unusedMain !== p) {
             unusedMain.runCatching {
                 stop()
-                clearVideoSurface()
                 release()
             }
             main = null
         }
-        p.clearVideoSurface()
         p.volume = 1f
         p.setAudioAttributes(
             AudioAttributes.Builder()
@@ -138,7 +154,6 @@ class PlayerManager @Inject constructor(
         attachMainListener(p)
         main = p
         preview = null
-        previewUrl = null
         previewHandoff = false
         _previewAlive.value = false
         budget.releasePreview()
@@ -214,15 +229,25 @@ class PlayerManager @Inject constructor(
         // while the player screen is open (Home can stay composed underneath).
         if (main != null) return null
         if (previewHandoff) return preview
-        if (!budget.acquirePreview()) return null
-        val p = preview ?: buildPlayer(preview = true).also { preview = it }
-        p.volume = 0f
-        if (previewUrl != url) {
-            p.setMediaItem(mediaItem(url, "preview", headers))
-            p.prepare()
-            previewUrl = url
+        val existing = preview
+        if (existing != null) {
+            existing.volume = 1f
+            if (previewUrl != url) {
+                existing.setMediaItem(mediaItem(url, "preview", headers))
+                existing.prepare()
+                previewUrl = url
+            }
+            existing.playWhenReady = true
+            _previewAlive.value = true
+            return existing
         }
-        p.playWhenReady = autoPlay
+        if (!budget.acquirePreview()) return null
+        val p = buildPlayer(preview = true).also { preview = it }
+        p.volume = 1f
+        p.setMediaItem(mediaItem(url, "preview", headers))
+        p.prepare()
+        previewUrl = url
+        p.playWhenReady = true
         _previewAlive.value = true
         return p
     }
@@ -430,7 +455,7 @@ class PlayerManager @Inject constructor(
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build(),
-                /* handleAudioFocus = */ !preview,
+                /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(settings.settings.value.seekStepSec * 1000L)
@@ -440,7 +465,7 @@ class PlayerManager @Inject constructor(
                 videoChangeFrameRateStrategy =
                     if (settings.settings.value.afr) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                     else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
-                if (preview) volume = 0f
+                volume = 1f
             }
     }
 
