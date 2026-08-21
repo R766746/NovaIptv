@@ -45,8 +45,13 @@ class PlayerManager @Inject constructor(
 ) {
     private var main: ExoPlayer? = null
     private var preview: ExoPlayer? = null
+    @Volatile private var previewUrl: String? = null
+    @Volatile private var previewHandoff = false
+    private var mainListener: Player.Listener? = null
     private val multi = mutableListOf<ExoPlayer>()
     private var mainHttpFactory: OkHttpDataSource.Factory? = null
+    private val _previewAlive = MutableStateFlow(false)
+    val previewAlive: StateFlow<Boolean> = _previewAlive
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -76,29 +81,18 @@ class PlayerManager @Inject constructor(
         budget.acquireFullscreen()
         return main ?: buildPlayer(preview = false).also { p ->
             main = p
-            p.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _isPlaying.value = isPlaying
-                }
-                override fun onPlayerError(error: PlaybackException) {
-                    Timber.e(error, "main player error")
-                    _error.value = error.message ?: "Playback failed"
-                }
-                override fun onTracksChanged(tracks: Tracks) {
-                    applyAfr(p)
-                }
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) {
-                        _target.value?.let { _completed.tryEmit(it) }
-                    }
-                }
-            })
+            attachMainListener(p)
         }
     }
+
+    /** Player currently decoded, without creating a new one. */
+    fun attachablePlayer(): ExoPlayer? = main ?: preview
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
         _error.value = null
         _target.value = target
+        if (tryPromotePreview(target, headers)) return
+        discardUnusedPreview()
         val player = mainPlayer()
         mainHttpFactory?.setDefaultRequestProperties(headers)
         applyAspect(player)
@@ -107,6 +101,96 @@ class PlayerManager @Inject constructor(
         player.prepare()
         player.playWhenReady = true
         applyAfr(player)
+    }
+
+    /**
+     * Detach the mini-preview surface but keep the decoder running so OK on the
+     * already-playing channel can become fullscreen without rebuffering.
+     */
+    fun beginPreviewHandoff() {
+        previewHandoff = preview != null
+        preview?.clearVideoSurface()
+        _previewAlive.value = false
+    }
+
+    private fun tryPromotePreview(target: PlayTarget, headers: Map<String, String>): Boolean {
+        val p = preview ?: return false
+        val url = target.url.orEmpty()
+        if (url.isBlank() || !sameStream(previewUrl, url)) return false
+        val unusedMain = main
+        if (unusedMain != null && unusedMain !== p) {
+            unusedMain.runCatching {
+                stop()
+                clearVideoSurface()
+                release()
+            }
+            main = null
+        }
+        p.clearVideoSurface()
+        p.volume = 1f
+        p.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
+        attachMainListener(p)
+        main = p
+        preview = null
+        previewUrl = null
+        previewHandoff = false
+        _previewAlive.value = false
+        budget.releasePreview()
+        budget.acquireFullscreen()
+        mainHttpFactory?.setDefaultRequestProperties(headers)
+        applyAspect(p)
+        p.playWhenReady = true
+        applyAfr(p)
+        _isPlaying.value = p.isPlaying
+        return true
+    }
+
+    private fun discardUnusedPreview() {
+        previewHandoff = false
+        if (preview == null) return
+        val p = preview
+        preview = null
+        previewUrl = null
+        _previewAlive.value = false
+        p?.runCatching {
+            stop()
+            release()
+        }
+        budget.releasePreview()
+    }
+
+    private fun attachMainListener(player: ExoPlayer) {
+        mainListener?.let { existing -> player.removeListener(existing) }
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _isPlaying.value = isPlaying
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                Timber.e(error, "main player error")
+                _error.value = error.message ?: "Playback failed"
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                applyAfr(player)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    _target.value?.let { _completed.tryEmit(it) }
+                }
+            }
+        }
+        mainListener = listener
+        player.addListener(listener)
+    }
+
+    private fun sameStream(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        return a == b
     }
 
     fun zap(url: String, title: String, headers: Map<String, String>) {
@@ -126,21 +210,35 @@ class PlayerManager @Inject constructor(
     ): ExoPlayer? {
         if (!settings.settings.value.preview) return null
         if (budget.mode == PlayerBudget.Mode.MULTIVIEW) return null
+        // Fullscreen already owns a decoder — do not spin up a second preview
+        // while the player screen is open (Home can stay composed underneath).
+        if (main != null) return null
+        if (previewHandoff) return preview
         if (!budget.acquirePreview()) return null
         val p = preview ?: buildPlayer(preview = true).also { preview = it }
         p.volume = 0f
-        p.setMediaItem(mediaItem(url, "preview", headers))
-        p.prepare()
+        if (previewUrl != url) {
+            p.setMediaItem(mediaItem(url, "preview", headers))
+            p.prepare()
+            previewUrl = url
+        }
         p.playWhenReady = autoPlay
+        _previewAlive.value = true
         return p
     }
 
     fun releasePreview() {
+        if (previewHandoff) {
+            _previewAlive.value = false
+            return
+        }
         preview?.runCatching {
             stop()
             release()
         }
         preview = null
+        previewUrl = null
+        _previewAlive.value = false
         budget.releasePreview()
     }
 
@@ -317,11 +415,7 @@ class PlayerManager @Inject constructor(
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
             .build()
-        val http = if (!preview) {
-            mainHttpFactory ?: OkHttpDataSource.Factory(okHttp).also { mainHttpFactory = it }
-        } else {
-            OkHttpDataSource.Factory(okHttp)
-        }
+        val http = mainHttpFactory ?: OkHttpDataSource.Factory(okHttp).also { mainHttpFactory = it }
         http.setUserAgent("NOVA-IPTV")
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
         // DefaultDataSource selects the correct local source and delegates network

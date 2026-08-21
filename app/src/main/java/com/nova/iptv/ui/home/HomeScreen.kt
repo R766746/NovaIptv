@@ -189,6 +189,9 @@ fun HomeRoute(
         onChannelVisible = vm::prefetchChannelEpg,
         onPreviewChannel = vm::selectPreviewChannel,
         onWatch = { ch ->
+            if (state.previewChannel?.id == ch.id) {
+                bridge.playerManager.beginPreviewHandoff()
+            }
             onPlay(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl, state.groupId))
         },
         onCatchup = { ch, program ->
@@ -489,8 +492,10 @@ fun HomeScreen(
                                         if (locked) pinFor = ch else {
                                             returnChannelIndex = index
                                             returnChannelId = ch.id
-                                            if (state.previewChannel?.id == ch.id) onWatch(ch)
-                                            else onPreviewChannel(ch.id)
+                                            if (state.previewChannel?.id == ch.id) {
+                                                playerManager.beginPreviewHandoff()
+                                                onWatch(ch)
+                                            } else onPreviewChannel(ch.id)
                                         }
                                     },
                                     onLongPress = { actionsFor = it },
@@ -1527,6 +1532,7 @@ private fun PreviewPane(
         }
     }
     val current = nowNext?.now
+    val previewAlive by playerManager.previewAlive.collectAsStateWithLifecycle()
     var previewPlayer by remember { mutableStateOf(playerManager.currentPreviewPlayer()) }
     LaunchedEffect(channel?.id) {
         previewPlayer = channel?.let {
@@ -1546,7 +1552,9 @@ private fun PreviewPane(
                         player = previewPlayer
                     }
                 },
-                update = { view -> view.player = previewPlayer },
+                update = { view ->
+                    view.player = if (previewAlive) previewPlayer else null
+                },
                 modifier = Modifier.width(230.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.width(14.dp))

@@ -112,7 +112,7 @@ fun PlayerRoute(
                             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                         subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
-                        player = vm.playerManager.mainPlayer()
+                        player = vm.playerManager.attachablePlayer() ?: vm.playerManager.mainPlayer()
                     }
                 },
                 update = { view ->
@@ -123,6 +123,8 @@ fun PlayerRoute(
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                     view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
+                    val player = vm.playerManager.attachablePlayer() ?: vm.playerManager.mainPlayer()
+                    if (view.player !== player) view.player = player
                 },
                 modifier = Modifier.fillMaxSize(),
             )

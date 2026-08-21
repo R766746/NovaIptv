@@ -55,6 +55,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -561,6 +563,52 @@ fun SettingsScreen(
                             Spacer(Modifier.height(12.dp))
                             FocusButton(label = stringResource(R.string.about_diagnostics), onClick = onDiagnostics)
                         }
+                    }
+                }
+            }
+        }
+    }
+    if (playlistSync?.active == true) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+            ),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)), contentAlignment = Alignment.Center) {
+                GlassPanel(Modifier.width(520.dp)) {
+                    Column(Modifier.padding(28.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(42.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    "Updating playlist",
+                                    color = colors.onBackground,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    playlistSync?.userMessage().orEmpty(),
+                                    color = colors.muted,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        KindCountRow("Live TVs", playlistSync?.liveDone ?: 0, playlistSync?.liveTotal ?: 0)
+                        Spacer(Modifier.height(8.dp))
+                        KindCountRow("Movies", playlistSync?.moviesDone ?: 0, playlistSync?.moviesTotal ?: 0)
+                        Spacer(Modifier.height(8.dp))
+                        KindCountRow("Series", playlistSync?.seriesDone ?: 0, playlistSync?.seriesTotal ?: 0)
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "Please wait — the library is being replaced.",
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
