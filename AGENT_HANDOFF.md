@@ -48,22 +48,22 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `211e622` *fix: live preview keeps sound and expands to fullscreen* |
+| Branch tip | `5052149` *feat: professional TV banner and launcher N-mark* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Live preview: sound in preview; second OK expands same player; Back should keep preview playing. Previous build error `KindCountRow` was fixed in `cf64097`. |
-| Last known compile | `KindCountRow` missing — fixed. Preview-handoff video-black + muted preview — just pushed; **user has not confirmed a successful assembleDebug of `211e622` yet.** |
+| Last user request | Beautiful professional Nova TV icon — the 16:9 banner that appears on the Android TV home row. |
+| Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
 
 Recent commits (newest first):
 
 ```
+feat: professional TV banner and launcher N-mark
+c2174e3 docs: add AGENT_HANDOFF.md so the next AI session can resume
 211e622 fix: live preview keeps sound and expands to fullscreen
 cf64097 fix: add missing KindCountRow so Update now overlay compiles
 067331e fix: lock Update now with counts and hand off live preview
 94845a6 fix: import distinctUntilChanged for poster prefetch
 0c0d851 fix: compile against this Compose LazyVerticalGrid API
 459a9f9 fix: drop duplicate overlays, square focus, and show update counts
-60a6d7e fix: chrome stages, sharp posters, trailers, and hold-down crash
-64d258d fix: load all posters, keep search open, and show playlist update
 ```
 
 ---
@@ -76,7 +76,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm `211e622` builds** — last two user pastes were compile failures (`beyondBoundsItemCount`, `distinctUntilChanged`, then `KindCountRow`). Preview/sound change is untested on device.
+1. **Confirm latest build** — last compile failures (`beyondBoundsItemCount`, `distinctUntilChanged`, `KindCountRow`) were fixed. Preview/sound change and new TV icon are untested on device. If the TV home still shows the old crude “NOVA” vector, uninstall/reinstall — launchers cache banners.
 2. **Live preview still black / no sound / Back kills preview** — if user still sees this after `211e622`, inspect `PlayerManager` handoff (`beginPreviewHandoff`, `tryPromotePreview`, `returnLiveToPreview`) and `PlayerView` surface attach. Do **not** call `clearVideoSurface()` during promote. Do **not** `stopMain()` on Back for live.
 3. **Update now overlay** — restored as a blocking dialog with Live TVs / Movies / Series `x/y`. Xtream gets counts as each API returns and during chunked save. M3U only splits after parse.
 4. **Hold-Down crash** on Adaptive poster grid — hardened (`items[idx]` not `peek`, 80ms D-pad throttle, `runCatching`). May still fire if paging get() races during append.
@@ -101,6 +101,7 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE. “All” uses `vodCount` not `sumOf` folder counts.
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount` on this project. Do not add it.
 - **Import `kotlinx.coroutines.flow.distinctUntilChanged`** if using `snapshotFlow { }.distinctUntilChanged()`.
+- **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 
 ---
 
