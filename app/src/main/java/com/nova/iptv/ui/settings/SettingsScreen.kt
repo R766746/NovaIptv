@@ -630,6 +630,33 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun KindCountRow(label: String, done: Int, total: Int) {
+    val colors = LocalNovaPalette.current
+    val fraction = if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                color = colors.onBackground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "$done / $total",
+                color = colors.onBackground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).background(colors.surface2)) {
+            Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(colors.accent))
+        }
+    }
+}
+
+@Composable
 private fun PlaylistsPane(
     playlists: List<Playlist>,
     playlistSync: ImportProgress?,
