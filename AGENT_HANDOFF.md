@@ -48,7 +48,7 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `e835985` *fix: one OpenSubtitles app key, optional user login* |
+| Branch tip | `8cfe4f2` *fix: clarify missing OpenSubtitles key message* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Verify before they pull and test OpenSubtitles. |
 | Last known compile | User said trailers work. Sandbox cannot run Gradle. Static review of `e835985` looks compile-safe. |
