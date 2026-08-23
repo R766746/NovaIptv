@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: show all online subtitle results* |
+| Branch tip | `3e00307` *fix: show all online subtitle results* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Six OpenSubtitles hits load but only four are visible / choosable. |
 | Last known compile | Sandbox cannot assembleDebug. OpenSubtitles search works for the user. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+3e00307 fix: show all online subtitle results
 45a5262 docs: refresh handoff and player plan
 eb493f3 fix: read OpenSubtitles key from real local.properties
 8cfe4f2 fix: clarify missing OpenSubtitles key message
@@ -106,7 +107,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"`. Clock hidden on content chrome. Folder name hidden when focus is on category/folder list.
 - **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
 - **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl` on a one-off ExoPlayer. `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.
-- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Nova IPTV v1.0.0`.
+- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. Player sheet lists **all** ranked hits (up to 6) and scrolls so every row is focusable — do not `take(4)` again. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Nova IPTV v1.0.0`.
 - **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground`. In-app top-bar chip only.
 - **Update now:** blocking Dialog while `ImportProgress.active`; `KindCountRow` must exist in `SettingsScreen.kt`.
 - **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE.
