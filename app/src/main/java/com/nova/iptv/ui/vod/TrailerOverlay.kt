@@ -161,8 +161,12 @@ fun TrailerOverlay(
                 )
                 TrailerSource.Kind.DIRECT -> AndroidView(
                     factory = { ctx ->
-                        createDirectPlayer(ctx, source.value, onReady = { ready = true }, onError = onFailed) { player ->
-                            exo = player
+                        runCatching {
+                            createDirectPlayer(ctx, source.value, onReady = { ready = true }, onError = onFailed) { player ->
+                                exo = player
+                            }
+                        }.getOrElse {
+                            View(ctx).also { placeholder -> placeholder.post { onFailed() } }
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -200,9 +204,9 @@ fun TrailerOverlay(
 
     DisposableEffect(source.value) {
         onDispose {
-            webView?.let { releaseTrailerWebView(it) }
+            // AndroidView.onRelease owns destroy/release. Only drop refs here so
+            // WebView.destroy / ExoPlayer.release cannot run twice on Back.
             webView = null
-            exo?.let { releaseDirectPlayer(it) }
             exo = null
         }
     }
@@ -294,7 +298,11 @@ private fun createDirectPlayer(
     }
 }
 
+private const val RELEASED = "released"
+
 private fun releaseTrailerWebView(view: WebView) {
+    if (view.tag == RELEASED) return
+    view.tag = RELEASED
     runCatching {
         view.onPause()
         view.stopLoading()
