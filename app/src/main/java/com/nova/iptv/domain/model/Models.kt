@@ -175,6 +175,24 @@ data class WatchHistory(
 ) {
     val fraction: Float
         get() = if (durationMs <= 0L) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    /** Keep earlier progress when a later write (e.g. opening the player) has no clock yet. */
+    fun mergePreservingProgress(existing: WatchHistory?): WatchHistory {
+        if (existing == null) return this
+        return copy(
+            id = existing.id,
+            positionMs = if (positionMs > 0L) positionMs else existing.positionMs,
+            durationMs = if (durationMs > 0L) durationMs else existing.durationMs,
+            artwork = artwork.ifBlank { existing.artwork },
+            title = title.ifBlank { existing.title },
+            subtitle = subtitle.ifBlank { existing.subtitle },
+        )
+    }
+
+    fun isContinueCandidate(): Boolean {
+        if (kind != WatchKind.MOVIE && kind != WatchKind.SERIES) return false
+        return if (durationMs > 0L) fraction in 0.02f..0.95f else positionMs >= 20_000L
+    }
 }
 
 @Immutable

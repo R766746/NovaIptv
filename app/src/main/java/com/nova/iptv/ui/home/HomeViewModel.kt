@@ -453,7 +453,7 @@ class HomeViewModel @Inject constructor(
             }.getOrNull() ?: return@withPermit
             val programs = response.listings.orEmpty().mapNotNull { listing ->
                 val start = XtreamEpgTime.parse(listing.startTs, listing.start)
-                val end = XtreamEpgTime.parse(listing.stopTs, listing.end)
+                val end = XtreamEpgTime.parse(listing.stopTs, listing.end ?: listing.stop)
                 if (start <= 0L || end <= start) return@mapNotNull null
                 Program(
                     id = "xtream:${channel.id}:$start",
@@ -484,8 +484,8 @@ class HomeViewModel @Inject constructor(
         for (row in hist) {
             if (out.size >= 12) break
             if (row.kind != want) continue
-            val fraction = row.fraction
-            if (fraction < 0.03f || fraction > 0.92f) continue
+            if (!row.isContinueCandidate()) continue
+            val fraction = if (row.durationMs > 0L) row.fraction else 0.15f
             val episode = if (row.kind == WatchKind.SERIES) playlists.getEpisode(row.refId) else null
             val vod = when (row.kind) {
                 WatchKind.MOVIE -> playlists.getVod(row.refId)

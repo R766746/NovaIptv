@@ -205,16 +205,20 @@ class PlayerViewModel @Inject constructor(
             settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
             if (fromZap) scheduleQuickZapHide()
             else if (play.kind.equals("LIVE", true)) bumpOverlay()
-            playlists.recordWatch(
-                WatchHistory(
-                    id = newId(),
-                    kind = play.watchKind,
-                    refId = channel?.id ?: play.id,
-                    title = play.title ?: channel?.name.orEmpty(),
-                    subtitle = nn.now?.title.orEmpty(),
-                    atMs = System.currentTimeMillis(),
-                ),
-            )
+            // Live/catch-up only. Writing a zero-progress VOD row here used to
+            // wipe a real Continue Watching position every time the player opened.
+            if (play.kind.equals("LIVE", true) || play.kind.equals("CATCHUP", true)) {
+                playlists.recordWatch(
+                    WatchHistory(
+                        id = newId(),
+                        kind = play.watchKind,
+                        refId = channel?.id ?: play.id,
+                        title = play.title ?: channel?.name.orEmpty(),
+                        subtitle = nn.now?.title.orEmpty(),
+                        atMs = System.currentTimeMillis(),
+                    ),
+                )
+            }
         }
     }
 
@@ -530,15 +534,23 @@ class PlayerViewModel @Inject constructor(
         val position = player.currentPosition.coerceIn(0L, duration)
         if (duration <= 0L || position <= 0L) return
         viewModelScope.launch {
+            val episode = if (play.kind.equals("SERIES", true)) playlists.getEpisode(play.id) else null
+            val vod = when {
+                play.kind.equals("MOVIE", true) -> playlists.getVod(play.id)
+                episode != null -> playlists.getVod(episode.seriesId)
+                else -> playlists.getVod(play.id)
+            }
             playlists.recordWatch(
                 WatchHistory(
                     id = newId(),
                     kind = play.watchKind,
                     refId = play.id,
-                    title = play.title.orEmpty(),
+                    title = vod?.title?.ifBlank { play.title.orEmpty() } ?: play.title.orEmpty(),
+                    subtitle = episode?.let { "S${it.season}:E${it.episode}" }.orEmpty(),
                     positionMs = position,
                     durationMs = duration,
                     atMs = System.currentTimeMillis(),
+                    artwork = vod?.posterUrl.orEmpty(),
                 ),
             )
         }

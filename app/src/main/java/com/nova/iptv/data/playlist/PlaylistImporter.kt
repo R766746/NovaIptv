@@ -526,7 +526,7 @@ class PlaylistImporter @Inject constructor(
                         }
                     response.listings.orEmpty().mapNotNull { listing ->
                         val start = XtreamEpgTime.parse(listing.startTs, listing.start)
-                        val end = XtreamEpgTime.parse(listing.stopTs, listing.end)
+                        val end = XtreamEpgTime.parse(listing.stopTs, listing.end ?: listing.stop)
                         if (start <= 0L || end <= start) return@mapNotNull null
                         Program(
                             id = "xtream:${channel.id}:$start",

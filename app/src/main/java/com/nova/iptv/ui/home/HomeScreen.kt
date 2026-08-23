@@ -1678,7 +1678,7 @@ private fun ContinueWatchingRow(
         ) {
             itemsIndexed(items, key = { _, row -> row.id }) { index, row ->
                 PosterCard(
-                    title = row.vod.title,
+                    title = if (row.subtitle.isBlank()) row.vod.title else "${row.vod.title}  ·  ${row.subtitle}",
                     year = row.vod.year,
                     posterUrl = row.vod.posterUrl,
                     rating = row.vod.rating,

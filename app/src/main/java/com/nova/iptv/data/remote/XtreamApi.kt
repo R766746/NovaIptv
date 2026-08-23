@@ -298,6 +298,10 @@ data class XtreamEpgListing(
     val description: String? = null,
     val start: String? = null,
     val end: String? = null,
+    val stop: String? = null,
     @Json(name = "start_timestamp") val startTs: String? = null,
     @Json(name = "stop_timestamp") val stopTs: String? = null,
-)
+) {
+    fun startRaw(): String? = startTs ?: start
+    fun endRaw(): String? = stopTs ?: end ?: stop
+}

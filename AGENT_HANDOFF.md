@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: overlay Left/Right moves focus, not seek* |
+| Branch tip | *(this push)* *fix: keep VOD progress and parse numeric short EPG* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | After OK on player, cannot move focus to other controls — Left/Right only FF/rewind. |
-| Last known compile | Hold-Right crash fix `65331c2` pushed; user then reported overlay focus stuck. Sandbox cannot run Gradle. |
+| Last user request | Overlay focus works. Next: polish Continue Watching + EPG. |
+| Last known compile | User confirmed overlay Left/Right focus after `332dc4d`. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* fix: overlay Left/Right moves focus, not seek
+*(this push)* fix: keep VOD progress and parse numeric short EPG
+a0b23a1 docs: refresh agent handoff
+332dc4d fix: overlay Left/Right moves focus instead of seeking
 65331c2 fix: hold-Right VOD seek no longer crashes
 e9e964a feat: live-list short EPG fetch and Home continue row
-880ea8a fix: import Brush so live preview overlay compiles
-ada94fe fix: live preview after Back, larger pane, Netflix VOD seek
 ```
 
 ---

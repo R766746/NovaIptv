@@ -152,7 +152,9 @@ class FakePlaylistRepository : PlaylistRepository {
         }
     }
     override suspend fun recordWatch(history: WatchHistory) {
-        hist.value = listOf(history) + hist.value.filterNot { it.refId == history.refId }
+        val existing = hist.value.firstOrNull { it.refId == history.refId }
+        val merged = history.mergePreservingProgress(existing)
+        hist.value = listOf(merged) + hist.value.filterNot { it.refId == merged.refId }
     }
     override suspend fun genres(playlistId: String, kind: String) =
         vodList.value.filter { it.playlistId == playlistId && it.kind.name == kind }.flatMap { it.genres }.distinct()

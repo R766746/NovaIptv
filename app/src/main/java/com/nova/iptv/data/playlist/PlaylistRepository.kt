@@ -210,8 +210,19 @@ class PlaylistRepositoryImpl @Inject constructor(
             args += it
         }
         if (continueWatching) {
-            clauses += "id IN (SELECT refId FROM watch_history WHERE kind = ?)"
-            args += kind
+            if (kind == "SERIES") {
+                // History refId is the episode id, not the series vod id.
+                clauses += """id IN (
+                    SELECT refId FROM watch_history WHERE kind = ?
+                    UNION
+                    SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
+                )"""
+                args += kind
+                args += kind
+            } else {
+                clauses += "id IN (SELECT refId FROM watch_history WHERE kind = ?)"
+                args += kind
+            }
         }
         if (watchlist) clauses += "watchlist = 1"
         query.trim().takeIf(String::isNotBlank)?.let {
@@ -460,7 +471,8 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun recordWatch(history: WatchHistory) {
         val existing = db.history().byRef(history.refId)
-        val entity = WatchHistoryEntity.from(history).copy(pk = existing?.pk ?: 0, id = existing?.id ?: history.id)
+        val merged = history.mergePreservingProgress(existing?.toModel())
+        val entity = WatchHistoryEntity.from(merged).copy(pk = existing?.pk ?: 0, id = existing?.id ?: merged.id)
         db.history().upsert(entity)
     }
 
