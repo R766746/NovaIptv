@@ -20,7 +20,7 @@ This file is the player map. `AGENT_HANDOFF.md` is session memory. Do not re-pla
 | Next episode | `queueNext` / `playQueuedNext`. VOD `pauseAtEndOfMediaItems`. Preload 5 s on the player property | `3fe8d17`, `b624637` |
 | Tunneling | `liveTunneling` / `vodTunneling` default **off**. Preview + multi-view never tunnel | `applyTunneling` |
 | External | `externalPlayerVodOnly` hands MOVIE/SERIES to VLC/MX and pops the player | `ExternalPlayerPolicy` |
-| Trailers | Official YouTube IFrame → extra TMDB keys → iTunes `previewUrl`. No stream extraction | `TrailerOverlay.kt` |
+| Trailers | Official YouTube IFrame → extra TMDB keys → iTunes `previewUrl` → official YouTube page. No stream extraction | `TrailerOverlay.kt`, `YoutubeTrailerPage` |
 | OpenSubtitles | Official REST only. App key + optional login. SRT cache + sideload | `OpenSubtitles.kt` |
 
 User confirmed: overlay L/R focus, Continue Watching, trailers (can buffer). OpenSubtitles device test still pending (key was put in the example file).
@@ -216,6 +216,12 @@ Tests: `SeekControllerTest`, `ExternalPlayerPolicyTest`, `NextEpisodePreloadTest
 - Overlay D-pad must not zap or seek while the options sheet is open
 - Live stays non-seekable (bar is EPG only)
 - `LazyVerticalGrid` still has **no** `beyondBoundsItemCount`
+- Do not commit `gradlew` mode-only changes or API keys
+- Never call `mainPlayer()` from the position ticker or PlayerView factory
+- Never `clearVideoSurface()` on promote
+- Never `stopMain()` on live Back
+- Do not extract YouTube or scrape unofficial subtitle sites
+**no** `beyondBoundsItemCount`
 - Do not commit `gradlew` mode-only changes or API keys
 - Never call `mainPlayer()` from the position ticker or PlayerView factory
 - Never `clearVideoSurface()` on promote

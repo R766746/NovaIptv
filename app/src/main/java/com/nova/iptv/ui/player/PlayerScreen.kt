@@ -685,8 +685,13 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(state.sheet, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.CenterEnd)) {
-            GlassPanel(Modifier.width(280.dp).fillMaxHeight().padding(12.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassPanel(Modifier.width(300.dp).fillMaxHeight().padding(12.dp)) {
+                Column(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (subMenu == null) {
                         Text("OPTIONS", color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
                         FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())

@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,7 +53,9 @@ import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.TrailerSource
+import com.nova.iptv.data.player.YoutubeTrailerPage
 import com.nova.iptv.data.playlist.PlaylistRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.domain.model.Episode
@@ -101,6 +104,7 @@ class VodGridViewModel @Inject constructor(
 
 @HiltViewModel
 class DetailViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val repo: PlaylistRepository,
     private val xtream: XtreamApi,
     private val artwork: ArtworkResolver,
@@ -224,7 +228,7 @@ class DetailViewModel @Inject constructor(
         item = v.copy(localRating = r)
     }
 
-    fun playTrailer(missingMessage: String) {
+    fun playTrailer(missingMessage: String, openedMessage: String, youtubeFailedMessage: String) {
         val v = item ?: return
         if (trailerBusy || trailerSources.isNotEmpty()) return
         viewModelScope.launch {
@@ -238,7 +242,13 @@ class DetailViewModel @Inject constructor(
             )
             trailerBusy = false
             if (sources.isEmpty()) {
-                trailerMessage = missingMessage
+                openYoutubeFallback(
+                    videoId = null,
+                    title = v.title,
+                    year = v.year.takeIf { it > 0 },
+                    openedMessage = openedMessage,
+                    failedMessage = youtubeFailedMessage.ifBlank { missingMessage },
+                )
                 return@launch
             }
             // Free the live-preview decoder so the trailer WebView / one-off
@@ -254,15 +264,40 @@ class DetailViewModel @Inject constructor(
         trailerIndex = 0
     }
 
-    fun trailerFailed(lastMessage: String) {
+    fun trailerFailed(lastMessage: String, openedMessage: String, youtubeFailedMessage: String) {
         if (trailerIndex < trailerSources.lastIndex) {
             trailerIndex += 1
             trailerMessage = ""
-        } else {
-            trailerSources = emptyList()
-            trailerIndex = 0
-            trailerMessage = lastMessage
+            return
         }
+        val youtubeId = trailerSources.firstOrNull { it.kind == TrailerSource.Kind.YOUTUBE }?.value
+        val title = item?.title.orEmpty()
+        val year = item?.year?.takeIf { it > 0 }
+        trailerSources = emptyList()
+        trailerIndex = 0
+        openYoutubeFallback(
+            videoId = youtubeId,
+            title = title,
+            year = year,
+            openedMessage = openedMessage,
+            failedMessage = youtubeFailedMessage.ifBlank { lastMessage },
+        )
+    }
+
+    private fun openYoutubeFallback(
+        videoId: String?,
+        title: String,
+        year: Int?,
+        openedMessage: String,
+        failedMessage: String,
+    ) {
+        playerManager.releasePreview()
+        val opened = if (!videoId.isNullOrBlank()) {
+            YoutubeTrailerPage.openWatch(appContext, videoId)
+        } else {
+            YoutubeTrailerPage.openSearch(appContext, title, year)
+        }
+        trailerMessage = if (opened) openedMessage else failedMessage
     }
 }
 
@@ -346,6 +381,8 @@ fun DetailRoute(
     val playFocus = remember { FocusRequester() }
     val trailerMissing = stringResource(R.string.trailer_missing)
     val trailerFailed = stringResource(R.string.trailer_failed)
+    val trailerOpeningYoutube = stringResource(R.string.trailer_opening_youtube)
+    val trailerYoutubeUnavailable = stringResource(R.string.trailer_unavailable)
     androidx.compose.runtime.LaunchedEffect(item?.id) {
         if (item != null) playFocus.requestFocus()
     }
@@ -482,7 +519,7 @@ fun DetailRoute(
                         Spacer(Modifier.width(8.dp))
                         FocusButton(
                             label = if (vm.trailerBusy) "…" else stringResource(R.string.trailer),
-                            onClick = { vm.playTrailer(trailerMissing) },
+                            onClick = { vm.playTrailer(trailerMissing, trailerOpeningYoutube, trailerYoutubeUnavailable) },
                         )
                         Spacer(Modifier.width(8.dp))
                         FocusButton(label = if (item.watchlist) stringResource(R.string.watchlist_added) else stringResource(R.string.watchlist), onClick = vm::toggleWatchlist)
@@ -520,7 +557,7 @@ fun DetailRoute(
                 TrailerOverlay(
                     source = source,
                     onClose = vm::closeTrailer,
-                    onFailed = { vm.trailerFailed(trailerFailed) },
+                    onFailed = { vm.trailerFailed(trailerFailed, trailerOpeningYoutube, trailerYoutubeUnavailable) },
                 )
             }
         }
