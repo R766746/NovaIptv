@@ -88,6 +88,9 @@ fun PlayerRoute(
     val state by vm.state.collectAsStateWithLifecycle()
     val noTimeshift = stringResource(R.string.player_no_timeshift)
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
+    LaunchedEffect(state.leaveAfterExternal) {
+        if (state.leaveAfterExternal) onBack()
+    }
     DisposableEffect(vm.playerManager) {
         onDispose {
             vm.onLeavePlayer()

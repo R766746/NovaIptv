@@ -223,6 +223,11 @@
     <string name="player_seek">Seek step</string>
     <string name="player_sub_size">Subtitle size</string>
     <string name="player_external_pkg">External player package</string>
+    <string name="player_external_pkg_hint">Leave blank to pick any installed player. Example: org.videolan.vlc</string>
+    <string name="player_external_vod_only">Open movies &amp; series in external player</string>
+    <string name="player_live_tunnel">Live tunneled playback</string>
+    <string name="player_vod_tunnel">Movie / series tunneled playback</string>
+    <string name="player_tunnel_hint">Off by default. Tunneling can smooth live on some TVs and break seek, subtitles, or movies on others. Preview and multi-view never tunnel.</string>
     <string name="live_delay_auto">Auto</string>
 
     <string name="parental_enable">Enable PIN</string>

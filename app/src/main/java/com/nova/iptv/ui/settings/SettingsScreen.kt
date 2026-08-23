@@ -519,6 +519,7 @@ fun SettingsScreen(
                                 settings.liveBufferSize,
                             ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
                             ToggleRow(stringResource(R.string.player_live_afr), settings.liveAfr) { onUpdate { s -> s.copy(liveAfr = it) } }
+                            ToggleRow(stringResource(R.string.player_live_tunnel), settings.liveTunneling) { onUpdate { s -> s.copy(liveTunneling = it) } }
                             val liveDelayAuto = stringResource(R.string.live_delay_auto)
                             CycleRow(
                                 stringResource(R.string.player_live_delay),
@@ -549,6 +550,18 @@ fun SettingsScreen(
                                 settings.bufferSize,
                             ) { onUpdate { s -> s.copy(bufferSize = it) } }
                             ToggleRow(stringResource(R.string.player_vod_afr), settings.afr) { onUpdate { s -> s.copy(afr = it) } }
+                            ToggleRow(stringResource(R.string.player_vod_tunnel), settings.vodTunneling) { onUpdate { s -> s.copy(vodTunneling = it) } }
+                            Text(stringResource(R.string.player_tunnel_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(18.dp))
+                            ToggleRow(stringResource(R.string.player_external_vod_only), settings.externalPlayerVodOnly) {
+                                onUpdate { s -> s.copy(externalPlayerVodOnly = it) }
+                            }
+                            KeyRow(
+                                label = stringResource(R.string.player_external_pkg),
+                                value = settings.externalPlayerPackage,
+                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
+                            )
+                            Text(stringResource(R.string.player_external_pkg_hint), color = colors.muted, fontSize = 12.sp)
                         }
                         SettingsSection.PARENTAL -> {
                             ToggleRow(stringResource(R.string.parental_enable), settings.parentalEnabled) { onUpdate { s -> s.copy(parentalEnabled = it) } }

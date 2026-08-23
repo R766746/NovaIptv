@@ -1,6 +1,6 @@
 # Nova player plan — live/VOD profiles + TV seek
 
-**Status:** Phase A + B implemented and pushed. Phase C not started. User TV-test pending.  
+**Status:** Phase A + B + C leftovers shipped (preload, tunneling, VOD-only external). User TV-test pending.  
 **Branch:** `arena/01a01aa3-novaiptv` only.  
 **Date:** 2026-08-22.
 
@@ -144,9 +144,10 @@ Preview handoff unchanged: live only, no `clearVideoSurface()` on promote, no `s
 
 ## Phase C — Polish after A+B feel right
 
-- Next-episode `addMediaItem` + Media3 `PreloadConfiguration` (5 s) — one player, not two.
+- Next-episode `addMediaItem` + Media3 `PreloadConfiguration` (5 s) — **shipped** (`3fe8d17`).
 - Hardware `MEDIA_FAST_FORWARD` long-press already in A1; add a small `2× / 4×` badge if we later try speed-based FF on local recordings only.
-- Optional “external player: VOD only” using the existing `openExternal` path (TiviMate pattern).
+- Optional “external player: VOD only” using the existing `openExternal` path — **shipped**.
+- Tunneled playback (Live / VOD toggles, default off; preview/multi-view never tunnel) — **shipped**.
 
 ---
 

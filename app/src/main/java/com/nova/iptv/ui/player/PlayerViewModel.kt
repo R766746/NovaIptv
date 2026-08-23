@@ -8,6 +8,7 @@ import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.CatchupUrlBuilder
+import com.nova.iptv.data.player.ExternalPlayerPolicy
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -62,6 +63,7 @@ data class PlayerUiState(
     val scrubbing: Boolean = false,
     val scrubPosition: Long = 0,
     val seekHolding: Boolean = false,
+    val leaveAfterExternal: Boolean = false,
 )
 
 @HiltViewModel
@@ -167,6 +169,13 @@ class PlayerViewModel @Inject constructor(
             val nn = channel?.let { epg.nowAndNext(it.id) } ?: NowNext(null, null)
             if (!fromZap || zapCursorChannel == null) zapCursorChannel = channel
             val play = target.copy(url = url, title = target.title ?: channel?.name)
+            if (ExternalPlayerPolicy.shouldHandOff(play.kind, s.externalPlayerVodOnly) && !url.isNullOrBlank()) {
+                val opened = playerManager.openExternal(url, s.externalPlayerPackage.ifBlank { null })
+                if (opened) {
+                    _state.value = _state.value.copy(target = play, leaveAfterExternal = true)
+                    return@launch
+                }
+            }
             val headers = headersFor(
                 channel?.userAgent?.ifBlank { null } ?: playlists.getPlaylist(channel?.playlistId.orEmpty())?.userAgent,
                 channel?.referrer,
@@ -192,6 +201,7 @@ class PlayerViewModel @Inject constructor(
                 scrubbing = false,
                 scrubPosition = 0L,
                 seekHolding = false,
+                leaveAfterExternal = false,
             )
             if (!url.isNullOrBlank()) {
                 playerManager.play(play, headers)

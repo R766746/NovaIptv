@@ -20,6 +20,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.local.SettingsRepository
@@ -112,6 +113,7 @@ class PlayerManager @Inject constructor(
         _target.value = target
         if (tryPromotePreview(target, headers)) {
             engineKind = EngineKind.LIVE
+            main?.let { applyTunneling(it, EngineKind.LIVE) }
             return
         }
         discardUnusedPreview()
@@ -129,6 +131,7 @@ class PlayerManager @Inject constructor(
         )
         player.setMediaItem(item)
         player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
+        applyTunneling(player, kind)
         player.prepare()
         player.playWhenReady = true
         applyAfr(player)
@@ -195,6 +198,7 @@ class PlayerManager @Inject constructor(
         main = null
         engineKind = null
         previewHandoff = false
+        applyTunneling(p, kind = null)
         p.volume = 1f
         p.playWhenReady = true
         _previewAlive.value = true
@@ -285,6 +289,7 @@ class PlayerManager @Inject constructor(
         mainHttpFactory?.setDefaultRequestProperties(headers)
         val item = mediaItem(url, title, headers, live = true)
         player.setMediaItem(item)
+        applyTunneling(player, EngineKind.LIVE)
         player.prepare()
         player.playWhenReady = true
     }
@@ -601,6 +606,27 @@ class PlayerManager @Inject constructor(
             // Attach headers via factory default properties for this play.
             applyDefaultHeaders(headers)
         }
+    }
+
+    private fun applyTunneling(player: ExoPlayer, kind: EngineKind?) {
+        val enabled = when (kind) {
+            EngineKind.LIVE -> settings.settings.value.liveTunneling
+            EngineKind.VOD -> settings.settings.value.vodTunneling
+            null -> false
+        }
+        runCatching {
+            // Media3 1.5: setTunnelingEnabled lives on DefaultTrackSelector.Parameters.Builder,
+            // not TrackSelectionParameters.Builder. Preview / multi-view pass kind = null.
+            val current = player.trackSelectionParameters
+            val next = if (current is DefaultTrackSelector.Parameters) {
+                current.buildUpon().setTunnelingEnabled(enabled).build()
+            } else {
+                DefaultTrackSelector.Parameters.Builder()
+                    .setTunnelingEnabled(enabled)
+                    .build()
+            }
+            player.trackSelectionParameters = next
+        }.onFailure { Timber.w(it, "tunneling apply failed") }
     }
 
     private fun applyDefaultHeaders(headers: Map<String, String>) {

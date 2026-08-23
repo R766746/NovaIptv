@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *feat: preload the next series episode* |
+| Branch tip | *(this push)* *feat: tunneled playback and VOD-only external player* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Continue Watching + EPG work. Next: next-episode preload. |
+| Last user request | Phase C leftovers: tunneled playback, external player “VOD only”. |
 | Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* feat: preload the next series episode
+*(this push)* feat: tunneled playback and VOD-only external player
+3fe8d17 feat: preload the next series episode
 56e6a44 docs: note continue-watch and numeric EPG landmines
 a7756da fix: keep VOD progress and parse numeric short EPG
 332dc4d fix: overlay Left/Right moves focus instead of seeking
-65331c2 fix: hold-Right VOD seek no longer crashes
 ```
 
 ---
@@ -73,12 +73,11 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Play a series episode with Auto-play next on; at the end, Play now should start instantly (no stream restart).
+1. **Confirm this assembleDebug** — user must `git pull` then build. Watch for `Unresolved reference` on `setTunnelingEnabled`, `leaveAfterExternal`, `externalPlayerVodOnly`, or the new `player_*tunnel*` / `player_external_*` strings.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
 5. **Trailer** needs TMDB key + YouTube on TV.
-6. Phase C leftovers: tunneled playback, external player “VOD only”.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -101,6 +100,8 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 - **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick. **Do not set `overlay = true` in `beginScrub`** — that opened the full overlay mid-hold and crashed (0-width `fillMaxWidth` + focus steal). Draw the bar with `BoxWithConstraints` / `width()`, never `fillMaxWidth(0f)`. Wrap `PlayerManager.seekTo` in `runCatching`. Never call `mainPlayer()` from the position ticker or PlayerView factory.
 - **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
+- **Tunneling:** `liveTunneling` / `vodTunneling` default **off**. Apply on `play()` / `zap()` / promote via `DefaultTrackSelector.Parameters.Builder.setTunnelingEnabled` (not `TrackSelectionParameters.Builder`). Preview and multi-view never tunnel; `returnLiveToPreview()` forces tunneling off.
+- **External VOD only:** `externalPlayerVodOnly` hands MOVIE/SERIES to `openExternal` and pops the player (`leaveAfterExternal`). Live / catch-up / recordings stay in-app. If the external app is missing, bind falls through to ExoPlayer.
 - **Live preview layout:** TiviMate-style **list left / 16:9 video right**. Do not put a thin banner preview above the list. `PreviewPane` is edge-to-edge 16:9 with overlay title. LIST EPG 3-column is disabled while preview is on (`simpleRow`).
 - **VOD keys:** Overlay **hidden**: Left/Right seek (tap = step, hold = Netflix scrub). Overlay **shown**: Left/Right move focus between controls; seek bar (if focused) still scrubs. Up/Down/OK open the overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Series continue folder joins `episodes.seriesId`. Moshi must include `XtreamFlexibleStringAdapter` so numeric short-EPG timestamps parse.
