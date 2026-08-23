@@ -50,7 +50,7 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 |---|---|
 | Branch tip | `616a0ac` *feat: professional TV banner and launcher N-mark* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Beautiful professional Nova TV icon — the 16:9 banner that appears on the Android TV home row. |
+| Last user request | Research live vs VOD dual-player; then write a plan that also adds D-pad seek, hold-to-FF, and seek-bar drag. Plan is `PLAYER_IMPL_PLAN.md` — **not implemented yet**. |
 | Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
 
 Recent commits (newest first):
