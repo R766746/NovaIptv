@@ -364,6 +364,7 @@ fun PlayerScreen(
                     buffered = SeekController.fraction(state.bufferedPosition, state.duration),
                     scrubbing = true,
                     enabled = true,
+                    captureFocus = false,
                     onSeekKey = onSeekKey,
                     onScrubFraction = onScrubFraction,
                     onCommitScrub = onCommitScrub,
@@ -491,8 +492,14 @@ fun PlayerScreen(
                         )
                     } else {
                         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(0.2f))) {
-                            Box(Modifier.fillMaxWidth(buffered).height(4.dp).background(Color.White.copy(alpha = 0.38f)))
-                            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(colors.accent))
+                            val bufferedSafe = buffered.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                            val progressSafe = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                            if (bufferedSafe > 0f) {
+                                Box(Modifier.fillMaxWidth(bufferedSafe).height(4.dp).background(Color.White.copy(alpha = 0.38f)))
+                            }
+                            if (progressSafe > 0f) {
+                                Box(Modifier.fillMaxWidth(progressSafe).height(4.dp).background(colors.accent))
+                            }
                         }
                     }
                     if (state.seekable && state.duration > 0L) {

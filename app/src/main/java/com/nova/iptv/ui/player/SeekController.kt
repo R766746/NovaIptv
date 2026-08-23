@@ -27,6 +27,7 @@ object SeekController {
 
     fun fraction(positionMs: Long, durationMs: Long): Float {
         if (durationMs <= 0L) return 0f
-        return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        val value = positionMs.toFloat() / durationMs.toFloat()
+        return if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
     }
 }

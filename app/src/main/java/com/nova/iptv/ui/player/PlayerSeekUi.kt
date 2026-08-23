@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -48,18 +50,19 @@ internal fun PlayerSeekBar(
     onCommitScrub: () -> Unit,
     onCancelScrub: () -> Unit,
     modifier: Modifier = Modifier,
+    captureFocus: Boolean = true,
 ) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
     val active = focused || scrubbing
-    val playedSafe = played.coerceIn(0f, 1f)
-    val bufferedSafe = buffered.coerceIn(0f, 1f)
-    Box(
+    val playedSafe = played.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val bufferedSafe = buffered.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .height(28.dp)
             .onFocusChanged { focused = it.isFocused }
-            .focusable(enabled)
+            .focusable(enabled && captureFocus)
             .onPreviewKeyEvent { ev ->
                 if (!enabled) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
@@ -84,10 +87,12 @@ internal fun PlayerSeekBar(
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        onScrubFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        val w = size.width.toFloat().takeIf { it > 0f } ?: return@detectHorizontalDragGestures
+                        onScrubFraction((offset.x / w).coerceIn(0f, 1f))
                     },
                     onHorizontalDrag = { change, _ ->
-                        onScrubFraction((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        val w = size.width.toFloat().takeIf { it > 0f } ?: return@detectHorizontalDragGestures
+                        onScrubFraction((change.position.x / w).coerceIn(0f, 1f))
                     },
                     onDragEnd = { onCommitScrub() },
                     onDragCancel = { onCancelScrub() },
@@ -95,26 +100,33 @@ internal fun PlayerSeekBar(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        val trackHeight = if (active) 8.dp else 4.dp
+        val playedW = maxWidth * playedSafe
+        val bufferedW = maxWidth * bufferedSafe
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(if (active) 8.dp else 4.dp)
+                .height(trackHeight)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.White.copy(alpha = 0.2f)),
         ) {
-            Box(Modifier.fillMaxWidth(bufferedSafe).fillMaxHeight().background(Color.White.copy(alpha = 0.38f)))
-            Box(Modifier.fillMaxWidth(playedSafe).fillMaxHeight().background(colors.accent))
+            if (bufferedSafe > 0f) {
+                Box(Modifier.width(bufferedW).fillMaxHeight().background(Color.White.copy(alpha = 0.38f)))
+            }
+            if (playedSafe > 0f) {
+                Box(Modifier.width(playedW).fillMaxHeight().background(colors.accent))
+            }
         }
         if (enabled && active) {
-            Box(Modifier.fillMaxWidth(playedSafe), contentAlignment = Alignment.CenterEnd) {
-                Box(
-                    Modifier
-                        .offset(x = 7.dp)
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(Color.White),
-                )
-            }
+            val thumb = 14.dp
+            val x = (playedW - thumb / 2).coerceIn(0.dp, (maxWidth - thumb).coerceAtLeast(0.dp))
+            Box(
+                Modifier
+                    .offset(x = x)
+                    .size(thumb)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }

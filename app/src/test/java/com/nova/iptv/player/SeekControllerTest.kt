@@ -29,6 +29,10 @@ class SeekControllerTest {
         assertEquals(0f, SeekController.fraction(10L, 0L), 0f)
         assertEquals(0L, SeekController.fromFraction(-1f, 60_000L))
         assertEquals(60_000L, SeekController.fromFraction(2f, 60_000L))
+        val atStart = SeekController.fraction(0L, 7_200_000L)
+        assertEquals(0f, atStart, 0f)
+        val bothMax = SeekController.fraction(Long.MAX_VALUE, Long.MAX_VALUE)
+        assertEquals(true, bothMax.isFinite())
     }
 
     @Test

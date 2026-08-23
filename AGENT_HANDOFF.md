@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `0e45417` feat: live-list short EPG fetch and Home continue row |
+| Branch tip | `e56d122` fix: hold-Right VOD seek no longer crashes |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | After preview/seek/layout: “its working whats next” → proceed EPG then Continue Watching; **build and verify then push**. |
-| Last known compile | User confirmed preview/seek/TiviMate layout working after `880ea8a`. Sandbox still cannot run Gradle. This push is static-reviewed only. |
+| Last user request | Player crashes when press-and-holding Right to seek/FF a movie. |
+| Last known compile | User confirmed preview/seek/TiviMate layout working after `880ea8a`, then reported hold-Right crash. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-0e45417 feat: live-list short EPG fetch and Home continue row
+e56d122 fix: hold-Right VOD seek no longer crashes
+e9e964a feat: live-list short EPG fetch and Home continue row
 880ea8a fix: import Brush so live preview overlay compiles
 da0fcb7 fix: TiviMate-style live preview beside the list
 ada94fe fix: live preview after Back, larger pane, Netflix VOD seek
-5f15929 feat: TV seek scrub and live/VOD player profiles
 ```
 
 ---
@@ -100,7 +100,7 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount` on this project. Do not add it.
 - **Import `kotlinx.coroutines.flow.distinctUntilChanged`** if using `snapshotFlow { }.distinctUntilChanged()`.
 - **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
-- **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick.
+- **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick. **Do not set `overlay = true` in `beginScrub`** — that opened the full overlay mid-hold and crashed (0-width `fillMaxWidth` + focus steal). Draw the bar with `BoxWithConstraints` / `width()`, never `fillMaxWidth(0f)`. Wrap `PlayerManager.seekTo` in `runCatching`. Never call `mainPlayer()` from the position ticker or PlayerView factory.
 - **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
 - **Live preview layout:** TiviMate-style **list left / 16:9 video right**. Do not put a thin banner preview above the list. `PreviewPane` is edge-to-edge 16:9 with overlay title. LIST EPG 3-column is disabled while preview is on (`simpleRow`).
 - **VOD keys:** Left/Right always seek (tap = step, hold = Netflix scrub bar). Up/Down/OK open the control overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.

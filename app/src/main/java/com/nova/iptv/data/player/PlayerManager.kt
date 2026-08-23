@@ -243,7 +243,11 @@ class PlayerManager @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        main?.seekTo(positionMs.coerceAtLeast(0L))
+        val player = main ?: return
+        if (player.isCurrentMediaItemLive && !player.isCurrentMediaItemSeekable) return
+        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
+        val target = positionMs.coerceIn(0L, duration)
+        runCatching { player.seekTo(target) }.onFailure { Timber.w(it, "seekTo failed") }
     }
 
     fun previewPlayer(

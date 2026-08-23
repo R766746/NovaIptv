@@ -198,7 +198,7 @@ class PlayerViewModel @Inject constructor(
                 // Apply a saved resume point before the first frame: ExoPlayer
                 // holds the seek while preparing and starts at that position.
                 play.resumeMs?.takeIf { it > 0L }?.let { resume ->
-                    runCatching { playerManager.mainPlayer().seekTo(resume) }
+                    runCatching { playerManager.seekTo(resume) }
                 }
                 startPositionUpdates()
             }
@@ -275,7 +275,7 @@ class PlayerViewModel @Inject constructor(
 
     fun seek(deltaMs: Long, revealControls: Boolean = false) {
         if (_state.value.seekable) {
-            playerManager.seekBy(deltaMs)
+            runCatching { playerManager.seekBy(deltaMs) }
             showTemporaryMessage(if (deltaMs < 0) "−${-deltaMs / 1000}s" else "+${deltaMs / 1000}s")
         }
         if (revealControls) bumpOverlay()
@@ -286,9 +286,11 @@ class PlayerViewModel @Inject constructor(
      * Returns true when the event was consumed.
      */
     fun onSeekKey(down: Boolean, forward: Boolean): Boolean {
-        if (!_state.value.seekable || _state.value.duration <= 0L) {
-            return true
-        }
+        return runCatching { handleSeekKey(down, forward) }.getOrDefault(true)
+    }
+
+    private fun handleSeekKey(down: Boolean, forward: Boolean): Boolean {
+        if (!ensureSeekableDuration()) return true
         val dir = if (forward) 1 else -1
         if (down) {
             if (pendingSeekDirection == dir) return true
@@ -322,6 +324,19 @@ class PlayerViewModel @Inject constructor(
         return true
     }
 
+    private fun ensureSeekableDuration(): Boolean {
+        if (!_state.value.seekable) return false
+        if (_state.value.duration > 0L) return true
+        val player = playerManager.attachablePlayer() ?: return false
+        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return false
+        if (duration <= 0L) return false
+        _state.value = _state.value.copy(
+            duration = duration,
+            position = player.currentPosition.coerceAtLeast(0L),
+        )
+        return true
+    }
+
     fun skipOnce(forward: Boolean) {
         val step = settings.settings.value.seekStepSec * 1000L
         seek(if (forward) step else -step, revealControls = _state.value.overlay)
@@ -344,12 +359,14 @@ class PlayerViewModel @Inject constructor(
     fun commitScrub() {
         val s = _state.value
         if (s.scrubbing) {
-            playerManager.seekTo(s.scrubPosition)
+            runCatching { playerManager.seekTo(s.scrubPosition) }
         }
         pendingSeekDirection = 0
         scrubJob?.cancel()
+        val keepOverlay = s.overlay
         _state.value = _state.value.copy(scrubbing = false, seekHolding = false)
-        bumpOverlay()
+        // Hold-to-scrub must not pop the full control overlay (Netflix HUD only).
+        if (keepOverlay) bumpOverlay()
     }
 
     fun cancelScrub() {
@@ -358,21 +375,24 @@ class PlayerViewModel @Inject constructor(
         if (_state.value.scrubbing || _state.value.seekHolding) {
             _state.value = _state.value.copy(scrubbing = false, seekHolding = false)
         }
-        bumpOverlay()
     }
 
     private fun beginScrub(direction: Int) {
         val s = _state.value
         if (!s.seekable || s.duration <= 0L) return
         hideJob?.cancel()
-        scrubTicks = 0
+        // One state write: opening the full overlay mid-hold used to crash
+        // Compose (0-width seek bar + focus steal while Right is still down).
+        val first = SeekController.clamp(
+            s.position + direction * SeekController.stepForTick(0),
+            s.duration,
+        )
+        scrubTicks = 1
         _state.value = s.copy(
-            overlay = true,
             scrubbing = true,
             seekHolding = true,
-            scrubPosition = s.position,
+            scrubPosition = first,
         )
-        tickScrub(direction)
     }
 
     private fun tickScrub(direction: Int) {
@@ -389,7 +409,7 @@ class PlayerViewModel @Inject constructor(
     fun previous() {
         if (_state.value.isLive) zap(-1)
         else if (episodeIndex > 0) playEpisodeAt(episodeIndex - 1)
-        else playerManager.mainPlayer().seekTo(0)
+        else runCatching { playerManager.seekTo(0L) }
         bumpOverlay()
     }
 
@@ -434,7 +454,7 @@ class PlayerViewModel @Inject constructor(
         val next = AspectMode.entries[(current.ordinal + 1) % AspectMode.entries.size]
         _state.value = _state.value.copy(aspect = next)
         viewModelScope.launch { settings.update { it.copy(aspect = next) } }
-        playerManager.applyAspect(playerManager.mainPlayer())
+        playerManager.attachablePlayer()?.let { playerManager.applyAspect(it) }
         bumpOverlay()
     }
 
