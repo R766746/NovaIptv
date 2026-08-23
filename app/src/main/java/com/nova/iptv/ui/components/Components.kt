@@ -238,8 +238,9 @@ fun ChannelRow(
     onLongPress: () -> Unit,
     onProgramClick: (Program) -> Unit = {},
     modifier: Modifier = Modifier,
+    simpleRow: Boolean = false,
 ) {
-    if (style == ListStyle.LIST) {
+    if (style == ListStyle.LIST && !simpleRow) {
         LiveGuideChannelRow(
             channel = channel,
             nowNext = nowNext,
@@ -313,7 +314,7 @@ fun ChannelRow(
             Text("● REC", color = Color(0xFFFF4D4D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
         }
-        if (now != null && style == ListStyle.LIST) {
+        if (now != null && style == ListStyle.LIST && !simpleRow) {
             Column(horizontalAlignment = Alignment.End) {
                 Text(TimeFmt.range(now.startMs, now.endMs, clock24h), color = colors.muted, fontSize = 11.sp)
                 Spacer(Modifier.height(5.dp))

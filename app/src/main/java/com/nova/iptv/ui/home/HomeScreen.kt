@@ -125,7 +125,6 @@ import com.nova.iptv.ui.components.categoryLabel
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.PaneCategories
 import com.nova.iptv.ui.theme.PaneGroups
-import com.nova.iptv.ui.theme.PanePreview
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
@@ -466,56 +465,66 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            else -> Column(Modifier.fillMaxSize()) {
+                            else -> {
+                                val liveList: @Composable (Modifier) -> Unit = { listMod ->
+                                    PagedChannelPane(
+                                        channels = liveItems,
+                                        state = state,
+                                        restoreFocusId = returnChannelId,
+                                        restoreFocusIndex = returnChannelIndex,
+                                        refocusRequest = contentRefocusRequest,
+                                        compactForPreview = showPreview,
+                                        onWatch = { ch, index ->
+                                            val locked = state.settings.parentalEnabled &&
+                                                (ch.locked || ch.groupName in state.settings.lockedGroups)
+                                            if (locked) pinFor = ch else {
+                                                returnChannelIndex = index
+                                                returnChannelId = ch.id
+                                                if (state.previewChannel?.id == ch.id) {
+                                                    playerManager.beginPreviewHandoff()
+                                                    onWatch(ch)
+                                                } else onPreviewChannel(ch.id)
+                                            }
+                                        },
+                                        onLongPress = { actionsFor = it },
+                                        onProgram = { channel, program -> selectedProgram = channel to program },
+                                        onFocus = { id, index ->
+                                            focusedContentIndex = index
+                                            returnChannelId = id
+                                            returnChannelIndex = index
+                                            onChannelFocus(id)
+                                        },
+                                        onVisible = onChannelVisible,
+                                        onExitLeft = {
+                                            chrome = "folders"
+                                            restoreGroupRequest++
+                                        },
+                                        modifier = listMod,
+                                    )
+                                }
                                 if (showPreview) {
-                                    Box(Modifier.fillMaxWidth().height(PanePreview)) {
+                                    // TiviMate-style: list left, large 16:9 preview right.
+                                    Row(Modifier.fillMaxSize()) {
+                                        liveList(Modifier.weight(0.44f).fillMaxHeight())
                                         PreviewPane(
                                             channel = state.previewChannel,
                                             nowNext = state.previewChannel?.let { state.nowNext[it.id] },
                                             playerManager = playerManager,
                                             clock24h = state.settings.clock24h,
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
+                                            modifier = Modifier
+                                                .weight(0.56f)
+                                                .fillMaxHeight()
+                                                .padding(start = 8.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
                                         )
                                     }
-                                }
-                                if (state.settings.listStyle == ListStyle.LIST) {
-                                    LiveGuideHeader(state.settings.clock24h)
-                                }
-                                PagedChannelPane(
-                                    channels = liveItems,
-                                    state = state,
-                                    restoreFocusId = returnChannelId,
-                                    restoreFocusIndex = returnChannelIndex,
-                                    refocusRequest = contentRefocusRequest,
-                                    onWatch = { ch, index ->
-                                        val locked = state.settings.parentalEnabled &&
-                                            (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                        if (locked) pinFor = ch else {
-                                            returnChannelIndex = index
-                                            returnChannelId = ch.id
-                                            if (state.previewChannel?.id == ch.id) {
-                                                playerManager.beginPreviewHandoff()
-                                                onWatch(ch)
-                                            } else onPreviewChannel(ch.id)
+                                } else {
+                                    Column(Modifier.fillMaxSize()) {
+                                        if (state.settings.listStyle == ListStyle.LIST) {
+                                            LiveGuideHeader(state.settings.clock24h)
                                         }
-                                    },
-                                    onLongPress = { actionsFor = it },
-                                    onProgram = { channel, program -> selectedProgram = channel to program },
-                                    onFocus = { id, index ->
-                                        // This ID only exists for focus restoration. Keeping it
-                                        // local avoids recomposing HomeUiState on every key repeat.
-                                        focusedContentIndex = index
-                                        returnChannelId = id
-                                        returnChannelIndex = index
-                                        onChannelFocus(id)
-                                    },
-                                    onVisible = onChannelVisible,
-                                    onExitLeft = {
-                                        chrome = "folders"
-                                        restoreGroupRequest++
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
+                                        liveList(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
@@ -1219,6 +1228,7 @@ private fun PagedChannelPane(
     restoreFocusId: String?,
     restoreFocusIndex: Int,
     refocusRequest: Int = 0,
+    compactForPreview: Boolean = false,
     onWatch: (Channel, Int) -> Unit,
     onLongPress: (Channel) -> Unit,
     onProgram: (Channel, Program) -> Unit,
@@ -1257,7 +1267,7 @@ private fun PagedChannelPane(
                 }
             }
         }
-        TvLazyVerticalGrid(columns = GridCells.Fixed(6), state = gridState, modifier = modifier.fillMaxSize().padding(8.dp), contentPadding = PaddingValues(8.dp)) {
+        TvLazyVerticalGrid(columns = GridCells.Fixed(if (compactForPreview) 3 else 6), state = gridState, modifier = modifier.fillMaxSize().padding(8.dp), contentPadding = PaddingValues(8.dp)) {
             items(
                 count = channels.itemCount,
                 // Index-qualified: legacy playlists in the DB may still hold
@@ -1311,6 +1321,7 @@ private fun PagedChannelPane(
                     recording = state.nowNext[ch.id]?.now?.id in state.activeRecordingProgramIds,
                     onClick = { onWatch(ch, idx) }, onLongPress = { onLongPress(ch) },
                     onProgramClick = { onProgram(ch, it) },
+                    simpleRow = compactForPreview,
                     modifier = Modifier
                         .then(if (ch.id == restoreFocusId) Modifier.focusRequester(restoreRequester) else Modifier)
                         .onPreviewKeyEvent { event ->
@@ -1543,68 +1554,84 @@ private fun PreviewPane(
     DisposableEffect(Unit) {
         onDispose { playerManager.releasePreview() }
     }
-    GlassPanel(modifier) {
-        Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        player = previewPlayer
+    Column(modifier) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black),
+        ) {
+            if (channel != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            player = previewPlayer
+                        }
+                    },
+                    update = { view ->
+                        view.player = if (previewAlive) {
+                            playerManager.currentPreviewPlayer() ?: previewPlayer
+                        } else {
+                            null
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).background(colors.live, CircleShape))
+                        Spacer(Modifier.width(7.dp))
+                        Text("LIVE", color = colors.live, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     }
-                },
-                update = { view ->
-                    view.player = if (previewAlive) {
-                        playerManager.currentPreviewPlayer() ?: previewPlayer
-                    } else {
-                        null
-                    }
-                },
-                modifier = Modifier.width(230.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .background(colors.live, CircleShape),
-                    )
-                    Spacer(Modifier.width(7.dp))
-                    Text("LIVE PREVIEW", color = colors.accent, fontSize = 11.sp, letterSpacing = 1.4.sp)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(channel?.name.orEmpty(), color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                channel?.groupName?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = colors.muted, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(current?.title ?: "No programme information", color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2)
-                current?.let { programme ->
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        TimeFmt.range(programme.startMs, programme.endMs, clock24h),
-                        color = colors.muted,
-                        fontSize = 11.sp,
+                        channel?.name ?: "Press OK on a channel to preview",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                     )
-                    Spacer(Modifier.height(5.dp))
-                    Box(
-                        Modifier.fillMaxWidth(0.62f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.surface2),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(programme.progress(nowMs)).height(3.dp).background(colors.accent),
-                        )
+                    current?.title?.takeIf { it.isNotBlank() }?.let { title ->
+                        Text(title, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, maxLines = 1)
                     }
-                    programme.description.takeIf { it.isNotBlank() }?.let { description ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(description, color = colors.muted, fontSize = 11.sp, maxLines = 2)
-                    }
-                }
-                nowNext?.next?.title?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.height(5.dp))
-                    Text("Next: $it", color = colors.onBackground.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
                 }
             }
+        }
+        if (current != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                TimeFmt.range(current.startMs, current.endMs, clock24h),
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.surface2),
+            ) {
+                Box(Modifier.fillMaxWidth(current.progress(nowMs)).height(3.dp).background(colors.accent))
+            }
+            current.description.takeIf { it.isNotBlank() }?.let { description ->
+                Spacer(Modifier.height(8.dp))
+                Text(description, color = colors.muted, fontSize = 12.sp, maxLines = 3)
+            }
+        } else if (channel != null) {
+            Spacer(Modifier.height(10.dp))
+            Text("No programme information", color = colors.muted, fontSize = 13.sp)
+        }
+        nowNext?.next?.title?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(6.dp))
+            Text("Next: $it", color = colors.onBackground.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1)
         }
     }
 }
