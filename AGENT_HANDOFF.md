@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *docs: refresh handoff and player plan* |
+| Branch tip | `45a5262` *docs: refresh handoff and player plan* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Completely review the project and update AGENT_HANDOFF + PLAYER_IMPL_PLAN. |
 | Last known compile | Sandbox cannot assembleDebug. User pulled through `9a273de`; `eb493f3` pull was blocked because they edited `local.properties.example`. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+45a5262 docs: refresh handoff and player plan
 eb493f3 fix: read OpenSubtitles key from real local.properties
 8cfe4f2 fix: clarify missing OpenSubtitles key message
 e835985 fix: one OpenSubtitles app key, optional user login
