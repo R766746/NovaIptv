@@ -73,7 +73,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Trailer now uses an in-app WebView; watch for `Unresolved reference` on `TrailerOverlay` / `trailer_loading`.
+1. **Confirm this assembleDebug** — user must `git pull` then build. Trailer 152-4 should advance to another TMDB YouTube key or the iTunes store preview.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
