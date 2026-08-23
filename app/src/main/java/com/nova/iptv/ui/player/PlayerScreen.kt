@@ -90,6 +90,7 @@ fun PlayerRoute(
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
     DisposableEffect(vm.playerManager) {
         onDispose {
+            vm.onLeavePlayer()
             if (vm.playerManager.currentPreviewPlayer() == null) {
                 vm.playerManager.releaseMain()
             }
@@ -110,7 +111,7 @@ fun PlayerRoute(
                             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                         subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
-                        player = vm.playerManager.attachablePlayer() ?: vm.playerManager.mainPlayer()
+                        player = vm.playerManager.attachablePlayer()
                     }
                 },
                 update = { view ->
@@ -121,7 +122,7 @@ fun PlayerRoute(
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                     view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
-                    val player = vm.playerManager.attachablePlayer() ?: vm.playerManager.mainPlayer()
+                    val player = vm.playerManager.attachablePlayer()
                     if (view.player !== player) view.player = player
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -137,7 +138,8 @@ fun PlayerRoute(
             if (seekKey) {
                 if (state.sheet) return@PlayerScreen false
                 val dpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-                if (dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
+                // Live overlay: Left/Right move between buttons. VOD: always seek.
+                if (state.isLive && dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
                     vm.bumpOverlay()
                     return@PlayerScreen false
                 }
@@ -169,15 +171,21 @@ fun PlayerRoute(
             when (code) {
                 KeyEvent.KEYCODE_CHANNEL_UP -> { vm.zap(1); true }
                 KeyEvent.KEYCODE_CHANNEL_DOWN -> { vm.zap(-1); true }
-                KeyEvent.KEYCODE_DPAD_UP -> { vm.zap(1); true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { vm.zap(-1); true }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (state.isLive) vm.zap(1) else vm.bumpOverlay()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (state.isLive) vm.zap(-1) else vm.bumpOverlay()
+                    true
+                }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { vm.toggleSheet(); true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     vm.bumpOverlay()
                     true
                 }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                    val p = vm.playerManager.mainPlayer()
+                    val p = vm.playerManager.attachablePlayer() ?: return@PlayerScreen true
                     if (p.isPlaying) {
                         if (!state.seekable && p.isCurrentMediaItemLive && !p.isCurrentMediaItemSeekable) {
                             vm.showTimeshiftUnavailable(noTimeshift)
@@ -199,6 +207,7 @@ fun PlayerRoute(
             }
         },
         onBack = {
+            vm.onLeavePlayer()
             if (!vm.playerManager.returnLiveToPreview()) {
                 vm.playerManager.stopMain()
             }
@@ -339,6 +348,33 @@ fun PlayerScreen(
 
         if (zapFade.value > 0f) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = zapFade.value }.background(Color.Black))
+        }
+
+        if (state.scrubbing && state.seekable && !state.overlay) {
+            val shown = state.scrubPosition
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.78f))))
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+            ) {
+                PlayerSeekBar(
+                    played = SeekController.fraction(shown, state.duration),
+                    buffered = SeekController.fraction(state.bufferedPosition, state.duration),
+                    scrubbing = true,
+                    enabled = true,
+                    onSeekKey = onSeekKey,
+                    onScrubFraction = onScrubFraction,
+                    onCommitScrub = onCommitScrub,
+                    onCancelScrub = onCancelScrub,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text(playerTime(shown), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(playerTime(state.duration), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                }
+            }
         }
 
         if (state.scrubbing && state.seekable) {
@@ -630,8 +666,10 @@ fun PlayerScreen(
                     if (subMenu == null) {
                         Text("OPTIONS", color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
                         FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())
-                        FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
-                        FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
+                        if (state.isLive) {
+                            FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
+                            FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
+                        }
                         if (state.isLive && state.nowNext.now != null) {
                             FocusButton(
                                 label = stringResource(

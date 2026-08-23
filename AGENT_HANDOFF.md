@@ -48,20 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `5f15929` *feat: TV seek scrub and live/VOD player profiles* |
+| Branch tip | *(this push)* *fix: live preview after Back, larger pane, Netflix VOD seek* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Implement the player plan: hold-to-FF / seek-bar drag, plus separate Live vs VOD buffer/AFR. Test as much as possible then push. |
+| Last user request | After Back from live, next channel OK must start preview not skip to fullscreen. Bigger preview. VOD: L/R seek, hold = Netflix scrub, Up/Down/OK open controls. Remove Multi-view and TV Guide from VOD options. |
 | Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
 
 Recent commits (newest first):
 
 ```
-feat: TV seek scrub and live/VOD player profiles
+fix: live preview after Back, larger pane, Netflix VOD seek
+5f15929 feat: TV seek scrub and live/VOD player profiles
 ad56fc3 docs: player plan for live/VOD profiles and TV seek
 616a0ac feat: professional TV banner and launcher N-mark
-c2174e3 docs: add AGENT_HANDOFF.md so the next AI session can resume
 211e622 fix: live preview keeps sound and expands to fullscreen
-cf64097 fix: add missing KindCountRow so Update now overlay compiles
 ```
 
 ---
@@ -104,6 +103,8 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 - **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick.
 - **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
+- **Never call `mainPlayer()` from the position ticker or PlayerView factory** — that recreates a fullscreen decoder after Back and blocks the next live preview. Use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`.
+- **VOD keys:** Left/Right always seek (tap = step, hold = Netflix scrub bar). Up/Down/OK open the control overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
 
 ---
 

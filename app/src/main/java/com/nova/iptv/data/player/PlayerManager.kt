@@ -151,6 +151,7 @@ class PlayerManager @Inject constructor(
         p.volume = 1f
         p.playWhenReady = true
         _previewAlive.value = true
+        budget.adoptPreviewFromFullscreen()
         return true
     }
 

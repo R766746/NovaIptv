@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -467,13 +468,13 @@ fun HomeScreen(
                             }
                             else -> Column(Modifier.fillMaxSize()) {
                                 if (showPreview) {
-                                    Box(Modifier.fillMaxWidth().height(224.dp)) {
+                                    Box(Modifier.fillMaxWidth().height(PanePreview)) {
                                         PreviewPane(
                                             channel = state.previewChannel,
                                             nowNext = state.previewChannel?.let { state.nowNext[it.id] },
                                             playerManager = playerManager,
                                             clock24h = state.settings.clock24h,
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
                                         )
                                     }
                                 }
@@ -1534,7 +1535,7 @@ private fun PreviewPane(
     val current = nowNext?.now
     val previewAlive by playerManager.previewAlive.collectAsStateWithLifecycle()
     var previewPlayer by remember { mutableStateOf(playerManager.currentPreviewPlayer()) }
-    LaunchedEffect(channel?.id) {
+    LaunchedEffect(channel?.id, previewAlive) {
         previewPlayer = channel?.let {
             playerManager.previewPlayer(it.streamUrl, headersFor(it.userAgent, it.referrer), autoPlay = true)
         }
@@ -1548,7 +1549,7 @@ private fun PreviewPane(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = previewPlayer
                     }
                 },

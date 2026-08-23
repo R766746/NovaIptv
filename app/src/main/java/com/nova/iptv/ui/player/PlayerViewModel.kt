@@ -175,7 +175,7 @@ class PlayerViewModel @Inject constructor(
                 target = play,
                 channel = channel,
                 nowNext = nn,
-                overlay = !fromZap,
+                overlay = play.kind.equals("LIVE", true) && !fromZap,
                 quickZapVisible = fromZap,
                 isLive = play.kind.equals("LIVE", true),
                 isCatchup = play.kind.equals("CATCHUP", true),
@@ -203,7 +203,8 @@ class PlayerViewModel @Inject constructor(
                 startPositionUpdates()
             }
             settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
-            if (fromZap) scheduleQuickZapHide() else bumpOverlay()
+            if (fromZap) scheduleQuickZapHide()
+            else if (play.kind.equals("LIVE", true)) bumpOverlay()
             playlists.recordWatch(
                 WatchHistory(
                     id = newId(),
@@ -267,17 +268,17 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePlayback() {
-        val player = playerManager.mainPlayer()
+        val player = playerManager.attachablePlayer() ?: return
         if (player.isPlaying) player.pause() else player.play()
         bumpOverlay()
     }
 
-    fun seek(deltaMs: Long) {
+    fun seek(deltaMs: Long, revealControls: Boolean = false) {
         if (_state.value.seekable) {
             playerManager.seekBy(deltaMs)
             showTemporaryMessage(if (deltaMs < 0) "−${-deltaMs / 1000}s" else "+${deltaMs / 1000}s")
         }
-        bumpOverlay()
+        if (revealControls) bumpOverlay()
     }
 
     /**
@@ -286,7 +287,6 @@ class PlayerViewModel @Inject constructor(
      */
     fun onSeekKey(down: Boolean, forward: Boolean): Boolean {
         if (!_state.value.seekable || _state.value.duration <= 0L) {
-            if (down) bumpOverlay()
             return true
         }
         val dir = if (forward) 1 else -1
@@ -294,7 +294,8 @@ class PlayerViewModel @Inject constructor(
             if (pendingSeekDirection == dir) return true
             if (pendingSeekDirection != 0 && _state.value.scrubbing) commitScrub()
             pendingSeekDirection = dir
-            _state.value = _state.value.copy(seekHolding = true, overlay = true)
+            hideJob?.cancel()
+            _state.value = _state.value.copy(seekHolding = true)
             scrubJob?.cancel()
             scrubJob = viewModelScope.launch {
                 delay(SeekController.HOLD_MS)
@@ -305,7 +306,6 @@ class PlayerViewModel @Inject constructor(
                     if (pendingSeekDirection == dir) tickScrub(dir)
                 }
             }
-            bumpOverlay()
             return true
         }
         if (pendingSeekDirection == 0) return true
@@ -324,7 +324,7 @@ class PlayerViewModel @Inject constructor(
 
     fun skipOnce(forward: Boolean) {
         val step = settings.settings.value.seekStepSec * 1000L
-        seek(if (forward) step else -step)
+        seek(if (forward) step else -step, revealControls = _state.value.overlay)
     }
 
     fun setScrubFraction(fraction: Float) {
@@ -470,12 +470,21 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun onLeavePlayer() {
+        persistWatchProgress()
+        positionJob?.cancel()
+        positionJob = null
+        hideJob?.cancel()
+        scrubJob?.cancel()
+        pendingSeekDirection = 0
+    }
+
     private fun startPositionUpdates() {
         positionJob?.cancel()
         positionJob = viewModelScope.launch {
             var tick = 0
             while (true) {
-                val player = playerManager.mainPlayer()
+                val player = playerManager.attachablePlayer() ?: break
                 val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: 0L
                 _state.value = _state.value.copy(
                     position = player.currentPosition.coerceAtLeast(0L),
@@ -496,7 +505,7 @@ class PlayerViewModel @Inject constructor(
         val play = _state.value.target ?: return
         val seekableKind = play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true)
         if (!seekableKind) return
-        val player = playerManager.mainPlayer()
+        val player = playerManager.attachablePlayer() ?: return
         val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return
         val position = player.currentPosition.coerceIn(0L, duration)
         if (duration <= 0L || position <= 0L) return

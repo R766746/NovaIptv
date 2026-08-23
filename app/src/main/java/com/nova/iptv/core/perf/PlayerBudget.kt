@@ -90,6 +90,18 @@ class PlayerBudget @Inject constructor() {
         }
     }
 
+    /**
+     * Fullscreen was demoted back to the Home mini-preview. Same decoder,
+     * no longer a fullscreen session.
+     */
+    @Synchronized
+    fun adoptPreviewFromFullscreen() {
+        if (mode == Mode.FULLSCREEN || mode == Mode.FULLSCREEN_PLUS_PREVIEW) {
+            mode = Mode.FULLSCREEN_PLUS_PREVIEW
+            decoderCount.set(1)
+        }
+    }
+
     @Synchronized
     fun releaseFullscreen() {
         if (mode == Mode.FULLSCREEN || mode == Mode.FULLSCREEN_PLUS_PREVIEW) {
