@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: scroll subtitle list and open YouTube trailer page* |
+| Branch tip | `8b47e42` *fix: scroll all subtitle hits and open YouTube on trailer miss* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Show all 6 subtitle hits; if in-app trailer fails, open the YouTube trailer page. |
 | Last known compile | Sandbox cannot assembleDebug. OpenSubtitles search works for the user. |
