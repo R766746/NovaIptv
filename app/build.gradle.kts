@@ -16,15 +16,24 @@ plugins {
 //      with the APK - replace with your own key for forks)
 // Note: `java.util.Properties` cannot be referenced by dotted name in a .kts
 // script (`java` binds to script scope), hence the top-level import.
+val localProps: Properties = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 val tmdbApiKey: String = run {
-    val local = Properties().apply {
-        val f = rootProject.file("local.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
-    }.getProperty("tmdbApiKey").orEmpty()
-    local.ifBlank { System.getenv("TMDB_API_KEY") ?: "" }
+    localProps.getProperty("tmdbApiKey").orEmpty()
+        .ifBlank { System.getenv("TMDB_API_KEY") ?: "" }
         .ifBlank { "3a2692592d41043b9b4fce3f62aeaaf7" }
         .trim()
 }
+
+// One consumer key for the whole Nova app (not per end user).
+// local.properties -> openSubtitlesApiKey=...   (git-ignored)
+val openSubtitlesApiKey: String =
+    localProps.getProperty("openSubtitlesApiKey").orEmpty()
+        .ifBlank { System.getenv("OPENSUBTITLES_API_KEY") ?: "" }
+        .trim()
 
 android {
     namespace = "com.nova.iptv"
@@ -42,7 +51,7 @@ android {
 
         buildConfigField("int", "QA_CHANNEL_COUNT", "0")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
-        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"\"")
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
     }
 
     buildTypes {

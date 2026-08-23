@@ -61,6 +61,8 @@ data class AppSettings(
     val tmdbKey: String = "",
     val omdbKey: String = "",
     val openSubtitlesKey: String = "",
+    val openSubtitlesUser: String = "",
+    val openSubtitlesPassword: String = "",
     val subtitleLanguage: String = "en",
     val openSubtitlesAuto: Boolean = false,
     /** Encoded folder order: see [com.nova.iptv.core.util.GroupOrder]. */

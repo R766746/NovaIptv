@@ -26,12 +26,22 @@ interface OpenSubtitlesApi {
         @Query("machine_translated") machineTranslated: String = "exclude",
     ): OsSearchResponse
 
+    @POST("api/v1/login")
+    suspend fun login(
+        @Header("Api-Key") apiKey: String,
+        @Header("User-Agent") userAgent: String,
+        @Header("Accept") accept: String = "application/json",
+        @Header("Content-Type") contentType: String = "application/json",
+        @Body body: OsLoginRequest,
+    ): OsLoginResponse
+
     @POST("api/v1/download")
     suspend fun download(
         @Header("Api-Key") apiKey: String,
         @Header("User-Agent") userAgent: String,
         @Header("Accept") accept: String = "application/json",
         @Header("Content-Type") contentType: String = "application/json",
+        @Header("Authorization") authorization: String? = null,
         @Body body: OsDownloadRequest,
     ): OsDownloadResponse
 }
@@ -61,6 +71,12 @@ data class OsFile(
     @Json(name = "file_id") val fileId: Int? = null,
     @Json(name = "file_name") val fileName: String? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class OsLoginRequest(val username: String, val password: String)
+
+@JsonClass(generateAdapter = true)
+data class OsLoginResponse(val token: String? = null, val status: Int? = null)
 
 @JsonClass(generateAdapter = true)
 data class OsDownloadRequest(val file_id: Int)

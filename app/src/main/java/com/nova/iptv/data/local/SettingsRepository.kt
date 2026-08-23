@@ -111,6 +111,8 @@ class SettingsRepository @Inject constructor(
             p[Keys.tmdb] = next.tmdbKey
             p[Keys.omdb] = next.omdbKey
             p[Keys.openSubtitles] = next.openSubtitlesKey
+            p[Keys.openSubtitlesUser] = next.openSubtitlesUser
+            p[Keys.openSubtitlesPassword] = next.openSubtitlesPassword
             p[Keys.subtitleLanguage] = next.subtitleLanguage
             p[Keys.openSubtitlesAuto] = next.openSubtitlesAuto
             p[Keys.groupOrder] = next.groupOrderJson
@@ -197,6 +199,8 @@ class SettingsRepository @Inject constructor(
             tmdbKey = getOr(Keys.tmdb, ""),
             omdbKey = getOr(Keys.omdb, ""),
             openSubtitlesKey = getOr(Keys.openSubtitles, ""),
+            openSubtitlesUser = getOr(Keys.openSubtitlesUser, ""),
+            openSubtitlesPassword = getOr(Keys.openSubtitlesPassword, ""),
             subtitleLanguage = getOr(Keys.subtitleLanguage, "en"),
             openSubtitlesAuto = getOr(Keys.openSubtitlesAuto, false),
             groupOrderJson = getOr(Keys.groupOrder, ""),
@@ -267,6 +271,8 @@ class SettingsRepository @Inject constructor(
         val tmdb = stringPreferencesKey("tmdb")
         val omdb = stringPreferencesKey("omdb")
         val openSubtitles = stringPreferencesKey("openSubtitles")
+        val openSubtitlesUser = stringPreferencesKey("openSubtitlesUser")
+        val openSubtitlesPassword = stringPreferencesKey("openSubtitlesPassword")
         val subtitleLanguage = stringPreferencesKey("subtitleLanguage")
         val openSubtitlesAuto = booleanPreferencesKey("openSubtitlesAuto")
         val groupOrder = stringPreferencesKey("groupOrder")

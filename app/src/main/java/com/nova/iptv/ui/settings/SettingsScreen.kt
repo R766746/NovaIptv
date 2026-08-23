@@ -514,11 +514,16 @@ fun SettingsScreen(
                                 onUpdate { s -> s.copy(openSubtitlesAuto = it) }
                             }
                             KeyRow(
-                                label = stringResource(R.string.opensubtitles_key),
-                                value = settings.openSubtitlesKey,
-                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
+                                label = stringResource(R.string.opensubtitles_user),
+                                value = settings.openSubtitlesUser,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesUser = v.trim()) } },
                             )
-                            Text(stringResource(R.string.opensubtitles_key_hint), color = colors.muted, fontSize = 12.sp)
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_password),
+                                value = settings.openSubtitlesPassword,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
+                            )
+                            Text(stringResource(R.string.opensubtitles_account_hint), color = colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.player_live_section),

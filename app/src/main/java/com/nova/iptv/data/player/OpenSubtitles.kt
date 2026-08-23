@@ -6,6 +6,7 @@ import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.remote.OpenSubtitlesApi
 import com.nova.iptv.data.remote.OsDownloadRequest
+import com.nova.iptv.data.remote.OsLoginRequest
 import com.nova.iptv.data.remote.OsSubtitle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +83,8 @@ class OpenSubtitlesRepository @Inject constructor(
     private val http: OkHttpClient,
     private val settings: SettingsRepository,
 ) {
+    @Volatile private var userToken: String? = null
+
     fun apiKey(): String =
         settings.settings.value.openSubtitlesKey.trim().ifBlank { BuildConfig.OPENSUBTITLES_API_KEY.trim() }
 
@@ -121,7 +124,13 @@ class OpenSubtitlesRepository @Inject constructor(
         val cached = cacheFile(hit.fileId)
         if (cached.exists() && cached.length() > 16L) return@withContext Result.success(cached)
         runCatching {
-            val granted = api.download(apiKey = key, userAgent = USER_AGENT, body = OsDownloadRequest(hit.fileId))
+            val token = ensureUserToken(key)
+            val granted = api.download(
+                apiKey = key,
+                userAgent = USER_AGENT,
+                authorization = token?.let { "Bearer $it" },
+                body = OsDownloadRequest(hit.fileId),
+            )
             val link = granted.link?.trim().orEmpty()
             if (link.isBlank() || (!link.startsWith("https://") && !link.startsWith("http://"))) {
                 error("no_download_link")
@@ -140,6 +149,17 @@ class OpenSubtitlesRepository @Inject constructor(
             cached.writeText(body, Charsets.UTF_8)
             cached
         }.onFailure { Timber.w(it, "opensubtitles download failed") }
+    }
+
+    private suspend fun ensureUserToken(apiKey: String): String? {
+        userToken?.let { return it }
+        val user = settings.settings.value.openSubtitlesUser.trim()
+        val pass = settings.settings.value.openSubtitlesPassword
+        if (user.isBlank() || pass.isBlank()) return null
+        return runCatching {
+            val token = api.login(apiKey, USER_AGENT, body = OsLoginRequest(user, pass)).token?.trim().orEmpty()
+            token.takeIf { it.isNotBlank() }?.also { userToken = it }
+        }.onFailure { Timber.w(it, "opensubtitles login failed") }.getOrNull()
     }
 
     private fun cacheFile(fileId: Int): File = File(File(context.cacheDir, "subs"), "$fileId.srt")
