@@ -73,7 +73,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — sandbox has no JDK/SDK. User must `git pull origin arena/01a01aa3-novaiptv` then `:app:assembleDebug`. Watch for `Unresolved reference` (`collect`, `ContinueWatchItem`, `XtreamEpgTime`, `TvLazyRow`, `Arrangement`).
+1. **Confirm this assembleDebug** — sandbox has no JDK/SDK. User must `git pull` then `:app:assembleDebug`. After OK on a movie: Left/Right should move Play → Forward / Rewind, not seek. Picture-only Left/Right still seek.
 2. **EPG still empty on some channels** — visible rows now call Xtream `get_simple_data_table` / `get_short_epg` when the local guide is empty, and timestamps accept epoch / XMLTV / ISO. If the provider has no listings, TAMIL-MOVIES-style channels will still show “No programme information”.
 3. **Continue Watching row empty** — only Movies/Series **All** (no search). Needs watch history with progress 3–92%. Series history `refId` is the episode id; the row resolves the parent series. Folder “Continue Watching” still uses `pagedVod` (movies match; series episodes do not match vod ids).
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
