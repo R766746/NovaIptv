@@ -9,7 +9,11 @@ import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.CatchupUrlBuilder
 import com.nova.iptv.data.player.ExternalPlayerPolicy
+import com.nova.iptv.data.player.OnlineSubtitleHit
+import com.nova.iptv.data.player.OpenSubtitleRanker
+import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
@@ -64,6 +68,10 @@ data class PlayerUiState(
     val scrubPosition: Long = 0,
     val seekHolding: Boolean = false,
     val leaveAfterExternal: Boolean = false,
+    val onlineSubtitles: List<OnlineSubtitleHit> = emptyList(),
+    val onlineSubtitleLang: String = "en",
+    val onlineSubtitleStatus: String = "",
+    val onlineSubtitleBusy: Boolean = false,
 )
 
 @HiltViewModel
@@ -75,6 +83,7 @@ class PlayerViewModel @Inject constructor(
     private val zapUseCase: ZapChannelUseCase,
     private val catchupBuilder: CatchupUrlBuilder,
     private val recordings: RecordingRepository,
+    private val openSubtitles: OpenSubtitlesRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -202,6 +211,10 @@ class PlayerViewModel @Inject constructor(
                 scrubPosition = 0L,
                 seekHolding = false,
                 leaveAfterExternal = false,
+                onlineSubtitles = emptyList(),
+                onlineSubtitleLang = s.subtitleLanguage.ifBlank { "en" },
+                onlineSubtitleStatus = "",
+                onlineSubtitleBusy = false,
             )
             if (!url.isNullOrBlank()) {
                 playerManager.play(play, headers)
@@ -212,6 +225,9 @@ class PlayerViewModel @Inject constructor(
                 }
                 startPositionUpdates()
                 queueFollowingEpisode()
+                if (s.openSubtitlesAuto && (play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true))) {
+                    downloadBestOnlineSubtitle()
+                }
             }
             settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
             if (fromZap) scheduleQuickZapHide()
@@ -463,6 +479,7 @@ class PlayerViewModel @Inject constructor(
                 seekHolding = false,
             )
             queueFollowingEpisode()
+            if (settings.settings.value.openSubtitlesAuto) downloadBestOnlineSubtitle()
             return
         }
         bind(PlayTarget.episode(episode.id, episode.title, episode.streamUrl))
@@ -611,6 +628,119 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun retry() = playerManager.retry()
+
+
+    fun cycleOnlineSubtitleLang() {
+        val next = SubtitleLangs.next(_state.value.onlineSubtitleLang)
+        _state.value = _state.value.copy(onlineSubtitleLang = next, onlineSubtitles = emptyList())
+        viewModelScope.launch { settings.update { it.copy(subtitleLanguage = next) } }
+    }
+
+    fun searchOnlineSubtitles() {
+        viewModelScope.launch { searchOnlineSubtitlesNow() }
+    }
+
+    private suspend fun searchOnlineSubtitlesNow(): List<OnlineSubtitleHit> {
+        val play = _state.value.target ?: return emptyList()
+        if (!play.kind.equals("MOVIE", true) && !play.kind.equals("SERIES", true)) return emptyList()
+        if (_state.value.onlineSubtitleBusy) return _state.value.onlineSubtitles
+        _state.value = _state.value.copy(onlineSubtitleBusy = true, onlineSubtitleStatus = "Searching…")
+        val query = subtitleQuery(play)
+        val result = openSubtitles.search(
+            title = query.title,
+            year = query.year,
+            tmdbId = query.tmdbId,
+            language = _state.value.onlineSubtitleLang,
+            season = query.season,
+            episode = query.episode,
+        )
+        return result.fold(
+            onSuccess = { hits ->
+                _state.value = _state.value.copy(
+                    onlineSubtitles = hits,
+                    onlineSubtitleBusy = false,
+                    onlineSubtitleStatus = if (hits.isEmpty()) "No online subtitles found" else "${hits.size} found",
+                )
+                hits
+            },
+            onFailure = {
+                _state.value = _state.value.copy(
+                    onlineSubtitleBusy = false,
+                    onlineSubtitleStatus = if (it.message == "missing_key") {
+                        "Add an OpenSubtitles API key in Settings"
+                    } else "Subtitle search failed",
+                )
+                emptyList()
+            },
+        )
+    }
+
+    fun downloadBestOnlineSubtitle() {
+        viewModelScope.launch {
+            val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow() }
+            val hit = OpenSubtitleRanker.pickBest(hits) ?: return@launch
+            applyOnlineSubtitle(hit)
+        }
+    }
+
+    fun applyOnlineSubtitle(hit: OnlineSubtitleHit) {
+        if (_state.value.onlineSubtitleBusy) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(onlineSubtitleBusy = true, onlineSubtitleStatus = "Downloading…")
+            val result = openSubtitles.download(hit)
+            result.fold(
+                onSuccess = { file ->
+                    val ok = playerManager.setSideloadedSubtitle(
+                        android.net.Uri.fromFile(file),
+                        hit.language,
+                        hit.label,
+                    )
+                    _state.value = _state.value.copy(
+                        onlineSubtitleBusy = false,
+                        onlineSubtitleStatus = if (ok) "On · ${SubtitleLangs.label(hit.language)}" else "Could not apply subtitle",
+                    )
+                    if (ok) showTemporaryMessage("Subtitles: ${SubtitleLangs.label(hit.language)}")
+                },
+                onFailure = {
+                    _state.value = _state.value.copy(
+                        onlineSubtitleBusy = false,
+                        onlineSubtitleStatus = if (it.message == "missing_key") {
+                            "Add an OpenSubtitles API key in Settings"
+                        } else "Download failed or daily limit reached",
+                    )
+                },
+            )
+        }
+    }
+
+    private suspend fun subtitleQuery(play: PlayTarget): SubtitleQuery {
+        return if (play.kind.equals("SERIES", true)) {
+            val episode = playlists.getEpisode(play.id)
+            val series = episode?.let { playlists.getVod(it.seriesId) }
+            SubtitleQuery(
+                title = series?.title.orEmpty().ifBlank { play.title.orEmpty() },
+                year = series?.year?.takeIf { it > 0 },
+                tmdbId = series?.tmdbId,
+                season = episode?.season,
+                episode = episode?.episode,
+            )
+        } else {
+            val vod = playlists.getVod(play.id)
+            SubtitleQuery(
+                title = vod?.title.orEmpty().ifBlank { play.title.orEmpty() },
+                year = vod?.year?.takeIf { it > 0 },
+                tmdbId = vod?.tmdbId,
+            )
+        }
+    }
+
+    private data class SubtitleQuery(
+        val title: String,
+        val year: Int?,
+        val tmdbId: String?,
+        val season: Int? = null,
+        val episode: Int? = null,
+    )
 
     fun startRecording() = viewModelScope.launch {
         val current = _state.value

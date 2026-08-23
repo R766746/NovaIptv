@@ -507,6 +507,34 @@ class PlayerManager @Inject constructor(
             .build()
     }
 
+    /** Sideload an SRT/VTT file without rebuilding the decoder from scratch. */
+    fun setSideloadedSubtitle(uri: android.net.Uri, language: String, label: String): Boolean {
+        val player = main ?: return false
+        val current = player.currentMediaItem ?: return false
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val keepPlaying = player.playWhenReady
+        val mime = when {
+            uri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+        val config = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mime)
+            .setLanguage(language)
+            .setLabel(label)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        return runCatching {
+            player.setMediaItem(current.buildUpon().setSubtitleConfigurations(listOf(config)).build(), position)
+            player.prepare()
+            player.playWhenReady = keepPlaying
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(language)
+                .build()
+            true
+        }.onFailure { Timber.w(it, "sideload subtitle failed") }.getOrDefault(false)
+    }
+
     fun openExternal(url: String, packageName: String?): Boolean {
         return runCatching {
             val intent = Intent(Intent.ACTION_VIEW).apply {

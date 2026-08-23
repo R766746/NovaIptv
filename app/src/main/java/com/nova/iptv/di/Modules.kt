@@ -12,6 +12,7 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistRepositoryImpl
 import com.nova.iptv.data.remote.ItunesApi
 import com.nova.iptv.data.remote.OmdbApi
+import com.nova.iptv.data.remote.OpenSubtitlesApi
 import com.nova.iptv.data.remote.TmdbApi
 import com.nova.iptv.data.remote.TvMazeApi
 import com.nova.iptv.data.remote.WikipediaApi
@@ -135,6 +136,16 @@ object NetworkModule {
             .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
             .build()
             .create(OmdbApi::class.java)
+
+    @Provides
+    @Singleton
+    fun openSubtitlesApi(client: OkHttpClient, moshi: Moshi): OpenSubtitlesApi =
+        Retrofit.Builder()
+            .baseUrl("https://api.opensubtitles.com/")
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi).asLenient())
+            .build()
+            .create(OpenSubtitlesApi::class.java)
 
     @Provides
     @Singleton

@@ -1,0 +1,73 @@
+package com.nova.iptv.data.remote
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Query
+
+/** Official OpenSubtitles.com REST API v1. */
+interface OpenSubtitlesApi {
+    @GET("api/v1/subtitles")
+    suspend fun search(
+        @Header("Api-Key") apiKey: String,
+        @Header("User-Agent") userAgent: String,
+        @Header("Accept") accept: String = "application/json",
+        @Query("tmdb_id") tmdbId: Int? = null,
+        @Query("parent_tmdb_id") parentTmdbId: Int? = null,
+        @Query("query") query: String? = null,
+        @Query("year") year: Int? = null,
+        @Query("season_number") season: Int? = null,
+        @Query("episode_number") episode: Int? = null,
+        @Query("languages") languages: String? = null,
+        @Query("type") type: String? = null,
+        @Query("machine_translated") machineTranslated: String = "exclude",
+    ): OsSearchResponse
+
+    @POST("api/v1/download")
+    suspend fun download(
+        @Header("Api-Key") apiKey: String,
+        @Header("User-Agent") userAgent: String,
+        @Header("Accept") accept: String = "application/json",
+        @Header("Content-Type") contentType: String = "application/json",
+        @Body body: OsDownloadRequest,
+    ): OsDownloadResponse
+}
+
+@JsonClass(generateAdapter = true)
+data class OsSearchResponse(val data: List<OsSubtitle> = emptyList())
+
+@JsonClass(generateAdapter = true)
+data class OsSubtitle(
+    val id: String? = null,
+    val attributes: OsAttributes? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OsAttributes(
+    val language: String? = null,
+    @Json(name = "download_count") val downloadCount: Int? = null,
+    @Json(name = "hearing_impaired") val hearingImpaired: Boolean? = null,
+    @Json(name = "from_trusted") val fromTrusted: Boolean? = null,
+    @Json(name = "machine_translated") val machineTranslated: Boolean? = null,
+    val release: String? = null,
+    val files: List<OsFile> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class OsFile(
+    @Json(name = "file_id") val fileId: Int? = null,
+    @Json(name = "file_name") val fileName: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OsDownloadRequest(val file_id: Int)
+
+@JsonClass(generateAdapter = true)
+data class OsDownloadResponse(
+    val link: String? = null,
+    val file_name: String? = null,
+    val remaining: Int? = null,
+)

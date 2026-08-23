@@ -60,6 +60,9 @@ data class AppSettings(
     val firstRunDone: Boolean = false,
     val tmdbKey: String = "",
     val omdbKey: String = "",
+    val openSubtitlesKey: String = "",
+    val subtitleLanguage: String = "en",
+    val openSubtitlesAuto: Boolean = false,
     /** Encoded folder order: see [com.nova.iptv.core.util.GroupOrder]. */
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",

@@ -110,6 +110,9 @@ class SettingsRepository @Inject constructor(
             p[Keys.firstRun] = next.firstRunDone
             p[Keys.tmdb] = next.tmdbKey
             p[Keys.omdb] = next.omdbKey
+            p[Keys.openSubtitles] = next.openSubtitlesKey
+            p[Keys.subtitleLanguage] = next.subtitleLanguage
+            p[Keys.openSubtitlesAuto] = next.openSubtitlesAuto
             p[Keys.groupOrder] = next.groupOrderJson
             p[Keys.strip] = next.nameStripTokens
             p[Keys.debugEpg] = next.debugEpgTimes
@@ -193,6 +196,9 @@ class SettingsRepository @Inject constructor(
             firstRunDone = getOr(Keys.firstRun, false),
             tmdbKey = getOr(Keys.tmdb, ""),
             omdbKey = getOr(Keys.omdb, ""),
+            openSubtitlesKey = getOr(Keys.openSubtitles, ""),
+            subtitleLanguage = getOr(Keys.subtitleLanguage, "en"),
+            openSubtitlesAuto = getOr(Keys.openSubtitlesAuto, false),
             groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
             debugEpgTimes = getOr(Keys.debugEpg, false),
@@ -260,6 +266,9 @@ class SettingsRepository @Inject constructor(
         val firstRun = booleanPreferencesKey("firstRun")
         val tmdb = stringPreferencesKey("tmdb")
         val omdb = stringPreferencesKey("omdb")
+        val openSubtitles = stringPreferencesKey("openSubtitles")
+        val subtitleLanguage = stringPreferencesKey("subtitleLanguage")
+        val openSubtitlesAuto = booleanPreferencesKey("openSubtitlesAuto")
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")

@@ -42,6 +42,7 @@ android {
 
         buildConfigField("int", "QA_CHANNEL_COUNT", "0")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"\"")
     }
 
     buildTypes {

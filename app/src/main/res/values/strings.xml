@@ -225,6 +225,12 @@
     <string name="player_aspect">Aspect</string>
     <string name="player_seek">Seek step</string>
     <string name="player_sub_size">Subtitle size</string>
+    <string name="subs_language">Online subtitle language</string>
+    <string name="subs_auto">Auto-load online subtitles</string>
+    <string name="subs_download_online">Download online subtitle</string>
+    <string name="subs_search_online">Search online subtitles</string>
+    <string name="opensubtitles_key">OpenSubtitles API key</string>
+    <string name="opensubtitles_key_hint">Free consumer key: opensubtitles.com/consumers. Search is unlimited; downloads are quota-based (about 5/day per TV without a login).</string>
     <string name="player_external_pkg">External player package</string>
     <string name="player_external_pkg_hint">Leave blank to pick any installed player. Example: org.videolan.vlc</string>
     <string name="player_external_vod_only">Open movies &amp; series in external player</string>

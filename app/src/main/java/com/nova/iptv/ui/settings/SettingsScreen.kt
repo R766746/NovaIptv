@@ -504,6 +504,21 @@ fun SettingsScreen(
                             CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
                             ToggleRow("Auto-play next episode", settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+                            CycleRow(
+                                stringResource(R.string.subs_language),
+                                com.nova.iptv.data.player.SubtitleLangs.codes,
+                                settings.subtitleLanguage.ifBlank { "en" },
+                                display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
+                            ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }
+                            ToggleRow(stringResource(R.string.subs_auto), settings.openSubtitlesAuto) {
+                                onUpdate { s -> s.copy(openSubtitlesAuto = it) }
+                            }
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_key),
+                                value = settings.openSubtitlesKey,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
+                            )
+                            Text(stringResource(R.string.opensubtitles_key_hint), color = colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.player_live_section),

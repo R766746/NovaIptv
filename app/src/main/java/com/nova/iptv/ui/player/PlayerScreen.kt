@@ -66,7 +66,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.player.OnlineSubtitleHit
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.digitFromKey
@@ -243,6 +245,10 @@ fun PlayerRoute(
         onStartOver = { vm.startOver(noTimeshift) },
         onPlayNextNow = vm::playNextNow,
         onCancelAutoNext = vm::cancelAutoNext,
+        onDownloadOnlineSubtitle = vm::downloadBestOnlineSubtitle,
+        onCycleSubtitleLang = vm::cycleOnlineSubtitleLang,
+        onSearchOnlineSubtitles = vm::searchOnlineSubtitles,
+        onPickOnlineSubtitle = vm::applyOnlineSubtitle,
     )
 }
 
@@ -275,6 +281,10 @@ fun PlayerScreen(
     onStartOver: () -> Unit,
     onPlayNextNow: () -> Unit,
     onCancelAutoNext: () -> Unit,
+    onDownloadOnlineSubtitle: () -> Unit = {},
+    onCycleSubtitleLang: () -> Unit = {},
+    onSearchOnlineSubtitles: () -> Unit = {},
+    onPickOnlineSubtitle: (OnlineSubtitleHit) -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
@@ -733,6 +743,33 @@ fun PlayerScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!state.isLive && !state.isCatchup) {
+                                FocusButton(
+                                    label = "Online language: ${SubtitleLangs.label(state.onlineSubtitleLang)}",
+                                    onClick = onCycleSubtitleLang,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                FocusButton(
+                                    label = if (state.onlineSubtitleBusy) "…" else stringResource(R.string.subs_download_online),
+                                    onClick = onDownloadOnlineSubtitle,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                FocusButton(
+                                    label = stringResource(R.string.subs_search_online),
+                                    onClick = onSearchOnlineSubtitles,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (state.onlineSubtitleStatus.isNotBlank()) {
+                                    Text(state.onlineSubtitleStatus, color = colors.muted, fontSize = 12.sp)
+                                }
+                                state.onlineSubtitles.take(4).forEach { hit ->
+                                    FocusButton(
+                                        label = hit.label,
+                                        onClick = { onPickOnlineSubtitle(hit) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
                         }
 
                         groups.forEachIndexed { gIdx, group ->

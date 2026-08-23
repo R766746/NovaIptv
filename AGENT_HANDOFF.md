@@ -48,19 +48,18 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: fall back from YouTube 152-4 to iTunes preview* |
+| Branch tip | *(this push)* *feat: OpenSubtitles for VOD movies and series* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Trailer shows YouTube error 152-4. Want in-app fallback / open trailer source. |
-| Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
+| Last user request | OpenSubtitles for movies/series that have no provider subs. |
+| Last known compile | User said trailers work. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* fix: fall back from YouTube 152-4 to iTunes preview
+*(this push)* feat: OpenSubtitles for VOD movies and series
+93b0713 fix: do not destroy the trailer player twice on Back
+2e53a8a fix: fall back from YouTube 152-4 to iTunes preview
 b624637 fix: set Media3 1.5 playlist preload on the player
-c6392da fix: avoid unused WebView create-error binding
-29ccd35 feat: play trailers in-app with YouTube IFrame
-46e06a7 feat: tunneled playback and VOD-only external player
 ```
 
 ---
@@ -73,7 +72,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Trailer 152-4 should advance to another TMDB YouTube key or the iTunes store preview.
+1. **Confirm this assembleDebug** — user must `git pull` then build. Add a free OpenSubtitles.com consumer API key in Settings → Player, then on a movie: Options → Subtitles → Download online subtitle.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
