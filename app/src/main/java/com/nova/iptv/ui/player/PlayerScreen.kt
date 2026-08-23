@@ -11,6 +11,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -762,9 +764,9 @@ fun PlayerScreen(
                                 if (state.onlineSubtitleStatus.isNotBlank()) {
                                     Text(state.onlineSubtitleStatus, color = colors.muted, fontSize = 12.sp)
                                 }
-                                state.onlineSubtitles.take(4).forEach { hit ->
+                                state.onlineSubtitles.forEach { hit ->
                                     FocusButton(
-                                        label = hit.label,
+                                        label = "${hit.label}  ·  ${hit.downloads}",
                                         onClick = { onPickOnlineSubtitle(hit) },
                                         modifier = Modifier.fillMaxWidth(),
                                     )

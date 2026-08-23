@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `45a5262` *docs: refresh handoff and player plan* |
+| Branch tip | *(this push)* *fix: show all online subtitle results* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Completely review the project and update AGENT_HANDOFF + PLAYER_IMPL_PLAN. |
-| Last known compile | Sandbox cannot assembleDebug. User pulled through `9a273de`; `eb493f3` pull was blocked because they edited `local.properties.example`. |
+| Last user request | Six OpenSubtitles hits load but only four are visible / choosable. |
+| Last known compile | Sandbox cannot assembleDebug. OpenSubtitles search works for the user. |
 
 Recent commits (newest first):
 
