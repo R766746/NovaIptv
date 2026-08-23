@@ -513,6 +513,23 @@ fun SettingsScreen(
                             ToggleRow(stringResource(R.string.subs_auto), settings.openSubtitlesAuto) {
                                 onUpdate { s -> s.copy(openSubtitlesAuto = it) }
                             }
+                            Text(
+                                stringResource(
+                                    if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) {
+                                        R.string.opensubtitles_build_key_yes
+                                    } else {
+                                        R.string.opensubtitles_build_key_no
+                                    },
+                                ),
+                                color = if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) colors.muted else colors.accent,
+                                fontSize = 12.sp,
+                            )
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_key),
+                                value = settings.openSubtitlesKey,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
+                            )
+                            Text(stringResource(R.string.opensubtitles_key_hint), color = colors.muted, fontSize = 12.sp)
                             KeyRow(
                                 label = stringResource(R.string.opensubtitles_user),
                                 value = settings.openSubtitlesUser,

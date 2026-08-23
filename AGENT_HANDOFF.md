@@ -48,18 +48,18 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `8cfe4f2` *fix: clarify missing OpenSubtitles key message* |
+| Branch tip | *(this push)* *fix: read OpenSubtitles key from real local.properties* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Verify before they pull and test OpenSubtitles. |
-| Last known compile | User said trailers work. Sandbox cannot run Gradle. Static review of `e835985` looks compile-safe. |
+| Last user request | “OpenSubtitles is not configured” after they pasted a key. They edited `local.properties.example`. |
+| Last known compile | Sandbox cannot run Gradle. Static review after this fix. |
 
 Recent commits (newest first):
 
 ```
+*(this push)* fix: read OpenSubtitles key from real local.properties
+9a273de docs: refresh agent handoff
+8cfe4f2 fix: clarify missing OpenSubtitles key message
 e835985 fix: one OpenSubtitles app key, optional user login
-47fe267 docs: note OpenSubtitles landmines
-6e61555 feat: OpenSubtitles for VOD movies and series
-93b0713 fix: do not destroy the trailer player twice on Back
 ```
 
 ---
@@ -72,7 +72,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Put **one** consumer key in `local.properties` as `openSubtitlesApiKey=...` (not in Settings). Then on a movie: Options → Subtitles → Download online subtitle. Optional OpenSubtitles username/password raises the daily download cap.
+1. **OpenSubtitles key** — Gradle reads project-root `local.properties`, **not** `local.properties.example`. User must APPEND `openSubtitlesApiKey=...` to the real file (keep existing `sdk.dir`), then **Clean + Rebuild**. Settings → Player can paste an override if the build has no key. Never commit the key.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.

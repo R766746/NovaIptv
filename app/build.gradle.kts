@@ -29,11 +29,21 @@ val tmdbApiKey: String = run {
 }
 
 // One consumer key for the whole Nova app (not per end user).
-// local.properties -> openSubtitlesApiKey=...   (git-ignored)
+// Must live in the REAL project-root local.properties (the file Android
+// Studio already created with sdk.dir). local.properties.example is ignored.
+val localPropertiesFile = rootProject.file("local.properties")
 val openSubtitlesApiKey: String =
     localProps.getProperty("openSubtitlesApiKey").orEmpty()
         .ifBlank { System.getenv("OPENSUBTITLES_API_KEY") ?: "" }
         .trim()
+if (openSubtitlesApiKey.isBlank()) {
+    logger.warn(
+        "OpenSubtitles: no openSubtitlesApiKey in ${localPropertiesFile.absolutePath}. " +
+            "Add that line (not in local.properties.example) then Clean/Rebuild.",
+    )
+} else {
+    logger.lifecycle("OpenSubtitles: consumer key configured (${openSubtitlesApiKey.length} chars)")
+}
 
 android {
     namespace = "com.nova.iptv"
@@ -121,6 +131,13 @@ composeCompiler {
 ksp {
     arg("room.schemaLocation", file("schemas").path)
     arg("room.generateKotlin", "true")
+}
+
+// Changing local.properties must rebuild BuildConfig or the key stays empty.
+afterEvaluate {
+    tasks.matching { it.name.contains("BuildConfig", ignoreCase = true) }.configureEach {
+        if (localPropertiesFile.exists()) inputs.file(localPropertiesFile)
+    }
 }
 
 dependencies {

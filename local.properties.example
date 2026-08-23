@@ -1,7 +1,12 @@
-## Copy to local.properties (not committed).
-sdk.dir=/Users/you/Library/Android/sdk
+## This is only an example. Do NOT replace local.properties with this file.
+## Android Studio already created local.properties with your real sdk.dir.
+## Open that file and APPEND the extra lines you need.
+
+# One OpenSubtitles.com consumer key for the whole app (not per end user).
+# Create it at https://www.opensubtitles.com/consumers
+# Then Clean Project + Rebuild so BuildConfig picks it up.
+openSubtitlesApiKey=
 
 # Optional: your free TMDB v3 key (themoviedb.org/settings/api).
 # Overrides the key bundled in app/build.gradle.kts at build time.
-# NEVER commit the real local.properties file.
 tmdbApiKey=

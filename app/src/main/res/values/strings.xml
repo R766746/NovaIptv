@@ -230,9 +230,12 @@
     <string name="subs_download_online">Download online subtitle</string>
     <string name="subs_search_online">Search online subtitles</string>
     <string name="opensubtitles_key">OpenSubtitles API key</string>
+    <string name="opensubtitles_key_hint">Optional override. Prefer one line in the project-root local.properties: openSubtitlesApiKey=YOUR_KEY then Clean/Rebuild. Do not edit local.properties.example.</string>
+    <string name="opensubtitles_build_key_yes">This build already has the app consumer key.</string>
+    <string name="opensubtitles_build_key_no">This build has no app key. Paste yours below, or add openSubtitlesApiKey to local.properties and Clean/Rebuild.</string>
     <string name="opensubtitles_user">OpenSubtitles username</string>
     <string name="opensubtitles_password">OpenSubtitles password</string>
-    <string name="opensubtitles_account_hint">Optional. The app already uses one developer key. Sign in only if you want more than the free daily download limit. Create a free account at opensubtitles.com.</string>
+    <string name="opensubtitles_account_hint">Optional login. Sign in only if you want more than the free daily download limit. Create a free account at opensubtitles.com.</string>
     <string name="player_external_pkg">External player package</string>
     <string name="player_external_pkg_hint">Leave blank to pick any installed player. Example: org.videolan.vlc</string>
     <string name="player_external_vod_only">Open movies &amp; series in external player</string>
