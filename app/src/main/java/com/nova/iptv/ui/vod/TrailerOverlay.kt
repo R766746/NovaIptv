@@ -142,8 +142,8 @@ fun TrailerOverlay(
                 factory = { ctx ->
                     runCatching {
                         createTrailerWebView(ctx, safeId) { created -> webView = created }
-                    }.getOrElse { err ->
-                        View(ctx).also { it.post { onFailed() } }
+                    }.getOrElse {
+                        View(ctx).also { placeholder -> placeholder.post { onFailed() } }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
