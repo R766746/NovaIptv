@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: TiviMate-style live preview beside the list* |
+| Branch tip | `0e45417` feat: live-list short EPG fetch and Home continue row |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Preview wasted space — tiny video in a huge blue card. Adopt top IPTV (TiviMate) list-left / large 16:9-right layout. |
-| Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
+| Last user request | After preview/seek/layout: “its working whats next” → proceed EPG then Continue Watching; **build and verify then push**. |
+| Last known compile | User confirmed preview/seek/TiviMate layout working after `880ea8a`. Sandbox still cannot run Gradle. This push is static-reviewed only. |
 
 Recent commits (newest first):
 
 ```
-fix: live preview after Back, larger pane, Netflix VOD seek
+0e45417 feat: live-list short EPG fetch and Home continue row
+880ea8a fix: import Brush so live preview overlay compiles
+da0fcb7 fix: TiviMate-style live preview beside the list
+ada94fe fix: live preview after Back, larger pane, Netflix VOD seek
 5f15929 feat: TV seek scrub and live/VOD player profiles
-ad56fc3 docs: player plan for live/VOD profiles and TV seek
-616a0ac feat: professional TV banner and launcher N-mark
-211e622 fix: live preview keeps sound and expands to fullscreen
 ```
 
 ---
@@ -73,14 +73,13 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm latest build** — last compile failures (`beyondBoundsItemCount`, `distinctUntilChanged`, `KindCountRow`) were fixed. Preview/sound change and new TV icon are untested on device. If the TV home still shows the old crude “NOVA” vector, uninstall/reinstall — launchers cache banners.
-2. **Live preview still black / no sound / Back kills preview** — if user still sees this after `211e622`, inspect `PlayerManager` handoff (`beginPreviewHandoff`, `tryPromotePreview`, `returnLiveToPreview`) and `PlayerView` surface attach. Do **not** call `clearVideoSurface()` during promote. Do **not** `stopMain()` on Back for live.
-3. **Update now overlay** — restored as a blocking dialog with Live TVs / Movies / Series `x/y`. Xtream gets counts as each API returns and during chunked save. M3U only splits after parse.
-4. **Hold-Down crash** on Adaptive poster grid — hardened (`items[idx]` not `peek`, 80ms D-pad throttle, `runCatching`). May still fire if paging get() races during append.
-5. **Trailer** needs TMDB key + YouTube on the TV.
-6. User is open to follow-up ideas (letter jump, Continue Watching row, resume-from-preview after Back for the *same* channel is now intended behavior).
-7. **TV-test seek + profiles** — tap/hold Right on a movie, drag the bar, confirm live does not seek, confirm Settings → Player shows Live vs Movies groups.
-8. Phase C leftovers: next-episode Media3 preload, tunneled playback, external player “VOD only”.
+1. **Confirm this assembleDebug** — sandbox has no JDK/SDK. User must `git pull origin arena/01a01aa3-novaiptv` then `:app:assembleDebug`. Watch for `Unresolved reference` (`collect`, `ContinueWatchItem`, `XtreamEpgTime`, `TvLazyRow`, `Arrangement`).
+2. **EPG still empty on some channels** — visible rows now call Xtream `get_simple_data_table` / `get_short_epg` when the local guide is empty, and timestamps accept epoch / XMLTV / ISO. If the provider has no listings, TAMIL-MOVIES-style channels will still show “No programme information”.
+3. **Continue Watching row empty** — only Movies/Series **All** (no search). Needs watch history with progress 3–92%. Series history `refId` is the episode id; the row resolves the parent series. Folder “Continue Watching” still uses `pagedVod` (movies match; series episodes do not match vod ids).
+4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
+5. **Trailer** needs TMDB key + YouTube on TV.
+6. Phase C leftovers: next-episode Media3 preload, tunneled playback, external player “VOD only”, letter jump.
+7. **Live preview / seek** — user said these are working after `da0fcb7` / `880ea8a`. Do not re-touch unless they regress.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -135,7 +134,8 @@ Home: first OK on a live row starts/selects preview; second OK on **that same** 
 | File | Why |
 |---|---|
 | `ui/home/HomeScreen.kt` | Chrome stages, poster grid, live list, PreviewPane, top bar, search Back. Largest file. After edits, check `{`/`}` counts. AssignEpgDialog has historically grown trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. |
-| `ui/home/HomeViewModel.kt` | Category/group, paging requests |
+| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG prefetch, continue-watching resolve |
+| `data/epg/XtreamEpgTime.kt` | Epoch seconds/ms + XMLTV/ISO short-EPG timestamps |
 | `ui/components/Components.kt` | NovaTopBar (`showBrand`, headline Bold), PosterCard square + rating, FocusButton square, spinner `sizeIn` |
 | `nav/FocusKit.kt` | `focusHighlight` default radius 0. `TvLazyVerticalGrid` has **no** beyondBounds param |
 | `data/player/PlayerManager.kt` | Preview handoff / promote / demote |

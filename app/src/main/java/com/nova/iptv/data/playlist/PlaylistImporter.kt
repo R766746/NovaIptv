@@ -7,6 +7,7 @@ import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.domain.model.Channel
@@ -524,9 +525,9 @@ class PlaylistImporter @Inject constructor(
                                 ?: return@withPermit emptyList()
                         }
                     response.listings.orEmpty().mapNotNull { listing ->
-                        val start = listing.startTs?.toLongOrNull()?.times(1000L) ?: return@mapNotNull null
-                        val end = listing.stopTs?.toLongOrNull()?.times(1000L) ?: return@mapNotNull null
-                        if (end <= start) return@mapNotNull null
+                        val start = XtreamEpgTime.parse(listing.startTs, listing.start)
+                        val end = XtreamEpgTime.parse(listing.stopTs, listing.end)
+                        if (start <= 0L || end <= start) return@mapNotNull null
                         Program(
                             id = "xtream:${channel.id}:$start",
                             channelId = channel.id,

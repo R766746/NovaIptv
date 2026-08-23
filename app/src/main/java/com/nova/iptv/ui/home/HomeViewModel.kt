@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
@@ -25,6 +26,7 @@ import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.WatchKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -43,11 +46,21 @@ import kotlinx.coroutines.flow.stateIn
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @Immutable
 data class GroupItem(val id: String, val label: String, val count: Int)
+
+@Immutable
+data class ContinueWatchItem(
+    val id: String,
+    val vod: VodItem,
+    val progress: Float,
+    val subtitle: String = "",
+)
 
 private data class RecordingActivity(
     val programIds: Set<String> = emptySet(),
@@ -92,6 +105,10 @@ class HomeViewModel @Inject constructor(
     private val isLoading = MutableStateFlow(true)
     private var focusedEpgJob: Job? = null
     private val shortEpgAttemptedAt = HashMap<String, Long>()
+    private val shortEpgLock = Any()
+    private val shortEpgPermits = Semaphore(4)
+    private val continueItems = MutableStateFlow<List<ContinueWatchItem>>(emptyList())
+    val continueWatching: StateFlow<List<ContinueWatchItem>> = continueItems
 
     private val liveGroupCounts = playlistId.flatMapLatest(playlists::channelGroups)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -303,6 +320,14 @@ class HomeViewModel @Inject constructor(
                 refreshNowNext()
             }
         }
+
+        viewModelScope.launch {
+            combine(cachedHistory, category, playlistId) { hist, cat, pid ->
+                Triple(hist, cat, pid)
+            }.collect { (hist, cat, pid) ->
+                continueItems.value = resolveContinueWatching(hist, cat, pid)
+            }
+        }
     }
 
     private suspend fun refreshNowNext() {
@@ -375,7 +400,11 @@ class HomeViewModel @Inject constructor(
     fun prefetchChannelEpg(id: String) {
         if (hasUsableEpg(id)) return
         viewModelScope.launch {
-            val value = epg.nowAndNext(id, System.currentTimeMillis())
+            var value = epg.nowAndNext(id, System.currentTimeMillis())
+            if (value.now == null && value.next == null) {
+                fetchXtreamShortEpg(id)
+                value = epg.nowAndNext(id, System.currentTimeMillis())
+            }
             nowNext.value = nowNext.value + (id to value)
         }
     }
@@ -400,34 +429,83 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun fetchXtreamShortEpg(channelId: String) {
         val now = System.currentTimeMillis()
-        val lastAttempt = shortEpgAttemptedAt[channelId] ?: 0L
-        if (now - lastAttempt < 15 * 60_000L) return
-        shortEpgAttemptedAt[channelId] = now
-        val channel = playlists.getChannel(channelId) ?: return
-        val streamId = channel.xtreamStreamId.takeIf { it.isNotBlank() } ?: return
-        val playlist = playlists.getPlaylist(channel.playlistId)?.takeIf { it.type == PlaylistType.XTREAM } ?: return
-        val password = playlists.resolvedPassword(playlist).takeIf { it.isNotBlank() } ?: return
-        val api = "${playlist.url.trim().trimEnd('/')}/player_api.php"
-        val response = runCatching {
-            xtreamApi.simpleEpg(api, playlist.username.trim(), password.trim(), streamId = streamId)
-        }.recoverCatching {
-            xtreamApi.shortEpg(api, playlist.username.trim(), password.trim(), streamId = streamId)
-        }.getOrNull() ?: return
-        val programs = response.listings.orEmpty().mapNotNull { listing ->
-            val start = listing.startTs?.toLongOrNull()?.times(1000L) ?: return@mapNotNull null
-            val end = listing.stopTs?.toLongOrNull()?.times(1000L) ?: return@mapNotNull null
-            if (end <= start) return@mapNotNull null
-            Program(
-                id = "xtream:${channel.id}:$start",
-                channelId = channel.id,
-                title = decodeXtreamEpgText(listing.title).ifBlank { "Programme" },
-                description = decodeXtreamEpgText(listing.description),
-                startMs = start,
-                endMs = end,
-                catchup = channel.catchup && end < now,
+        val skip = synchronized(shortEpgLock) {
+            val lastAttempt = shortEpgAttemptedAt[channelId] ?: 0L
+            if (now - lastAttempt < 15 * 60_000L) {
+                true
+            } else {
+                shortEpgAttemptedAt[channelId] = now
+                false
+            }
+        }
+        if (skip) return
+        shortEpgPermits.withPermit {
+            val channel = playlists.getChannel(channelId) ?: return@withPermit
+            val streamId = channel.xtreamStreamId.takeIf { it.isNotBlank() } ?: return@withPermit
+            val playlist = playlists.getPlaylist(channel.playlistId)?.takeIf { it.type == PlaylistType.XTREAM }
+                ?: return@withPermit
+            val password = playlists.resolvedPassword(playlist).takeIf { it.isNotBlank() } ?: return@withPermit
+            val api = "${playlist.url.trim().trimEnd('/')}/player_api.php"
+            val response = runCatching {
+                xtreamApi.simpleEpg(api, playlist.username.trim(), password.trim(), streamId = streamId)
+            }.recoverCatching {
+                xtreamApi.shortEpg(api, playlist.username.trim(), password.trim(), streamId = streamId)
+            }.getOrNull() ?: return@withPermit
+            val programs = response.listings.orEmpty().mapNotNull { listing ->
+                val start = XtreamEpgTime.parse(listing.startTs, listing.start)
+                val end = XtreamEpgTime.parse(listing.stopTs, listing.end)
+                if (start <= 0L || end <= start) return@mapNotNull null
+                Program(
+                    id = "xtream:${channel.id}:$start",
+                    channelId = channel.id,
+                    title = decodeXtreamEpgText(listing.title).ifBlank { "Programme" },
+                    description = decodeXtreamEpgText(listing.description),
+                    startMs = start,
+                    endMs = end,
+                    catchup = channel.catchup && end < now,
+                )
+            }
+            if (programs.isNotEmpty()) epg.ingestPrograms(programs)
+        }
+    }
+
+    private suspend fun resolveContinueWatching(
+        hist: List<WatchHistory>,
+        category: HomeCategory,
+        playlistId: String,
+    ): List<ContinueWatchItem> {
+        val want = when (category) {
+            HomeCategory.MOVIES -> WatchKind.MOVIE
+            HomeCategory.SERIES -> WatchKind.SERIES
+            else -> return emptyList()
+        }
+        val seen = HashSet<String>()
+        val out = ArrayList<ContinueWatchItem>(12)
+        for (row in hist) {
+            if (out.size >= 12) break
+            if (row.kind != want) continue
+            val fraction = row.fraction
+            if (fraction < 0.03f || fraction > 0.92f) continue
+            val episode = if (row.kind == WatchKind.SERIES) playlists.getEpisode(row.refId) else null
+            val vod = when (row.kind) {
+                WatchKind.MOVIE -> playlists.getVod(row.refId)
+                WatchKind.SERIES -> episode?.let { playlists.getVod(it.seriesId) } ?: playlists.getVod(row.refId)
+                else -> null
+            } ?: continue
+            if (playlistId.isNotBlank() && vod.playlistId != playlistId) continue
+            if (!seen.add(vod.id)) continue
+            val subtitle = when {
+                episode != null -> "S${episode.season}:E${episode.episode}"
+                else -> row.subtitle
+            }
+            out += ContinueWatchItem(
+                id = row.id,
+                vod = vod.copy(posterUrl = vod.posterUrl.ifBlank { row.artwork }),
+                progress = fraction,
+                subtitle = subtitle,
             )
         }
-        if (programs.isNotEmpty()) epg.ingestPrograms(programs)
+        return out
     }
 
     private fun decodeXtreamEpgText(value: String?): String {
