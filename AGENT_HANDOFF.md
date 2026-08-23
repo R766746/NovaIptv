@@ -48,7 +48,7 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `5370475` *feat: TV seek scrub and live/VOD player profiles* |
+| Branch tip | `5f15929` *feat: TV seek scrub and live/VOD player profiles* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Implement the player plan: hold-to-FF / seek-bar drag, plus separate Live vs VOD buffer/AFR. Test as much as possible then push. |
 | Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
