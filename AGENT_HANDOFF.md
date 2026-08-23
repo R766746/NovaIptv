@@ -104,6 +104,7 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
 - **Live preview layout:** TiviMate-style **list left / 16:9 video right**. Do not put a thin banner preview above the list. `PreviewPane` is edge-to-edge 16:9 with overlay title. LIST EPG 3-column is disabled while preview is on (`simpleRow`).
 - **VOD keys:** Overlay **hidden**: Left/Right seek (tap = step, hold = Netflix scrub). Overlay **shown**: Left/Right move focus between controls; seek bar (if focused) still scrubs. Up/Down/OK open the overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
+- **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Series continue folder joins `episodes.seriesId`. Moshi must include `XtreamFlexibleStringAdapter` so numeric short-EPG timestamps parse.
 
 ---
 
