@@ -87,7 +87,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **OpenSubtitles still untested on device.** User saw “not configured” because they edited `local.properties.example` (Mac `sdk.dir` template). Pull of `eb493f3` aborted on that file. Tell them: `git checkout -- local.properties.example` then `git pull`. APPEND `openSubtitlesApiKey=...` to the **real** project-root `local.properties` (keep `sdk.dir`). **Build → Clean Project → Rebuild.** Gradle log must say `OpenSubtitles: consumer key configured (N chars)`. Settings → Player can paste an override if the build key is empty. Never commit the key. They pasted a real key in chat — do not store it.
+1. **OpenSubtitles search works.** User confirmed 6 hits. Sheet now shows all of them (`3e00307`). Download/apply on device still needs a quick confirm. Never commit their consumer key.
 2. **Letter jump** in Movies/Series — next catalog win. Not started.
 3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
