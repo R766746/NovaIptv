@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: keep VOD progress and parse numeric short EPG* |
+| Branch tip | *(this push)* *feat: preload the next series episode* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Overlay focus works. Next: polish Continue Watching + EPG. |
-| Last known compile | User confirmed overlay Left/Right focus after `332dc4d`. Sandbox cannot run Gradle. |
+| Last user request | Continue Watching + EPG work. Next: next-episode preload. |
+| Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* fix: keep VOD progress and parse numeric short EPG
-a0b23a1 docs: refresh agent handoff
+*(this push)* feat: preload the next series episode
+56e6a44 docs: note continue-watch and numeric EPG landmines
+a7756da fix: keep VOD progress and parse numeric short EPG
 332dc4d fix: overlay Left/Right moves focus instead of seeking
 65331c2 fix: hold-Right VOD seek no longer crashes
-e9e964a feat: live-list short EPG fetch and Home continue row
 ```
 
 ---
@@ -73,13 +73,12 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — sandbox has no JDK/SDK. User must `git pull` then `:app:assembleDebug`. After OK on a movie: Left/Right should move Play → Forward / Rewind, not seek. Picture-only Left/Right still seek.
-2. **EPG still empty on some channels** — visible rows now call Xtream `get_simple_data_table` / `get_short_epg` when the local guide is empty, and timestamps accept epoch / XMLTV / ISO. If the provider has no listings, TAMIL-MOVIES-style channels will still show “No programme information”.
-3. **Continue Watching row empty** — only Movies/Series **All** (no search). Needs watch history with progress 3–92%. Series history `refId` is the episode id; the row resolves the parent series. Folder “Continue Watching” still uses `pagedVod` (movies match; series episodes do not match vod ids).
+1. **Confirm this assembleDebug** — user must `git pull` then build. Play a series episode with Auto-play next on; at the end, Play now should start instantly (no stream restart).
+2. **Letter jump** in Movies/Series — next catalog win.
+3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
 5. **Trailer** needs TMDB key + YouTube on TV.
-6. Phase C leftovers: next-episode Media3 preload, tunneled playback, external player “VOD only”, letter jump.
-7. **Live preview / seek** — user said these are working after `da0fcb7` / `880ea8a`. Do not re-touch unless they regress.
+6. Phase C leftovers: tunneled playback, external player “VOD only”.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 

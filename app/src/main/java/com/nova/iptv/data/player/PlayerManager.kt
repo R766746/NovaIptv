@@ -68,6 +68,7 @@ class PlayerManager @Inject constructor(
 
     private val _completed = MutableSharedFlow<PlayTarget>(extraBufferCapacity = 1)
     val completed: SharedFlow<PlayTarget> = _completed
+    private var queuedTarget: PlayTarget? = null
 
     @Volatile var pip: Boolean = false
         private set
@@ -118,11 +119,57 @@ class PlayerManager @Inject constructor(
         val player = mainPlayer(kind)
         mainHttpFactory?.setDefaultRequestProperties(headers)
         applyAspect(player)
-        val item = mediaItem(target.url.orEmpty(), target.title.orEmpty(), headers, live = kind == EngineKind.LIVE)
+        queuedTarget = null
+        val item = mediaItem(
+            url = target.url.orEmpty(),
+            title = target.title.orEmpty(),
+            headers = headers,
+            live = kind == EngineKind.LIVE,
+            mediaId = target.id,
+        )
         player.setMediaItem(item)
+        player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
         player.prepare()
         player.playWhenReady = true
         applyAfr(player)
+    }
+
+    fun queuedTargetId(): String? = queuedTarget?.id
+
+    /** Append the next series episode without touching the current decoder. */
+    fun queueNext(target: PlayTarget, headers: Map<String, String> = emptyMap()) {
+        val player = main ?: return
+        val url = target.url.orEmpty()
+        if (url.isBlank()) {
+            queuedTarget = null
+            return
+        }
+        if (queuedTarget?.id == target.id && player.hasNextMediaItem()) return
+        queuedTarget = target
+        runCatching {
+            val current = player.currentMediaItemIndex.coerceAtLeast(0)
+            while (player.mediaItemCount > current + 1) {
+                player.removeMediaItem(player.mediaItemCount - 1)
+            }
+            player.addMediaItem(mediaItem(url, target.title.orEmpty(), headers, live = false, mediaId = target.id))
+        }.onFailure {
+            Timber.w(it, "queueNext failed")
+            queuedTarget = null
+        }
+    }
+
+    /** Advance to the already-queued item. Returns false if the playlist has no next row. */
+    fun playQueuedNext(expectedId: String? = null): Boolean {
+        val player = main ?: return false
+        val next = queuedTarget ?: return false
+        if (!expectedId.isNullOrBlank() && next.id != expectedId) return false
+        if (!player.hasNextMediaItem()) return false
+        return runCatching {
+            player.seekToNextMediaItem()
+            player.playWhenReady = true
+            _target.value = next
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -490,7 +537,7 @@ class PlayerManager @Inject constructor(
             kind == EngineKind.LIVE -> s.liveAfr
             else -> s.afr
         }
-        return ExoPlayer.Builder(context)
+        val builder = ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
@@ -503,7 +550,10 @@ class PlayerManager @Inject constructor(
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(s.seekStepSec * 1000L)
             .setSeekForwardIncrementMs(s.seekStepSec * 1000L)
-            .build()
+        if (!preview && kind == EngineKind.VOD) {
+            builder.setPreloadConfiguration(ExoPlayer.PreloadConfiguration(5_000_000L))
+        }
+        return builder.build()
             .apply {
                 videoChangeFrameRateStrategy =
                     if (afrOn) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
@@ -517,6 +567,7 @@ class PlayerManager @Inject constructor(
         title: String,
         headers: Map<String, String>,
         live: Boolean = false,
+        mediaId: String = "",
     ): MediaItem {
         val mime = when {
             url.contains(".mpd", true) -> MimeTypes.APPLICATION_MPD
@@ -531,6 +582,7 @@ class PlayerManager @Inject constructor(
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             .setRequestMetadata(request)
+        if (mediaId.isNotBlank()) builder.setMediaId(mediaId)
         if (mime != null) builder.setMimeType(mime)
         if (headers.isNotEmpty()) {
             builder.setSubtitleConfigurations(emptyList())

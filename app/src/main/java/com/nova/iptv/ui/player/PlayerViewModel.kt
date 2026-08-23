@@ -201,6 +201,7 @@ class PlayerViewModel @Inject constructor(
                     runCatching { playerManager.seekTo(resume) }
                 }
                 startPositionUpdates()
+                queueFollowingEpisode()
             }
             settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
             if (fromZap) scheduleQuickZapHide()
@@ -437,7 +438,32 @@ class PlayerViewModel @Inject constructor(
 
     private fun playEpisodeAt(index: Int) {
         val episode = episodeQueue.getOrNull(index) ?: return
+        persistWatchProgress()
+        if (playerManager.playQueuedNext(episode.id)) {
+            episodeIndex = index
+            val play = PlayTarget.episode(episode.id, episode.title, episode.streamUrl)
+            _state.value = _state.value.copy(
+                target = play,
+                hasPreviousEpisode = index > 0,
+                hasNextEpisode = index < episodeQueue.lastIndex,
+                nextEpisodeTitle = episodeQueue.getOrNull(index + 1)?.title.orEmpty(),
+                nextEpisodeCountdown = null,
+                overlay = false,
+                scrubbing = false,
+                seekHolding = false,
+            )
+            queueFollowingEpisode()
+            return
+        }
         bind(PlayTarget.episode(episode.id, episode.title, episode.streamUrl))
+    }
+
+    private fun queueFollowingEpisode() {
+        if (!settings.settings.value.autoPlayNextEpisode) return
+        val next = episodeQueue.getOrNull(episodeIndex + 1) ?: return
+        val url = next.streamUrl.trim()
+        if (url.isBlank()) return
+        playerManager.queueNext(PlayTarget.episode(next.id, next.title, url))
     }
 
     private fun startNextEpisodeCountdown() {
