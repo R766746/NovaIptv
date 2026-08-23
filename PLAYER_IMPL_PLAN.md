@@ -1,180 +1,223 @@
-# Nova player plan — live/VOD profiles + TV seek
+# Nova player — current implementation
 
-**Status:** Phase A + B + C leftovers shipped (preload, tunneling, VOD-only external). User TV-test pending.  
+**Status:** Phases A (TV seek), B (Live/VOD profiles), and C leftovers (next-episode preload, tunneling, VOD-only external) are **shipped**. Trailers and OpenSubtitles shipped after that.  
 **Branch:** `arena/01a01aa3-novaiptv` only.  
-**Date:** 2026-08-22.
+**Date:** 2026-08-23.  
+**Media3:** 1.5.1. One active ExoPlayer. Preview can promote to fullscreen.
 
-This is the plan for (1) TiviMate-style **separate Live vs VOD playback settings**
-without two running ExoPlayers, and (2) **real TV seek**: D-pad right/left skip,
-hold-to-fast-forward, and a draggable seek bar.
+This file is the player map. `AGENT_HANDOFF.md` is session memory. Do not re-plan A/B/C unless the user says they are broken.
 
 ---
 
-## What we have today
+## What is shipped
 
-| Area | Current behavior | Gap |
+| Area | Behavior | Key types / files |
 |---|---|---|
-| Decoder | One `PlayerManager`, preview can promote to fullscreen | Keep this |
-| Buffer / AFR | One `bufferSize` + one `afr` for everything | Live zap and movies fight each other |
-| Seek | `seekable = !LIVE`. Overlay **hidden**: D-pad L/R skips `seekStepSec` (5/10/15/30). Overlay **shown**: D-pad is focus navigation | No hold-to-FF. No hardware FF/RW keys. Repeat-key just spam-skips |
-| Seek bar | 4.dp decorative line. Shows position (VOD) or EPG progress (live) | Not focusable, not draggable, no thumb |
-| Fast-forward button | Single click = one skip | Hold does nothing extra |
-| Live | Left/right still call `seek()` but it no-ops | Fine — live must not seek unless catch-up |
+| Decoder | One `PlayerManager`. Live preview promotes to fullscreen without a second prepare | `PlayerManager.kt`, `PlayerBudget.kt` |
+| Live vs VOD profiles | Rebuild main player when kind switches. Preview stays live-only | `buildPlayer(preview, kind)` |
+| Seek | Overlay hidden: tap L/R skips `seekStepSec`; hold ≥350 ms ramps a ghost thumb; seek **on key-up only**. Overlay shown: L/R move focus except on the seek bar / Rewind / Forward | `SeekController.kt`, `PlayerSeekUi.kt`, `PlayerViewModel` |
+| Seek bar | Focusable, buffered + played + thumb, pointer drag. Live (not catch-up) bar is EPG-only, not focusable | `PlayerSeekBar` |
+| Next episode | `queueNext` / `playQueuedNext`. VOD `pauseAtEndOfMediaItems`. Preload 5 s on the player property | `3fe8d17`, `b624637` |
+| Tunneling | `liveTunneling` / `vodTunneling` default **off**. Preview + multi-view never tunnel | `applyTunneling` |
+| External | `externalPlayerVodOnly` hands MOVIE/SERIES to VLC/MX and pops the player | `ExternalPlayerPolicy` |
+| Trailers | Official YouTube IFrame → extra TMDB keys → iTunes `previewUrl`. No stream extraction | `TrailerOverlay.kt` |
+| OpenSubtitles | Official REST only. App key + optional login. SRT cache + sideload | `OpenSubtitles.kt` |
 
-“Right click” on the TV remote = **D-pad Right**. Press-and-hold Right = fast forward.
+User confirmed: overlay L/R focus, Continue Watching, trailers (can buffer). OpenSubtitles device test still pending (key was put in the example file).
 
----
-
-## Decision: one decoder, two *profiles*
-
-Top apps (TiviMate, Smarters, OwnTV) do **not** run two ExoPlayers at once.
-
-- **TiviMate:** one player; AFR split Live / VOD; buffer is a zap-vs-stability tradeoff; external player can be “VOD only”.
-- **Smarters / XCIPTV:** pick Exo vs VLC **per kind**, still one playing.
-- **OwnTV:** Exo for live (fast HLS + preview promote — Nova already does this), mpv for movies. Same promote trick we shipped.
-
-Nova will:
-
-1. Keep **one active ExoPlayer**.
-2. Rebuild it when switching **Live ↔ VOD** so `LoadControl` / live offset / AFR actually change (those are set at build time).
-3. **Never** keep a paused live player under a movie (wastes the TV hardware decoder).
-4. Leave preview-handoff **live-only** as it is.
-
-VLC/mpv as a VOD fallback is **out of scope** for this batch.
+**Declined:** skip intro / skip sponsors. **Not started (catalog, not player):** letter jump in Movies/Series.
 
 ---
 
-## Phase A — Seek that feels like a TV (user-facing first)
+## One decoder, two profiles
 
-### A1. Skip still works; hold becomes fast-forward
+Top apps do **not** run two ExoPlayers at once. Nova:
+
+1. Keeps **one active ExoPlayer**.
+2. Rebuilds it when switching **Live ↔ VOD** (`LoadControl` / live offset / AFR are build-time).
+3. Never keeps a paused live player under a movie.
+4. Leaves preview-handoff **live-only**.
+
+VLC/mpv as a bundled VOD engine is still out of scope. External handoff uses an installed app.
+
+### Profile table (`buildPlayer`)
+
+| | Live | VOD / catch-up / recording | Preview / multi-view |
+|---|---|---|---|
+| LoadControl | `liveBufferSize` (NONE/SMALL/MEDIUM, default SMALL) | `bufferSize` (SMALL/MEDIUM/LARGE) | tiny preview buffer |
+| `liveConfiguration` | `liveTargetOffsetMs` if > 0 | unset | unset |
+| AFR | `liveAfr` (default off) | `afr` | off |
+| Tunneling | `liveTunneling` (default off) | `vodTunneling` (default off) | **forced off** |
+| Preload | no | `PreloadConfiguration(5_000_000L)` | no |
+
+`BufferSize.NONE` is live-only (start ~300–500 ms). VOD cycle never offers NONE.
+
+Settings → Player is split **Live TV** / **Movies & series**.
+
+---
+
+## Preview handoff (fragile)
+
+Used to be two ExoPlayers. Second OK restarted the stream. Promote now **reuses the preview decoder**.
+
+| Symptom the user saw | Cause | Rule |
+|---|---|---|
+| Preview muted | `volume = 0f` | volume 1, audio focus on |
+| Fullscreen: sound, black picture | `clearVideoSurface()` while a PlayerView was attached | **never** clear surface on promote |
+| Back kills preview | `stopMain()` + `releaseMain()` on `PlayerRoute` dispose | `returnLiveToPreview()`; skip release if preview exists |
+
+APIs:
+
+- `beginPreviewHandoff()` — Home calls this **before** navigating to player for the already-previewed channel
+- `tryPromotePreview()` — `play()` reuses preview as main if URL matches
+- `returnLiveToPreview()` — Back from live; **must** `budget.adoptPreviewFromFullscreen()`
+- `previewAlive` — PreviewPane sets `view.player = null` when false so only one PlayerView owns the surface
+- `attachablePlayer()` — `main ?: preview`, does **not** create a player
+- `mainPlayer()` — **creates** a player. Never call from the position ticker or PlayerView factory
+
+Home: first OK on a live row starts/selects preview (list left / 16:9 video right). Second OK on **that same** channel expands. LIST EPG 3-column is disabled while preview is on (`simpleRow`). Do not put a thin banner preview above the list.
+
+`PlaybackService` may call `mainPlayer()` — that is the media session, not the ticker.
+
+---
+
+## Seek (Phase A — shipped)
 
 **When overlay is hidden** (watching the picture):
 
 | Input | VOD / series / catch-up / recording | Live |
 |---|---|---|
-| Tap Right / Left | Skip `±seekStepSec` (already exists) | Ignore (keep zap on Up/Down) |
-| **Hold** Right / Left ≥ 350 ms | Enter scrub / FF mode | Ignore |
-| `MEDIA_FAST_FORWARD` / `MEDIA_REWIND` | Same as hold | Ignore |
+| Tap Right / Left | Skip `±seekStepSec` | Ignore (zap is Up/Down) |
+| Hold Right / Left ≥ 350 ms | Ghost-thumb scrub | Ignore |
+| `MEDIA_FAST_FORWARD` / `REWIND` | Same as hold | Ignore |
 | `MEDIA_SKIP_FORWARD` / `BACK` | One skip | Ignore |
 
-**Hold behavior (Netflix / TiviMate style, not chipmunk 8× speed):**
+Hold is Netflix/TiviMate style, **not** `playbackParameters.speed = 4f` (Xtream VOD just rebuffers).
 
-- On hold start: show overlay, freeze a **ghost thumb** on the bar, show a big time chip (`1:12:04` + `»» 30s`).
-- While held: jump the ghost forward/back on a ramp — 10s → 30s → 1m → 5m per tick (tick ~200 ms). Clamp 0…duration.
-- **Do not** call `player.seekTo` on every tick (that stalls IPTV VOD). Only seek **on key-up**.
-- On release: `seekTo(ghostPosition)`, hide the speed chip after ~1s.
+- Ramp: 10s → 30s → 1m → 5m per 200 ms tick (`SeekController.stepForTick`)
+- **Do not** `player.seekTo` on every tick. Commit on key-up / drag-end
+- **Do not** set `overlay = true` in `beginScrub` — that opened the full HUD mid-hold and crashed (0-width `fillMaxWidth` + focus steal). `65331c2`
+- Draw the bar with `BoxWithConstraints` / `width()`, never `fillMaxWidth(0f)`
+- Wrap `PlayerManager.seekTo` in `runCatching`
 
-Why not `playbackParameters.speed = 4f`: most Xtream VOD is a single TS/HLS file and 4× just rebuffers. Scrub-then-commit is what TiviMate does and it works on weak boxes.
+**When overlay is shown:** Left/Right move focus between Play / Rewind / Audio / … (`332dc4d`). Seek bar (if focused) still scrubs. Rewind/Forward tap = skip, hold = scrub. Sheet open → never seek.
 
-**When overlay is shown:**
-
-- If focus is on Rewind / Forward: tap = one skip; hold = same scrub mode.
-- If focus is on the **seek bar**: Left/Right move the ghost thumb; OK (or timeout) commits.
-- If focus is on Play / Audio / etc.: Left/Right move focus as today (do not steal).
-
-Detect hold with `KeyDown` + `repeatCount` / elapsed time, and **must** handle `KeyUp`. Today `onKey` ignores `down == false`.
-
-### A2. Seek line you can drag and focus
-
-Replace the 4.dp paint-only bar with a real control (`SeekBar` in `PlayerScreen.kt`):
-
-- Idle height 4.dp; focused / dragging height 10.dp + circular thumb.
-- Buffered (grey) + played (accent) + thumb.
-- **D-pad:** bar is in the focus row *above* the transport buttons. Left/Right nudge ghost by `seekStepSec`; hold uses the same ramp as A1; OK seeks.
-- **Pointer / mouse drag** (emulator, Fire TV mouse, some remotes): `pointerInput` horizontal drag; live preview time while dragging; seek on release.
-- Time labels already exist under the bar — drive them from ghost position while scrubbing.
-- Live (not catch-up): bar stays EPG-only, **not** focusable, **not** draggable.
-
-### A3. Overlay / key routing (easy to break — be careful)
-
-`PlayerScreen` currently swallows D-pad when `state.overlay || state.sheet` so focus can move. That stays, **except**:
-
-- Rewind / Forward / SeekBar listen for their own hold/repeat and consume those keys.
-- Sheet open → never seek (options list owns D-pad).
-- Back during scrub cancels the ghost (no seek) and hides overlay.
-
-Files: `PlayerScreen.kt`, `PlayerViewModel.kt` (`seek`, new `beginScrub` / `updateScrub` / `commitScrub` / `cancelScrub`), maybe a small `SeekController.kt`.
-
-`PlayerManager.seekTo(ms)` already almost exists via `seekBy`; add an absolute `seekTo`.
+Back during scrub cancels the ghost (no seek).
 
 ---
 
-## Phase B — Live vs VOD playback profiles
+## Next episode (Phase C — shipped)
 
-### B1. Model
-
-Add to `AppSettings` (DataStore, existing `SettingsRepository` pattern):
+- `PlayerManager.queueNext` appends the following episode without touching the current decoder
+- `playQueuedNext` seeks to the already-queued item
+- VOD uses `pauseAtEndOfMediaItems`; `PlayerViewModel` runs a 10 s “Next episode” countdown
+- Media3 1.5: set preload **after** `build()`:
 
 ```
-bufferSize          → keep as VOD / movies / series / catch-up / recordings
-liveBufferSize      → new: NONE, SMALL, MEDIUM   (default SMALL)
-afr                 → keep as VOD AFR
-liveAfr             → new: default false (AFR on live = slow zap + HDMI handshake)
-liveTargetOffsetMs  → new: 0 = auto, else 1500 / 3000 / 5000
+player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
 ```
 
-`BufferSize` gains `NONE` (start after ~300–500 ms, max ~3 s). Map `NONE` only for live; VOD cycle stays Small/Medium/Large.
+`ExoPlayer.Builder.setPreloadConfiguration` **does not exist** in 1.5.1. User assemble failed on this (`b624637`). The reported line `setTunnelingEnabled` was a red herring.
 
-Settings UI (`SettingsScreen` player section): two groups — **Live TV** and **Movies & series**. Existing Buffer + AFR rows become the VOD rows. Add Live buffer, Live AFR, Live delay.
-
-### B2. Build the right player
-
-`PlayerManager.buildPlayer(preview, kind)`:
-
-| | Live | VOD / catch-up / recording | Preview |
-|---|---|---|---|
-| LoadControl | `liveBufferSize` (tiny) | `bufferSize` | today’s tiny preview buffer |
-| `MediaItem.liveConfiguration` | `targetOffsetMs` if set | unset | unset |
-| AFR | `liveAfr` | `afr` | off |
-| Audio content type | MOVIE (keep) | MOVIE | MOVIE |
-| Seek increments | unused | `seekStepSec` | unused |
-
-When `play()` kind changes Live ↔ VOD, **release and rebuild** the main player (LoadControl cannot be swapped). Same-kind zap (`zap()`) keeps the instance.
-
-Preview handoff unchanged: live only, no `clearVideoSurface()` on promote, no `stopMain()` on live Back.
-
-### B3. Out of this batch
-
-- Second running ExoPlayer
-- Bundled VLC / mpv
-- Media3 playlist preload of the next episode (nice follow-up)
-- Tunneled playback (helps some live, breaks some VOD — TiviMate split this for a reason; do later if needed)
+Sideloading an OpenSubtitles file calls `setMediaItem(..., position)` and **drops the queued next item**. Next-episode preload is re-queued on the following `bind` / `playEpisodeAt`. Do not “fix” this by rebuilding the decoder from scratch.
 
 ---
 
-## Phase C — Polish after A+B feel right
+## Tunneling + external VOD (Phase C — shipped)
 
-- Next-episode `addMediaItem` + Media3 `PreloadConfiguration` (5 s) — **shipped** (`3fe8d17`).
-- Hardware `MEDIA_FAST_FORWARD` long-press already in A1; add a small `2× / 4×` badge if we later try speed-based FF on local recordings only.
-- Optional “external player: VOD only” using the existing `openExternal` path — **shipped**.
-- Tunneled playback (Live / VOD toggles, default off; preview/multi-view never tunnel) — **shipped**.
-
----
-
-## Order of work
-
-1. **A1 + A3** — hold-to-scrub + KeyUp. You will feel this immediately on movies.
-2. **A2** — focusable / draggable seek bar.
-3. **B1 + B2** — settings + rebuild-on-kind-change.
-4. Manual pass: live zap, preview → fullscreen → Back, movie skip/hold/drag, series next-episode, recording play.
-
-No Gradle in this sandbox. After each phase: commit + `git push origin arena/01a01aa3-novaiptv`, then you `git pull` and `:app:assembleDebug`.
+- `setTunnelingEnabled` lives on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`
+- Apply on `play()` / `zap()` / promote. `returnLiveToPreview()` forces off
+- Defaults **off**. Preview and multi-view never tunnel
+- `externalPlayerVodOnly`: MOVIE/SERIES → `openExternal` → `leaveAfterExternal` pops the player. Live / catch-up / recordings stay in-app. Missing app falls through to ExoPlayer
 
 ---
 
-## Risks / do not regress
+## Trailers (shipped after the original plan)
 
-- Preview promote (`beginPreviewHandoff` / `tryPromotePreview` / `returnLiveToPreview`).
-- Overlay D-pad must not start zapping or seeking while the options sheet is open.
-- Live must stay non-seekable (bar is EPG only).
-- `LazyVerticalGrid` still has **no** `beyondBoundsItemCount`.
-- Do not commit `gradlew` mode-only changes.
+`ArtworkResolver.resolveTrailers` → up to 3 TMDB YouTube keys, then iTunes `previewUrl`.
+
+1. Official YouTube IFrame in a short-lived WebView (`TrailerEmbed.html`, nocookie host)
+2. Error **152-4** = embed blocked in TV WebView (not “missing video”)
+3. Try remaining TMDB keys
+4. Official iTunes store preview on a **one-off** ExoPlayer (not the live decoder)
+
+**Do not** extract YouTube (Invidious / Piped / yt-dlp). User said trailers work; they can buffer.
+
+Destroy rules (`93b0713`): `AndroidView.onRelease` owns `WebView.destroy` / `ExoPlayer.release`. `DisposableEffect` only nulls refs. Call `releasePreview()` before opening the overlay. `TrailerIds.sanitizeVideoId` / `sanitizeDirectUrl` (http→https).
 
 ---
 
-## Success criteria
+## OpenSubtitles (shipped after the original plan)
 
-- Movie: tap Right skips N seconds; hold Right flies along the bar; release lands there; drag the line with a mouse/finger and it seeks on release.
-- Live: Up/Down zap as now; Left/Right do not seek; channel change stays as fast as the live buffer allows.
-- Switching Live → a movie uses the larger VOD buffer; movie → Live rebuilds with the small live buffer.
-- Preview still has sound and still expands to fullscreen without restarting the stream.
+Official API only: `https://api.opensubtitles.com/api/v1`
+
+| Call | Notes |
+|---|---|
+| GET `/subtitles` | Search unlimited. Movie: `tmdb_id`. Series: `parent_tmdb_id` + `season_number` + `episode_number` |
+| POST `/download` `{file_id}` | Burns quota. Cache `cacheDir/subs/{fileId}.srt` so repeats do not |
+| POST `/login` `{username,password}` | Optional. JWT in memory (~24 h). `Authorization: Bearer` |
+
+Headers: `Api-Key`, `User-Agent: Nova IPTV v1.0.0`, `Accept: application/json`.
+
+**Key policy (OpenSubtitles will ban per-user consumer keys):**
+
+1. One app key in the **real** `C:\Users\raja_\Documents\GitHub\NovaIptv\local.properties`: `openSubtitlesApiKey=...`
+2. Gradle bakes it into `BuildConfig.OPENSUBTITLES_API_KEY`
+3. Settings `openSubtitlesKey` is an optional override if the build key is empty
+4. Optional username/password for quota only — **never** hardcode the developer password
+5. Gradle **ignores** `local.properties.example`. Changing `local.properties` needs Clean/Rebuild. Log line: `OpenSubtitles: consumer key configured (N chars)`
+
+Quota: ~5/day/IP without login, ~20/day with free login, more for VIP.
+
+UI: player Options → Subtitles → language cycle, Download online, Search, pick a hit. Settings → Player: language, auto-load, optional key / user / password.
+
+`OpenSubtitleRanker` drops machine-translated and missing `file_id`. `setSideloadedSubtitle` uses `MediaItem.SubtitleConfiguration`, SRT/`APPLICATION_SUBRIP`.
+
+**Do not scrape unofficial subtitle sites.**
+
+---
+
+## Files
+
+| File | Role |
+|---|---|
+| `data/player/PlayerManager.kt` | Decoder, profiles, handoff, sideload, tunneling, preload |
+| `core/perf/PlayerBudget.kt` | 1 fullscreen + 1 preview **or** N multi-view. `adoptPreviewFromFullscreen()` |
+| `ui/player/PlayerScreen.kt` | Overlay, sheet, key routing, Back demote |
+| `ui/player/PlayerViewModel.kt` | Bind, seek, next-episode, OS, recordings |
+| `ui/player/SeekController.kt` | Pure scrub math |
+| `ui/player/PlayerSeekUi.kt` | Bar + transport icons |
+| `data/player/ExternalPlayerPolicy.kt` | VOD-only handoff |
+| `data/player/OpenSubtitles.kt` | Search / download / login / cache |
+| `data/remote/OpenSubtitlesApi.kt` | Retrofit |
+| `ui/vod/TrailerOverlay.kt` | IFrame + iTunes Exo |
+| `ui/vod/TrailerEmbed.kt` | Sanitized IFrame HTML |
+| `data/player/TrailerSource.kt` | YOUTUBE / DIRECT + sanitizers |
+| `data/player/CatchupUrlBuilder.kt` | Timeshift / start-over URLs |
+| `data/player/PlaybackService.kt` | MediaSession; hidden notif on leanback-only |
+
+Tests: `SeekControllerTest`, `ExternalPlayerPolicyTest`, `NextEpisodePreloadTest`, `OpenSubtitleRankerTest`, `TrailerEmbedTest`.
+
+---
+
+## Remaining player work (only if the user asks)
+
+- Confirm OpenSubtitles after the real `local.properties` key + Clean/Rebuild
+- Speed-based `2× / 4×` on **local recordings only** (explicitly deferred)
+- Bundled VLC/mpv (out of scope)
+- Skip intro / sponsors (user declined)
+- Trailer buffering — expected on some titles; 152-4 already falls back to iTunes. Tamil titles may lack a store preview
+
+---
+
+## Do not regress
+
+- Preview promote / demote rules above
+- Overlay D-pad must not zap or seek while the options sheet is open
+- Live stays non-seekable (bar is EPG only)
+- `LazyVerticalGrid` still has **no** `beyondBoundsItemCount`
+- Do not commit `gradlew` mode-only changes or API keys
+- Never call `mainPlayer()` from the position ticker or PlayerView factory
+- Never `clearVideoSurface()` on promote
+- Never `stopMain()` on live Back
+- Do not extract YouTube or scrape unofficial subtitle sites

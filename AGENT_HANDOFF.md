@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date in the original session: **2026-08-20**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-23**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -26,6 +26,8 @@ git pull origin arena/01a01aa3-novaiptv
 
 Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
+Player architecture (do not re-plan): `PLAYER_IMPL_PLAN.md`.
+
 ---
 
 ## 2. Repo / session rules (do not violate)
@@ -39,8 +41,10 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 | Sandbox | `/home/user/NovaIptv` — **no JDK / Android SDK**. Static review + git push only. Cannot run Gradle here. |
 | Compile | happens on the user’s Windows Android Studio |
 | Push | `git push origin arena/01a01aa3-novaiptv` after every user-facing fix |
-| Do not commit | `gradlew` mode-only changes |
+| Do not commit | `gradlew` mode-only changes, `local.properties`, API keys, `image-search/` |
 | Sandbox git gotcha | working tree can silently reset to `30f33bf`. Recover with `git fetch origin arena/01a01aa3-novaiptv && git reset --hard FETCH_HEAD` then implement only the new delta |
+
+Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Compose BOM `2024.12.01`. AGP 8.7.3 / Kotlin 2.0.21.
 
 ---
 
@@ -48,84 +52,82 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: read OpenSubtitles key from real local.properties* |
+| Branch tip | *(this push)* *docs: refresh handoff and player plan* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | “OpenSubtitles is not configured” after they pasted a key. They edited `local.properties.example`. |
-| Last known compile | Sandbox cannot run Gradle. Static review after this fix. |
+| Last user request | Completely review the project and update AGENT_HANDOFF + PLAYER_IMPL_PLAN. |
+| Last known compile | Sandbox cannot assembleDebug. User pulled through `9a273de`; `eb493f3` pull was blocked because they edited `local.properties.example`. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* fix: read OpenSubtitles key from real local.properties
-9a273de docs: refresh agent handoff
+eb493f3 fix: read OpenSubtitles key from real local.properties
 8cfe4f2 fix: clarify missing OpenSubtitles key message
 e835985 fix: one OpenSubtitles app key, optional user login
+6e61555 feat: OpenSubtitles for VOD movies and series
+93b0713 fix: do not destroy the trailer player twice on Back
+2e53a8a fix: fall back from YouTube 152-4 to iTunes preview
+29ccd35 feat: play trailers in-app with YouTube IFrame
+46e06a7 feat: tunneled playback and VOD-only external player
+3fe8d17 feat: preload the next series episode
+5f15929 feat: TV seek scrub and live/VOD player profiles
+211e622 fix: live preview keeps sound and expands to fullscreen
 ```
+
+42 commits on this branch ahead of `main` `2fe4e28`.
 
 ---
 
 ## 4. Product (one paragraph)
 
-Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + Media3 + Hilt + Room + Paging 3. Three-pane Home: categories, folders, content. Live / Movies / Series, Xtream + M3U, EPG, recordings, multi-view, parental PIN, TMDB artwork.
+Android TV IPTV **player** (not a content provider). Three-pane Home: categories, folders, content. Live / Movies / Series, Xtream + M3U, EPG, recordings, multi-view, parental PIN, TMDB artwork, in-app trailers, OpenSubtitles for VOD.
 
 ---
 
 ## 5. Open items / likely next user reports
 
-1. **OpenSubtitles key** — Gradle reads project-root `local.properties`, **not** `local.properties.example`. User must APPEND `openSubtitlesApiKey=...` to the real file (keep existing `sdk.dir`), then **Clean + Rebuild**. Settings → Player can paste an override if the build has no key. Never commit the key.
-2. **Letter jump** in Movies/Series — next catalog win.
-3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
+1. **OpenSubtitles still untested on device.** User saw “not configured” because they edited `local.properties.example` (Mac `sdk.dir` template). Pull of `eb493f3` aborted on that file. Tell them: `git checkout -- local.properties.example` then `git pull`. APPEND `openSubtitlesApiKey=...` to the **real** project-root `local.properties` (keep `sdk.dir`). **Build → Clean Project → Rebuild.** Gradle log must say `OpenSubtitles: consumer key configured (N chars)`. Settings → Player can paste an override if the build key is empty. Never commit the key. They pasted a real key in chat — do not store it.
+2. **Letter jump** in Movies/Series — next catalog win. Not started.
+3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
+5. **Skip intro / skip sponsors** — user said leave it.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
+
+User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching + live EPG (`a7756da`), trailers (“it works good. someyime it buffer but it works”).
 
 ---
 
 ## 6. Shipped behavior (do not regress)
 
-- **160-poster freeze:** `PagedVodPane` must use `items[idx]` (get), never `peek()`, or paging never appends. `pageSize=160`, `initialLoadSize=320`, `prefetchDistance=160`, `maxSize=UNBOUNDED`. Coil prefetch of upcoming poster URLs.
+- **160-poster freeze:** `PagedVodPane` must use `items[idx]` (get), never `peek()`. `pageSize=160`, `initialLoadSize=320`, `prefetchDistance=160`, `maxSize=UNBOUNDED`.
 - **Search Back:** non-blank query keeps the field; hide IME; refocus posters. Clear (X) closes field.
-- **Chrome 3-stage:** `chrome` saveable `"main"` \| `"folders"` \| `"content"`. MAIN = full category labels. FOLDERS = 72.dp icon rail + groups. CONTENT = both left panes hidden. Content Back/left-edge → folders. Folders Back → main.
-- **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline only on content chrome: `"${folder}  ·  $pos / $total"` for Live **and** Movies/Series. Bold. Clock hidden on content chrome.
-- **Folder name must not show** when focus is on category or folder list.
-- **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`. Posters clipped square. Rating badge `BottomStart` above progress bar.
-- **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; do **not** extract YouTube streams. Fall through to official iTunes `previewUrl` on a one-off ExoPlayer. Destroy WebView/player on close. `releasePreview()` first.
-- **Online subtitles:** Official OpenSubtitles.com REST API only. **One app consumer key** in `local.properties` `openSubtitlesApiKey=` (like TMDB). End users do **not** each add a key. Optional OpenSubtitles username/password raises the daily download cap. Cache SRT under `cacheDir/subs`.
-- **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground` (that was the TV top-right spinner). In-app top-bar chip while `artworkStatus.running`. **No duplicate GlassPanel overlay** for artwork.
-- **Update now:** blocking Dialog while `ImportProgress.active`; counts Live/Movies/Series; last message also on Playlists pane via `PlaylistImporter.syncProgress`.
-- **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE. “All” uses `vodCount` not `sumOf` folder counts.
-- **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount` on this project. Do not add it.
-- **Import `kotlinx.coroutines.flow.distinctUntilChanged`** if using `snapshotFlow { }.distinctUntilChanged()`.
-- **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
-- **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick. **Do not set `overlay = true` in `beginScrub`** — that opened the full overlay mid-hold and crashed (0-width `fillMaxWidth` + focus steal). Draw the bar with `BoxWithConstraints` / `width()`, never `fillMaxWidth(0f)`. Wrap `PlayerManager.seekTo` in `runCatching`. Never call `mainPlayer()` from the position ticker or PlayerView factory.
-- **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
-- **Tunneling:** `liveTunneling` / `vodTunneling` default **off**. Apply on `play()` / `zap()` / promote via `DefaultTrackSelector.Parameters.Builder.setTunnelingEnabled` (not `TrackSelectionParameters.Builder`). Preview and multi-view never tunnel; `returnLiveToPreview()` forces tunneling off.
-- **External VOD only:** `externalPlayerVodOnly` hands MOVIE/SERIES to `openExternal` and pops the player (`leaveAfterExternal`). Live / catch-up / recordings stay in-app. If the external app is missing, bind falls through to ExoPlayer.
-- **Live preview layout:** TiviMate-style **list left / 16:9 video right**. Do not put a thin banner preview above the list. `PreviewPane` is edge-to-edge 16:9 with overlay title. LIST EPG 3-column is disabled while preview is on (`simpleRow`).
-- **VOD keys:** Overlay **hidden**: Left/Right seek (tap = step, hold = Netflix scrub). Overlay **shown**: Left/Right move focus between controls; seek bar (if focused) still scrubs. Up/Down/OK open the overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
-- **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Series continue folder joins `episodes.seriesId`. Moshi must include `XtreamFlexibleStringAdapter` so numeric short-EPG timestamps parse.
+- **Chrome 3-stage:** `chrome` saveable `"main"` | `"folders"` | `"content"`. MAIN = full category labels. FOLDERS = 72.dp icon rail + groups. CONTENT = both left panes hidden.
+- **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"`. Clock hidden on content chrome. Folder name hidden when focus is on category/folder list.
+- **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
+- **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl` on a one-off ExoPlayer. `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.
+- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Nova IPTV v1.0.0`.
+- **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground`. In-app top-bar chip only.
+- **Update now:** blocking Dialog while `ImportProgress.active`; `KindCountRow` must exist in `SettingsScreen.kt`.
+- **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE.
+- **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount`. Import `kotlinx.coroutines.flow.distinctUntilChanged` if using `snapshotFlow { }.distinctUntilChanged()`.
+- **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
+- **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`.
+- **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
+- **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end.
 
 ---
 
-## 7. Live preview / player (fragile — read before touching)
+## 7. Live preview / player (fragile — read `PLAYER_IMPL_PLAN.md` before touching)
 
-Preview and fullscreen used to be **two ExoPlayers**. Second OK restarted the stream (slow). Promote now **reuses the preview decoder**.
+Preview and fullscreen used to be **two ExoPlayers**. Promote now **reuses the preview decoder**.
 
-| Symptom user saw | Cause | Intended fix in `211e622` |
+| Symptom | Cause | Fix |
 |---|---|---|
-| Preview muted | `volume = 0f` on preview player | volume 1, audio focus on |
-| Fullscreen: sound, black video | `clearVideoSurface()` during promote while a PlayerView was attached | never clear surface on promote; let PlayerView detach/attach |
-| Back kills preview | `stopMain()` + `releaseMain()` on PlayerRoute dispose | `returnLiveToPreview()` demotes main → preview; skip release if preview exists |
+| Preview muted | `volume = 0f` | volume 1, audio focus on |
+| Fullscreen: sound, black video | `clearVideoSurface()` during promote | never clear surface on promote |
+| Back kills preview | `stopMain()` + `releaseMain()` on dispose | `returnLiveToPreview()`; skip release if preview exists |
 
-Key APIs in `PlayerManager`:
-
-- `beginPreviewHandoff()` — Home calls this **before** navigating to player for the already-previewed channel
-- `tryPromotePreview()` — `play()` reuses preview as main if URL matches
-- `returnLiveToPreview()` — Back from live; keeps decoder running
-- `previewAlive` StateFlow — PreviewPane sets `view.player = null` when false so only one PlayerView owns the surface
-- `attachablePlayer()` — `main ?: preview`, does **not** create a player
-
-Home: first OK on a live row starts/selects preview; second OK on **that same** channel expands.
+Home: first OK on a live row starts preview; second OK on **that same** channel expands.
 
 ---
 
@@ -133,24 +135,21 @@ Home: first OK on a live row starts/selects preview; second OK on **that same** 
 
 | File | Why |
 |---|---|
-| `ui/home/HomeScreen.kt` | Chrome stages, poster grid, live list, PreviewPane, top bar, search Back. Largest file. After edits, check `{`/`}` counts. AssignEpgDialog has historically grown trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. |
-| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG prefetch, continue-watching resolve |
-| `data/epg/XtreamEpgTime.kt` | Epoch seconds/ms + XMLTV/ISO short-EPG timestamps |
-| `ui/components/Components.kt` | NovaTopBar (`showBrand`, headline Bold), PosterCard square + rating, FocusButton square, spinner `sizeIn` |
-| `nav/FocusKit.kt` | `focusHighlight` default radius 0. `TvLazyVerticalGrid` has **no** beyondBounds param |
-| `data/player/PlayerManager.kt` | Preview handoff / promote / demote |
-| `ui/player/PlayerScreen.kt` | Fullscreen; Back must demote live, not `stopMain()` |
-| `ui/settings/SettingsScreen.kt` | Update now overlay + `KindCountRow` (must exist). Playlists pane counts |
-| `data/playlist/PlaylistImporter.kt` | Xtream parallel fetch + kind counts; persist reports Live/Movies/Series |
-| `data/playlist/PlaylistRepository.kt` | `pagedVod` paging config; `saveImported(..., onKindProgress)` chunked vod insert |
-| `domain/model/Models.kt` | `ImportProgress` kind counts + `userMessage()` / `countsLine()` |
-| `data/remote/ArtworkEnrichment.kt` | Fill missing posters; status chip copy |
+| `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
+| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching |
+| `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload |
+| `ui/player/PlayerScreen.kt` | Fullscreen; Back must demote live |
+| `ui/player/PlayerViewModel.kt` | Bind, seek, next-episode, OpenSubtitles |
+| `ui/player/SeekController.kt` / `PlayerSeekUi.kt` | Hold-to-scrub math + bar |
+| `data/player/OpenSubtitles.kt` + `data/remote/OpenSubtitlesApi.kt` | Official OS search/download/login |
+| `ui/vod/TrailerOverlay.kt` / `TrailerEmbed.kt` / `data/player/TrailerSource.kt` | In-app trailers |
+| `ui/settings/SettingsScreen.kt` | `KindCountRow` must exist. Player + OS rows |
+| `app/build.gradle.kts` | `tmdbApiKey` / `openSubtitlesApiKey` from **real** `local.properties` |
+| `local.properties.example` | Template only. Gradle ignores it. Do not replace `local.properties` with it. |
+| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging |
 | `data/remote/ArtworkEnrichWorker.kt` | **no** `setForeground` |
-| `core/util/CatalogFolder.kt` | Exact folder match |
-| `ui/vod/VodScreens.kt` | Detail + Trailer button. Paren count may be `-2` vs `(` — pre-existing, strings/comments; braces should match |
-| `ui/vod/TrailerOverlay.kt` | In-app YouTube IFrame WebView. Destroy on close. |
-| `ui/vod/TrailerEmbed.kt` | Sanitized video id + IFrame HTML |
-| `app/src/test/.../ImportProgressTest.kt` | Kind-count message tests |
+| `nav/FocusKit.kt` | `focusHighlight` radius 0. No `beyondBoundsItemCount` |
+| `PLAYER_IMPL_PLAN.md` | Player architecture + remaining player work |
 
 User Studio compile errors that already happened (and the fix):
 
@@ -159,8 +158,9 @@ FocusKit.kt: No parameter with name 'beyondBoundsItemCount'
 HomeScreen.kt: Unresolved reference 'distinctUntilChanged'
 SettingsScreen.kt: Unresolved reference 'KindCountRow'
 PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
-  → Media3 1.5: player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
-    (not ExoPlayer.Builder.setPreloadConfiguration)
+  → player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
+Pull abort: local changes to local.properties.example
+  → git checkout -- local.properties.example && git pull
 ```
 
 ---
@@ -171,7 +171,8 @@ PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
 - They build `:app:assembleDebug` locally
 - They often paste the full Gradle failure — jump to the `e:` Kotlin lines
 - They say “ask me if you have any question”
-- They want git updated after every fix (`git pull origin arena/01a01aa3-novaiptv`)
+- They want git updated after every fix
+- If they paste a consumer key, **never commit it**
 
 ---
 
@@ -181,28 +182,16 @@ After **each** batch of work, before you stop:
 
 1. Set **Current tip** to the new hash + subject.
 2. Move finished work into **Shipped**; leave only real unknowns in **Open items**.
-3. If you learned a compile/API landmine (missing param, missing import), add it to section 6 or 8.
-4. Commit the markdown **with** the code (or immediately after):
+3. If you learned a compile/API landmine, add it to section 6 or 8. Player landmines also go in `PLAYER_IMPL_PLAN.md`.
+4. Commit the markdown **with** the code (or immediately after) and push.
 
-```
-git add AGENT_HANDOFF.md
-git commit -m "docs: refresh agent handoff"
-git push origin arena/01a01aa3-novaiptv
-```
-
-Keep this file under ~400 lines. Do not dump full stack traces here. Do not duplicate ANALYSIS.md / PERFORMANCE.md.
-
-**What this file is not:** a second product spec. Older plans (`ANALYSIS.md`, `PROJECT_IMPLEMENTATION_PLAN.md`, etc.) describe `main` at `2fe4e28`. Trust **this file + git log on this branch** over those.
+Keep this file under ~400 lines. Do not dump stack traces. Do not duplicate `ANALYSIS.md` / `PERFORMANCE.md`. Older plans describe `main` at `2fe4e28`. Trust **this file + `PLAYER_IMPL_PLAN.md` + git log on this branch**.
 
 ---
 
 ## 11. Optional: start every Arena chat with a stub
 
-If tokens are tight, the user can send only:
-
 ```
 Read AGENT_HANDOFF.md. Fix: <one sentence>.
 Pull/push branch arena/01a01aa3-novaiptv only.
 ```
-
-That is enough for a new agent to recover context.
