@@ -44,6 +44,7 @@ class PlayerManager @Inject constructor(
     private val okHttp: OkHttpClient,
 ) {
     private var main: ExoPlayer? = null
+    private var engineKind: EngineKind? = null
     private var preview: ExoPlayer? = null
     @Volatile private var previewUrl: String? = null
     @Volatile private var previewHandoff = false
@@ -77,13 +78,30 @@ class PlayerManager @Inject constructor(
 
     fun shouldEnterPip(): Boolean = main != null && (main?.isPlaying == true) && !pip
 
-    fun mainPlayer(): ExoPlayer {
+    fun mainPlayer(): ExoPlayer = mainPlayer(engineKind ?: EngineKind.VOD)
+
+    private fun mainPlayer(kind: EngineKind): ExoPlayer {
         budget.acquireFullscreen()
-        return main ?: buildPlayer(preview = false).also { p ->
+        val existing = main
+        if (existing != null && engineKind == kind) return existing
+        if (existing != null) {
+            existing.runCatching {
+                stop()
+                clearMediaItems()
+                release()
+            }
+            main = null
+            mainListener = null
+        }
+        engineKind = kind
+        return buildPlayer(preview = false, kind = kind).also { p ->
             main = p
             attachMainListener(p)
         }
     }
+
+    private fun engineKindOf(target: PlayTarget): EngineKind =
+        if (target.kind.equals("LIVE", true)) EngineKind.LIVE else EngineKind.VOD
 
     /** Player currently decoded, without creating a new one. */
     fun attachablePlayer(): ExoPlayer? = main ?: preview
@@ -91,12 +109,16 @@ class PlayerManager @Inject constructor(
     fun play(target: PlayTarget, headers: Map<String, String>) {
         _error.value = null
         _target.value = target
-        if (tryPromotePreview(target, headers)) return
+        if (tryPromotePreview(target, headers)) {
+            engineKind = EngineKind.LIVE
+            return
+        }
         discardUnusedPreview()
-        val player = mainPlayer()
+        val kind = engineKindOf(target)
+        val player = mainPlayer(kind)
         mainHttpFactory?.setDefaultRequestProperties(headers)
         applyAspect(player)
-        val item = mediaItem(target.url.orEmpty(), target.title.orEmpty(), headers)
+        val item = mediaItem(target.url.orEmpty(), target.title.orEmpty(), headers, live = kind == EngineKind.LIVE)
         player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
@@ -124,6 +146,7 @@ class PlayerManager @Inject constructor(
         previewUrl = _target.value?.url ?: previewUrl
         preview = p
         main = null
+        engineKind = null
         previewHandoff = false
         p.volume = 1f
         p.playWhenReady = true
@@ -210,12 +233,16 @@ class PlayerManager @Inject constructor(
 
     fun zap(url: String, title: String, headers: Map<String, String>) {
         _error.value = null
-        val player = mainPlayer()
+        val player = mainPlayer(EngineKind.LIVE)
         mainHttpFactory?.setDefaultRequestProperties(headers)
-        val item = mediaItem(url, title, headers)
+        val item = mediaItem(url, title, headers, live = true)
         player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    fun seekTo(positionMs: Long) {
+        main?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
     fun previewPlayer(
@@ -233,7 +260,7 @@ class PlayerManager @Inject constructor(
         if (existing != null) {
             existing.volume = 1f
             if (previewUrl != url) {
-                existing.setMediaItem(mediaItem(url, "preview", headers))
+                existing.setMediaItem(mediaItem(url, "preview", headers, live = true))
                 existing.prepare()
                 previewUrl = url
             }
@@ -244,7 +271,7 @@ class PlayerManager @Inject constructor(
         if (!budget.acquirePreview()) return null
         val p = buildPlayer(preview = true).also { preview = it }
         p.volume = 1f
-        p.setMediaItem(mediaItem(url, "preview", headers))
+        p.setMediaItem(mediaItem(url, "preview", headers, live = true))
         p.prepare()
         previewUrl = url
         p.playWhenReady = true
@@ -287,7 +314,7 @@ class PlayerManager @Inject constructor(
         title: String,
         headers: Map<String, String>,
     ) {
-        player.setMediaItem(mediaItem(url, title, headers))
+        player.setMediaItem(mediaItem(url, title, headers, live = true))
         player.prepare()
         player.playWhenReady = true
     }
@@ -326,6 +353,7 @@ class PlayerManager @Inject constructor(
             release()
         }
         main = null
+        engineKind = null
         _isPlaying.value = false
         _target.value = null
         _preferredDisplayModeId.value = 0
@@ -348,7 +376,7 @@ class PlayerManager @Inject constructor(
         val t = _target.value ?: return
         val url = t.url.orEmpty()
         if (url.isNotBlank()) {
-            zap(url, t.title.orEmpty(), emptyMap())
+            play(t, emptyMap())
         } else {
             main?.prepare()
             main?.playWhenReady = true
@@ -434,8 +462,13 @@ class PlayerManager @Inject constructor(
         }.getOrDefault(false)
     }
 
-    private fun buildPlayer(preview: Boolean): ExoPlayer {
-        val buffer = if (preview) BufferSize.SMALL else settings.settings.value.bufferSize
+    private fun buildPlayer(preview: Boolean, kind: EngineKind = EngineKind.VOD): ExoPlayer {
+        val s = settings.settings.value
+        val buffer = when {
+            preview -> BufferSize.SMALL
+            kind == EngineKind.LIVE -> s.liveBufferSize
+            else -> s.bufferSize
+        }
         val (min, max, play, rebuffer) = loadControlFor(buffer, preview)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
@@ -447,6 +480,11 @@ class PlayerManager @Inject constructor(
         // requests to the shared OkHttp factory.
         val dataSourceFactory = DefaultDataSource.Factory(context, http)
         val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
+        val afrOn = when {
+            preview -> false
+            kind == EngineKind.LIVE -> s.liveAfr
+            else -> s.afr
+        }
         return ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -458,18 +496,23 @@ class PlayerManager @Inject constructor(
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(settings.settings.value.seekStepSec * 1000L)
-            .setSeekForwardIncrementMs(settings.settings.value.seekStepSec * 1000L)
+            .setSeekBackIncrementMs(s.seekStepSec * 1000L)
+            .setSeekForwardIncrementMs(s.seekStepSec * 1000L)
             .build()
             .apply {
                 videoChangeFrameRateStrategy =
-                    if (settings.settings.value.afr) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                    if (afrOn) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                     else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
                 volume = 1f
             }
     }
 
-    private fun mediaItem(url: String, title: String, headers: Map<String, String>): MediaItem {
+    private fun mediaItem(
+        url: String,
+        title: String,
+        headers: Map<String, String>,
+        live: Boolean = false,
+    ): MediaItem {
         val mime = when {
             url.contains(".mpd", true) -> MimeTypes.APPLICATION_MPD
             url.contains(".m3u8", true) -> MimeTypes.APPLICATION_M3U8
@@ -487,6 +530,16 @@ class PlayerManager @Inject constructor(
         if (headers.isNotEmpty()) {
             builder.setSubtitleConfigurations(emptyList())
         }
+        if (live) {
+            val offset = settings.settings.value.liveTargetOffsetMs
+            if (offset > 0) {
+                builder.setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setTargetOffsetMs(offset.toLong())
+                        .build(),
+                )
+            }
+        }
         return builder.build().also {
             // Attach headers via factory default properties for this play.
             applyDefaultHeaders(headers)
@@ -499,7 +552,9 @@ class PlayerManager @Inject constructor(
     }
 
     private fun applyAfr(player: ExoPlayer) {
-        if (!settings.settings.value.afr) {
+        val live = _target.value?.kind.equals("LIVE", true) == true
+        val enabled = if (live) settings.settings.value.liveAfr else settings.settings.value.afr
+        if (!enabled) {
             _preferredDisplayModeId.value = 0
             return
         }
@@ -520,6 +575,7 @@ class PlayerManager @Inject constructor(
     private fun loadControlFor(size: BufferSize, preview: Boolean): Quad {
         if (preview || LowRam.isLowRam) return Quad(2_000, 5_000, 500, 1_000)
         return when (size) {
+            BufferSize.NONE -> Quad(800, 3_000, 350, 800)
             BufferSize.SMALL -> Quad(5_000, 15_000, 1_000, 2_000)
             BufferSize.MEDIUM -> Quad(15_000, 30_000, 1_500, 3_000)
             BufferSize.LARGE -> Quad(30_000, 60_000, 2_500, 5_000)
@@ -527,6 +583,8 @@ class PlayerManager @Inject constructor(
     }
 
     private data class Quad(val min: Int, val max: Int, val play: Int, val rebuffer: Int)
+
+    private enum class EngineKind { LIVE, VOD }
 }
 
 fun headersFor(userAgent: String?, referrer: String?): Map<String, String> {

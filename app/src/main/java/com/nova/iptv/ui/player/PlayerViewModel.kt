@@ -59,6 +59,9 @@ data class PlayerUiState(
     val quickZapVisible: Boolean = false,
     val activeRecordingId: String? = null,
     val recordingActionPending: Boolean = false,
+    val scrubbing: Boolean = false,
+    val scrubPosition: Long = 0,
+    val seekHolding: Boolean = false,
 )
 
 @HiltViewModel
@@ -87,6 +90,9 @@ class PlayerViewModel @Inject constructor(
     private var episodeIndex: Int = -1
     private var autoNextJob: Job? = null
     private var recordingSnapshot: List<Recording> = emptyList()
+    private var scrubJob: Job? = null
+    private var pendingSeekDirection: Int = 0
+    private var scrubTicks: Int = 0
 
     init {
         viewModelScope.launch {
@@ -118,6 +124,8 @@ class PlayerViewModel @Inject constructor(
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
         autoNextJob?.cancel()
+        scrubJob?.cancel()
+        pendingSeekDirection = 0
         bindJob?.cancel()
         bindJob = viewModelScope.launch {
             val s = settings.settings.value
@@ -181,6 +189,9 @@ class PlayerViewModel @Inject constructor(
                 nextEpisodeCountdown = null,
                 activeRecordingId = activeRecordingFor(channel, nn.now)?.id,
                 error = null,
+                scrubbing = false,
+                scrubPosition = 0L,
+                seekHolding = false,
             )
             if (!url.isNullOrBlank()) {
                 playerManager.play(play, headers)
@@ -212,7 +223,9 @@ class PlayerViewModel @Inject constructor(
         hideJob?.cancel()
         hideJob = viewModelScope.launch {
             delay(settings.settings.value.overlayTimeoutSec * 1000L)
-            if (!_state.value.sheet) _state.value = _state.value.copy(overlay = false)
+            if (!_state.value.sheet && !_state.value.scrubbing && !_state.value.seekHolding) {
+                _state.value = _state.value.copy(overlay = false)
+            }
         }
     }
 
@@ -265,6 +278,112 @@ class PlayerViewModel @Inject constructor(
             showTemporaryMessage(if (deltaMs < 0) "−${-deltaMs / 1000}s" else "+${deltaMs / 1000}s")
         }
         bumpOverlay()
+    }
+
+    /**
+     * D-pad / FF key: tap skips, hold ramps a ghost thumb and seeks on release.
+     * Returns true when the event was consumed.
+     */
+    fun onSeekKey(down: Boolean, forward: Boolean): Boolean {
+        if (!_state.value.seekable || _state.value.duration <= 0L) {
+            if (down) bumpOverlay()
+            return true
+        }
+        val dir = if (forward) 1 else -1
+        if (down) {
+            if (pendingSeekDirection == dir) return true
+            if (pendingSeekDirection != 0 && _state.value.scrubbing) commitScrub()
+            pendingSeekDirection = dir
+            _state.value = _state.value.copy(seekHolding = true, overlay = true)
+            scrubJob?.cancel()
+            scrubJob = viewModelScope.launch {
+                delay(SeekController.HOLD_MS)
+                if (pendingSeekDirection != dir) return@launch
+                beginScrub(dir)
+                while (pendingSeekDirection == dir) {
+                    delay(SeekController.TICK_MS)
+                    if (pendingSeekDirection == dir) tickScrub(dir)
+                }
+            }
+            bumpOverlay()
+            return true
+        }
+        if (pendingSeekDirection == 0) return true
+        val wasScrub = _state.value.scrubbing
+        pendingSeekDirection = 0
+        scrubJob?.cancel()
+        _state.value = _state.value.copy(seekHolding = false)
+        if (wasScrub) {
+            commitScrub()
+        } else {
+            val step = settings.settings.value.seekStepSec * 1000L
+            seek(if (forward) step else -step)
+        }
+        return true
+    }
+
+    fun skipOnce(forward: Boolean) {
+        val step = settings.settings.value.seekStepSec * 1000L
+        seek(if (forward) step else -step)
+    }
+
+    fun setScrubFraction(fraction: Float) {
+        if (!_state.value.seekable || _state.value.duration <= 0L) return
+        pendingSeekDirection = 0
+        scrubJob?.cancel()
+        hideJob?.cancel()
+        val pos = SeekController.fromFraction(fraction, _state.value.duration)
+        _state.value = _state.value.copy(
+            overlay = true,
+            scrubbing = true,
+            seekHolding = false,
+            scrubPosition = pos,
+        )
+    }
+
+    fun commitScrub() {
+        val s = _state.value
+        if (s.scrubbing) {
+            playerManager.seekTo(s.scrubPosition)
+        }
+        pendingSeekDirection = 0
+        scrubJob?.cancel()
+        _state.value = _state.value.copy(scrubbing = false, seekHolding = false)
+        bumpOverlay()
+    }
+
+    fun cancelScrub() {
+        pendingSeekDirection = 0
+        scrubJob?.cancel()
+        if (_state.value.scrubbing || _state.value.seekHolding) {
+            _state.value = _state.value.copy(scrubbing = false, seekHolding = false)
+        }
+        bumpOverlay()
+    }
+
+    private fun beginScrub(direction: Int) {
+        val s = _state.value
+        if (!s.seekable || s.duration <= 0L) return
+        hideJob?.cancel()
+        scrubTicks = 0
+        _state.value = s.copy(
+            overlay = true,
+            scrubbing = true,
+            seekHolding = true,
+            scrubPosition = s.position,
+        )
+        tickScrub(direction)
+    }
+
+    private fun tickScrub(direction: Int) {
+        val s = _state.value
+        if (!s.scrubbing) return
+        val next = SeekController.clamp(
+            s.scrubPosition + direction * SeekController.stepForTick(scrubTicks),
+            s.duration,
+        )
+        scrubTicks++
+        _state.value = s.copy(scrubPosition = next)
     }
 
     fun previous() {

@@ -75,7 +75,10 @@ class SettingsRepository @Inject constructor(
             p[Keys.autoplayPreview] = next.autoplayPreview
             p[Keys.overlayTimeout] = next.overlayTimeoutSec
             p[Keys.bufferSize] = next.bufferSize.name
+            p[Keys.liveBufferSize] = next.liveBufferSize.name
             p[Keys.afr] = next.afr
+            p[Keys.liveAfr] = next.liveAfr
+            p[Keys.liveTargetOffset] = next.liveTargetOffsetMs
             p[Keys.aspect] = next.aspect.name
             p[Keys.seekStep] = next.seekStepSec
             p[Keys.subtitleSize] = next.subtitleSize
@@ -149,8 +152,13 @@ class SettingsRepository @Inject constructor(
             preview = getOr(Keys.preview, true),
             autoplayPreview = getOr(Keys.autoplayPreview, false),
             overlayTimeoutSec = getOr(Keys.overlayTimeout, 5),
-            bufferSize = enumValueOfOr(this[Keys.bufferSize], BufferSize.MEDIUM),
+            bufferSize = enumValueOfOr(this[Keys.bufferSize], BufferSize.MEDIUM).let {
+                if (it == BufferSize.NONE) BufferSize.MEDIUM else it
+            },
+            liveBufferSize = enumValueOfOr(this[Keys.liveBufferSize], BufferSize.SMALL),
             afr = getOr(Keys.afr, false),
+            liveAfr = getOr(Keys.liveAfr, false),
+            liveTargetOffsetMs = getOr(Keys.liveTargetOffset, 0),
             aspect = enumValueOfOr(this[Keys.aspect], AspectMode.FIT),
             seekStepSec = getOr(Keys.seekStep, 10),
             subtitleSize = getOr(Keys.subtitleSize, 18),
@@ -211,7 +219,10 @@ class SettingsRepository @Inject constructor(
         val autoplayPreview = booleanPreferencesKey("autoplayPreview")
         val overlayTimeout = intPreferencesKey("overlayTimeout")
         val bufferSize = stringPreferencesKey("bufferSize")
+        val liveBufferSize = stringPreferencesKey("liveBufferSize")
         val afr = booleanPreferencesKey("afr")
+        val liveAfr = booleanPreferencesKey("liveAfr")
+        val liveTargetOffset = intPreferencesKey("liveTargetOffset")
         val aspect = stringPreferencesKey("aspect")
         val seekStep = intPreferencesKey("seekStep")
         val subtitleSize = intPreferencesKey("subtitleSize")

@@ -212,10 +212,18 @@
     <string name="player_overlay_timeout">Overlay timeout (sec)</string>
     <string name="player_buffer">Buffer size</string>
     <string name="player_afr">Auto frame rate</string>
+    <string name="player_live_section">Live TV</string>
+    <string name="player_vod_section">Movies &amp; series</string>
+    <string name="player_live_buffer">Live buffer</string>
+    <string name="player_live_afr">Live auto frame rate</string>
+    <string name="player_live_delay">Live delay</string>
+    <string name="player_vod_buffer">Movie / series buffer</string>
+    <string name="player_vod_afr">Movie / series auto frame rate</string>
     <string name="player_aspect">Aspect</string>
     <string name="player_seek">Seek step</string>
     <string name="player_sub_size">Subtitle size</string>
     <string name="player_external_pkg">External player package</string>
+    <string name="live_delay_auto">Auto</string>
 
     <string name="parental_enable">Enable PIN</string>
     <string name="parental_change">Change PIN</string>
@@ -311,6 +319,7 @@
     <string name="list_style_list">List</string>
     <string name="list_style_compact">Compact</string>
     <string name="list_style_logos">Logos</string>
+    <string name="buffer_none">None</string>
     <string name="buffer_small">Small</string>
     <string name="buffer_medium">Medium</string>
     <string name="buffer_large">Large</string>

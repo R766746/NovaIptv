@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -38,13 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
@@ -74,8 +70,6 @@ import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.digitFromKey
-import com.nova.iptv.nav.dpadClickable
-import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
@@ -134,6 +128,30 @@ fun PlayerRoute(
             )
         },
         onKey = { code, down ->
+            val seekKey = code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+                code == KeyEvent.KEYCODE_MEDIA_REWIND ||
+                code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+                code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD
+            if (seekKey) {
+                if (state.sheet) return@PlayerScreen false
+                val dpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
+                    vm.bumpOverlay()
+                    return@PlayerScreen false
+                }
+                val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                    code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+                    code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD
+                if (code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
+                    code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD
+                ) {
+                    if (down) vm.skipOnce(forward)
+                    return@PlayerScreen true
+                }
+                return@PlayerScreen vm.onSeekKey(down, forward)
+            }
             if (!down) return@PlayerScreen false
             // Once the overlay or options sheet is visible, the D-pad belongs to
             // Compose focus navigation. Consuming these events here made attempts
@@ -141,8 +159,6 @@ fun PlayerRoute(
             if ((state.overlay || state.sheet) && code in setOf(
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_DPAD_LEFT,
-                    KeyEvent.KEYCODE_DPAD_RIGHT,
                     KeyEvent.KEYCODE_DPAD_CENTER,
                     KeyEvent.KEYCODE_ENTER,
                 )
@@ -158,14 +174,6 @@ fun PlayerRoute(
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { vm.toggleSheet(); true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     vm.bumpOverlay()
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    vm.seek(-vm.settings.settings.value.seekStepSec * 1000L)
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    vm.seek(vm.settings.settings.value.seekStepSec * 1000L)
                     true
                 }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
@@ -208,8 +216,12 @@ fun PlayerRoute(
         },
         onCloseSheet = { vm.toggleSheet() },
         onTogglePlayback = vm::togglePlayback,
-        onSeekBack = { vm.seek(-vm.settings.settings.value.seekStepSec * 1000L) },
-        onSeekForward = { vm.seek(vm.settings.settings.value.seekStepSec * 1000L) },
+        onSeekBack = { vm.skipOnce(false) },
+        onSeekForward = { vm.skipOnce(true) },
+        onSeekKey = vm::onSeekKey,
+        onScrubFraction = vm::setScrubFraction,
+        onCommitScrub = vm::commitScrub,
+        onCancelScrub = vm::cancelScrub,
         onPrevious = vm::previous,
         onNext = vm::next,
         onHideOverlay = vm::hideOverlay,
@@ -238,6 +250,10 @@ fun PlayerScreen(
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
+    onSeekKey: (Boolean, Boolean) -> Boolean,
+    onScrubFraction: (Float) -> Unit,
+    onCommitScrub: () -> Unit,
+    onCancelScrub: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onHideOverlay: () -> Unit,
@@ -300,6 +316,7 @@ fun PlayerScreen(
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     when {
+                        state.scrubbing || state.seekHolding -> onCancelScrub()
                         state.sheet && subMenu != null -> subMenu = null
                         state.sheet -> onCloseSheet()
                         state.overlay -> onHideOverlay()
@@ -322,6 +339,31 @@ fun PlayerScreen(
 
         if (zapFade.value > 0f) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = zapFade.value }.background(Color.Black))
+        }
+
+        if (state.scrubbing && state.seekable) {
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    if (state.scrubPosition >= state.position) "»»" else "««",
+                    color = colors.accent,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    playerTime(state.scrubPosition),
+                    color = Color.White,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    playerTime(state.duration),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 14.sp,
+                )
+            }
         }
 
         AnimatedVisibility(state.overlay, enter = fadeIn(), exit = fadeOut()) {
@@ -391,23 +433,37 @@ fun PlayerScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    val shownPosition = if (state.scrubbing) state.scrubPosition else state.position
                     val progress = if (state.seekable && state.duration > 0L) {
-                        (state.position.toFloat() / state.duration).coerceIn(0f, 1f)
+                        SeekController.fraction(shownPosition, state.duration)
                     } else {
                         state.nowNext.now?.progress(System.currentTimeMillis()) ?: 0f
                     }
                     val buffered = if (state.seekable && state.duration > 0L) {
-                        (state.bufferedPosition.toFloat() / state.duration).coerceIn(0f, 1f)
+                        SeekController.fraction(state.bufferedPosition, state.duration)
                     } else progress
-                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(0.2f))) {
-                        Box(Modifier.fillMaxWidth(buffered).height(4.dp).background(Color.White.copy(alpha = 0.38f)))
-                        Box(Modifier.fillMaxWidth(progress).height(4.dp).background(colors.accent))
+                    if (state.seekable && state.duration > 0L) {
+                        PlayerSeekBar(
+                            played = progress,
+                            buffered = buffered,
+                            scrubbing = state.scrubbing,
+                            enabled = true,
+                            onSeekKey = onSeekKey,
+                            onScrubFraction = onScrubFraction,
+                            onCommitScrub = onCommitScrub,
+                            onCancelScrub = onCancelScrub,
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(0.2f))) {
+                            Box(Modifier.fillMaxWidth(buffered).height(4.dp).background(Color.White.copy(alpha = 0.38f)))
+                            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(colors.accent))
+                        }
                     }
                     if (state.seekable && state.duration > 0L) {
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            Text(playerTime(state.position), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                            Text(playerTime(shownPosition), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                             Spacer(Modifier.weight(1f))
-                            Text("−${playerTime((state.duration - state.position).coerceAtLeast(0L))}", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                            Text("−${playerTime((state.duration - shownPosition).coerceAtLeast(0L))}", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                         }
                     } else if (state.isBuffering) {
                         Text("BUFFERING…", color = colors.accent, fontSize = 10.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 5.dp))
@@ -420,7 +476,14 @@ fun PlayerScreen(
                     ) {
                         PlayerControlIcon(Icons.Default.SkipPrevious, "Previous", enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.FastRewind, "Rewind", enabled = state.seekable, onClick = onSeekBack)
+                        PlayerControlIcon(
+                            Icons.Default.FastRewind,
+                            "Rewind",
+                            enabled = state.seekable,
+                            onClick = onSeekBack,
+                            seekHoldForward = false,
+                            onSeekHold = onSeekKey,
+                        )
                         Spacer(Modifier.width(14.dp))
                         PlayerControlIcon(
                             icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -434,7 +497,14 @@ fun PlayerScreen(
                             primary = true,
                         )
                         Spacer(Modifier.width(14.dp))
-                        PlayerControlIcon(Icons.Default.FastForward, "Forward", enabled = state.seekable, onClick = onSeekForward)
+                        PlayerControlIcon(
+                            Icons.Default.FastForward,
+                            "Forward",
+                            enabled = state.seekable,
+                            onClick = onSeekForward,
+                            seekHoldForward = true,
+                            onSeekHold = onSeekKey,
+                        )
                         Spacer(Modifier.width(12.dp))
                         PlayerControlIcon(Icons.Default.SkipNext, "Next", enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
                         Spacer(Modifier.width(28.dp))
@@ -655,57 +725,6 @@ fun PlayerScreen(
                 onDismiss = { confirmStopRecording = false },
             )
         }
-    }
-}
-
-@Composable
-private fun PlayerControlIcon(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    primary: Boolean = false,
-) {
-    val colors = LocalNovaPalette.current
-    var focused by remember { mutableStateOf(false) }
-    val diameter = if (primary) 58.dp else 46.dp
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier
-                .size(diameter)
-                .onFocusChanged { focused = it.isFocused }
-                .scaleOnFocus(if (primary) 1.08f else 1.12f)
-                .clip(RoundedCornerShape(diameter / 2))
-                .background(
-                    when {
-                        !enabled -> Color.White.copy(alpha = 0.05f)
-                        focused -> colors.accent
-                        primary -> Color.White.copy(alpha = 0.18f)
-                        else -> Color.Black.copy(alpha = 0.28f)
-                    },
-                )
-                .border(
-                    1.dp,
-                    if (focused) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.16f),
-                    RoundedCornerShape(diameter / 2),
-                )
-                .dpadClickable { if (enabled) onClick() },
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.tv.material3.Icon(
-                icon,
-                contentDescription = label,
-                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.28f),
-                modifier = Modifier.size(if (primary) 32.dp else 25.dp),
-            )
-        }
-        Text(
-            label,
-            color = if (focused) Color.White else Color.White.copy(alpha = if (enabled) 0.68f else 0.3f),
-            fontSize = 10.sp,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 

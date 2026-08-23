@@ -1,6 +1,6 @@
 # Nova player plan — live/VOD profiles + TV seek
 
-**Status:** proposal only. Do not implement until you say go.  
+**Status:** Phase A + B implemented and pushed. Phase C not started. User TV-test pending.  
 **Branch:** `arena/01a01aa3-novaiptv` only.  
 **Date:** 2026-08-22.
 

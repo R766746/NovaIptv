@@ -26,7 +26,7 @@ enum class ThemeName { MIDNIGHT, DARK, CINEMA, LIGHT }
 
 enum class AnimSpeed { OFF, NORMAL, FAST }
 
-enum class BufferSize { SMALL, MEDIUM, LARGE }
+enum class BufferSize { NONE, SMALL, MEDIUM, LARGE }
 
 enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
 

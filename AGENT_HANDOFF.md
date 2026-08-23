@@ -48,22 +48,20 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `616a0ac` *feat: professional TV banner and launcher N-mark* |
+| Branch tip | `5370475` *feat: TV seek scrub and live/VOD player profiles* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Research live vs VOD dual-player; then write a plan that also adds D-pad seek, hold-to-FF, and seek-bar drag. Plan is `PLAYER_IMPL_PLAN.md` — **not implemented yet**. |
+| Last user request | Implement the player plan: hold-to-FF / seek-bar drag, plus separate Live vs VOD buffer/AFR. Test as much as possible then push. |
 | Last known compile | `211e622` preview-handoff + `KindCountRow` were pushed; **user has not confirmed assembleDebug yet.** Icon change is resources-only (PNG + background color). |
 
 Recent commits (newest first):
 
 ```
-feat: professional TV banner and launcher N-mark
+feat: TV seek scrub and live/VOD player profiles
+ad56fc3 docs: player plan for live/VOD profiles and TV seek
+616a0ac feat: professional TV banner and launcher N-mark
 c2174e3 docs: add AGENT_HANDOFF.md so the next AI session can resume
 211e622 fix: live preview keeps sound and expands to fullscreen
 cf64097 fix: add missing KindCountRow so Update now overlay compiles
-067331e fix: lock Update now with counts and hand off live preview
-94845a6 fix: import distinctUntilChanged for poster prefetch
-0c0d851 fix: compile against this Compose LazyVerticalGrid API
-459a9f9 fix: drop duplicate overlays, square focus, and show update counts
 ```
 
 ---
@@ -82,6 +80,8 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 4. **Hold-Down crash** on Adaptive poster grid — hardened (`items[idx]` not `peek`, 80ms D-pad throttle, `runCatching`). May still fire if paging get() races during append.
 5. **Trailer** needs TMDB key + YouTube on the TV.
 6. User is open to follow-up ideas (letter jump, Continue Watching row, resume-from-preview after Back for the *same* channel is now intended behavior).
+7. **TV-test seek + profiles** — tap/hold Right on a movie, drag the bar, confirm live does not seek, confirm Settings → Player shows Live vs Movies groups.
+8. Phase C leftovers: next-episode Media3 preload, tunneled playback, external player “VOD only”.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -102,6 +102,8 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount` on this project. Do not add it.
 - **Import `kotlinx.coroutines.flow.distinctUntilChanged`** if using `snapshotFlow { }.distinctUntilChanged()`.
 - **TV icon:** Android TV home row uses **banner** `android:banner="@drawable/tv_banner"` (320×180 dp PNGs in `drawable-*dpi`). Square `android:icon="@mipmap/ic_launcher"` is adaptive XML → `ic_launcher_foreground.png` (N-mark) + `ic_launcher_background.xml` (`#05060B`). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
+- **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick.
+- **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
 
 ---
 

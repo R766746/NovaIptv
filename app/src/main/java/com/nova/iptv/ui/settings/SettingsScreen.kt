@@ -500,12 +500,55 @@ fun SettingsScreen(
                         }
                         SettingsSection.PLAYER -> {
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
-                            CycleRow(stringResource(R.string.player_buffer), BufferSize.entries.toList(), settings.bufferSize) { onUpdate { s -> s.copy(bufferSize = it) } }
-                            ToggleRow(stringResource(R.string.player_afr), settings.afr) { onUpdate { s -> s.copy(afr = it) } }
-                            CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
+                            CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
                             ToggleRow("Auto-play next episode", settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.player_live_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            CycleRow(
+                                stringResource(R.string.player_live_buffer),
+                                listOf(BufferSize.NONE, BufferSize.SMALL, BufferSize.MEDIUM),
+                                settings.liveBufferSize,
+                            ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
+                            ToggleRow(stringResource(R.string.player_live_afr), settings.liveAfr) { onUpdate { s -> s.copy(liveAfr = it) } }
+                            val liveDelayAuto = stringResource(R.string.live_delay_auto)
+                            CycleRow(
+                                stringResource(R.string.player_live_delay),
+                                listOf(0, 1500, 3000, 5000),
+                                settings.liveTargetOffsetMs,
+                                display = {
+                                    when (it) {
+                                        0 -> liveDelayAuto
+                                        1500 -> "1.5s"
+                                        3000 -> "3s"
+                                        5000 -> "5s"
+                                        else -> "${it}ms"
+                                    }
+                                },
+                            ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.player_vod_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            CycleRow(
+                                stringResource(R.string.player_vod_buffer),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
+                                settings.bufferSize,
+                            ) { onUpdate { s -> s.copy(bufferSize = it) } }
+                            ToggleRow(stringResource(R.string.player_vod_afr), settings.afr) { onUpdate { s -> s.copy(afr = it) } }
                         }
                         SettingsSection.PARENTAL -> {
                             ToggleRow(stringResource(R.string.parental_enable), settings.parentalEnabled) { onUpdate { s -> s.copy(parentalEnabled = it) } }
