@@ -90,6 +90,7 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Folder name must not show** when focus is on category or folder list.
 - **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`. Posters clipped square. Rating badge `BottomStart` above progress bar.
 - **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; do **not** extract YouTube streams. Fall through to official iTunes `previewUrl` on a one-off ExoPlayer. Destroy WebView/player on close. `releasePreview()` first.
+- **Online subtitles:** Official OpenSubtitles.com REST API only (`api.opensubtitles.com`). Consumer API key in Settings. Search by TMDB id (series uses parent id + S/E). Cache SRT under `cacheDir/subs`. Sideload with `PlayerManager.setSideloadedSubtitle` — do not scrape unofficial subtitle sites.
 - **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground` (that was the TV top-right spinner). In-app top-bar chip while `artworkStatus.running`. **No duplicate GlassPanel overlay** for artwork.
 - **Update now:** blocking Dialog while `ImportProgress.active`; counts Live/Movies/Series; last message also on Playlists pane via `PlaylistImporter.syncProgress`.
 - **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE. “All” uses `vodCount` not `sumOf` folder counts.
