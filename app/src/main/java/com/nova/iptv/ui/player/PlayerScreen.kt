@@ -138,8 +138,10 @@ fun PlayerRoute(
             if (seekKey) {
                 if (state.sheet) return@PlayerScreen false
                 val dpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-                // Live overlay: Left/Right move between buttons. VOD: always seek.
-                if (state.isLive && dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
+                // Overlay open: Left/Right move between Play / Rewind / Audio / …
+                // Hidden picture: Left/Right seek. Hardware FF/RW always seek.
+                // The focused seek bar still consumes Left/Right in its own preview.
+                if (dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
                     vm.bumpOverlay()
                     return@PlayerScreen false
                 }

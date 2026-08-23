@@ -48,18 +48,18 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | `e56d122` fix: hold-Right VOD seek no longer crashes |
+| Branch tip | *(this push)* *fix: overlay Left/Right moves focus, not seek* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Player crashes when press-and-holding Right to seek/FF a movie. |
-| Last known compile | User confirmed preview/seek/TiviMate layout working after `880ea8a`, then reported hold-Right crash. Sandbox cannot run Gradle. |
+| Last user request | After OK on player, cannot move focus to other controls — Left/Right only FF/rewind. |
+| Last known compile | Hold-Right crash fix `65331c2` pushed; user then reported overlay focus stuck. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-e56d122 fix: hold-Right VOD seek no longer crashes
+*(this push)* fix: overlay Left/Right moves focus, not seek
+65331c2 fix: hold-Right VOD seek no longer crashes
 e9e964a feat: live-list short EPG fetch and Home continue row
 880ea8a fix: import Brush so live preview overlay compiles
-da0fcb7 fix: TiviMate-style live preview beside the list
 ada94fe fix: live preview after Back, larger pane, Netflix VOD seek
 ```
 
@@ -103,7 +103,7 @@ Do **not** re-implement already-shipped items unless the user says they are stil
 - **Seek:** VOD/catch-up/recordings only. Hold D-pad L/R ≥350ms ramps a ghost thumb; `seekTo` only on key-up. Live stays non-seekable. Do not call `player.seekTo` on every hold tick. **Do not set `overlay = true` in `beginScrub`** — that opened the full overlay mid-hold and crashed (0-width `fillMaxWidth` + focus steal). Draw the bar with `BoxWithConstraints` / `width()`, never `fillMaxWidth(0f)`. Wrap `PlayerManager.seekTo` in `runCatching`. Never call `mainPlayer()` from the position ticker or PlayerView factory.
 - **Live vs VOD profiles:** one ExoPlayer. `liveBufferSize` / `liveAfr` / `liveTargetOffsetMs` vs `bufferSize` / `afr`. Rebuild main player when kind switches. Preview handoff still live-only.
 - **Live preview layout:** TiviMate-style **list left / 16:9 video right**. Do not put a thin banner preview above the list. `PreviewPane` is edge-to-edge 16:9 with overlay title. LIST EPG 3-column is disabled while preview is on (`simpleRow`).
-- **VOD keys:** Left/Right always seek (tap = step, hold = Netflix scrub bar). Up/Down/OK open the control overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
+- **VOD keys:** Overlay **hidden**: Left/Right seek (tap = step, hold = Netflix scrub). Overlay **shown**: Left/Right move focus between controls; seek bar (if focused) still scrubs. Up/Down/OK open the overlay. Do not open overlay on seek. VOD options sheet has no Multi-view / TV Guide.
 
 ---
 
