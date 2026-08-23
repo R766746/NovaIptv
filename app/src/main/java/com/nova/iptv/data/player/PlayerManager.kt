@@ -555,11 +555,12 @@ class PlayerManager @Inject constructor(
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(s.seekStepSec * 1000L)
             .setSeekForwardIncrementMs(s.seekStepSec * 1000L)
-        if (!preview && kind == EngineKind.VOD) {
-            builder.setPreloadConfiguration(ExoPlayer.PreloadConfiguration(5_000_000L))
-        }
         return builder.build()
             .apply {
+                // Media3 1.5: playlist preload is a player property, not a Builder method.
+                if (!preview && kind == EngineKind.VOD) {
+                    preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
+                }
                 videoChangeFrameRateStrategy =
                     if (afrOn) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                     else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF

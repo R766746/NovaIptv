@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *feat: play trailers in-app with YouTube IFrame* |
+| Branch tip | *(this push)* *fix: set Media3 1.5 playlist preload on the player* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Play trailers inside the app; YouTube app on TV is broken. |
+| Last user request | assembleDebug failed: Unresolved reference setPreloadConfiguration. |
 | Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* feat: play trailers in-app with YouTube IFrame
+*(this push)* fix: set Media3 1.5 playlist preload on the player
+c6392da fix: avoid unused WebView create-error binding
+29ccd35 feat: play trailers in-app with YouTube IFrame
 46e06a7 feat: tunneled playback and VOD-only external player
 3fe8d17 feat: preload the next series episode
-56e6a44 docs: note continue-watch and numeric EPG landmines
-a7756da fix: keep VOD progress and parse numeric short EPG
 ```
 
 ---
@@ -158,6 +158,9 @@ User Studio compile errors that already happened (and the fix):
 FocusKit.kt: No parameter with name 'beyondBoundsItemCount'
 HomeScreen.kt: Unresolved reference 'distinctUntilChanged'
 SettingsScreen.kt: Unresolved reference 'KindCountRow'
+PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
+  → Media3 1.5: player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
+    (not ExoPlayer.Builder.setPreloadConfiguration)
 ```
 
 ---
