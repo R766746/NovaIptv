@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *feat: tunneled playback and VOD-only external player* |
+| Branch tip | *(this push)* *feat: play trailers in-app with YouTube IFrame* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Phase C leftovers: tunneled playback, external player “VOD only”. |
+| Last user request | Play trailers inside the app; YouTube app on TV is broken. |
 | Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* feat: tunneled playback and VOD-only external player
+*(this push)* feat: play trailers in-app with YouTube IFrame
+46e06a7 feat: tunneled playback and VOD-only external player
 3fe8d17 feat: preload the next series episode
 56e6a44 docs: note continue-watch and numeric EPG landmines
 a7756da fix: keep VOD progress and parse numeric short EPG
-332dc4d fix: overlay Left/Right moves focus instead of seeking
 ```
 
 ---
@@ -73,11 +73,10 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Watch for `Unresolved reference` on `setTunnelingEnabled`, `leaveAfterExternal`, `externalPlayerVodOnly`, or the new `player_*tunnel*` / `player_external_*` strings.
+1. **Confirm this assembleDebug** — user must `git pull` then build. Trailer now uses an in-app WebView; watch for `Unresolved reference` on `TrailerOverlay` / `trailer_loading`.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
-5. **Trailer** needs TMDB key + YouTube on TV.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -148,7 +147,9 @@ Home: first OK on a live row starts/selects preview; second OK on **that same** 
 | `data/remote/ArtworkEnrichment.kt` | Fill missing posters; status chip copy |
 | `data/remote/ArtworkEnrichWorker.kt` | **no** `setForeground` |
 | `core/util/CatalogFolder.kt` | Exact folder match |
-| `ui/vod/VodScreens.kt` | Detail + Trailer. Paren count may be `-2` vs `(` — pre-existing, strings/comments; braces should match |
+| `ui/vod/VodScreens.kt` | Detail + Trailer button. Paren count may be `-2` vs `(` — pre-existing, strings/comments; braces should match |
+| `ui/vod/TrailerOverlay.kt` | In-app YouTube IFrame WebView. Destroy on close. |
+| `ui/vod/TrailerEmbed.kt` | Sanitized video id + IFrame HTML |
 | `app/src/test/.../ImportProgressTest.kt` | Kind-count message tests |
 
 User Studio compile errors that already happened (and the fix):
