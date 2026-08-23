@@ -667,7 +667,7 @@ class PlayerViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     onlineSubtitleBusy = false,
                     onlineSubtitleStatus = if (it.message == "missing_key") {
-                        "Add an OpenSubtitles API key in Settings"
+                        "OpenSubtitles is not configured in this build"
                     } else "Subtitle search failed",
                 )
                 emptyList()
@@ -705,7 +705,7 @@ class PlayerViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         onlineSubtitleBusy = false,
                         onlineSubtitleStatus = if (it.message == "missing_key") {
-                            "Add an OpenSubtitles API key in Settings"
+                            "OpenSubtitles is not configured in this build"
                         } else "Download failed or daily limit reached",
                     )
                 },

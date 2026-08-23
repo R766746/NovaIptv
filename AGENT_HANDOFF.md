@@ -48,18 +48,18 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *feat: OpenSubtitles for VOD movies and series* |
+| Branch tip | `e835985` *fix: one OpenSubtitles app key, optional user login* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | OpenSubtitles for movies/series that have no provider subs. |
-| Last known compile | User said trailers work. Sandbox cannot run Gradle. |
+| Last user request | Verify before they pull and test OpenSubtitles. |
+| Last known compile | User said trailers work. Sandbox cannot run Gradle. Static review of `e835985` looks compile-safe. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* feat: OpenSubtitles for VOD movies and series
+e835985 fix: one OpenSubtitles app key, optional user login
+47fe267 docs: note OpenSubtitles landmines
+6e61555 feat: OpenSubtitles for VOD movies and series
 93b0713 fix: do not destroy the trailer player twice on Back
-2e53a8a fix: fall back from YouTube 152-4 to iTunes preview
-b624637 fix: set Media3 1.5 playlist preload on the player
 ```
 
 ---
@@ -72,7 +72,7 @@ Android TV IPTV **player** (not a content provider). Compose + `androidx.tv` + M
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** — user must `git pull` then build. Add a free OpenSubtitles.com consumer API key in Settings → Player, then on a movie: Options → Subtitles → Download online subtitle.
+1. **Confirm this assembleDebug** — user must `git pull` then build. Put **one** consumer key in `local.properties` as `openSubtitlesApiKey=...` (not in Settings). Then on a movie: Options → Subtitles → Download online subtitle. Optional OpenSubtitles username/password raises the daily download cap.
 2. **Letter jump** in Movies/Series — next catalog win.
 3. **EPG still empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
