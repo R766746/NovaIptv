@@ -1,25 +1,22 @@
 package com.nova.iptv.ui.vod
 
-/**
- * Official YouTube IFrame Player HTML (no stream extraction, no YouTube app).
- * Video ids are sanitized before they are interpolated into the page.
- */
-object TrailerEmbed {
-    private val idPattern = Regex("^[A-Za-z0-9_-]{6,20}$")
+import com.nova.iptv.data.player.TrailerIds
 
-    fun sanitizeVideoId(raw: String?): String? {
-        val id = raw?.trim().orEmpty()
-        return id.takeIf { idPattern.matches(it) }
-    }
+/** Official YouTube IFrame HTML. Video ids are sanitized before interpolation. */
+object TrailerEmbed {
+    fun sanitizeVideoId(raw: String?): String? = TrailerIds.sanitizeVideoId(raw)
+
+    fun sanitizeDirectUrl(raw: String?): String? = TrailerIds.sanitizeDirectUrl(raw)
 
     fun html(videoId: String): String {
-        val id = sanitizeVideoId(videoId) ?: return ""
+        val id = TrailerIds.sanitizeVideoId(videoId) ?: return ""
         return """
             <!DOCTYPE html>
             <html>
             <head>
               <meta charset="utf-8"/>
               <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+              <meta name="referrer" content="strict-origin-when-cross-origin"/>
               <style>
                 html,body{margin:0;background:#000;height:100%;width:100%;overflow:hidden}
                 #player{position:absolute;inset:0}
@@ -29,11 +26,13 @@ object TrailerEmbed {
               <div id="player"></div>
               <script>
                 var player = null;
+                window.__ytErr = null;
                 function onYouTubeIframeAPIReady() {
                   player = new YT.Player('player', {
                     width: '100%',
                     height: '100%',
                     videoId: '$id',
+                    host: 'https://www.youtube-nocookie.com',
                     playerVars: {
                       autoplay: 1,
                       controls: 0,
@@ -43,10 +42,11 @@ object TrailerEmbed {
                       fs: 0,
                       disablekb: 1,
                       iv_load_policy: 3,
-                      origin: 'https://www.youtube.com'
+                      origin: 'https://www.youtube-nocookie.com'
                     },
                     events: {
-                      onReady: function (e) { e.target.playVideo(); }
+                      onReady: function (e) { e.target.playVideo(); },
+                      onError: function (e) { window.__ytErr = e && e.data != null ? e.data : 1; }
                     }
                   });
                 }
@@ -61,6 +61,16 @@ object TrailerEmbed {
                   player.seekTo(next, true);
                 }
                 function hasPlayer() { return !!(player && player.getPlayerState); }
+                function playbackOk() {
+                  if (!player || !player.getPlayerState) return false;
+                  var s = player.getPlayerState();
+                  return s === 1 || s === 2 || s === 3;
+                }
+                function hadError() {
+                  if (window.__ytErr != null) return true;
+                  var t = (document.body && document.body.innerText) || '';
+                  return /unavailable|error code|152|153/i.test(t);
+                }
               </script>
               <script src="https://www.youtube.com/iframe_api"></script>
             </body>

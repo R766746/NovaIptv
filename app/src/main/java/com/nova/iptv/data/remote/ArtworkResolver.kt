@@ -3,6 +3,8 @@ package com.nova.iptv.data.remote
 import com.nova.iptv.BuildConfig
 import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.player.TrailerIds
+import com.nova.iptv.data.player.TrailerSource
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.net.URLEncoder
@@ -60,14 +62,38 @@ class ArtworkResolver @Inject constructor(
         return null
     }
 
+    /**
+     * In-app trailer candidates. YouTube first (full trailer), then the official
+     * iTunes store preview file so WebView error 152-4 can fall through to ExoPlayer.
+     */
+    suspend fun resolveTrailers(title: String, year: Int?, movie: Boolean, tmdbId: String = ""): List<TrailerSource> {
+        val out = LinkedHashSet<TrailerSource>()
+        val queries = ArtworkTitle.variants(title)
+        val yr = year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(title)
+        tmdbYoutubeKeys(title, yr, movie, tmdbId).forEach { id ->
+            TrailerIds.sanitizeVideoId(id)?.let {
+                out += TrailerSource(TrailerSource.Kind.YOUTUBE, it, "YouTube")
+            }
+        }
+        itunesPreviewUrl(queries, yr, movie)?.let { url ->
+            TrailerIds.sanitizeDirectUrl(url)?.let {
+                out += TrailerSource(TrailerSource.Kind.DIRECT, it, "Store preview")
+            }
+        }
+        return out.toList()
+    }
+
     /** YouTube video key for a title, or null when TMDB has no trailer. */
-    suspend fun youtubeTrailerKey(title: String, year: Int?, movie: Boolean, tmdbId: String = ""): String? {
+    suspend fun youtubeTrailerKey(title: String, year: Int?, movie: Boolean, tmdbId: String = ""): String? =
+        tmdbYoutubeKeys(title, year, movie, tmdbId).firstOrNull()
+
+    private suspend fun tmdbYoutubeKeys(title: String, year: Int?, movie: Boolean, tmdbId: String): List<String> {
         val key = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
-        if (key.isBlank()) return null
+        if (key.isBlank()) return emptyList()
         val id = tmdbId.ifBlank {
             tmdbSearch(key, ArtworkTitle.variants(title), year?.takeIf { it > 0 }, movie)?.tmdbId.orEmpty()
         }
-        if (id.isBlank()) return null
+        if (id.isBlank()) return emptyList()
         return withTimeoutOrNull(5_000) {
             runCatching {
                 val videos = if (movie) tmdb.movieVideos(id, key).results else tmdb.tvVideos(id, key).results
@@ -77,10 +103,29 @@ class ArtworkResolver @Inject constructor(
                         compareByDescending<TmdbVideo> { it.type.equals("Trailer", true) }
                             .thenByDescending { it.official == true },
                     )
-                    .firstOrNull()
-                    ?.key
-            }.onFailure { Timber.d(it, "tmdb trailer miss for %s", title) }.getOrNull()
+                    .mapNotNull { TrailerIds.sanitizeVideoId(it.key) }
+                    .distinct()
+                    .take(3)
+            }.onFailure { Timber.d(it, "tmdb trailer miss for %s", title) }.getOrDefault(emptyList())
+        }.orEmpty()
+    }
+
+    private suspend fun itunesPreviewUrl(queries: List<String>, year: Int?, movie: Boolean): String? {
+        val media = if (movie) "movie" else "tvShow"
+        val entity = if (movie) "movie" else "tvSeason"
+        for (country in listOf("in", "us")) {
+            for (query in queries.take(2)) {
+                val term = if (year != null) "$query $year" else query
+                val url = withTimeoutOrNull(4_000) {
+                    runCatching {
+                        itunes.search(term, country, media, entity).results
+                            .firstNotNullOfOrNull { TrailerIds.sanitizeDirectUrl(it.previewUrl) }
+                    }.onFailure { Timber.d(it, "itunes preview miss for %s", term) }.getOrNull()
+                }
+                if (!url.isNullOrBlank()) return url
+            }
         }
+        return null
     }
 
     private suspend fun tmdbSearch(

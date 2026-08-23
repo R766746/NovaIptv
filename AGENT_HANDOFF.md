@@ -48,19 +48,19 @@ Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: set Media3 1.5 playlist preload on the player* |
+| Branch tip | *(this push)* *fix: fall back from YouTube 152-4 to iTunes preview* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | assembleDebug failed: Unresolved reference setPreloadConfiguration. |
+| Last user request | Trailer shows YouTube error 152-4. Want in-app fallback / open trailer source. |
 | Last known compile | User confirmed `a7756da` on device. Sandbox cannot run Gradle. |
 
 Recent commits (newest first):
 
 ```
-*(this push)* fix: set Media3 1.5 playlist preload on the player
+*(this push)* fix: fall back from YouTube 152-4 to iTunes preview
+b624637 fix: set Media3 1.5 playlist preload on the player
 c6392da fix: avoid unused WebView create-error binding
 29ccd35 feat: play trailers in-app with YouTube IFrame
 46e06a7 feat: tunneled playback and VOD-only external player
-3fe8d17 feat: preload the next series episode
 ```
 
 ---

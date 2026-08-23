@@ -31,6 +31,7 @@ data class ItunesResult(
     val collectionName: String? = null,
     val artworkUrl100: String? = null,
     val artworkUrl60: String? = null,
+    val previewUrl: String? = null,
 )
 
 interface TvMazeApi {

@@ -126,7 +126,7 @@
     <string name="trailer_missing">No trailer found</string>
     <string name="trailer_unavailable">YouTube is not available on this TV</string>
     <string name="trailer_loading">Loading trailer…</string>
-    <string name="trailer_failed">Could not play this trailer in-app.</string>
+    <string name="trailer_failed">Could not play a trailer in-app. YouTube blocked the embed and no store preview was found.</string>
     <string name="trailer_close_hint">Back to close  ·  OK play/pause  ·  Left/Right seek</string>
     <string name="watchlist">Watchlist</string>
     <string name="watchlist_added">On watchlist</string>

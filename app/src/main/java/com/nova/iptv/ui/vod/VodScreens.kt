@@ -51,6 +51,7 @@ import coil.compose.AsyncImage
 import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.TrailerSource
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
@@ -111,7 +112,9 @@ class DetailViewModel @Inject constructor(
     var history by mutableStateOf<Map<String, WatchHistory>>(emptyMap())
     var trailerBusy by mutableStateOf(false)
     var trailerMessage by mutableStateOf("")
-    var trailerVideoId by mutableStateOf<String?>(null)
+    var trailerSources by mutableStateOf<List<TrailerSource>>(emptyList())
+    var trailerIndex by mutableStateOf(0)
+    val currentTrailer: TrailerSource? get() = trailerSources.getOrNull(trailerIndex)
 
     fun load(id: String) {
         viewModelScope.launch {
@@ -223,36 +226,43 @@ class DetailViewModel @Inject constructor(
 
     fun playTrailer(missingMessage: String) {
         val v = item ?: return
-        if (trailerBusy || trailerVideoId != null) return
+        if (trailerBusy || trailerSources.isNotEmpty()) return
         viewModelScope.launch {
             trailerBusy = true
             trailerMessage = ""
-            val key = artwork.youtubeTrailerKey(
+            val sources = artwork.resolveTrailers(
                 v.title,
                 v.year.takeIf { it > 0 },
                 v.kind == VodKind.MOVIE,
                 v.tmdbId,
             )
-            val safe = TrailerEmbed.sanitizeVideoId(key)
             trailerBusy = false
-            if (safe == null) {
+            if (sources.isEmpty()) {
                 trailerMessage = missingMessage
                 return@launch
             }
-            // Free the live-preview decoder so YouTube's WebView is the only
-            // video pipeline. Home recreates preview if the user goes back.
+            // Free the live-preview decoder so the trailer WebView / one-off
+            // ExoPlayer is the only video pipeline.
             playerManager.releasePreview()
-            trailerVideoId = safe
+            trailerIndex = 0
+            trailerSources = sources
         }
     }
 
     fun closeTrailer() {
-        trailerVideoId = null
+        trailerSources = emptyList()
+        trailerIndex = 0
     }
 
-    fun trailerFailed(message: String) {
-        trailerVideoId = null
-        trailerMessage = message
+    fun trailerFailed(lastMessage: String) {
+        if (trailerIndex < trailerSources.lastIndex) {
+            trailerIndex += 1
+            trailerMessage = ""
+        } else {
+            trailerSources = emptyList()
+            trailerIndex = 0
+            trailerMessage = lastMessage
+        }
     }
 }
 
@@ -505,12 +515,14 @@ fun DetailRoute(
                 }
             }
         }
-        vm.trailerVideoId?.let { videoId ->
-            TrailerOverlay(
-                videoId = videoId,
-                onClose = vm::closeTrailer,
-                onFailed = { vm.trailerFailed(trailerFailed) },
-            )
+        vm.currentTrailer?.let { source ->
+            androidx.compose.runtime.key(source.kind, source.value) {
+                TrailerOverlay(
+                    source = source,
+                    onClose = vm::closeTrailer,
+                    onFailed = { vm.trailerFailed(trailerFailed) },
+                )
+            }
         }
     }
 }
