@@ -64,21 +64,11 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Batch 3 — Xtream credentials out of Room
 
-**Bug:** `PlaylistImporter` persists `$root/live/$user/$pass/$id.ts` and `xmltv.php?username=&password=`.
+**Status: implemented.** Room stores `$root/live/$id.ts` / `xmltv.php` (no user/pass). Play/EPG inject from the vault. Update now redacts legacy rows. OpenSubtitles password lives in the vault, not DataStore. Diagnostics shows vault fallback.
 
-Pragmatic v1 (no full schema rewrite):
+**Done when:** user Update now, then play a live channel + a movie. Room `streamUrl` / `epgUrl` must not contain the portal password.
 
-- [ ] Keep `xtreamStreamId` / `xtreamId` as the durable id.
-- [ ] Persist a **credential-free** URL template or path (`$root/live/{id}.ts` or empty `streamUrl` + ids).
-- [ ] `resolvedStreamUrl(channel)` / VOD / episode / catch-up / EPG build the live URL **in memory** from vault password + username + portal.
-- [ ] Refresh / Update now rewrites old rows (strip embedded user/pass).
-- [ ] OpenSubtitles password → vault (key `os_$user`) or session-only; wipe from DataStore.
-- [ ] Diagnostics: if vault fell back to plaintext prefs, show a red line. Do not fail-closed on OEM keystore unless we have a recovery path.
-- [ ] Snackbars / Timber never print full stream URLs.
-
-**Done when:** a Room dump of `channels.streamUrl` / `vod.streamUrl` / `playlists.epgUrl` has no Xtream password. Playback and catch-up still work after Update now.
-
-**Landmine:** M3U URLs that *already* contain tokens stay as the user pasted them — disclose that. Do not try to parse every M3U token out.
+**Landmine:** M3U URLs that already contain tokens stay as pasted. Catch-up still builds Xtream timeshift URLs in memory only.
 
 ---
 

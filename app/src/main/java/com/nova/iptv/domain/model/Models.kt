@@ -301,4 +301,5 @@ data class DiagnosticsSnapshot(
     val imageCacheMb: Long = 0,
     val physicalRamMb: Long = 0,
     val heapClassMb: Int = 0,
+    val vaultFallback: Boolean = false,
 )

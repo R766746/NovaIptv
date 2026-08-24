@@ -57,6 +57,7 @@ import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.YoutubeTrailerPage
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.XtreamUrls
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
@@ -189,7 +190,7 @@ class DetailViewModel @Inject constructor(
                             title = ep.title.orEmpty().ifBlank { "Episode ${index + 1}" },
                             durationMin = durationMinutes(ep.resolvedDuration()),
                             description = ep.resolvedPlot(),
-                            streamUrl = "$base/series/${playlist.username}/$password/$episodeId.$ext",
+                            streamUrl = XtreamUrls.seriesStored(base, episodeId, ext),
                             airMs = ReleaseDates.parse(ep.resolvedAirDate()),
                         )
                     }

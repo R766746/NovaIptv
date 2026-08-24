@@ -1,0 +1,60 @@
+package com.nova.iptv.playlist
+
+import com.nova.iptv.data.playlist.XtreamCreds
+import com.nova.iptv.data.playlist.XtreamUrls
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class XtreamUrlsTest {
+    private val creds = XtreamCreds(true, "alice", "s3cret")
+
+    @Test
+    fun storedLiveHasNoPassword() {
+        val stored = XtreamUrls.liveStored("http://portal:8080", "55")
+        assertEquals("http://portal:8080/live/55.ts", stored)
+        assertFalse(XtreamUrls.containsSecret(stored, "s3cret"))
+    }
+
+    @Test
+    fun injectRebuildsLiveAndMovie() {
+        val live = XtreamUrls.inject("http://portal:8080/live/55.ts", creds)
+        assertEquals("http://portal:8080/live/alice/s3cret/55.ts", live)
+        val movie = XtreamUrls.inject("http://portal:8080/movie/9.mp4", creds)
+        assertEquals("http://portal:8080/movie/alice/s3cret/9.mp4", movie)
+    }
+
+    @Test
+    fun redactStripsLegacyRowsAndXmltv() {
+        val live = XtreamUrls.redact("http://portal/live/alice/s3cret/55.ts", "alice", "s3cret")
+        assertEquals("http://portal/live/55.ts", live)
+        val xml = XtreamUrls.redact(
+            "http://portal/xmltv.php?username=alice&password=s3cret",
+            "alice",
+            "s3cret",
+        )
+        assertEquals("http://portal/xmltv.php", xml)
+        assertFalse(XtreamUrls.containsSecret(xml, "s3cret"))
+    }
+
+    @Test
+    fun injectIsIdempotentOnAlreadyLiveUrls() {
+        val live = "http://portal/live/alice/s3cret/55.ts"
+        assertEquals(live, XtreamUrls.inject(live, creds))
+    }
+
+    @Test
+    fun m3uUrlsAreLeftAlone() {
+        val m3u = "http://cdn.example/token/stream.ts"
+        assertEquals(m3u, XtreamUrls.inject(m3u, XtreamCreds.None))
+        assertEquals(m3u, XtreamUrls.redact(m3u, "", ""))
+    }
+
+    @Test
+    fun logSafeHidesSecrets() {
+        val safe = XtreamUrls.logSafe("http://portal/live/alice/s3cret/55.ts")
+        assertFalse(safe.contains("s3cret"))
+        assertTrue(safe.contains("/live/"))
+    }
+}

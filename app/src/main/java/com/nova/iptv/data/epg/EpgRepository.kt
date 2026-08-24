@@ -164,7 +164,7 @@ class EpgRepositoryImpl @Inject constructor(
                 )
                 inserted
             }
-            }.onFailure { Timber.e(it, "EPG ingest failed for %s", url) }
+            }.onFailure { Timber.e(it, "EPG ingest failed for %s", com.nova.iptv.data.playlist.XtreamUrls.logSafe(url)) }
         }
     }
 

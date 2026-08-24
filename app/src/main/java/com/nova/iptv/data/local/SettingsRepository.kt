@@ -38,6 +38,7 @@ private val Context.settingsStore: DataStore<Preferences> by preferencesDataStor
 @Singleton
 class SettingsRepository @Inject constructor(
     @ApplicationContext context: Context,
+    private val vault: PasswordVault,
 ) {
     private val store = context.settingsStore
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -112,7 +113,8 @@ class SettingsRepository @Inject constructor(
             p[Keys.omdb] = next.omdbKey
             p[Keys.openSubtitles] = next.openSubtitlesKey
             p[Keys.openSubtitlesUser] = next.openSubtitlesUser
-            p[Keys.openSubtitlesPassword] = next.openSubtitlesPassword
+            p.remove(Keys.openSubtitlesPassword)
+            vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword)
             p[Keys.subtitleLanguage] = next.subtitleLanguage
             p[Keys.openSubtitlesAuto] = next.openSubtitlesAuto
             p[Keys.groupOrder] = next.groupOrderJson
@@ -200,7 +202,7 @@ class SettingsRepository @Inject constructor(
             omdbKey = getOr(Keys.omdb, ""),
             openSubtitlesKey = getOr(Keys.openSubtitles, ""),
             openSubtitlesUser = getOr(Keys.openSubtitlesUser, ""),
-            openSubtitlesPassword = getOr(Keys.openSubtitlesPassword, ""),
+            openSubtitlesPassword = resolveOpenSubtitlesPassword(),
             subtitleLanguage = getOr(Keys.subtitleLanguage, "en"),
             openSubtitlesAuto = getOr(Keys.openSubtitlesAuto, false),
             groupOrderJson = getOr(Keys.groupOrder, ""),

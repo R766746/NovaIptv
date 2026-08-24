@@ -294,7 +294,7 @@ class PlaylistImporter @Inject constructor(
                     logoUrl = s.streamIcon.orEmpty(),
                     logoText = logoInitials(title),
                     logoColor = colorFromName(title),
-                    streamUrl = "$root/live/$username/$password/$sid.ts",
+                    streamUrl = XtreamUrls.liveStored(root, sid),
                     epgId = s.epgChannelId.orEmpty(),
                     catchup = (s.tvArchive ?: 0) > 0,
                     catchupDays = s.tvArchiveDuration ?: 0,
@@ -318,7 +318,7 @@ class PlaylistImporter @Inject constructor(
                     posterUrl = v.streamIcon.orEmpty(),
                     description = v.plot.orEmpty(),
                     director = v.director.orEmpty(),
-                    streamUrl = "$root/movie/$username/$password/$sid.$ext",
+                    streamUrl = XtreamUrls.movieStored(root, sid, ext),
                     xtreamId = sid,
                     addedMs = ArtworkTitle.parseProviderTimestamp(v.added),
                     releaseMs = ReleaseDates.first(v.releasedate, v.releaseDate, v.year),
@@ -356,7 +356,7 @@ class PlaylistImporter @Inject constructor(
                     // Xtream-compatible servers normally expose the complete
                     // guide in one request. Persisting it also lets WorkManager
                     // refresh EPG later without issuing a request per channel.
-                    epgUrl = "$base/xmltv.php?username=${Uri.encode(username.trim())}&password=${Uri.encode(password.trim())}",
+                    epgUrl = XtreamUrls.xmltvStored(base),
                     userAgent = Playlist.DEFAULT_UA,
                 ),
                 channels,

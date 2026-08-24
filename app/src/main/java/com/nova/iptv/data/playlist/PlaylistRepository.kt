@@ -107,16 +107,31 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val vault: PasswordVault,
 ) : PlaylistRepository {
 
+    private suspend fun loadCreds(playlistId: String): XtreamCreds {
+        if (playlistId.isBlank()) return XtreamCreds.None
+        val e = db.playlists().byId(playlistId) ?: return XtreamCreds.None
+        val pass = vault.getPassword(playlistId).ifBlank { e.passwordEnc }
+        return XtreamUrls.creds(e.type, e.username, pass)
+    }
+
+    private fun credsFlow(playlistId: String): Flow<XtreamCreds> = kotlinx.coroutines.flow.flow {
+        emit(loadCreds(playlistId))
+    }
+
     override fun playlists(): Flow<List<Playlist>> =
         db.playlists().observeAll().map { it.map { e -> e.toModel() } }
 
     override fun channels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.channels().observeByPlaylist(playlistId).map { it.map { e -> e.toModel() } }
+        else combine(db.channels().observeByPlaylist(playlistId), credsFlow(playlistId)) { rows, creds ->
+            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        }
 
     override fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.channels().observeByGroup(playlistId, group).map { it.map { e -> e.toModel() } }
+        else combine(db.channels().observeByGroup(playlistId, group), credsFlow(playlistId)) { rows, creds ->
+            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        }
 
     override fun pagedChannels(playlistId: String, groupId: String, query: String, sort: CatalogSort): Flow<PagingData<Channel>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
@@ -136,10 +151,12 @@ class PlaylistRepositoryImpl @Inject constructor(
                 $queryClause
                 ORDER BY $order
             """.trimIndent()
-            return Pager(
-                PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }
-                .flow.map { page -> page.map { it.toModel() } }
+            return combine(
+                Pager(
+                    PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
+                ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
+                credsFlow(playlistId),
+            ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }
         }
         val args = mutableListOf<Any>(playlistId)
         val filter = when {
@@ -160,15 +177,19 @@ class PlaylistRepositoryImpl @Inject constructor(
             CatalogSort.NEWEST -> "number, name COLLATE NOCASE"
         }
         val sql = "SELECT * FROM channels WHERE playlistId = ? AND hidden = 0 $filter $queryClause ORDER BY $order"
-        return Pager(
-            PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
-        ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }
-            .flow.map { page -> page.map { it.toModel() } }
+        return combine(
+            Pager(
+                PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
+            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
+            credsFlow(playlistId),
+        ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }
     }
 
     override fun favorites(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.channels().observeFavorites(playlistId).map { it.map { e -> e.toModel() } }
+        else combine(db.channels().observeFavorites(playlistId), credsFlow(playlistId)) { rows, creds ->
+            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        }
 
     override fun groups(playlistId: String): Flow<List<String>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
@@ -189,7 +210,9 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun vod(playlistId: String, kind: String): Flow<List<VodItem>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.vod().observe(playlistId, kind).map { it.map { e -> e.toModel() } }
+        else combine(db.vod().observe(playlistId, kind), credsFlow(playlistId)) { rows, creds ->
+            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        }
 
     override fun pagedVod(
         playlistId: String,
@@ -239,17 +262,18 @@ class PlaylistRepositoryImpl @Inject constructor(
                 "addedMs DESC, CASE WHEN xtreamId GLOB '[0-9]*' THEN CAST(xtreamId AS INTEGER) ELSE 0 END DESC, pk DESC"
         }
         val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
-        return Pager(
-            PagingConfig(
-                pageSize = 160,
-                initialLoadSize = 320,
-                prefetchDistance = 160,
-                enablePlaceholders = false,
-                maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-            ),
-        ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }
-            .flow
-            .map { page -> page.map { it.toModel() } }
+        return combine(
+            Pager(
+                PagingConfig(
+                    pageSize = 160,
+                    initialLoadSize = 320,
+                    prefetchDistance = 160,
+                    enablePlaceholders = false,
+                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                ),
+            ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
+            credsFlow(playlistId),
+        ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }
     }
 
     override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>> =
@@ -262,8 +286,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
         else db.vod().observeCount(playlistId, kind)
 
-    override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> =
-        db.vod().missingPosters(playlistId, limit).map { it.toModel() }
+    override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> {
+        val creds = loadCreds(playlistId)
+        return db.vod().missingPosters(playlistId, limit).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
 
     override suspend fun countMissingPosters(playlistId: String): Int =
         db.vod().missingPosterCount(playlistId)
@@ -280,15 +306,22 @@ class PlaylistRepositoryImpl @Inject constructor(
         .replace("%", "\\%")
         .replace("_", "\\_")
 
-    override fun episodes(seriesId: String): Flow<List<Episode>> =
-        db.episodes().observe(seriesId).map { it.map { e -> e.toModel() } }
+    override fun episodes(seriesId: String): Flow<List<Episode>> = flow {
+        val vod = db.vod().byId(seriesId)
+        val creds = loadCreds(vod?.playlistId.orEmpty())
+        db.episodes().observe(seriesId).collect { rows ->
+            emit(rows.map { XtreamUrls.playable(it.toModel(), creds) })
+        }
+    }.flowOn(Dispatchers.IO)
 
     override fun history(limit: Int): Flow<List<WatchHistory>> =
         db.history().observeRecent(limit).map { it.map { e -> e.toModel() } }
 
     override fun recentChannels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.history().observeRecentChannels(playlistId).map { it.map { e -> e.toModel() } }
+        else combine(db.history().observeRecentChannels(playlistId), credsFlow(playlistId)) { rows, creds ->
+            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        }
 
     override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>> = flow {
         if (playlistId.isBlank()) {
@@ -354,9 +387,23 @@ class PlaylistRepositoryImpl @Inject constructor(
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         val existing = db.channels().byPlaylist(playlist.id)
-        val byKey = existing.associateBy { it.streamUrl + "|" + it.name }
-        val merged = channels.map { ch ->
-            val prev = byKey[ch.streamUrl + "|" + ch.name]
+        val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
+        val storedChannels = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+            channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
+        } else channels
+        val storedVod = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+            vod.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
+        } else vod
+        val storedEpisodes = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+            episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
+        } else episodes
+        val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+            playlist.copy(epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass), passwordEnc = "")
+        } else playlist
+        val byId = existing.associateBy { it.id }
+        val byKey = existing.associateBy { XtreamUrls.redact(it.streamUrl, playlist.username, pass) + "|" + it.name }
+        val merged = storedChannels.map { ch ->
+            val prev = byId[ch.id] ?: byKey[ch.streamUrl + "|" + ch.name]
             if (prev != null) {
                 ChannelEntity.from(ch).copy(
                     pk = prev.pk,
@@ -370,16 +417,16 @@ class PlaylistRepositoryImpl @Inject constructor(
                 ChannelEntity.from(ch)
             }
         }
-        db.playlists().upsert(PlaylistEntity.from(playlist.copy(lastUpdate = System.currentTimeMillis())))
+        db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
         // Providers routinely return duplicate rows (same stream repeated).
         // Duplicate primary ids would crash lazy lists ("key already used").
         val dedupedChannels = merged.distinctBy { it.id }
-        val prevVod = if (vod.isNotEmpty()) {
+        val prevVod = if (storedVod.isNotEmpty()) {
             db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
         } else emptyList()
         val keep = prevVod.associateBy { it.id }
         val now = System.currentTimeMillis()
-        val mergedVod = vod.map { v ->
+        val mergedVod = storedVod.map { v ->
             val p = keep[v.id]
             VodEntity.from(v).copy(
                 pk = p?.pk ?: 0,
@@ -418,8 +465,8 @@ class PlaylistRepositoryImpl @Inject constructor(
             }
         }
         report(liveTotal, movieTotal, seriesTotal)
-        if (episodes.isNotEmpty()) {
-            episodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
+        if (storedEpisodes.isNotEmpty()) {
+            storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
                 db.episodes().deleteForSeries(sid)
                 db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
             }
@@ -453,9 +500,16 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun saveVodDetails(item: VodItem, episodes: List<Episode>) {
         val existing = db.vod().byId(item.id)
+        val creds = loadCreds(item.playlistId)
+        val storedItem = if (creds.xtream) {
+            item.copy(streamUrl = XtreamUrls.redact(item.streamUrl, creds.user, creds.pass))
+        } else item
+        val storedEpisodes = if (creds.xtream) {
+            episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, creds.user, creds.pass)) }
+        } else episodes
         db.vod().upsertAll(
             listOf(
-                VodEntity.from(item).copy(
+                VodEntity.from(storedItem).copy(
                     pk = existing?.pk ?: 0,
                     genresCsv = existing?.genresCsv ?: item.genresCsv,
                     watchlist = existing?.watchlist ?: item.watchlist,

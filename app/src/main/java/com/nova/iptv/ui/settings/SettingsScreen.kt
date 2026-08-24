@@ -75,6 +75,7 @@ import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -132,6 +133,7 @@ class SettingsViewModel @Inject constructor(
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
     private val artworkEnrichment: ArtworkEnrichment,
+    private val vault: PasswordVault,
 ) : ViewModel() {
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
     val playlistSync = importer.syncProgress
@@ -233,6 +235,7 @@ class SettingsViewModel @Inject constructor(
             imageCacheMb = imageBytes / (1024 * 1024),
             physicalRamMb = LowRam.totalMemMb,
             heapClassMb = LowRam.heapClassMb,
+            vaultFallback = vault.usingFallback,
         )
     }
 }

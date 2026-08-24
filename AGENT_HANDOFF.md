@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: isolate per-player stream HTTP headers* |
+| Branch tip | *(this push)* *fix: keep Xtream passwords out of Room URLs* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Start Batch 2 (header isolation). |
-| Last known compile | Batch 1 + 2 unassembled here. User must assembleDebug after pull. |
+| Last user request | Start Batch 3 (Xtream credentials out of Room). |
+| Last known compile | Batches 1–3 unassembled here. User must assembleDebug after pull. |
 
 Recent commits (newest first):
 
@@ -81,7 +81,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** read `PRE_RELEASE_REVIEW.md` + `RELEASE_PLAN.md`. Next is Batch 0/1 after D1 (keep or hide recording), D2 (store name NOVA), D3 (TV-only). Do not start later batches until the current one is green on Windows.
+1. **Safe release:** Batches 0–3 are in. Next is **Batch 4** (atomic saveImported / delete cascade) after assembleDebug + Update now. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
 2. **Letter jump** in Movies/Series — next catalog win. Not started.
 3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
@@ -108,6 +108,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount`. Import `kotlinx.coroutines.flow.distinctUntilChanged` if using `snapshotFlow { }.distinctUntilChanged()`.
 - **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 - **Stream HTTP headers:** each ExoPlayer has its own `OkHttpDataSource.Factory`. Never share `setDefaultRequestProperties` across preview / multi-view / main. Retry uses last headers, not `emptyMap()`. Recording copies UA/Referer onto every request.
+- **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.

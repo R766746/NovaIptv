@@ -1,7 +1,6 @@
 package com.nova.iptv.data.epg
 
 import android.content.Context
-import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
@@ -18,6 +17,7 @@ import androidx.work.workDataOf
 import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import dagger.assisted.Assisted
@@ -44,15 +44,14 @@ class EpgRefreshWorker @AssistedInject constructor(
         var imported = 0
         playlists.playlists().first().forEach { pl ->
             val sources = epg.sources(pl.id).first()
+            val password = playlists.resolvedPassword(pl)
             val defaultUrl = when {
-                pl.epgUrl.isNotBlank() -> pl.epgUrl
-                pl.type == PlaylistType.XTREAM -> {
-                    val password = playlists.resolvedPassword(pl)
-                    if (password.isBlank()) "" else {
-                        "${pl.url.trim().trimEnd('/')}/xmltv.php?username=${Uri.encode(pl.username.trim())}" +
-                            "&password=${Uri.encode(password.trim())}"
-                    }
-                }
+                pl.epgUrl.isNotBlank() -> XtreamUrls.inject(
+                    pl.epgUrl,
+                    XtreamUrls.creds(pl.type.name, pl.username, password),
+                )
+                pl.type == PlaylistType.XTREAM && password.isNotBlank() ->
+                    XtreamUrls.xmltv(pl.url, pl.username, password)
                 else -> ""
             }
             if (sources.isEmpty() && defaultUrl.isNotBlank()) {
@@ -60,7 +59,9 @@ class EpgRefreshWorker @AssistedInject constructor(
                 setProgress(workDataOf(KEY_MESSAGE to "Syncing ${pl.name}", KEY_ATTEMPTED to attempted))
                 epg.ingestUrl(pl.id, defaultUrl, s.epgTimeShiftHours).onSuccess { count ->
                     imported += count
-                    if (pl.epgUrl.isBlank()) playlists.upsertPlaylist(pl.copy(epgUrl = defaultUrl))
+                    if (pl.epgUrl.isBlank() && pl.type == PlaylistType.XTREAM) {
+                        playlists.upsertPlaylist(pl.copy(epgUrl = XtreamUrls.xmltvStored(pl.url)))
+                    }
                 }.onFailure {
                     failed++
                     Timber.e(it, "default EPG ingest failed for playlist %s", pl.name)
