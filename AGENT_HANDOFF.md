@@ -146,7 +146,10 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 | `ui/settings/SettingsScreen.kt` | `KindCountRow` must exist. Player + OS rows |
 | `app/build.gradle.kts` | `tmdbApiKey` / `openSubtitlesApiKey` from **real** `local.properties` |
 | `local.properties.example` | Template only. Gradle ignores it. Do not replace `local.properties` with it. |
-| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging |
+| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging. Xtream URLs redacted in Room. |
+| `data/playlist/XtreamUrls.kt` | Persist `/live/$id.ts`; inject vault password at play/EPG |
+| `PRE_RELEASE_REVIEW.md` / `RELEASE_PLAN.md` | Final Play report + sequenced batches |
+| `STORE_NAMES.md` | Play title collision check |
 | `data/remote/ArtworkEnrichWorker.kt` | **no** `setForeground` |
 | `nav/FocusKit.kt` | `focusHighlight` radius 0. No `beyondBoundsItemCount` |
 | `PLAYER_IMPL_PLAN.md` | Player architecture + remaining player work |
