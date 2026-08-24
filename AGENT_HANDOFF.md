@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: add EpgSourceDao.deleteByPlaylist* |
+| Branch tip | `226508b` *fix: add EpgSourceDao.deleteByPlaylist* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Verify everything before pull. Seek FF crashed once then worked. Continue next batch. |
 | Last known compile | **not verified here**. Static review found missing `EpgSourceDao.deleteByPlaylist` (Batch 4 would not compile). Fixed in this push. Do not start Batch 5 until this pull is green. |
