@@ -12,6 +12,8 @@ import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
 import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.player.StreamHeaders
+import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.RecordingStatus
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,6 +49,7 @@ class RecordingService : Service() {
     private val stoppedIds = Collections.synchronizedSet(mutableSetOf<String>())
     @Volatile private var activeId: String? = null
     @Volatile private var activeCall: okhttp3.Call? = null
+    @Volatile private var streamHeaders: Map<String, String> = emptyMap()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -105,6 +108,7 @@ class RecordingService : Service() {
         }
         val channel = playlists.getChannel(rec.channelId)
         val url = channel?.streamUrl.orEmpty()
+        streamHeaders = headersFor(channel?.userAgent, channel?.referrer)
         if (url.isBlank()) {
             updateIfPresent(rec.copy(status = RecordingStatus.FAILED))
             if (activeId == id) activeId = null
@@ -127,7 +131,7 @@ class RecordingService : Service() {
             val output = contentResolver.openOutputStream(outUri) ?: error("cannot open recording output")
             output.use { os: OutputStream ->
                 var directUrl: okhttp3.HttpUrl? = null
-                val sourceRequest = Request.Builder().url(url).build()
+                val sourceRequest = streamRequest(url)
                 executeWithActive(sourceRequest) { resp ->
                     if (!resp.isSuccessful) error("stream HTTP ${resp.code}")
                     val body = resp.body ?: error("empty")
@@ -155,7 +159,7 @@ class RecordingService : Service() {
                 while (directUrl != null && System.currentTimeMillis() < deadline && !cancelledIds.contains(id)) {
                     delay(DIRECT_RECONNECT_MS)
                     try {
-                        executeWithActive(Request.Builder().url(directUrl!!).build()) { resp ->
+                        executeWithActive(streamRequest(directUrl!!.toString())) { resp ->
                             if (!resp.isSuccessful) error("stream reconnect HTTP ${resp.code}")
                             val body = resp.body ?: error("empty reconnect body")
                             val base = bytes
@@ -242,7 +246,7 @@ class RecordingService : Service() {
     }
 
     private suspend fun fetchText(url: okhttp3.HttpUrl): String {
-        return executeWithActive(Request.Builder().url(url).build()) { response ->
+        return executeWithActive(streamRequest(url.toString())) { response ->
             if (!response.isSuccessful) error("HLS playlist HTTP ${response.code}")
             response.body?.string() ?: error("empty HLS playlist")
         }
@@ -255,7 +259,7 @@ class RecordingService : Service() {
         baseBytes: Long,
         onProgress: suspend (Long) -> Unit,
     ): Long {
-        return executeWithActive(Request.Builder().url(url).build()) { response ->
+        return executeWithActive(streamRequest(url.toString())) { response ->
             if (!response.isSuccessful) error("HLS segment HTTP ${response.code}")
             copyBody(response.body?.byteStream() ?: error("empty HLS segment"), output, deadline) { segmentBytes ->
                 onProgress(baseBytes + segmentBytes)
@@ -289,6 +293,12 @@ class RecordingService : Service() {
         }
         onProgress(written)
         return written
+    }
+
+    private fun streamRequest(url: String): Request {
+        val builder = Request.Builder().url(url)
+        StreamHeaders.applyTo(builder, streamHeaders)
+        return builder.build()
     }
 
     private suspend fun <T> executeWithActive(request: Request, block: suspend (Response) -> T): T {

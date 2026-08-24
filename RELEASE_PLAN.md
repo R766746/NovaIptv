@@ -54,15 +54,11 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Batch 2 — Playback header isolation
 
-**Bug:** one mutable `OkHttpDataSource.Factory` (`PlayerManager.mainHttpFactory`). `setDefaultRequestProperties` on play races preview / multi-view; those paths often never apply UA/Referer.
+**Status: implemented.** Each ExoPlayer owns an `OkHttpDataSource.Factory`. Preview, multi-view, zap, queue-next, retry, and recording apply a copied UA/Referer map. `StreamHeadersTest` covers isolation.
 
-- [ ] Per-player factory **or** Media3 per-`MediaItem` request properties. No shared default-header map.
-- [ ] Preview, multi-view, `queueNext`, zap, retry, and recording all send that stream’s UA/Referer.
-- [ ] Unit test: two concurrent header maps do not leak host A’s Referer to host B.
+**Done when:** user assembleDebug — a channel that needs a Referer plays in preview **and** in a multi-view tile, not only fullscreen.
 
 **Landmines:** never `clearVideoSurface()` on promote; never `stopMain()` on live Back; ticker / PlayerView factory use `attachablePlayer()`; `returnLiveToPreview()` calls `budget.adoptPreviewFromFullscreen()`.
-
-**Done when:** a channel that needs a Referer plays in preview and in a multi-view tile, not only fullscreen.
 
 ---
 

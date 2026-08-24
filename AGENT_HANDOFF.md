@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: Batch 1 TV-only TLS backup and no auto-PiP* |
+| Branch tip | *(this push)* *fix: isolate per-player stream HTTP headers* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Keep recording; TV-only; check store names; start Batch 1. |
-| Last known compile | `aa36c4a` fixed Models.kt missing `}`. ArtworkTitleTest is red by inspection. User must assembleDebug after this pull. |
+| Last user request | Start Batch 2 (header isolation). |
+| Last known compile | Batch 1 + 2 unassembled here. User must assembleDebug after pull. |
 
 Recent commits (newest first):
 
@@ -107,6 +107,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE.
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount`. Import `kotlinx.coroutines.flow.distinctUntilChanged` if using `snapshotFlow { }.distinctUntilChanged()`.
 - **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
+- **Stream HTTP headers:** each ExoPlayer has its own `OkHttpDataSource.Factory`. Never share `setDefaultRequestProperties` across preview / multi-view / main. Retry uses last headers, not `emptyMap()`. Recording copies UA/Referer onto every request.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
@@ -134,7 +135,8 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 |---|---|
 | `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
 | `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching |
-| `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload |
+| `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload. Per-player OkHttp factory — no shared header map. |
+| `data/player/StreamHeaders.kt` | Immutable UA/Referer snapshots |
 | `ui/player/PlayerScreen.kt` | Fullscreen; Back must demote live |
 | `ui/player/PlayerViewModel.kt` | Bind, seek, next-episode, OpenSubtitles |
 | `ui/player/SeekController.kt` / `PlayerSeekUi.kt` | Hold-to-scrub math + bar |

@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import okhttp3.OkHttpClient
 import timber.log.Timber
+import java.util.IdentityHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,7 +52,8 @@ class PlayerManager @Inject constructor(
     @Volatile private var previewHandoff = false
     private var mainListener: Player.Listener? = null
     private val multi = mutableListOf<ExoPlayer>()
-    private var mainHttpFactory: OkHttpDataSource.Factory? = null
+    private val httpByPlayer = IdentityHashMap<ExoPlayer, OkHttpDataSource.Factory>()
+    @Volatile private var lastHeaders: Map<String, String> = emptyMap()
     private val _previewAlive = MutableStateFlow(false)
     val previewAlive: StateFlow<Boolean> = _previewAlive
 
@@ -92,6 +94,7 @@ class PlayerManager @Inject constructor(
                 clearMediaItems()
                 release()
             }
+            forgetHttp(existing)
             main = null
             mainListener = null
         }
@@ -119,13 +122,14 @@ class PlayerManager @Inject constructor(
         discardUnusedPreview()
         val kind = engineKindOf(target)
         val player = mainPlayer(kind)
-        mainHttpFactory?.setDefaultRequestProperties(headers)
+        rememberHeaders(headers)
+        applyPlayerHeaders(player, lastHeaders)
         applyAspect(player)
         queuedTarget = null
         val item = mediaItem(
             url = target.url.orEmpty(),
             title = target.title.orEmpty(),
-            headers = headers,
+            headers = lastHeaders,
             live = kind == EngineKind.LIVE,
             mediaId = target.id,
         )
@@ -149,12 +153,15 @@ class PlayerManager @Inject constructor(
         }
         if (queuedTarget?.id == target.id && player.hasNextMediaItem()) return
         queuedTarget = target
+        val resolved = if (headers.isEmpty()) lastHeaders else StreamHeaders.snapshot(headers)
+        rememberHeaders(resolved)
+        applyPlayerHeaders(player, lastHeaders)
         runCatching {
             val current = player.currentMediaItemIndex.coerceAtLeast(0)
             while (player.mediaItemCount > current + 1) {
                 player.removeMediaItem(player.mediaItemCount - 1)
             }
-            player.addMediaItem(mediaItem(url, target.title.orEmpty(), headers, live = false, mediaId = target.id))
+            player.addMediaItem(mediaItem(url, target.title.orEmpty(), lastHeaders, live = false, mediaId = target.id))
         }.onFailure {
             Timber.w(it, "queueNext failed")
             queuedTarget = null
@@ -216,6 +223,7 @@ class PlayerManager @Inject constructor(
                 stop()
                 release()
             }
+            forgetHttp(unusedMain)
             main = null
         }
         p.volume = 1f
@@ -233,7 +241,8 @@ class PlayerManager @Inject constructor(
         _previewAlive.value = false
         budget.releasePreview()
         budget.acquireFullscreen()
-        mainHttpFactory?.setDefaultRequestProperties(headers)
+        rememberHeaders(headers)
+        applyPlayerHeaders(p, lastHeaders)
         applyAspect(p)
         p.playWhenReady = true
         applyAfr(p)
@@ -252,6 +261,7 @@ class PlayerManager @Inject constructor(
             stop()
             release()
         }
+        forgetHttp(p)
         budget.releasePreview()
     }
 
@@ -286,8 +296,9 @@ class PlayerManager @Inject constructor(
     fun zap(url: String, title: String, headers: Map<String, String>) {
         _error.value = null
         val player = mainPlayer(EngineKind.LIVE)
-        mainHttpFactory?.setDefaultRequestProperties(headers)
-        val item = mediaItem(url, title, headers, live = true)
+        rememberHeaders(headers)
+        applyPlayerHeaders(player, lastHeaders)
+        val item = mediaItem(url, title, lastHeaders, live = true)
         player.setMediaItem(item)
         applyTunneling(player, EngineKind.LIVE)
         player.prepare()
@@ -316,8 +327,10 @@ class PlayerManager @Inject constructor(
         val existing = preview
         if (existing != null) {
             existing.volume = 1f
+            rememberHeaders(headers)
+            applyPlayerHeaders(existing, lastHeaders)
             if (previewUrl != url) {
-                existing.setMediaItem(mediaItem(url, "preview", headers, live = true))
+                existing.setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
                 existing.prepare()
                 previewUrl = url
             }
@@ -328,7 +341,9 @@ class PlayerManager @Inject constructor(
         if (!budget.acquirePreview()) return null
         val p = buildPlayer(preview = true).also { preview = it }
         p.volume = 1f
-        p.setMediaItem(mediaItem(url, "preview", headers, live = true))
+        rememberHeaders(headers)
+        applyPlayerHeaders(p, lastHeaders)
+        p.setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
         p.prepare()
         previewUrl = url
         p.playWhenReady = true
@@ -345,6 +360,7 @@ class PlayerManager @Inject constructor(
             stop()
             release()
         }
+        forgetHttp(preview)
         preview = null
         previewUrl = null
         _previewAlive.value = false
@@ -371,14 +387,18 @@ class PlayerManager @Inject constructor(
         title: String,
         headers: Map<String, String>,
     ) {
-        player.setMediaItem(mediaItem(url, title, headers, live = true))
+        val isolated = StreamHeaders.snapshot(headers)
+        applyPlayerHeaders(player, isolated)
+        player.setMediaItem(mediaItem(url, title, isolated, live = true))
         player.prepare()
         player.playWhenReady = true
     }
 
     fun dropMultiViewTo(n: Int) {
         while (multi.size > n) {
-            multi.removeAt(multi.lastIndex).release()
+            val dropped = multi.removeAt(multi.lastIndex)
+            runCatching { dropped.release() }
+            forgetHttp(dropped)
         }
         budget.dropMultiViewTo(multi.size)
     }
@@ -389,7 +409,10 @@ class PlayerManager @Inject constructor(
     }
 
     private fun releaseMultiViewInternal(keepBudget: Boolean) {
-        multi.forEach { runCatching { it.release() } }
+        multi.forEach { player ->
+            runCatching { player.release() }
+            forgetHttp(player)
+        }
         multi.clear()
         if (!keepBudget) budget.releaseMultiView()
     }
@@ -403,12 +426,14 @@ class PlayerManager @Inject constructor(
     }
 
     fun releaseMain() {
-        main?.runCatching {
+        val dying = main
+        dying?.runCatching {
             stop()
             clearVideoSurface()
             clearMediaItems()
             release()
         }
+        forgetHttp(dying)
         main = null
         engineKind = null
         _isPlaying.value = false
@@ -433,7 +458,7 @@ class PlayerManager @Inject constructor(
         val t = _target.value ?: return
         val url = t.url.orEmpty()
         if (url.isNotBlank()) {
-            play(t, emptyMap())
+            play(t, lastHeaders)
         } else {
             main?.prepare()
             main?.playWhenReady = true
@@ -558,11 +583,9 @@ class PlayerManager @Inject constructor(
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
             .build()
-        val http = mainHttpFactory ?: OkHttpDataSource.Factory(okHttp).also { mainHttpFactory = it }
-        http.setUserAgent("NOVA-IPTV")
+        val http = OkHttpDataSource.Factory(okHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
-        // DefaultDataSource selects the correct local source and delegates network
-        // requests to the shared OkHttp factory.
+        // Each player owns a factory so default UA/Referer cannot leak across tiles.
         val dataSourceFactory = DefaultDataSource.Factory(context, http)
         val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
         val afrOn = when {
@@ -584,15 +607,16 @@ class PlayerManager @Inject constructor(
             .setSeekBackIncrementMs(s.seekStepSec * 1000L)
             .setSeekForwardIncrementMs(s.seekStepSec * 1000L)
         return builder.build()
-            .apply {
+            .also { player ->
+                synchronized(httpByPlayer) { httpByPlayer[player] = http }
                 // Media3 1.5: playlist preload is a player property, not a Builder method.
                 if (!preview && kind == EngineKind.VOD) {
-                    preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
+                    player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
                 }
-                videoChangeFrameRateStrategy =
+                player.videoChangeFrameRateStrategy =
                     if (afrOn) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                     else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
-                volume = 1f
+                player.volume = 1f
             }
     }
 
@@ -618,9 +642,7 @@ class PlayerManager @Inject constructor(
             .setRequestMetadata(request)
         if (mediaId.isNotBlank()) builder.setMediaId(mediaId)
         if (mime != null) builder.setMimeType(mime)
-        if (headers.isNotEmpty()) {
-            builder.setSubtitleConfigurations(emptyList())
-        }
+        // Headers live on the per-player OkHttp factory, not on MediaItem.
         if (live) {
             val offset = settings.settings.value.liveTargetOffsetMs
             if (offset > 0) {
@@ -631,10 +653,7 @@ class PlayerManager @Inject constructor(
                 )
             }
         }
-        return builder.build().also {
-            // Attach headers via factory default properties for this play.
-            applyDefaultHeaders(headers)
-        }
+        return builder.build()
     }
 
     private fun applyTunneling(player: ExoPlayer, kind: EngineKind?) {
@@ -658,9 +677,21 @@ class PlayerManager @Inject constructor(
         }.onFailure { Timber.w(it, "tunneling apply failed") }
     }
 
-    private fun applyDefaultHeaders(headers: Map<String, String>) {
-        // OkHttp interceptor in NetworkModule already can attach per-request; here we log only.
-        if (headers.isNotEmpty()) Timber.d("stream headers: %s", headers.keys)
+    private fun rememberHeaders(headers: Map<String, String>) {
+        lastHeaders = StreamHeaders.snapshot(headers)
+        if (lastHeaders.isNotEmpty()) Timber.d("stream headers: %s", lastHeaders.keys)
+    }
+
+    private fun applyPlayerHeaders(player: ExoPlayer, headers: Map<String, String>) {
+        val factory = synchronized(httpByPlayer) { httpByPlayer[player] } ?: return
+        val props = StreamHeaders.requestProperties(headers)
+        factory.setUserAgent(StreamHeaders.userAgent(props))
+        factory.setDefaultRequestProperties(props)
+    }
+
+    private fun forgetHttp(player: ExoPlayer?) {
+        if (player == null) return
+        synchronized(httpByPlayer) { httpByPlayer.remove(player) }
     }
 
     private fun applyAfr(player: ExoPlayer) {
@@ -697,16 +728,4 @@ class PlayerManager @Inject constructor(
     private data class Quad(val min: Int, val max: Int, val play: Int, val rebuffer: Int)
 
     private enum class EngineKind { LIVE, VOD }
-}
-
-fun headersFor(userAgent: String?, referrer: String?): Map<String, String> {
-    val out = LinkedHashMap<String, String>()
-    if (!userAgent.isNullOrBlank()) out["User-Agent"] = userAgent
-    if (!referrer.isNullOrBlank()) {
-        out["Referer"] = referrer
-        out["Origin"] = referrer.trimEnd('/').substringBeforeLast('/').let {
-            runCatching { android.net.Uri.parse(referrer).let { u -> "${u.scheme}://${u.host}" } }.getOrDefault(referrer)
-        }
-    }
-    return out
 }
