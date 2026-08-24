@@ -435,6 +435,9 @@ interface EpgSourceDao {
 
     @Query("DELETE FROM epg_sources WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("DELETE FROM epg_sources WHERE playlistId = :playlistId")
+    suspend fun deleteByPlaylist(playlistId: String)
 }
 
 @Dao

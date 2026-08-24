@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `f3c6c2e` *fix: harden FF seek and make import/delete atomic* |
+| Branch tip | *(this push)* *fix: add EpgSourceDao.deleteByPlaylist* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Crashed once on seek FF; after restart it worked. Check and continue next batch. |
-| Last known compile | **not verified here** (no JDK). Playback confirmed by user after restart. |
+| Last user request | Verify everything before pull. Seek FF crashed once then worked. Continue next batch. |
+| Last known compile | **not verified here**. Static review found missing `EpgSourceDao.deleteByPlaylist` (Batch 4 would not compile). Fixed in this push. Do not start Batch 5 until this pull is green. |
 
 Recent commits (newest first):
 
