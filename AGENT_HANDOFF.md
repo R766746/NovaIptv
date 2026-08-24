@@ -52,19 +52,19 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `226508b` *fix: add EpgSourceDao.deleteByPlaylist* |
+| Branch tip | `ddbad85` *feat: Batch 5 recording reconcile and one-at-a-time* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Verify everything before pull. Seek FF crashed once then worked. Continue next batch. |
-| Last known compile | **not verified here**. Static review found missing `EpgSourceDao.deleteByPlaylist` (Batch 4 would not compile). Fixed in this push. Do not start Batch 5 until this pull is green. |
+| Last user request | it works. continue next batch. |
+| Last known compile | **not verified here** (no JDK). User confirmed play + FF after 226508b. |
 
 Recent commits (newest first):
 
 ```
+ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
+226508b fix: add EpgSourceDao.deleteByPlaylist
 f3c6c2e fix: harden FF seek and make import/delete atomic
-88e35be fix: strip live stream URLs from Navigation too
-d9ad949 fix: stop crashing movie play on injected nav URLs
-32258a3 fix: XtreamUrls.creds accepts portal
-264d2e2 fix: rebuild Xtream play URLs from vault at read time
+88e35be / d9ad949 movie/live nav URL crash
+32258a3 / 264d2e2 Xtream vault play URLs
 ```
 
 This branch is ahead of `main` `2fe4e28`.
