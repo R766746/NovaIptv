@@ -65,7 +65,6 @@ f3c6c2e fix: harden FF seek and make import/delete atomic
 d9ad949 fix: stop crashing movie play on injected nav URLs
 32258a3 fix: XtreamUrls.creds accepts portal
 264d2e2 fix: rebuild Xtream play URLs from vault at read time
-cdf818d Batch 3 / 8c8a0bf Batch 2 / dfc65e3 Batch 1
 ```
 
 This branch is ahead of `main` `2fe4e28`.
