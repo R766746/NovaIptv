@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set to the stop-finalize commit hash in the follow-up pin)* |
-| Pushed? | pushing with this review |
+| Branch tip | `a0f7687` *fix: finalize recording after stop without cancelling writer* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | check again the code for any error before i pull and test |
 | Last known compile | **not verified here** (no JDK). Static review of Batch 5 + stop-finalize. |
 
 Recent commits (newest first):
 
 ```
-(this push) fix: finalize recording after stop without cancelling writer
+a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
 226508b fix: add EpgSourceDao.deleteByPlaylist
 f3c6c2e fix: harden FF seek and make import/delete atomic
