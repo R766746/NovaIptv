@@ -19,7 +19,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - Movies, series, detail, continue watching
 - 2 / 4 / 9 multi-view with a hard decoder budget
 - Parental PIN, backup/restore, four themes, midnight `#07080D` + accent `#3D8BFD`
-- Showcase catalogue so the UI is usable on an emulator with no credentials
+- First launch is Add Playlist only — the app does not ship sample streams
 
 ## Open in Android Studio
 
@@ -35,7 +35,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 
 ## First run
 
-Splash (1.6 s) → Add Playlist. **Browse showcase** installs ~40 demo channels, synthetic EPG (−6 h…+16 h), and a small VOD shelf. Or paste an M3U / Xtream portal you already own.
+Splash → Add Playlist. Paste an M3U / Xtream portal you already own. There is no built-in catalogue.
 
 ## Architecture
 

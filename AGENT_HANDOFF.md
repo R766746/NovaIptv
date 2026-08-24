@@ -52,30 +52,24 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *docs: Play Store pre-release review* |
+| Branch tip | `5cb6902` *docs: merge independent Play review into PRE_RELEASE_REVIEW* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Complete pre-release / Play Store analysis. |
+| Last user request | Cross-check another AI’s Play review and update ours. |
 | Last known compile | `aa36c4a` fixed Models.kt missing `}`. User must assembleRelease locally. |
 
 Recent commits (newest first):
 
 ```
-3e00307 fix: show all online subtitle results
-45a5262 docs: refresh handoff and player plan
-eb493f3 fix: read OpenSubtitles key from real local.properties
-8cfe4f2 fix: clarify missing OpenSubtitles key message
-e835985 fix: one OpenSubtitles app key, optional user login
-6e61555 feat: OpenSubtitles for VOD movies and series
-93b0713 fix: do not destroy the trailer player twice on Back
-2e53a8a fix: fall back from YouTube 152-4 to iTunes preview
-29ccd35 feat: play trailers in-app with YouTube IFrame
-46e06a7 feat: tunneled playback and VOD-only external player
-3fe8d17 feat: preload the next series episode
-5f15929 feat: TV seek scrub and live/VOD player profiles
-211e622 fix: live preview keeps sound and expands to fullscreen
+310860f docs: Play Store pre-release review
+aa36c4a fix: close Episode after adding airMs
+b0e946f feat: playlist last-updated time and catalog release dates
+8b47e42 fix: scroll all subtitle hits and open YouTube on trailer miss
+e835985 / eb493f3 one OpenSubtitles app key + real local.properties
+6e61555 feat OpenSubtitles
+93b0713 / 2e53a8a / 29ccd35 trailers IFrame + iTunes + no double-destroy
 ```
 
-42 commits on this branch ahead of `main` `2fe4e28`.
+This branch is ahead of `main` `2fe4e28`.
 
 ---
 

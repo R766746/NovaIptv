@@ -13,7 +13,7 @@ NOVA is a player only. It does not provide IPTV channels or VOD — add a playli
 
 NOVA is a 10-foot IPTV *player* for Android TV.
 
-It does **not** include, sell, host, or recommend any live TV, movie, or series catalogue. You must add a playlist you are already authorised to use (M3U/M3U8 URL, local file, or Xtream Codes portal).
+Nova IPTV is a media player. It does not provide, host, or contain any playlists, streams, or media content. Users must supply their own authorised content (M3U/M3U8 URL, local file, or Xtream-compatible portal).
 
 What NOVA does:
 
@@ -21,7 +21,7 @@ What NOVA does:
 • XMLTV and Xtream EPG with a full-screen guide  
 • Movies & series posters, continue watching, detail pages  
 • Catch-up / timeshift when your provider supports it  
-• Optional local recordings (quality equals the live stream — no transcode)  
+• Optional local recordings (time-shift of a stream you already receive — no transcode)  
 • 2 / 4 / 9 multi-view, search, parental PIN, backup/restore  
 • Tuned for low-RAM sticks (Fire TV class): one extra preview decoder, never nine plus preview  
 
@@ -29,23 +29,25 @@ What NOVA does **not** do:
 
 • Provide IPTV or VOD content  
 • Circumvent DRM or geo-blocks  
-• Include adult or pirated streams  
+• Include adult, pirated, or sample streams  
+• Recommend, sell, or host playlists  
 
 You are responsible for the legality of every URL you add.
 
-A built-in showcase catalogue uses public-domain test streams so you can evaluate the interface offline. It is not a content service.
-
 ## Feature graphic / TV banner
 
-320×180 leanback banner: midnight `#07080D`, accent `#3D8BFD`, wordmark NOVA.  
-Store poster 1080×1920: same system, “A player. Not a provider.”
+Play Console feature graphic: **1024×500**, no alpha, wordmark + “A player. Not a provider.”  
+Play Console TV banner: **1280×720**.  
+APK Leanback banner (`android:banner`): **320×180** density PNGs.  
+Store poster: 1080×1920, same system. No channel or studio logos.
 
 ## Data safety (draft)
 
 - No account with the developer  
-- Playlists and PINs stay on device (EncryptedSharedPreferences / DataStore)  
-- Network only to hosts *you* configure  
+- Playlist URLs, Xtream passwords, and the parental PIN stay on the device (EncryptedSharedPreferences / DataStore)  
+- Network goes to hosts *you* configure **and** to optional metadata services the app calls for artwork, trailers, and subtitles (TMDB, iTunes, Wikipedia, TVMaze, OpenSubtitles, YouTube)  
 - Optional SAF folder for recordings and backups  
+- Backup export omits passwords unless you choose otherwise  
 
 ## Support / policy line
 
