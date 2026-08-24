@@ -52,21 +52,20 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: keep Xtream passwords out of Room URLs* |
+| Branch tip | *(this push)* *fix: XtreamUrls.creds accepts portal* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Start Batch 3 (Xtream credentials out of Room). |
-| Last known compile | assembleDebug failed on SettingsRepository missing helper. Fixed in this push. |
+| Last user request | assembleDebug failed: `PlaylistRepository.kt:124 Too many arguments for creds(type, user, pass)`. |
+| Last known compile | **not verified here** (no JDK). User must Clean / Rebuild after pull. |
 
 Recent commits (newest first):
 
 ```
-310860f docs: Play Store pre-release review
-aa36c4a fix: close Episode after adding airMs
-b0e946f feat: playlist last-updated time and catalog release dates
-8b47e42 fix: scroll all subtitle hits and open YouTube on trailer miss
-e835985 / eb493f3 one OpenSubtitles app key + real local.properties
-6e61555 feat OpenSubtitles
-93b0713 / 2e53a8a / 29ccd35 trailers IFrame + iTunes + no double-destroy
+264d2e2 fix: rebuild Xtream play URLs from vault at read time
+7bc260a fix: restore OpenSubtitles vault password helper
+6410603 docs: pin AGENT_HANDOFF tip to cdf818d
+cdf818d fix: keep Xtream passwords out of Room URLs (Batch 3)
+8c8a0bf fix: isolate per-player stream HTTP headers (Batch 2)
+dfc65e3 fix: Batch 1 TV-only TLS backup and no auto-PiP
 ```
 
 This branch is ahead of `main` `2fe4e28`.
@@ -81,11 +80,12 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batches 0–3 are in. Next is **Batch 4** (atomic saveImported / delete cascade) after assembleDebug + Update now. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
-2. **Letter jump** in Movies/Series — next catalog win. Not started.
-3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
-5. **Skip intro / skip sponsors** — user said leave it.
+1. **Playback after Batch 3:** compile blocker in this push (`creds` 4-arg). User has **not** confirmed live / movie / series play after `264d2e2`. Do **not** start Batch 4 until they say play works.
+2. **Safe release:** Batches 0–3 are in. Next is **Batch 4** (atomic `saveImported` / `deletePlaylist` cascade) after play is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+3. **Letter jump** in Movies/Series — next catalog win. Not started.
+4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
+5. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
+6. **Skip intro / skip sponsors** — user said leave it.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -108,7 +108,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount`. Import `kotlinx.coroutines.flow.distinctUntilChanged` if using `snapshotFlow { }.distinctUntilChanged()`.
 - **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 - **Stream HTTP headers:** each ExoPlayer has its own `OkHttpDataSource.Factory`. Never share `setDefaultRequestProperties` across preview / multi-view / main. Retry uses last headers, not `emptyMap()`. Recording copies UA/Referer onto every request.
-- **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again.
+- **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. `creds(type, user, pass, portal="")` — portal is required by `PlaylistRepository.loadCreds`. `playable()` injects into the stored host first; rebuilds from portal only when the stored URL is relative/blank. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again. `saveVodDetails` must write **storedEpisodes**, not the original list.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.

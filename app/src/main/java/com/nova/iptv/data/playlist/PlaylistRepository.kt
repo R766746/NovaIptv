@@ -548,9 +548,9 @@ class PlaylistRepositoryImpl @Inject constructor(
                 ),
             ),
         )
-        if (episodes.isNotEmpty()) {
+        if (storedEpisodes.isNotEmpty()) {
             db.episodes().deleteForSeries(item.id)
-            db.episodes().upsertAll(episodes.map { EpisodeEntity.from(it) })
+            db.episodes().upsertAll(storedEpisodes.map { EpisodeEntity.from(it) })
         }
     }
 

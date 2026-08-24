@@ -84,9 +84,21 @@ object XtreamUrls {
         return rest.substringBefore('/').substringBefore('?')
     }
 
+    fun portalRoot(raw: String): String {
+        if (raw.isBlank()) return ""
+        var out = raw.trim().substringBefore('?').substringBefore('#')
+        for (suffix in listOf("/player_api.php", "/get.php", "/xmltv.php")) {
+            if (out.endsWith(suffix, ignoreCase = true)) {
+                out = out.dropLast(suffix.length)
+                break
+            }
+        }
+        return out.trimEnd('/')
+    }
+
     fun rebuild(kind: String, portal: String, creds: XtreamCreds, streamId: String, ext: String): String {
-        if (!creds.xtream || creds.pass.isBlank() || streamId.isBlank()) return ""
-        val root = portal.trimEnd('/')
+        val root = portalRoot(portal)
+        if (!creds.xtream || creds.pass.isBlank() || streamId.isBlank() || root.isBlank()) return ""
         val suffix = ext.trim().trimStart('.').ifBlank { if (kind == "live") "ts" else "mp4" }
         return "$root/$kind/${creds.user}/${creds.pass}/$streamId.$suffix"
     }
@@ -126,12 +138,13 @@ object XtreamUrls {
             streamId = channel.xtreamStreamId.ifBlank { streamIdFromUrl(channel.streamUrl) },
             ext = fileExt(channel.streamUrl, "ts"),
         )
-        val url = rebuilt.ifBlank { inject(channel.streamUrl, creds) }
+        val url = resolvePlayUrl(channel.streamUrl, rebuilt, creds)
         return if (url == channel.streamUrl) channel else channel.copy(streamUrl = url)
     }
 
     fun playable(item: VodItem, creds: XtreamCreds, portal: String = ""): VodItem {
         if (!creds.xtream) return item
+        if (item.streamUrl.isBlank() && item.xtreamId.isBlank()) return item
         val kind = if (item.kind.name.equals("SERIES", true)) "series" else "movie"
         val rebuilt = rebuild(
             kind = kind,
@@ -140,11 +153,7 @@ object XtreamUrls {
             streamId = item.xtreamId.ifBlank { streamIdFromUrl(item.streamUrl) },
             ext = fileExt(item.streamUrl, "mp4"),
         )
-        val url = when {
-            item.streamUrl.isBlank() && item.xtreamId.isBlank() -> item.streamUrl
-            rebuilt.isNotBlank() && item.kind.name.equals("MOVIE", true) -> rebuilt
-            else -> inject(item.streamUrl, creds)
-        }
+        val url = resolvePlayUrl(item.streamUrl, rebuilt, creds)
         return if (url == item.streamUrl) item else item.copy(streamUrl = url)
     }
 
@@ -158,14 +167,31 @@ object XtreamUrls {
             streamId = episodeId,
             ext = fileExt(episode.streamUrl, "mp4"),
         )
-        val url = rebuilt.ifBlank { inject(episode.streamUrl, creds) }
+        val url = resolvePlayUrl(episode.streamUrl, rebuilt, creds)
         return if (url == episode.streamUrl) episode else episode.copy(streamUrl = url)
     }
 
-    fun creds(type: String, user: String, pass: String): XtreamCreds {
-        val xtream = type.equals(PlaylistType.XTREAM.name, true)
-        return if (!xtream) XtreamCreds.None else XtreamCreds(true, user, pass)
+    /**
+     * Prefer injecting into the stored host (serverInfo root) so we do not
+     * rewrite a working IP:port onto the user-typed portal. Rebuild only when
+     * the stored path is relative or blank.
+     */
+    fun resolvePlayUrl(stored: String, rebuilt: String, creds: XtreamCreds): String {
+        val injected = inject(stored, creds)
+        return when {
+            looksAbsolute(injected) -> injected
+            rebuilt.isNotBlank() -> rebuilt
+            else -> injected
+        }
     }
+
+    fun creds(type: String, user: String, pass: String, portal: String = ""): XtreamCreds {
+        val xtream = type.equals(PlaylistType.XTREAM.name, true)
+        return if (!xtream) XtreamCreds.None else XtreamCreds(true, user, pass, portalRoot(portal))
+    }
+
+    private fun looksAbsolute(url: String): Boolean =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 }

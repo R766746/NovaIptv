@@ -75,4 +75,53 @@ class XtreamUrlsTest {
         assertEquals("s3cret", XtreamUrls.extractPassword("http://portal/live/alice/s3cret/55.ts", "alice"))
         assertEquals("", XtreamUrls.extractPassword("http://portal/live/55.ts", "alice"))
     }
+
+    @Test
+    fun credsKeepsPortalAndAcceptsFourArgs() {
+        val loaded = XtreamUrls.creds("XTREAM", "alice", "s3cret", "http://portal:8080/player_api.php")
+        assertTrue(loaded.xtream)
+        assertEquals("http://portal:8080", loaded.portal)
+        assertEquals(XtreamCreds.None, XtreamUrls.creds("M3U", "alice", "s3cret", "http://ignored"))
+    }
+
+    @Test
+    fun rebuildNeedsAPortal() {
+        assertEquals("", XtreamUrls.rebuild("live", "", creds, "55", "ts"))
+    }
+
+    @Test
+    fun playablePrefersStoredHostOverPortal() {
+        val stored = com.nova.iptv.domain.model.Channel(
+            id = "c1",
+            playlistId = "p1",
+            number = 1,
+            name = "News",
+            groupName = "Live",
+            streamUrl = "http://1.2.3.4:25461/live/55.ts",
+            xtreamStreamId = "55",
+        )
+        val withPortal = creds.copy(portal = "http://dns.example:8080")
+        assertEquals(
+            "http://1.2.3.4:25461/live/alice/s3cret/55.ts",
+            XtreamUrls.playable(stored, withPortal).streamUrl,
+        )
+    }
+
+    @Test
+    fun playableRebuildsWhenStoredUrlHasNoHost() {
+        val stored = com.nova.iptv.domain.model.Channel(
+            id = "c1",
+            playlistId = "p1",
+            number = 1,
+            name = "News",
+            groupName = "Live",
+            streamUrl = "/live/55.ts",
+            xtreamStreamId = "55",
+        )
+        val withPortal = creds.copy(portal = "http://portal:8080")
+        assertEquals(
+            "http://portal:8080/live/alice/s3cret/55.ts",
+            XtreamUrls.playable(stored, withPortal).streamUrl,
+        )
+    }
 }
