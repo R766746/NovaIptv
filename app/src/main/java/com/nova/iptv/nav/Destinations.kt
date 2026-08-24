@@ -23,14 +23,10 @@ object Routes {
     const val Diagnostics = "diagnostics"
 
     fun player(target: PlayTarget, moshi: Moshi = PlayTarget.moshi): String {
-        // Movies/series resolve the stream in bind() from Room + vault. Putting
-        // the injected user/pass URL in the route made the encoded JSON huge
-        // and could crash Navigation when Play was pressed.
-        val safe = if (target.kind.equals("MOVIE", true) || target.kind.equals("SERIES", true)) {
-            target.copy(url = null)
-        } else {
-            target
-        }
+        // Stream URLs are rebuilt in bind() from Room + vault. Putting the
+        // injected user/pass path in the route made the encoded JSON huge and
+        // could crash Navigation. Keep only recording file URIs.
+        val safe = if (target.kind.equals("RECORDING", true)) target else target.copy(url = null)
         val json = moshi.adapter(PlayTarget::class.java).toJson(safe)
         return "player/${Uri.encode(json)}"
     }

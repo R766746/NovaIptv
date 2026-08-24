@@ -131,14 +131,14 @@ class PlayerManager @Inject constructor(
             _error.value = "No playable URL"
             return
         }
-        val item = mediaItem(
-            url = url,
-            title = target.title.orEmpty(),
-            headers = lastHeaders,
-            live = kind == EngineKind.LIVE,
-            mediaId = target.id,
-        )
         runCatching {
+            val item = mediaItem(
+                url = url,
+                title = target.title.orEmpty(),
+                headers = lastHeaders,
+                live = kind == EngineKind.LIVE,
+                mediaId = target.id,
+            )
             player.setMediaItem(item)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
             applyTunneling(player, kind)

@@ -230,7 +230,9 @@ class PlayerViewModel @Inject constructor(
                 onlineSubtitleStatus = "",
                 onlineSubtitleBusy = false,
             )
-            if (!url.isNullOrBlank()) {
+            if (url.isNullOrBlank()) {
+                _state.value = _state.value.copy(error = "No playable URL")
+            } else {
                 playerManager.play(play, headers)
                 // Apply a saved resume point before the first frame: ExoPlayer
                 // holds the seek while preparing and starts at that position.
