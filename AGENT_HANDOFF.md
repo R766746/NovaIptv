@@ -52,20 +52,20 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `88e35be` *fix: strip live stream URLs from Navigation too* |
+| Branch tip | `f3c6c2e` *fix: harden FF seek and make import/delete atomic* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Check again for any other error before pull/test. Movie crash while retesting. |
-| Last known compile | **not verified here** (no JDK). Static review found no remaining `creds`/helper/brace compile landmines. |
+| Last user request | Crashed once on seek FF; after restart it worked. Check and continue next batch. |
+| Last known compile | **not verified here** (no JDK). Playback confirmed by user after restart. |
 
 Recent commits (newest first):
 
 ```
+f3c6c2e fix: harden FF seek and make import/delete atomic
+88e35be fix: strip live stream URLs from Navigation too
+d9ad949 fix: stop crashing movie play on injected nav URLs
+32258a3 fix: XtreamUrls.creds accepts portal
 264d2e2 fix: rebuild Xtream play URLs from vault at read time
-7bc260a fix: restore OpenSubtitles vault password helper
-6410603 docs: pin AGENT_HANDOFF tip to cdf818d
-cdf818d fix: keep Xtream passwords out of Room URLs (Batch 3)
-8c8a0bf fix: isolate per-player stream HTTP headers (Batch 2)
-dfc65e3 fix: Batch 1 TV-only TLS backup and no auto-PiP
+cdf818d Batch 3 / 8c8a0bf Batch 2 / dfc65e3 Batch 1
 ```
 
 This branch is ahead of `main` `2fe4e28`.
