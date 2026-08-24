@@ -202,13 +202,23 @@ class SettingsRepository @Inject constructor(
             omdbKey = getOr(Keys.omdb, ""),
             openSubtitlesKey = getOr(Keys.openSubtitles, ""),
             openSubtitlesUser = getOr(Keys.openSubtitlesUser, ""),
-            openSubtitlesPassword = resolveOpenSubtitlesPassword(),
+            openSubtitlesPassword = openSubtitlesPasswordFrom(this),
             subtitleLanguage = getOr(Keys.subtitleLanguage, "en"),
             openSubtitlesAuto = getOr(Keys.openSubtitlesAuto, false),
             groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
             debugEpgTimes = getOr(Keys.debugEpg, false),
         )
+    }
+
+    private fun openSubtitlesPasswordFrom(prefs: Preferences): String {
+        val fromVault = vault.getSecret(PasswordVault.OPENSUBTITLES)
+        if (fromVault.isNotBlank()) return fromVault
+        val legacy = prefs[Keys.openSubtitlesPassword].orEmpty()
+        if (legacy.isNotBlank()) {
+            vault.putSecret(PasswordVault.OPENSUBTITLES, legacy)
+        }
+        return legacy
     }
 
     private inline fun <reified T : Enum<T>> enumValueOfOr(raw: String?, fallback: T): T =
