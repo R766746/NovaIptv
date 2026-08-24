@@ -1,8 +1,12 @@
 package com.nova.iptv.data.playlist
 
+import android.content.Context
+import androidx.work.WorkManager
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
+import com.nova.iptv.data.local.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.local.entity.ChannelEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
@@ -88,6 +92,7 @@ interface PlaylistRepository {
         vod: List<VodItem>,
         episodes: List<Episode> = emptyList(),
         plaintextPassword: String = "",
+        replaceVod: Boolean = true,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)? = null,
     )
     suspend fun toggleFavorite(channelId: String)
@@ -103,8 +108,10 @@ interface PlaylistRepository {
 
 @Singleton
 class PlaylistRepositoryImpl @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val db: NovaDatabase,
     private val vault: PasswordVault,
+    private val settings: SettingsRepository,
 ) : PlaylistRepository {
 
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
@@ -397,10 +404,41 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlaylist(id: String) {
-        db.channels().deleteByPlaylist(id)
-        db.vod().deleteByPlaylist(id)
-        db.playlists().delete(id)
+        val recordings = db.recordings().byPlaylist(id)
+        val sources = db.epgSources().byPlaylist(id)
+        val playlist = db.playlists().byId(id)
+        db.withTransaction {
+            db.programs().deleteByPlaylist(id)
+            db.history().deleteByPlaylist(id)
+            db.episodes().deleteByPlaylist(id)
+            db.recordings().deleteByPlaylist(id)
+            sources.forEach { src ->
+                db.xmltvChannels().deleteBySource("$id\u0000${src.url}".hashCode().toString())
+            }
+            playlist?.epgUrl?.takeIf { it.isNotBlank() }?.let { epgUrl ->
+                db.xmltvChannels().deleteBySource("$id\u0000$epgUrl".hashCode().toString())
+            }
+            db.epgSources().deleteByPlaylist(id)
+            db.channels().deleteByPlaylist(id)
+            db.vod().deleteByPlaylist(id)
+            db.playlists().delete(id)
+        }
         vault.deletePassword(id)
+        recordings.forEach { rec ->
+            WorkManager.getInstance(context).cancelAllWorkByTag("rec-${rec.id}")
+        }
+        val remaining = db.playlists().all().firstOrNull()?.id.orEmpty()
+        settings.update { s ->
+            s.copy(
+                lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
+                lastChannelId = if (s.lastPlaylistId == id) "" else s.lastChannelId,
+                multiViewPlaylistId = if (s.multiViewPlaylistId == id) "" else s.multiViewPlaylistId,
+                multiViewChannel1Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel1Id,
+                multiViewChannel2Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel2Id,
+                multiViewChannel3Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel3Id,
+                multiViewChannel4Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel4Id,
+            )
+        }
     }
 
     override suspend fun saveImported(
@@ -409,6 +447,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         vod: List<VodItem>,
         episodes: List<Episode>,
         plaintextPassword: String,
+        replaceVod: Boolean,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         val existing = db.channels().byPlaylist(playlist.id)
@@ -422,12 +461,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedEpisodes = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
-        if (pass.isNotBlank()) vault.putPassword(playlist.id, pass)
-        val vaultOk = pass.isNotBlank() && vault.getPassword(playlist.id) == pass
         val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             playlist.copy(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
-                passwordEnc = if (vaultOk) "" else pass,
+                passwordEnc = pass,
             )
         } else playlist
         val byId = existing.associateBy { it.id }
@@ -447,11 +484,10 @@ class PlaylistRepositoryImpl @Inject constructor(
                 ChannelEntity.from(ch)
             }
         }
-        db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
         // Providers routinely return duplicate rows (same stream repeated).
         // Duplicate primary ids would crash lazy lists ("key already used").
         val dedupedChannels = merged.distinctBy { it.id }
-        val prevVod = if (storedVod.isNotEmpty()) {
+        val prevVod = if (replaceVod) {
             db.vod().byKind(playlist.id, "MOVIE") + db.vod().byKind(playlist.id, "SERIES")
         } else emptyList()
         val keep = prevVod.associateBy { it.id }
@@ -479,10 +515,11 @@ class PlaylistRepositoryImpl @Inject constructor(
             onKindProgress?.invoke(live, movie, show, liveTotal, movieTotal, seriesTotal)
         }
         report(0, 0, 0)
-        db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
-        report(liveTotal, 0, 0)
-        if (vod.isNotEmpty()) {
-            db.withTransaction {
+        db.withTransaction {
+            db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
+            db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
+            report(liveTotal, 0, 0)
+            if (replaceVod) {
                 db.vod().deleteByPlaylist(playlist.id)
                 movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
                     db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
@@ -493,22 +530,27 @@ class PlaylistRepositoryImpl @Inject constructor(
                     report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
                 }
             }
-        }
-        report(liveTotal, movieTotal, seriesTotal)
-        if (storedEpisodes.isNotEmpty()) {
-            storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
-                db.episodes().deleteForSeries(sid)
-                db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
+            report(liveTotal, movieTotal, seriesTotal)
+            if (storedEpisodes.isNotEmpty()) {
+                storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
+                    db.episodes().deleteForSeries(sid)
+                    db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
+                }
             }
+            db.diagnostics().upsert(
+                com.nova.iptv.data.local.entity.DiagnosticsEntity(
+                    lastPlaylistSize = merged.size,
+                ),
+            )
         }
         if (pass.isNotBlank()) {
             vault.putPassword(playlist.id, pass)
+            if (vault.getPassword(playlist.id) == pass) {
+                db.playlists().upsert(
+                    PlaylistEntity.from(storedPlaylist.copy(passwordEnc = "", lastUpdate = System.currentTimeMillis())),
+                )
+            }
         }
-        db.diagnostics().upsert(
-            com.nova.iptv.data.local.entity.DiagnosticsEntity(
-                lastPlaylistSize = merged.size,
-            ),
-        )
     }
 
     override suspend fun toggleFavorite(channelId: String) {
@@ -545,6 +587,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                     watchlist = existing?.watchlist ?: item.watchlist,
                     localRating = existing?.localRating ?: item.localRating,
                     addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
+                    releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
                 ),
             ),
         )

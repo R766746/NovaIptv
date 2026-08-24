@@ -317,10 +317,12 @@ class PlayerManager @Inject constructor(
 
     fun seekTo(positionMs: Long) {
         val player = main ?: return
-        if (player.isCurrentMediaItemLive && !player.isCurrentMediaItemSeekable) return
-        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
-        val target = positionMs.coerceIn(0L, duration)
-        runCatching { player.seekTo(target) }.onFailure { Timber.w(it, "seekTo failed") }
+        runCatching {
+            if (player.playbackState == Player.STATE_IDLE) return
+            if (player.isCurrentMediaItemLive && !player.isCurrentMediaItemSeekable) return
+            val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
+            player.seekTo(positionMs.coerceIn(0L, duration))
+        }.onFailure { Timber.w(it, "seekTo failed") }
     }
 
     fun previewPlayer(
@@ -476,7 +478,14 @@ class PlayerManager @Inject constructor(
     }
 
     fun seekBy(deltaMs: Long) {
-        main?.let { it.seekTo((it.currentPosition + deltaMs).coerceAtLeast(0)) }
+        val player = main ?: return
+        runCatching {
+            if (player.playbackState == Player.STATE_IDLE) return
+            if (player.isCurrentMediaItemLive && !player.isCurrentMediaItemSeekable) return
+            val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
+            val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+            player.seekTo(target)
+        }.onFailure { Timber.w(it, "seekBy failed") }
     }
 
     fun setAspectFit() = applyAspect(mainPlayer())

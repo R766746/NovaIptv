@@ -375,12 +375,12 @@ class PlayerViewModel @Inject constructor(
         if (!_state.value.seekable) return false
         if (_state.value.duration > 0L) return true
         val player = playerManager.attachablePlayer() ?: return false
-        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return false
-        if (duration <= 0L) return false
-        _state.value = _state.value.copy(
-            duration = duration,
-            position = player.currentPosition.coerceAtLeast(0L),
-        )
+        val snapshot = runCatching {
+            val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return@runCatching null
+            if (duration <= 0L) return@runCatching null
+            duration to player.currentPosition.coerceAtLeast(0L)
+        }.getOrNull() ?: return false
+        _state.value = _state.value.copy(duration = snapshot.first, position = snapshot.second)
         return true
     }
 
@@ -396,7 +396,6 @@ class PlayerViewModel @Inject constructor(
         hideJob?.cancel()
         val pos = SeekController.fromFraction(fraction, _state.value.duration)
         _state.value = _state.value.copy(
-            overlay = true,
             scrubbing = true,
             seekHolding = false,
             scrubPosition = pos,

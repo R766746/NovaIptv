@@ -210,6 +210,9 @@ interface ProgramDao {
     @Query("DELETE FROM programs WHERE channelId = :channelId")
     suspend fun deleteForChannel(channelId: String)
 
+    @Query("DELETE FROM programs WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun deleteByPlaylist(playlistId: String)
+
     @Query("DELETE FROM programs WHERE endMs < :cutoff")
     suspend fun pruneBefore(cutoff: Long): Int
 
@@ -334,6 +337,9 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE seriesId = :seriesId")
     suspend fun deleteForSeries(seriesId: String)
 
+    @Query("DELETE FROM episodes WHERE seriesId IN (SELECT id FROM vod WHERE playlistId = :playlistId)")
+    suspend fun deleteByPlaylist(playlistId: String)
+
     @Query("UPDATE episodes SET progress = :progress WHERE id = :id")
     suspend fun setProgress(id: String, progress: Float)
 }
@@ -358,6 +364,12 @@ interface RecordingDao {
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("SELECT * FROM recordings WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun byPlaylist(playlistId: String): List<RecordingEntity>
+
+    @Query("DELETE FROM recordings WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun deleteByPlaylist(playlistId: String)
+
     @Query("UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes WHERE id = :id")
     suspend fun updateProgress(id: String, status: String, uri: String, bytes: Long)
 }
@@ -381,6 +393,19 @@ interface HistoryDao {
 
     @Query("DELETE FROM watch_history WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query(
+        """
+        DELETE FROM watch_history WHERE refId IN (
+            SELECT id FROM channels WHERE playlistId = :playlistId
+            UNION
+            SELECT id FROM vod WHERE playlistId = :playlistId
+            UNION
+            SELECT id FROM episodes WHERE seriesId IN (SELECT id FROM vod WHERE playlistId = :playlistId)
+        )
+        """,
+    )
+    suspend fun deleteByPlaylist(playlistId: String)
 
     @Query(
         """

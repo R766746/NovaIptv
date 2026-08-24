@@ -116,6 +116,11 @@ class FakePlaylistRepository : PlaylistRepository {
     }
     override suspend fun deletePlaylist(id: String) {
         playlists.value = playlists.value.filterNot { it.id == id }
+        channelList.value = channelList.value.filterNot { it.playlistId == id }
+        val vodIds = vodList.value.filter { it.playlistId == id }.map { it.id }.toSet()
+        vodList.value = vodList.value.filterNot { it.playlistId == id }
+        episodeList.value = episodeList.value.filterNot { it.seriesId in vodIds }
+        hist.value = hist.value.filterNot { it.refId in vodIds }
     }
     override suspend fun saveImported(
         playlist: Playlist,
@@ -123,11 +128,14 @@ class FakePlaylistRepository : PlaylistRepository {
         vod: List<VodItem>,
         episodes: List<Episode>,
         plaintextPassword: String,
+        replaceVod: Boolean,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         upsertPlaylist(playlist)
         channelList.value = channelList.value.filterNot { it.playlistId == playlist.id } + channels
-        vodList.value = vodList.value.filterNot { it.playlistId == playlist.id } + vod
+        if (replaceVod) {
+            vodList.value = vodList.value.filterNot { it.playlistId == playlist.id } + vod
+        }
         episodeList.value = episodeList.value + episodes
     }
     override suspend fun toggleFavorite(channelId: String) {

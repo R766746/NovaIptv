@@ -250,8 +250,14 @@ class PlaylistImporter @Inject constructor(
                 Timber.w(it, "live streams failed, trying m3u_plus fallback")
                 return@runCatching importM3uPlus(id, name, base, username, password, onProgress)
             }
+            val moviesOk = streamResults.second.isSuccess
+            val seriesOk = streamResults.third.isSuccess
             val vods = streamResults.second.getOrDefault(emptyList())
             val series = streamResults.third.getOrDefault(emptyList())
+            val replaceVod = moviesOk && seriesOk
+            if (!replaceVod) {
+                Timber.w("Xtream VOD list failed (moviesOk=%s seriesOk=%s) — keeping last catalog", moviesOk, seriesOk)
+            }
             kinds.update {
                 copy(
                     stage = ImportProgress.Stage.PARSING,
@@ -363,6 +369,7 @@ class PlaylistImporter @Inject constructor(
                 vodItems,
                 onProgress,
                 password,
+                replaceVod = replaceVod,
             ).also {
                 matching.drop(1).forEach { duplicate -> repo.deletePlaylist(duplicate.id) }
             }
@@ -424,6 +431,7 @@ class PlaylistImporter @Inject constructor(
         onProgress: (ImportProgress) -> Unit,
         password: String = "",
         episodes: List<Episode> = emptyList(),
+        replaceVod: Boolean = true,
     ): Playlist {
         if (channels.isEmpty() && vod.isEmpty()) error("empty playlist")
         val unique = channels.distinctBy { it.streamUrl + "|" + it.name }
@@ -442,7 +450,7 @@ class PlaylistImporter @Inject constructor(
                 seriesTotal = seriesTotal,
             ),
         )
-        repo.saveImported(playlist, unique, vod, episodes, password) { live, movies, series, liveT, movieT, seriesT ->
+        repo.saveImported(playlist, unique, vod, episodes, password, replaceVod) { live, movies, series, liveT, movieT, seriesT ->
             onProgress(
                 ImportProgress(
                     ImportProgress.Stage.SAVING,
@@ -468,6 +476,7 @@ class PlaylistImporter @Inject constructor(
                 moviesTotal = movieTotal,
                 seriesDone = seriesTotal,
                 seriesTotal = seriesTotal,
+                message = if (!replaceVod) "Movies/series kept (provider list failed)" else "",
             ),
         )
         // The saved catalog is usable immediately. XMLTV parsing can be much

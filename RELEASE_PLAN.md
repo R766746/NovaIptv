@@ -74,11 +74,13 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Batch 4 — Import / delete atomicity
 
-- [ ] `saveImported`: one `db.withTransaction` around playlist upsert, channel replace, VOD replace, episodes, diagnostics. Vault write can stay immediately after a successful commit.
-- [ ] Empty VOD: if the Xtream call **succeeded** with `[]`, replace. If it **failed**, keep last catalog and surface the error.
-- [ ] `deletePlaylist`: same transaction deletes channels, vod, episodes for those series, programs for those channels, xmltv + epg sources for that playlist, watch history for those refs, recording **metadata** (files optional), vault password. Clear `lastPlaylistId` / multi-view ids if they pointed here. Cancel `rec-*` / playlist work.
-- [ ] `saveVodDetails` preserves `releaseMs`.
-- [ ] No Room foreign-key migration in v1 (too easy to brick upgrades).
+**Status: implemented.**
+
+- [x] `saveImported`: one `db.withTransaction` around playlist upsert, channel replace, VOD replace, episodes, diagnostics. Vault write is after a successful commit.
+- [x] Empty VOD: if the Xtream call **succeeded** with `[]`, replace. If it **failed**, keep last catalog and surface the error.
+- [x] `deletePlaylist`: same transaction deletes channels, vod, episodes, programs, xmltv + epg sources, watch history, recording metadata, vault password. Clears `lastPlaylistId` / multi-view ids. Cancels `rec-*` work.
+- [x] `saveVodDetails` preserves `releaseMs`.
+- [x] No Room foreign-key migration in v1.
 
 **Landmine:** `Models.kt` / `HomeScreen.kt` brace-check after any edit. Room is v4; do not break `MIGRATION_3_4`.
 

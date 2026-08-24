@@ -101,6 +101,9 @@ internal fun PlayerSeekBar(
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackHeight = if (active) 8.dp else 4.dp
+        // First frame of AnimatedVisibility can report maxWidth = 0. Drawing
+        // a 0-dp thumb while Right is still down used to crash Compose.
+        if (maxWidth <= 0.dp) return@BoxWithConstraints
         val playedW = maxWidth * playedSafe
         val bufferedW = maxWidth * bufferedSafe
         Box(
