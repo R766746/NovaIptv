@@ -342,8 +342,11 @@ class PlayerManager @Inject constructor(
             rememberHeaders(headers)
             applyPlayerHeaders(existing, lastHeaders)
             if (previewUrl != url) {
-                existing.setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
-                existing.prepare()
+                val switched = existing.runCatching {
+                    setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
+                    prepare()
+                }.isSuccess
+                if (!switched) return existing
                 previewUrl = url
             }
             existing.playWhenReady = true
@@ -355,8 +358,17 @@ class PlayerManager @Inject constructor(
         p.volume = 1f
         rememberHeaders(headers)
         applyPlayerHeaders(p, lastHeaders)
-        p.setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
-        p.prepare()
+        p.runCatching {
+            setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
+            prepare()
+        }.onFailure {
+            Timber.w(it, "preview prepare failed")
+            runCatching { p.release() }
+            forgetHttp(p)
+            preview = null
+            budget.releasePreview()
+            return null
+        }
         previewUrl = url
         p.playWhenReady = true
         _previewAlive.value = true

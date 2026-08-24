@@ -170,7 +170,13 @@ class PlaylistRepositoryImpl @Inject constructor(
             """.trimIndent()
             return combine(
                 Pager(
-                    PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
+                    PagingConfig(
+                        pageSize = 80,
+                        initialLoadSize = 160,
+                        prefetchDistance = 80,
+                        enablePlaceholders = false,
+                        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                    ),
                 ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
                 credsFlow(playlistId),
             ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }
@@ -196,7 +202,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         val sql = "SELECT * FROM channels WHERE playlistId = ? AND hidden = 0 $filter $queryClause ORDER BY $order"
         return combine(
             Pager(
-                PagingConfig(pageSize = 60, initialLoadSize = 120, prefetchDistance = 15, enablePlaceholders = false, maxSize = 240),
+                PagingConfig(
+                    pageSize = 80,
+                    initialLoadSize = 160,
+                    prefetchDistance = 80,
+                    enablePlaceholders = false,
+                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                ),
             ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
             credsFlow(playlistId),
         ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }

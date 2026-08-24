@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `a0f7687` *fix: finalize recording after stop without cancelling writer* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | check again the code for any error before i pull and test |
-| Last known compile | **not verified here** (no JDK). Static review of Batch 5 + stop-finalize. |
+| Branch tip | *(set after All Channels nav crash fix)* |
+| Pushed? | pushing with this review |
+| Last user request | the app crashed twice while navigating all channels |
+| Last known compile | **not verified here** (no JDK). Static review of live paging + list harden. |
 
 Recent commits (newest first):
 
 ```
+(this push) fix: stop All Channels list crashing after ~240 rows
 a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
 226508b fix: add EpgSourceDao.deleteByPlaylist
@@ -84,7 +85,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
+5. **Hold-Down / All Channels crash** — live paging was `maxSize=240` and `channels[idx]` was unguarded. Fixed in this push. Re-open only if it dies again after pull.
 6. **Skip intro / skip sponsors** — user said leave it.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.

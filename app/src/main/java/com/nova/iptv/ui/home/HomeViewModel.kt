@@ -398,7 +398,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun prefetchChannelEpg(id: String) {
-        if (hasUsableEpg(id)) return
+        if (hasUsableEpg(id) || nowNext.value.containsKey(id)) return
         viewModelScope.launch {
             var value = epg.nowAndNext(id, System.currentTimeMillis())
             if (value.now == null && value.next == null) {

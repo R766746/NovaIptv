@@ -1240,6 +1240,16 @@ private fun GroupPane(
     }
 }
 
+private fun channelPagingKey(channels: LazyPagingItems<Channel>, idx: Int): String {
+    val id = runCatching { channels.peek(idx)?.id }.getOrNull()
+    return if (id.isNullOrBlank()) "ch-slot-$idx" else "$id~$idx"
+}
+
+private fun channelAt(channels: LazyPagingItems<Channel>, idx: Int): Channel? {
+    if (idx !in 0 until channels.itemCount) return null
+    return runCatching { channels[idx] }.getOrNull()
+}
+
 @Composable
 private fun PagedChannelPane(
     channels: LazyPagingItems<Channel>?,
@@ -1291,10 +1301,10 @@ private fun PagedChannelPane(
                 count = channels.itemCount,
                 // Index-qualified: legacy playlists in the DB may still hold
                 // duplicate ids, and a raw duplicate key crashes the grid.
-                key = { idx -> (channels.peek(idx)?.id ?: "ch").toString() + "~" + idx },
-                contentType = channels.itemContentType { "channel-logo" },
+                key = { idx -> channelPagingKey(channels, idx) },
+                contentType = { "channel-logo" },
             ) { idx ->
-                val ch = channels[idx] ?: return@items
+                val ch = channelAt(channels, idx) ?: return@items
                 LaunchedEffect(ch.id) { onVisible(ch.id) }
                 ChannelRow(
                     channel = ch, nowNext = state.nowNext[ch.id], style = style,
@@ -1318,7 +1328,7 @@ private fun PagedChannelPane(
         val listState = rememberLazyListState()
         LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
             if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
-                listState.scrollToItem(restoreFocusIndex)
+                runCatching { listState.scrollToItem(restoreFocusIndex) }
                 repeat(3) {
                     withFrameNanos { }
                     runCatching { restoreRequester.requestFocus() }
@@ -1329,10 +1339,10 @@ private fun PagedChannelPane(
         TvLazyColumn(state = listState, modifier = modifier.fillMaxSize().padding(end = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(
                 count = channels.itemCount,
-                key = { idx -> (channels.peek(idx)?.id ?: "ch").toString() + "~" + idx },
-                contentType = channels.itemContentType { "channel-row" },
+                key = { idx -> channelPagingKey(channels, idx) },
+                contentType = { "channel-row" },
             ) { idx ->
-                val ch = channels[idx] ?: return@items
+                val ch = channelAt(channels, idx) ?: return@items
                 LaunchedEffect(ch.id) { onVisible(ch.id) }
                 ChannelRow(
                     channel = ch, nowNext = state.nowNext[ch.id], style = style,
