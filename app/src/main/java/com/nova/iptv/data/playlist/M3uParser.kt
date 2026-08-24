@@ -1,6 +1,7 @@
 package com.nova.iptv.data.playlist
 
 import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
@@ -198,7 +199,10 @@ object M3uParser {
         } else {
             VodKind.MOVIE
         }
-        val year = Regex("""((?:19|20)\d{2})""").find(name)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val year = ReleaseDates.yearOf(info.attrs["tvg-year"] ?: info.attrs["year"])
+            .takeIf { it > 0 }
+            ?: Regex("""((?:19|20)\d{2})""").find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: 0
         return VodItem(
             id = "$playlistId:vod:${stableKey(url, name)}",
             playlistId = playlistId,
@@ -211,6 +215,12 @@ object M3uParser {
             description = "",
             addedMs = ArtworkTitle.parseProviderTimestamp(
                 info.attrs["tvg-rec"] ?: info.attrs["added"] ?: info.attrs["tvg-added"],
+            ),
+            releaseMs = ReleaseDates.first(
+                info.attrs["tvg-rec"],
+                info.attrs["releasedate"],
+                info.attrs["release-date"],
+                info.attrs["tvg-year"],
             ),
         )
     }

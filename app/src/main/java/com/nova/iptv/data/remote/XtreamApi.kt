@@ -155,6 +155,8 @@ data class XtreamVod(
     val genre: String? = null,
     val duration: String? = null,
     val added: String? = null,
+    val releasedate: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -173,6 +175,8 @@ data class XtreamSeries(
     val backdrop_path: List<String>? = null,
     val added: String? = null,
     @Json(name = "last_modified") val lastModified: String? = null,
+    val releasedate: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -197,6 +201,7 @@ data class XtreamVodExtra(
     val movie_image: String? = null,
     val rating: String? = null,
     val releasedate: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
     val backdrop_path: List<String>? = null,
 )
 
@@ -231,6 +236,17 @@ data class XtreamEpisode(
     fun resolvedDuration(): String? {
         duration?.takeIf { it.isNotBlank() }?.let { return it }
         return info?.values?.get("duration")?.takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    fun resolvedAirDate(): String? {
+        val map = info?.values.orEmpty()
+        return listOf(
+            map["air_date"],
+            map["releasedate"],
+            map["release_date"],
+            map["airdate"],
+            map["added"],
+        ).firstOrNull { !it.isNullOrBlank() && it != "null" }
     }
 }
 

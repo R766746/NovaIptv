@@ -1525,6 +1525,7 @@ private fun VodPane(
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
                 loadImage = true,
+                dateLabel = item.dateLabel(),
                 modifier = Modifier
                     .then(if (item.id == restoreFocusId || idx == pendingFocusIndex) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->
@@ -1686,6 +1687,7 @@ private fun ContinueWatchingRow(
                     onClick = { onClick(row.vod) },
                     posterWidth = width,
                     loadImage = true,
+                    dateLabel = row.vod.dateLabel(),
                     modifier = Modifier.onPreviewKeyEvent { event ->
                         if (index == 0 &&
                             event.type == KeyEventType.KeyDown &&
@@ -1830,6 +1832,7 @@ private fun PagedVodPane(
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
                 loadImage = true,
+                dateLabel = item.dateLabel(),
                 modifier = Modifier
                     .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)
                     .onPreviewKeyEvent { event ->

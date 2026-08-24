@@ -221,6 +221,7 @@ data class VodEntity(
     val localRating: Float = 0f,
     val xtreamId: String = "",
     val addedMs: Long = 0L,
+    val releaseMs: Long = 0L,
 ) {
     fun toModel() = VodItem(
         id, playlistId,
@@ -229,7 +230,7 @@ data class VodEntity(
         genresCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
         posterUrl, backdropUrl, description,
         castCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-        director, streamUrl, tmdbId, watchlist, localRating, xtreamId, addedMs,
+        director, streamUrl, tmdbId, watchlist, localRating, xtreamId, addedMs, releaseMs,
     )
 
     companion object {
@@ -253,6 +254,7 @@ data class VodEntity(
             localRating = m.localRating,
             xtreamId = m.xtreamId,
             addedMs = m.addedMs,
+            releaseMs = m.releaseMs,
         )
     }
 }
@@ -279,8 +281,9 @@ data class EpisodeEntity(
     val description: String,
     val streamUrl: String,
     val progress: Float,
+    val airMs: Long = 0L,
 ) {
-    fun toModel() = Episode(id, seriesId, season, episode, title, durationMin, description, streamUrl, progress)
+    fun toModel() = Episode(id, seriesId, season, episode, title, durationMin, description, streamUrl, progress, airMs)
 
     companion object {
         fun from(m: Episode) = EpisodeEntity(
@@ -293,6 +296,7 @@ data class EpisodeEntity(
             description = m.description,
             streamUrl = m.streamUrl,
             progress = m.progress,
+            airMs = m.airMs,
         )
     }
 }

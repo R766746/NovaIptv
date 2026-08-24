@@ -32,6 +32,17 @@ object TimeFmt {
         return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(now))
     }
 
+    fun day(ms: Long): String {
+        if (ms <= 0L) return ""
+        return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
+    }
+
+    fun dateTime(ms: Long, clock24h: Boolean): String {
+        if (ms <= 0L) return ""
+        val pattern = if (clock24h) "EEE d MMM yyyy  ·  HH:mm" else "EEE d MMM yyyy  ·  h:mm a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+    }
+
     fun range(start: Long, end: Long, clock24h: Boolean): String =
         "${clock(start, clock24h)} – ${clock(end, clock24h)}"
 

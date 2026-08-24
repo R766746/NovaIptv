@@ -371,6 +371,7 @@ fun PosterCard(
     focusable: Boolean = true,
     loadImage: Boolean = true,
     accentFallback: Color = LocalNovaPalette.current.accent,
+    dateLabel: String = "",
 ) {
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
@@ -441,7 +442,8 @@ fun PosterCard(
                         .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
                 ) {
                     Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (year > 0) Text(year.toString(), color = Color.White.copy(0.65f), fontSize = 11.sp)
+                    val fallbackDate = dateLabel.ifBlank { if (year > 0) year.toString() else "" }
+                    if (fallbackDate.isNotBlank()) Text(fallbackDate, color = Color.White.copy(0.65f), fontSize = 11.sp)
                 }
             }
             if (progress > 0f) {

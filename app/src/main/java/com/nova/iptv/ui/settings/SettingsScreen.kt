@@ -70,6 +70,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
+import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.epg.EpgRefreshWorker
@@ -402,7 +403,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     when (section) {
-                        SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, playlistSync, onAdd, onRefresh, onDelete, onUpdate)
+                        SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, playlistSync, settings.clock24h, onAdd, onRefresh, onDelete, onUpdate)
                         SettingsSection.EPG -> {
                             ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
                             ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
@@ -753,6 +754,7 @@ private fun KindCountRow(label: String, done: Int, total: Int) {
 private fun PlaylistsPane(
     playlists: List<Playlist>,
     playlistSync: ImportProgress?,
+    clock24h: Boolean,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
@@ -812,6 +814,17 @@ private fun PlaylistsPane(
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (pl.lastUpdate > 0L) {
+                        stringResource(R.string.playlist_updated, TimeFmt.dateTime(pl.lastUpdate, clock24h))
+                    } else {
+                        stringResource(R.string.playlist_never_updated)
+                    },
+                    color = if (pl.lastUpdate > 0L) colors.onBackground else colors.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                 )
             }
             FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })

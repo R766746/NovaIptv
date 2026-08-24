@@ -53,6 +53,8 @@ import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.TrailerSource
+import com.nova.iptv.core.util.ReleaseDates
+import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.YoutubeTrailerPage
 import com.nova.iptv.data.playlist.PlaylistRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -156,6 +158,8 @@ class DetailViewModel @Inject constructor(
                     posterUrl = info.movie_image.orEmpty().ifBlank { vod.posterUrl },
                     backdropUrl = info.backdrop_path?.firstOrNull().orEmpty().ifBlank { vod.backdropUrl },
                     rating = info.rating.orEmpty().ifBlank { vod.rating },
+                    releaseMs = ReleaseDates.first(info.releasedate, info.releaseDate).takeIf { it > 0 }
+                        ?: vod.releaseMs,
                 )
                 repo.saveVodDetails(updated)
                 item = updated
@@ -170,6 +174,8 @@ class DetailViewModel @Inject constructor(
                     posterUrl = info?.cover.orEmpty().ifBlank { vod.posterUrl },
                     backdropUrl = info?.backdrop_path?.firstOrNull().orEmpty().ifBlank { vod.backdropUrl },
                     rating = info?.rating.orEmpty().ifBlank { vod.rating },
+                    releaseMs = ReleaseDates.first(info?.releasedate, info?.releaseDate, info?.year)
+                        .takeIf { it > 0 } ?: vod.releaseMs,
                 )
                 val fetchedEpisodes = result.episodes.orEmpty().flatMap { (seasonKey, list) ->
                     list.mapIndexed { index, ep ->
@@ -184,6 +190,7 @@ class DetailViewModel @Inject constructor(
                             durationMin = durationMinutes(ep.resolvedDuration()),
                             description = ep.resolvedPlot(),
                             streamUrl = "$base/series/${playlist.username}/$password/$episodeId.$ext",
+                            airMs = ReleaseDates.parse(ep.resolvedAirDate()),
                         )
                     }
                 }
@@ -358,6 +365,7 @@ fun VodGridScreen(
                             onClick = { onDetail(item.id) },
                             modifier = Modifier.padding(6.dp),
                             posterWidth = posterWidth,
+                            dateLabel = item.dateLabel(),
                         )
                     }
                 }
@@ -434,6 +442,7 @@ fun DetailRoute(
                     onClick = {},
                     focusable = false,
                     posterWidth = if (seriesMode) 92.dp else 140.dp,
+                    dateLabel = item.dateLabel(),
                 )
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
@@ -446,8 +455,12 @@ fun DetailRoute(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        listOfNotNull(item.year.takeIf { it > 0 }?.toString(), item.rating, item.durationMin.takeIf { it > 0 }?.let { "$it min" }, item.director.takeIf { it.isNotBlank() })
-                            .joinToString("  ·  "),
+                        listOfNotNull(
+                            item.dateLabel().ifBlank { null },
+                            item.rating,
+                            item.durationMin.takeIf { it > 0 }?.let { "$it min" },
+                            item.director.takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  "),
                         color = colors.muted,
                         fontSize = 13.sp,
                     )
@@ -534,6 +547,22 @@ fun DetailRoute(
             }
 
             if (item.kind == VodKind.SERIES && vm.episodes.isNotEmpty()) {
+                val nowMs = System.currentTimeMillis()
+                val upcoming = vm.episodes.filter { it.airMs > nowMs }.minByOrNull { it.airMs }
+                if (upcoming != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(
+                            R.string.next_episode_on,
+                            upcoming.season,
+                            upcoming.episode,
+                            TimeFmt.day(upcoming.airMs),
+                        ),
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 SeriesEpisodeBrowser(
                     episodes = vm.episodes,
                     history = history,
@@ -547,7 +576,16 @@ fun DetailRoute(
                 Text(stringResource(R.string.more_like_this), color = colors.onBackground, fontSize = 16.sp)
                 Row {
                     vm.similar.take(6).forEach { s ->
-                        PosterCard(s.title, s.year, s.posterUrl, s.rating, 0f, { onOpen(kind, s.id) }, Modifier.padding(6.dp))
+                        PosterCard(
+                            s.title,
+                            s.year,
+                            s.posterUrl,
+                            s.rating,
+                            0f,
+                            { onOpen(kind, s.id) },
+                            Modifier.padding(6.dp),
+                            dateLabel = s.dateLabel(),
+                        )
                     }
                 }
             }
@@ -704,7 +742,19 @@ private fun EpisodeRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (episode.durationMin > 0) {
+            if (episode.airMs > 0L) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (episode.airMs > System.currentTimeMillis()) {
+                        "Upcoming · ${TimeFmt.day(episode.airMs)}"
+                    } else {
+                        TimeFmt.day(episode.airMs)
+                    },
+                    color = if (episode.airMs > System.currentTimeMillis()) colors.accent else colors.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            } else if (episode.durationMin > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text("${episode.durationMin} min", color = colors.muted, fontSize = 11.sp)
             }
@@ -776,6 +826,18 @@ private fun EpisodeInfoPanel(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (episode.airMs > 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (episode.airMs > System.currentTimeMillis()) {
+                        "Upcoming · ${TimeFmt.day(episode.airMs)}"
+                    } else {
+                        TimeFmt.day(episode.airMs)
+                    },
+                    color = if (episode.airMs > System.currentTimeMillis()) colors.accent else colors.muted,
+                    fontSize = 12.sp,
+                )
+            }
             if (episode.durationMin > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(R.string.runtime_min, episode.durationMin), color = colors.muted, fontSize = 12.sp)

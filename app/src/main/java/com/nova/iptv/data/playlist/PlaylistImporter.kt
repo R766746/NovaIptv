@@ -3,6 +3,7 @@ package com.nova.iptv.data.playlist
 import android.content.Context
 import android.net.Uri
 import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
@@ -310,7 +311,7 @@ class PlaylistImporter @Inject constructor(
                     playlistId = id,
                     kind = VodKind.MOVIE,
                     title = title,
-                    year = v.year?.take(4)?.toIntOrNull() ?: 0,
+                    year = ReleaseDates.yearOf(v.year),
                     rating = v.rating.orEmpty(),
                     durationMin = parseMinutes(v.duration),
                     genres = vodMap[v.categoryId.orEmpty()]?.let { listOf(it) }.orEmpty(),
@@ -320,6 +321,7 @@ class PlaylistImporter @Inject constructor(
                     streamUrl = "$root/movie/$username/$password/$sid.$ext",
                     xtreamId = sid,
                     addedMs = ArtworkTitle.parseProviderTimestamp(v.added),
+                    releaseMs = ReleaseDates.first(v.releasedate, v.releaseDate, v.year),
                 )
             } + series.sortedBy { seriesOrder[it.categoryId.orEmpty()] ?: seriesCats.size }.map { s ->
                 val sid = s.seriesId?.toString().orEmpty()
@@ -328,7 +330,7 @@ class PlaylistImporter @Inject constructor(
                     playlistId = id,
                     kind = VodKind.SERIES,
                     title = s.name.orEmpty(),
-                    year = s.year?.take(4)?.toIntOrNull() ?: 0,
+                    year = ReleaseDates.yearOf(s.year),
                     rating = s.rating.orEmpty(),
                     genres = serMap[s.categoryId.orEmpty()]?.let { listOf(it) }.orEmpty(),
                     posterUrl = s.cover.orEmpty(),
@@ -340,6 +342,7 @@ class PlaylistImporter @Inject constructor(
                     addedMs = ArtworkTitle.parseProviderTimestamp(s.added)
                         .takeIf { it > 0 }
                         ?: ArtworkTitle.parseProviderTimestamp(s.lastModified),
+                    releaseMs = ReleaseDates.first(s.releasedate, s.releaseDate, s.year),
                 )
             }
             persist(

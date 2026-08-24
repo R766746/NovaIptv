@@ -130,9 +130,13 @@ data class VodItem(
     val xtreamId: String = "",
     /** Provider "date added" in epoch millis. 0 when unknown. */
     val addedMs: Long = 0L,
+    /** Full calendar release / first-air date. 0 when only [year] is known. */
+    val releaseMs: Long = 0L,
 ) {
     val genresCsv: String get() = genres.joinToString(",")
     val castCsv: String get() = cast.joinToString(",")
+    fun dateLabel(nowMs: Long = System.currentTimeMillis()): String =
+        com.nova.iptv.core.util.ReleaseDates.label(releaseMs, year, nowMs)
 }
 
 @Immutable
@@ -146,7 +150,9 @@ data class Episode(
     val description: String = "",
     val streamUrl: String = "",
     val progress: Float = 0f,
-)
+    /** Episode air / release date. 0 when the provider did not send one. */
+    val airMs: Long = 0L,
+) {
 
 @Immutable
 data class Recording(

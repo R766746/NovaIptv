@@ -171,6 +171,9 @@
     <string name="sec_about">About</string>
     <string name="sec_diagnostics">Diagnostics</string>
 
+    <string name="playlist_updated">Updated %1$s</string>
+    <string name="playlist_never_updated">Not updated yet</string>
+    <string name="next_episode_on">Next episode  ·  S%1$d:E%2$02d  ·  %3$s</string>
     <string name="playlists_add">Add playlist</string>
     <string name="playlists_update_now">Update now</string>
     <string name="playlists_delete">Delete</string>

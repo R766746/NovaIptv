@@ -386,6 +386,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 watchlist = p?.watchlist == true,
                 localRating = p?.localRating ?: 0f,
                 addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
+                releaseMs = v.releaseMs.takeIf { it > 0 } ?: p?.releaseMs ?: 0L,
                 posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
                 backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
                 tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },

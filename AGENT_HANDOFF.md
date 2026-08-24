@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `8b47e42` *fix: scroll all subtitle hits and open YouTube on trailer miss* |
+| Branch tip | *(this push)* *feat: playlist last-updated and catalog release dates* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Show all 6 subtitle hits; if in-app trailer fails, open the YouTube trailer page. |
-| Last known compile | Sandbox cannot assembleDebug. OpenSubtitles search works for the user. |
+| Last user request | Settings playlist last-updated time; movie posters show release date; series show release or upcoming episode date. |
+| Last known compile | Sandbox cannot assembleDebug. |
 
 Recent commits (newest first):
 
@@ -87,7 +87,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug.** Subtitle sheet now scrolls so all 6 hits are choosable. In-app trailer still tries IFrame then iTunes; if none play, official YouTube watch/search page opens. Do not extract YouTube streams.
+1. **Confirm this assembleDebug** after Room 3→4 (`vod.releaseMs`, `episodes.airMs`). User should **Update now** the playlist so full release dates fill in. Year-only still shows until then. Series upcoming dates appear after opening a series (provider `get_series_info`).
 2. **Letter jump** in Movies/Series — next catalog win. Not started.
 3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
@@ -115,6 +115,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
+- **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end.
 
 ---

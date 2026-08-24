@@ -39,7 +39,11 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): NovaDatabase =
         Room.databaseBuilder(context, NovaDatabase::class.java, "nova.db")
-            .addMigrations(NovaDatabase.MIGRATION_1_2, NovaDatabase.MIGRATION_2_3)
+            .addMigrations(
+                NovaDatabase.MIGRATION_1_2,
+                NovaDatabase.MIGRATION_2_3,
+                NovaDatabase.MIGRATION_3_4,
+            )
             .build()
 }
 
