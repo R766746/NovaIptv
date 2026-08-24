@@ -23,7 +23,15 @@ object Routes {
     const val Diagnostics = "diagnostics"
 
     fun player(target: PlayTarget, moshi: Moshi = PlayTarget.moshi): String {
-        val json = moshi.adapter(PlayTarget::class.java).toJson(target)
+        // Movies/series resolve the stream in bind() from Room + vault. Putting
+        // the injected user/pass URL in the route made the encoded JSON huge
+        // and could crash Navigation when Play was pressed.
+        val safe = if (target.kind.equals("MOVIE", true) || target.kind.equals("SERIES", true)) {
+            target.copy(url = null)
+        } else {
+            target
+        }
+        val json = moshi.adapter(PlayTarget::class.java).toJson(safe)
         return "player/${Uri.encode(json)}"
     }
 
@@ -50,8 +58,8 @@ data class PlayTarget(
     companion object {
         val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         fun parse(raw: String): PlayTarget {
-            val json = Uri.decode(raw)
-            return moshi.adapter(PlayTarget::class.java).fromJson(json)
+            val json = runCatching { Uri.decode(raw) }.getOrDefault(raw)
+            return runCatching { moshi.adapter(PlayTarget::class.java).fromJson(json) }.getOrNull()
                 ?: PlayTarget(kind = "LIVE", id = raw)
         }
 

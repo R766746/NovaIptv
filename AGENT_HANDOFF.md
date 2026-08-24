@@ -80,7 +80,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Playback after Batch 3:** compile blocker in this push (`creds` 4-arg). User has **not** confirmed live / movie / series play after `264d2e2`. Do **not** start Batch 4 until they say play works.
+1. **Playback after Batch 3:** compile fix `32258a3` is in. User reported **movie play crash** while retesting. This push strips VOD URLs from the nav route (bind resolves from vault) and hardens `PlayerManager.play`. Confirm live + movie + series. Do **not** start Batch 4 until play is green.
 2. **Safe release:** Batches 0–3 are in. Next is **Batch 4** (atomic `saveImported` / `deletePlaylist` cascade) after play is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.

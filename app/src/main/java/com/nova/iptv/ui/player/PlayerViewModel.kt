@@ -190,9 +190,18 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
             }
+            val playlistId = channel?.playlistId
+                ?: when {
+                    target.kind.equals("MOVIE", true) -> playlists.getVod(target.id)?.playlistId
+                    target.kind.equals("SERIES", true) -> playlists.getEpisode(target.id)
+                        ?.let { playlists.getVod(it.seriesId)?.playlistId }
+                    else -> null
+                }
+                .orEmpty()
+            val playlist = playlists.getPlaylist(playlistId)
             val headers = headersFor(
-                channel?.userAgent?.ifBlank { null } ?: playlists.getPlaylist(channel?.playlistId.orEmpty())?.userAgent,
-                channel?.referrer,
+                channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
+                channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
             )
             _state.value = _state.value.copy(
                 target = play,
@@ -567,12 +576,17 @@ class PlayerViewModel @Inject constructor(
             var tick = 0
             while (true) {
                 val player = playerManager.attachablePlayer() ?: break
-                val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: 0L
+                val duration = runCatching {
+                    player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: 0L
+                }.getOrNull() ?: break
+                val position = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrNull() ?: break
+                val buffered = runCatching { player.bufferedPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                val buffering = runCatching { player.playbackState == Player.STATE_BUFFERING }.getOrDefault(false)
                 _state.value = _state.value.copy(
-                    position = player.currentPosition.coerceAtLeast(0L),
+                    position = position,
                     duration = duration,
-                    bufferedPosition = player.bufferedPosition.coerceAtLeast(0L),
-                    isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                    bufferedPosition = buffered,
+                    isBuffering = buffering,
                 )
                 // Persist progress for seekable VOD/series every ~5 s so the
                 // detail screen can offer Resume and posters show real progress.
@@ -588,8 +602,10 @@ class PlayerViewModel @Inject constructor(
         val seekableKind = play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true)
         if (!seekableKind) return
         val player = playerManager.attachablePlayer() ?: return
-        val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: return
-        val position = player.currentPosition.coerceIn(0L, duration)
+        val duration = runCatching {
+            player.duration.takeUnless { it == C.TIME_UNSET || it < 0 }
+        }.getOrNull() ?: return
+        val position = runCatching { player.currentPosition.coerceIn(0L, duration) }.getOrNull() ?: return
         if (duration <= 0L || position <= 0L) return
         viewModelScope.launch {
             val episode = if (play.kind.equals("SERIES", true)) playlists.getEpisode(play.id) else null

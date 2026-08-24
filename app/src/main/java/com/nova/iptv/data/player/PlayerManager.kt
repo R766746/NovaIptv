@@ -126,19 +126,29 @@ class PlayerManager @Inject constructor(
         applyPlayerHeaders(player, lastHeaders)
         applyAspect(player)
         queuedTarget = null
+        val url = target.url.orEmpty()
+        if (url.isBlank()) {
+            _error.value = "No playable URL"
+            return
+        }
         val item = mediaItem(
-            url = target.url.orEmpty(),
+            url = url,
             title = target.title.orEmpty(),
             headers = lastHeaders,
             live = kind == EngineKind.LIVE,
             mediaId = target.id,
         )
-        player.setMediaItem(item)
-        player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
-        applyTunneling(player, kind)
-        player.prepare()
-        player.playWhenReady = true
-        applyAfr(player)
+        runCatching {
+            player.setMediaItem(item)
+            player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
+            applyTunneling(player, kind)
+            player.prepare()
+            player.playWhenReady = true
+            applyAfr(player)
+        }.onFailure {
+            Timber.e(it, "play failed")
+            _error.value = it.message ?: "Playback failed"
+        }
     }
 
     fun queuedTargetId(): String? = queuedTarget?.id
