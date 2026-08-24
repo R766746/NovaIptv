@@ -152,7 +152,7 @@ data class Episode(
     val progress: Float = 0f,
     /** Episode air / release date. 0 when the provider did not send one. */
     val airMs: Long = 0L,
-) {
+)
 
 @Immutable
 data class Recording(
