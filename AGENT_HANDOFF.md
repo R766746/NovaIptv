@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `5cb6902` *docs: merge independent Play review into PRE_RELEASE_REVIEW* |
+| Branch tip | `be218ef` *docs: merge independent Play review into PRE_RELEASE_REVIEW* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Cross-check another AI’s Play review and update ours. |
 | Last known compile | `aa36c4a` fixed Models.kt missing `}`. User must assembleRelease locally. |
