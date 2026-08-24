@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *fix: strip live URLs from nav too* |
+| Branch tip | `88e35be` *fix: strip live stream URLs from Navigation too* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Check again for any other error before pull/test. Movie crash while retesting. |
 | Last known compile | **not verified here** (no JDK). Static review found no remaining `creds`/helper/brace compile landmines. |
