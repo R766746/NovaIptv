@@ -1,0 +1,233 @@
+# Nova IPTV — Google Play pre-release review
+
+**Date:** 2026-08-23  
+**Branch:** `arena/01a01aa3-novaiptv` @ `aa36c4a`  
+**Package:** `com.nova.iptv` · version `1 / 1.0.0` · minSdk 26 · **targetSdk 35** · compileSdk 35  
+**This is not legal advice.** IP / DMCA / store policy can change and is enforced case-by-case.
+
+Static review of the current tree. Sandbox cannot assembleRelease. User last assembleDebug failed on a missing `}` in `Models.kt` (fixed in `aa36c4a`).
+
+---
+
+## Executive verdict
+
+Nova is a **real Android TV player**, not a content service. That is the only viable Play-Store story. Competitors (TiviMate, OTT Navigator, Sparkle) ship as **player-only** with loud disclaimers. You can list, but **Google will reject or later remove the app** if the listing, screenshots, or in-app copy look like you provide channels.
+
+**Do not submit this week** until the P0 items in §2 and the Play Console items in §5 are done. The product is close; the store package is not.
+
+---
+
+## 1. Play Store roadblocks & compliance
+
+### 1.1 Intellectual property / DMCA (highest rejection risk)
+
+Play’s [Intellectual Property](https://support.google.com/googleplay/android-developer/answer/9888072) and [Developer Programme Policy](https://support.google.com/googleplay/android-developer/answer/17190352) ban apps that **encourage or induce** copyright infringement. IPTV players are allowed; **pirate-playlist apps are not**.
+
+| Risk | Why it applies to Nova | Mitigation |
+|---|---|---|
+| Listing implies you supply TV | Name “Nova IPTV”, feature graphic, screenshots of live sports / studio logos | Never show copyrighted channel logos you do not own. Banner/wordmark only. First screenshot: empty first-run + “Add a playlist you already own.” |
+| Screenshots of premium channels | Home grid will show whatever the tester’s playlist has | Use a **private** test playlist of public-domain / self-hosted streams for store art |
+| “Download / record” = local copy | `RecordingService` writes a `.ts` of the live stream | Policy explicitly cites “streaming apps that allow users to download a local copy of copyrighted content without authorisation.” Frame PVR as **time-shift of a stream the user is licensed to receive**, not “download movies.” Consider shipping **v1 without recording** if review is hostile. |
+| Trailers / TMDB / OpenSubtitles | In-app YouTube IFrame + iTunes preview + OpenSubtitles sideload | Official APIs only (already). TMDB attribution is in About. Do **not** extract YouTube. Do **not** scrape unofficial subtitle sites. |
+| Bundled TMDB key | `app/build.gradle.kts` falls back to `3a2692592d41043b9b4fce3f62aeaaf7` | Visible in the APK. TMDB ToS can revoke it. Use **your** key in `local.properties` and drop the hardcoded default before store. |
+| OpenSubtitles consumer key | Baked into `BuildConfig` (correct “one app key” model) | Also extractable. Rotate if leaked. Never put username/password in the APK. |
+| Trademark | “IPTV”, “Xtream Codes”, YouTube, TMDB | Say “Xtream-compatible portal,” not “official Xtream.” Keep TMDB “not endorsed” line. Do not use YouTube/TMDB logos in the feature graphic. |
+
+**Required listing language (already drafted in `PLAY_LISTING.md` — keep it louder):**
+
+- Nova is a **player only**. It does not include, sell, host, or recommend playlists.
+- The user must add a playlist they are **authorised** to use.
+- You do **not** endorse unlicensed streams.
+- You will **remove** the app / cooperate on valid DMCA notices.
+
+If review asks “where do users get playlists?” the only safe answer is: **from their own provider**. Never link to playlist shops, Telegram, or “free M3U” sites.
+
+### 1.2 Network security, certificates, cleartext, API keys
+
+Current config (`AndroidManifest` + `res/xml/network_security_config.xml`):
+
+- `android:usesCleartextTraffic="true"`
+- `<base-config cleartextTrafficPermitted="true">`
+- Trusts **system and user** CAs for **all** hosts
+
+| Issue | Severity | Why it matters for Play |
+|---|---|---|
+| Global cleartext | P0 for policy narrative | Needed for LAN Xtream/M3U over HTTP. Reviewers accept this if the listing says so. Prefer **default HTTPS + per-host / user-toggle HTTP**, not world-writable HTTP. |
+| User CAs trusted in release | P0 | Any installed MITM CA defeats TLS for TMDB, OpenSubtitles, and the vaulted portal. Move `<certificates src="user"/>` into `<debug-overrides>` only. |
+| Credentials in URLs | P1 | Xtream passwords travel as query params. OkHttp logging is BASIC in debug / NONE in release — good. Never show raw URLs in snackbars. |
+| Bundled third-party keys | P1 | TMDB default key + OS key in `BuildConfig`. Disclose in Data safety. Rotate TMDB before ship. |
+
+Play does **not** ban HTTP IPTV. It **does** expect you not to weaken TLS for your own cloud APIs.
+
+### 1.3 Store listing, Data safety, privacy policy
+
+Play requires a **public privacy policy URL** for any app with `INTERNET`. There is **no** privacy-policy file or URL in the repo.
+
+Data Nova actually touches (declare all of this):
+
+| Data | Collected by you? | Shared? | Notes |
+|---|---|---|---|
+| Playlist URL, Xtream user/password | On device only | No | EncryptedSharedPreferences (`nova_vault`); silent plaintext fallback `nova_vault_fallback` |
+| Parental PIN | On device | No | Excluded from Android backup |
+| Watch history, favorites | On device | No | Room |
+| Recordings | On device / user SAF folder | No | Local `.ts` |
+| Crash logs | **None today** | — | Add Play pre-launch + optional Crashlytics later |
+| Artwork / trailers / subs | Device → TMDB, iTunes, Wikipedia, TVMaze, OMDb (optional), OpenSubtitles, YouTube | Those vendors | Disclose as “app functionality” |
+
+`allowBackup="true"` with vault/PIN excluded is correct. Backup **export** can still write Xtream passwords in JSON unless the user checks omit — Settings currently always calls `onExport(it, true)` (omit = true). Keep that default.
+
+**Metadata:**
+
+- Category: **Video Players & Editors** (TV).
+- Form factor: **Android TV**. You also declare `LEANBACK_LAUNCHER` **and** phone `LAUNCHER`. That is a **dual form-factor** app. See §5 — after **31 Aug 2026**, new **phone** apps must target API **36**; **TV-only** new apps may target API **34+**. Your target 35 is fine **if you ship TV-only**. Remove the phone `LAUNCHER` intent unless you are ready for API 36 + a phone UI.
+
+IARC questionnaire: treat as a **media player**, UGC = user-supplied playlists, no user-to-user chat.
+
+---
+
+## 2. Immediate pre-launch fixes (P0 / P1)
+
+Verified on this branch. Several items from `ANALYSIS.md` / `PROJECT_AUDIT_TODO.md` are **still open**.
+
+### P0 — Do not ship without these
+
+1. **Playlist save is still not one transaction.**  
+   `PlaylistRepository.saveImported()` upserts the playlist, replaces channels, then wraps **only VOD** in `db.withTransaction`. Episodes and diagnostics sit outside. A kill mid-refresh still yields a mixed library. Wrap the **entire** replace (playlist + channels + vod + episodes) in one `withTransaction`.
+
+2. **`deletePlaylist()` still leaks.**  
+   Deletes channels, VOD, playlist row, vault password. Leaves **episodes, EPG programs, XMLTV mappings, EPG sources, watch history, recordings metadata**. DB grows; stale history/recordings can crash Play. Cascade-delete or document + purge.
+
+3. **No recording crash recovery.**  
+   `NovaApplication` never scans `RECORDING` rows. After force-stop / power loss a row stays “recording” forever. On start: mark orphans FAILED or COMPLETED with file size; never resume a dead HTTP copy blindly.
+
+4. **Empty Xtream VOD still skipped.**  
+   `if (vod.isNotEmpty())` keeps the old movie/series table. A provider that returns `[]` looks like “refresh worked” and leaves yesterday’s catalog.
+
+5. **User CAs in release TLS.**  
+   See §1.2. One-line network-security change.
+
+6. **Close the last compile landmine and cut a clean `assembleRelease`.**  
+   `aa36c4a` fixed `Models.kt` missing `}`. Confirm `:app:assembleRelease` + R8 on Windows. Room is now **v4** (`releaseMs` / `airMs`) — first install after pull migrates; test upgrade from a v3 DB.
+
+7. **Store identity vs phone launcher.**  
+   Decide **TV-only** (recommended) or dual. TV-only: drop `LAUNCHER`, keep `leanback required=true`, banner 320×180. Dual: targetSdk 36 after 31 Aug 2026 and a usable phone layout.
+
+### P1 — Should fix before or in first update
+
+8. **PasswordVault silent plaintext fallback** — surface in Diagnostics; fail closed if possible.  
+9. **`saveVodDetails` does not preserve `releaseMs`** on merge (copies `addedMs` only). Opening a series can wipe a freshly imported release date.  
+10. **No crash reporter** — Play pre-launch report will be your only crash signal.  
+11. **Hardcoded TMDB key** in Gradle — replace before AAB.  
+12. **Release signing** — `release` has minify/shrink but **no store keystore**. Debug signing is only on `benchmark`.  
+13. **versionCode = 1** — fine for first AAB; never reuse.  
+14. **POST_NOTIFICATIONS** — required on API 33+ for recording/playback notifs; add a TV-friendly rationale or you record silently without a visible notif on some devices.  
+15. **PiP + leanback** — `supportsPictureInPicture="true"` is fine; test on a Google TV, not only Fire TV.  
+16. **ArtworkEnrichWorker on every process start** — can surprise reviewers with unexpected TMDB traffic. Gate behind “Fill posters” or first-run opt-in.
+
+### Already in good shape (do not regress)
+
+- Services `exported="false"`. No `RECORD_AUDIO`.  
+- PlayerBudget / `onTrimMemory` / `onLowMemory`.  
+- Preview promote rules (`attachablePlayer`, no `clearVideoSurface` on promote).  
+- Official OpenSubtitles + official YouTube IFrame (no stream extraction).  
+- First-run copy: player only; demo playlist deleted at startup.  
+- OkHttp URL logging off in release.
+
+---
+
+## 3. Must-have features for a competitive v1
+
+You already match a surprising amount of TiviMate/OTT (three-pane Home, EPG, catch-up, multi-view, parental PIN, continue watching, trailers, online subs). Gaps that **hurt review or retention**:
+
+| Gap | Why it matters | v1 recommendation |
+|---|---|---|
+| Privacy policy + in-app legal screen | Play blocker | Host a one-page policy; link from Settings → About |
+| Playlist health | Users blame the app | After import: live/movie/series counts (you have this) + **failed stream sample** |
+| External player | Power users expect VLC/MX | Already: VOD-only toggle. Keep Live in-app |
+| Recording | Policy + quality | Ship **off by default** or hide behind Settings; never advertise “download movies” |
+| EPG empty | You already parse short-EPG | Honest empty state (already). Do not invent listings |
+| Letter jump A–Z | You flagged this | Nice-to-have, not a store blocker |
+| Account / cloud sync | TiviMate has it | **Do not add** for v1 — extra Data safety + auth surface |
+| Ads / IAP | Play billing if digital goods | Keep **paid up-front or free**. No playlist marketplace |
+
+**Do not add for launch:** playlist search engines, “free M3U”, adult unlock, DRM stripping, YouTube download.
+
+---
+
+## 4. Longer-term roadmap (after a clean listing)
+
+- **Playback:** AC-3/E-AC-3 passthrough, HDR metadata passthrough, AV1 where the SoC allows, per-playlist User-Agent/Referer UI (headers exist in code).  
+- **Live:** dedicated zap decoder reuse (you already promote preview), optional tunnel default-off (shipped).  
+- **Library:** FTS5, normalized genres, atomic sync, letter jump.  
+- **PVR:** startup reconcile, quota, play-before-complete for catch-up.  
+- **Sync:** optional encrypted backup to Drive/WebDAV — only after privacy policy + Data safety update.  
+- **UI:** phone layout only if you keep `LAUNCHER`; otherwise stay 10-foot.  
+- **Platform:** compile/target 36 when you want a **phone** listing; TV can stay 35 until Google moves TV.  
+- **Observability:** Play Vitals + opt-in Crashlytics, no PII in breadcrumbs.
+
+---
+
+## 5. Play Console submission checklist
+
+### A. Product / legal (do these first)
+
+- [ ] Host **Privacy Policy** (HTTPS). Cover: on-device credentials, third-party APIs (TMDB, OpenSubtitles, iTunes, Wikipedia, TVMaze, YouTube), no sale of data, how to delete (uninstall + SAF folder).  
+- [ ] Host **Terms**: player only; user is responsible for playlist legality.  
+- [ ] Developer account: **organization** preferred; D-U-N-S if org.  
+- [ ] Content rating (IARC) completed.  
+- [ ] News / COVID / COVID-adjacent: N/A.  
+- [ ] **Data safety** form filled from §1.3.  
+- [ ] **Ads:** No. **In-app purchases:** No (unless you sell the app as paid).  
+- [ ] Target audience: 18+ recommended (user playlists can include anything).  
+- [ ] Government / ID / financial: No.
+
+### B. Technical package
+
+- [ ] `git pull` `aa36c4a` or newer; `:app:assembleRelease` succeeds with R8.  
+- [ ] Upload **AAB**, not APK.  
+- [ ] Create a **Play App Signing** upload keystore (not the debug key).  
+- [ ] TV-only: remove phone `LAUNCHER` **or** bump targetSdk 36 if dual.  
+- [ ] `android:banner` 320×180 PNG in `drawable-*dpi` (already). Do not restore `tv_banner.xml`.  
+- [ ] High-res icon 512×512; TV banner; **TV poster 1280×720 or 1080×1920** (`store/feature_poster.png`).  
+- [ ] 2–8 screenshots **without** copyrighted channel art.  
+- [ ] Short description ≤80 chars from `PLAY_LISTING.md`.  
+- [ ] Full description: player-only, no provider names that look like partners.  
+- [ ] Contact email + privacy URL on the listing.  
+- [ ] Network security: user CAs debug-only.  
+- [ ] Replace bundled TMDB key.  
+- [ ] Confirm OpenSubtitles key is **your** consumer key, not a leaked one.  
+- [ ] `versionCode` / `versionName` set; release notes.  
+- [ ] ProGuard mapping uploaded with the AAB (R8).  
+- [ ] Test track first (internal → closed TV testers on a Chromecast/Google TV). Fire TV is **not** Play review hardware.
+
+### C. Reviewer hygiene
+
+- [ ] First launch: welcome → Add playlist. No hidden catalog.  
+- [ ] If they require a demo login: give a **legal** Xtream/M3U (your own nginx + Big Buck Bunny), never a grey-market portal.  
+- [ ] Settings → About shows version, TMDB attribution, player-only line.  
+- [ ] No debug `applicationIdSuffix` on the store variant.  
+- [ ] Pre-launch report: zero crashes on the TV form factor.
+
+### D. After you go live
+
+- [ ] Monitor Policy status and Vitals (ANR on `HomeScreen` / player).  
+- [ ] Respond to DMCA: remove nothing you do not host; still take the notice seriously and reply that you do not provide content.  
+- [ ] Never add “recommended playlists” in an update — that is how IPTV apps get banned.
+
+---
+
+## Suggested 10-day launch sequence
+
+| Day | Work |
+|---|---|
+| 1 | Confirm `assembleRelease`. Privacy policy + terms live. |
+| 2 | `saveImported` one transaction + `deletePlaylist` cascade + recording reconcile. |
+| 3 | Network security (no user CAs in release). Drop phone LAUNCHER. New TMDB key. |
+| 4 | Store art (no channel logos). Data safety draft. |
+| 5 | Internal test AAB on a Google TV. |
+| 6–7 | Fix whatever pre-launch report and your TV find. |
+| 8 | Closed testing track. |
+| 9 | Policy checklist pass. |
+| 10 | Production (or stay on open testing if review is slow). |
+
+**Bottom line:** the player is commercially credible. Play will treat you as a **generic video player that happens to speak M3U/Xtream**. Stay in that box. The blockers are store packaging, TLS config, and a handful of data-integrity holes — not a missing “killer feature.”

@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `b0e946f` *feat: playlist last-updated time and catalog release dates* |
+| Branch tip | *(this push)* *docs: Play Store pre-release review* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Settings playlist last-updated time; movie posters show release date; series show release or upcoming episode date. |
-| Last known compile | Sandbox cannot assembleDebug. |
+| Last user request | Complete pre-release / Play Store analysis. |
+| Last known compile | `aa36c4a` fixed Models.kt missing `}`. User must assembleRelease locally. |
 
 Recent commits (newest first):
 
@@ -87,7 +87,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Confirm this assembleDebug** after Room 3→4 (`vod.releaseMs`, `episodes.airMs`). User should **Update now** the playlist so full release dates fill in. Year-only still shows until then. Series upcoming dates appear after opening a series (provider `get_series_info`).
+1. **Play Store:** read `PRE_RELEASE_REVIEW.md`. Do not submit until P0 data/TLS/listing items are done. TV-only listing recommended (drop phone LAUNCHER). Privacy policy URL is missing.
 2. **Letter jump** in Movies/Series — next catalog win. Not started.
 3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
