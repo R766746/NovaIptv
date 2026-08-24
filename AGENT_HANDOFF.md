@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *feat: playlist last-updated and catalog release dates* |
+| Branch tip | `b0e946f` *feat: playlist last-updated time and catalog release dates* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Settings playlist last-updated time; movie posters show release date; series show release or upcoming episode date. |
 | Last known compile | Sandbox cannot assembleDebug. |
