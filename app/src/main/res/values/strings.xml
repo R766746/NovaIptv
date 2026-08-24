@@ -260,7 +260,9 @@
     <string name="rec_folder">Storage folder</string>
     <string name="rec_padding">Padding (minutes)</string>
     <string name="rec_delete_watched">Delete watched</string>
-    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
+    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode. Only one recording at a time.</string>
+    <string name="rec_busy">Already recording. Stop the current recording first.</string>
+    <string name="rec_encrypted">This stream is encrypted and cannot be recorded.</string>
     <string name="rec_no_space">Not enough free space (need ~1.5× estimated size).</string>
     <string name="rec_scheduled">Scheduled</string>
     <string name="rec_recording">Recording</string>

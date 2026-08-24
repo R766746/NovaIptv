@@ -79,8 +79,8 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Seek FF crash:** one-shot native/Compose crash while holding Fast Forward. Hardened: no overlay-open mid-scrub, skip 0-width seek bar, seekTo/seekBy ignore IDLE and catch exceptions. Ask user if FF still dies.
-2. **Safe release:** Batches 0–4 are in. Next is **Batch 5** (recording reconcile / overlap / SAF) after this pull is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+1. **Safe release:** Batches 0–5 are in. Next is **Batch 6** (ArtworkTitle tests + assembleRelease) after this pull is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 5. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.

@@ -96,6 +96,18 @@ class RecordingService : Service() {
             activeCall?.cancel()
             job?.cancel()
         } else {
+            scope.launch {
+                val rec = repo.get(id) ?: return@launch
+                if (rec.status == RecordingStatus.RECORDING) {
+                    val keep = rec.bytes > 0L && rec.fileUri.isNotBlank()
+                    repo.updateProgress(
+                        id,
+                        if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
+                        rec.fileUri,
+                        rec.bytes,
+                    )
+                }
+            }
             stopSelf()
         }
     }
@@ -108,7 +120,11 @@ class RecordingService : Service() {
         }
         val channel = playlists.getChannel(rec.channelId)
         val url = channel?.streamUrl.orEmpty()
-        streamHeaders = headersFor(channel?.userAgent, channel?.referrer)
+        val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
+        streamHeaders = headersFor(
+            channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
+            channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
+        )
         if (url.isBlank()) {
             updateIfPresent(rec.copy(status = RecordingStatus.FAILED))
             if (activeId == id) activeId = null
@@ -138,7 +154,9 @@ class RecordingService : Service() {
                     val isHls = url.contains(".m3u8", true) ||
                         resp.header("Content-Type").orEmpty().contains("mpegurl", true)
                     if (isHls) {
-                        bytes = recordHls(resp.request.url, body.string(), os, deadline) { current ->
+                        val playlistText = body.string()
+                        if (RecordingStorage.isEncryptedHls(playlistText)) error("encrypted")
+                        bytes = recordHls(resp.request.url, playlistText, os, deadline) { current ->
                             bytes = current
                             repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, current)
                         }
@@ -190,7 +208,8 @@ class RecordingService : Service() {
                 updateIfPresent(rec.copy(status = RecordingStatus.COMPLETED, fileUri = outputUri, bytes = bytes))
             } else if (!cancelledIds.remove(id)) {
                 Timber.e(t, "record failed")
-                updateIfPresent(rec.copy(status = RecordingStatus.FAILED, fileUri = outputUri, bytes = bytes))
+                if (t.message == "encrypted" || bytes <= 0L) deleteOutput(outUri)
+                updateIfPresent(rec.copy(status = RecordingStatus.FAILED, fileUri = if (bytes > 0L) outputUri else "", bytes = bytes))
             }
         } finally {
             if (activeId == id) {
@@ -221,6 +240,7 @@ class RecordingService : Service() {
             mediaUrl = variants.maxByOrNull { it.first }?.second ?: error("HLS master has no variants")
             playlist = fetchText(mediaUrl)
         }
+        if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
 
         val seen = LinkedHashSet<String>()
         var written = 0L
@@ -313,6 +333,17 @@ class RecordingService : Service() {
 
     private suspend fun updateIfPresent(rec: com.nova.iptv.domain.model.Recording) {
         if (repo.get(rec.id) != null) repo.update(rec)
+    }
+
+    private fun deleteOutput(uri: Uri) {
+        runCatching {
+            if (uri.scheme == "file") {
+                uri.path?.let { java.io.File(it).delete() }
+            } else {
+                DocumentFile.fromSingleUri(this, uri)?.delete()
+                    ?: contentResolver.delete(uri, null, null)
+            }
+        }
     }
 
     private fun openOutput(tree: String, title: String): Uri? {

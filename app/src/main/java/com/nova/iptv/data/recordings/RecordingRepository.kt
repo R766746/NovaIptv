@@ -52,6 +52,11 @@ class RecordingRepository @Inject constructor(
         val pad = settings.settings.value.recPaddingMin * 60_000L
         val start = program.startMs - pad
         val end = program.endMs + pad
+        val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
+            db.recordings().byStatus(RecordingStatus.SCHEDULED.name)
+        if (busy.any { RecordingStorage.overlaps(it.startMs, it.endMs, start, end) }) {
+            return@withLock Result.failure(IllegalStateException("busy"))
+        }
         val durationSec = ((end - start) / 1000L).coerceAtLeast(60)
         val estimated = durationSec * 2_000_000L / 8 // ~2 Mbps
         if (!hasSpace(estimated)) return@withLock Result.failure(IllegalStateException("no_space"))
@@ -86,11 +91,26 @@ class RecordingRepository @Inject constructor(
         val recording = get(id) ?: return
         WorkManager.getInstance(context).cancelAllWorkByTag("rec-$id")
         if (recording.status == RecordingStatus.RECORDING) {
+            // Service catch/finally marks COMPLETED after the writer flushes.
             runCatching { context.startService(RecordingService.stopIntent(context, id)) }
                 .onFailure { Timber.w(it, "failed to finalize active recording %s", id) }
-            updateProgress(id, RecordingStatus.COMPLETED, recording.fileUri, recording.bytes)
         } else if (recording.status == RecordingStatus.SCHEDULED) {
             db.recordings().delete(id)
+        }
+    }
+
+    /** Force-stop leftover RECORDING rows so the UI never spins forever. */
+    suspend fun reconcileOrphans() {
+        val stale = db.recordings().byStatus(RecordingStatus.RECORDING.name)
+        stale.forEach { rec ->
+            WorkManager.getInstance(context).cancelAllWorkByTag("rec-${rec.id}")
+            val keep = rec.bytes > 0L && fileExists(rec.fileUri)
+            updateProgress(
+                rec.id,
+                if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
+                rec.fileUri,
+                rec.bytes,
+            )
         }
     }
 
@@ -116,12 +136,46 @@ class RecordingRepository @Inject constructor(
     }
 
     private fun hasSpace(need: Long): Boolean {
-        val stat = runCatching {
-            val path = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
-            StatFs(path.absolutePath)
-        }.getOrNull() ?: return true
-        val free = stat.availableBytes
+        val free = freeBytes() ?: return true
         return free > (need * 3 / 2)
+    }
+
+    private fun freeBytes(): Long? {
+        val tree = settings.settings.value.recTreeUri
+        if (tree.isNotBlank()) {
+            safFreeBytes(tree)?.let { return it }
+        }
+        return runCatching {
+            val path = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+            StatFs(path.absolutePath).availableBytes
+        }.getOrNull()
+    }
+
+    private fun safFreeBytes(treeUri: String): Long? {
+        val docId = runCatching {
+            android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(treeUri))
+        }.getOrNull().orEmpty()
+        val mapped = RecordingStorage.volumePathForTreeDocumentId(docId) ?: return null
+        val path = if (mapped == RecordingStorage.PRIMARY) {
+            Environment.getExternalStorageDirectory().absolutePath
+        } else {
+            mapped
+        }
+        return runCatching { StatFs(path).availableBytes }.getOrNull()
+    }
+
+    private fun fileExists(raw: String): Boolean {
+        if (raw.isBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(raw)
+            if (uri.scheme == "file") {
+                val file = java.io.File(uri.path ?: return@runCatching false)
+                file.exists() && file.length() > 0L
+            } else {
+                val doc = DocumentFile.fromSingleUri(context, uri)
+                doc?.exists() == true && doc.length() > 0L
+            }
+        }.getOrDefault(false)
     }
 }
 

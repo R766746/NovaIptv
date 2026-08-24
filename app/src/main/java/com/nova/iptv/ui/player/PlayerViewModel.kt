@@ -785,8 +785,11 @@ class PlayerViewModel @Inject constructor(
                     }
                     .onFailure {
                         showTemporaryMessage(
-                            if (it.message == "no_space") "Not enough storage for this recording"
-                            else "Could not start recording",
+                            when (it.message) {
+                                "no_space" -> "Not enough storage for this recording"
+                                "busy" -> "Already recording. Stop the current recording first."
+                                else -> "Could not start recording"
+                            },
                         )
                     }
             }

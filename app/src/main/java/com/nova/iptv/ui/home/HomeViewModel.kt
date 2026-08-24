@@ -411,7 +411,17 @@ class HomeViewModel @Inject constructor(
 
     fun recordProgram(channel: Channel, program: Program) = viewModelScope.launch {
         val active = recordings.activeFor(channel.id, program.id)
-        if (active == null) recordings.schedule(program, channel.id, program.title)
+        if (active != null) return@launch
+        recordings.schedule(program, channel.id, program.title).onFailure { err ->
+            val text = when (err.message) {
+                "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
+                "no_space" -> context.getString(com.nova.iptv.R.string.rec_no_space)
+                else -> context.getString(com.nova.iptv.R.string.rec_failed)
+            }
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun stopRecording(channel: Channel, program: Program) = viewModelScope.launch {

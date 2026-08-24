@@ -17,6 +17,7 @@ import com.nova.iptv.data.remote.ArtworkEnrichWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistUpdateWorker
+import com.nova.iptv.data.recordings.RecordingRepository
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject lateinit var playerManager: PlayerManager
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var playlists: PlaylistRepository
+    @Inject lateinit var recordings: RecordingRepository
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,6 +59,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
         appScope.launch {
             // Remove the legacy showcase catalog from existing installations.
             runCatching { playlists.deletePlaylist("demo") }
+            runCatching { recordings.reconcileOrphans() }
             val s = settings.loadedSettings.filterNotNull().first()
             if (s.lastPlaylistId == "demo") {
                 settings.update { it.copy(lastPlaylistId = "", lastChannelId = "", firstRunDone = false) }

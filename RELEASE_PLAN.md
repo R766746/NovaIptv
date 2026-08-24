@@ -92,14 +92,16 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 If **D1 = hide:** remove Recordings from Home categories / listing; leave code in place gated off. Skip the rest of this batch.
 
-If **D1 = keep:**
+**Status: implemented.** D1 = keep.
 
-- [ ] On `NovaApplication` start: every `RECORDING` row → COMPLETED if file exists and `bytes > 0`, else FAILED. Cancel stale workers.
-- [ ] UI: “only one recording at a time” (matches `cancelAndJoin` in the service).
-- [ ] `hasSpace` uses the SAF tree volume when `recTreeUri` is set.
-- [ ] Record request uses `headersFor(channel.userAgent, channel.referrer)`.
-- [ ] Stop waits for the writer before COMPLETED (or COMPLETED only in the service `finally`).
-- [ ] Encrypted HLS: fail with a clear reason, do not write garbage.
+- [x] On `NovaApplication` start: every `RECORDING` row → COMPLETED if file exists and `bytes > 0`, else FAILED. Cancel stale workers.
+- [x] UI: “only one recording at a time” — overlapping schedule returns `busy` (player toast / Home Toast). Service no longer silently `cancelAndJoin` a second live record.
+- [x] `hasSpace` uses the SAF tree volume when `recTreeUri` is set (`StatFs` on that volume).
+- [x] Record request uses `headersFor` (channel UA/Referer, else playlist).
+- [x] Stop only signals the service; COMPLETED is written after the writer flushes.
+- [x] Encrypted HLS (`#EXT-X-KEY`): fail, delete the empty file, do not write garbage.
+
+**Landmine:** do not add a Room column for the fail reason (no v5 migration). `RecordingStorage` is the unit-tested rule set.
 
 **Done when:** force-stop during a recording never leaves a forever-spinner, and a second record does not silently kill the first without a message.
 
