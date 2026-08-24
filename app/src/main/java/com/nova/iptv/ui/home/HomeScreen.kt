@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -107,7 +106,6 @@ import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.Routes
 import com.nova.iptv.nav.TvLazyColumn
-import com.nova.iptv.nav.TvLazyRow
 import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
@@ -161,7 +159,6 @@ fun HomeRoute(
         }
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    val continueItems by vm.continueWatching.collectAsStateWithLifecycle()
     val movieItems = vm.moviesPaging.collectAsLazyPagingItems()
     val seriesItems = vm.seriesPaging.collectAsLazyPagingItems()
     val liveItems = vm.livePaging.collectAsLazyPagingItems()
@@ -172,7 +169,6 @@ fun HomeRoute(
         movieItems = movieItems,
         seriesItems = seriesItems,
         liveItems = liveItems,
-        continueItems = continueItems,
         onMovieBrowserChange = vm::updateMovieBrowser,
         onSeriesBrowserChange = vm::updateSeriesBrowser,
         onLiveBrowserChange = vm::updateLiveBrowser,
@@ -224,7 +220,6 @@ fun HomeScreen(
     movieItems: LazyPagingItems<VodItem>? = null,
     seriesItems: LazyPagingItems<VodItem>? = null,
     liveItems: LazyPagingItems<Channel>? = null,
-    continueItems: List<ContinueWatchItem> = emptyList(),
     onMovieBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
     onSeriesBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
     onLiveBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
@@ -441,19 +436,6 @@ fun HomeScreen(
                                 // All metadata and the toolbar moved: the grid
                                 // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
-                                if (state.groupId == "all" && vodQuery.isBlank() && continueItems.isNotEmpty()) {
-                                    ContinueWatchingRow(
-                                        items = continueItems,
-                                        onClick = { item ->
-                                            returnVodId = item.id
-                                            onVod(item)
-                                        },
-                                        onExitLeft = {
-                                            chrome = "folders"
-                                            restoreGroupRequest++
-                                        },
-                                    )
-                                }
                                 if (pagedItems != null) {
                                     PagedVodPane(
                                         items = pagedItems,
@@ -1660,53 +1642,6 @@ private fun PreviewPane(
         nowNext?.next?.title?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(6.dp))
             Text("Next: $it", color = colors.onBackground.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun ContinueWatchingRow(
-    items: List<ContinueWatchItem>,
-    onClick: (VodItem) -> Unit,
-    onExitLeft: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalNovaPalette.current
-    val width = 112.dp
-    Column(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 4.dp)) {
-        Text(
-            "Continue Watching",
-            color = colors.onBackground,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-        )
-        TvLazyRow(
-            contentPadding = PaddingValues(start = 4.dp, end = 16.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            itemsIndexed(items, key = { _, row -> row.id }) { index, row ->
-                PosterCard(
-                    title = if (row.subtitle.isBlank()) row.vod.title else "${row.vod.title}  ·  ${row.subtitle}",
-                    year = row.vod.year,
-                    posterUrl = row.vod.posterUrl,
-                    rating = row.vod.rating,
-                    progress = row.progress,
-                    onClick = { onClick(row.vod) },
-                    posterWidth = width,
-                    loadImage = true,
-                    dateLabel = row.vod.dateLabel(),
-                    modifier = Modifier.onPreviewKeyEvent { event ->
-                        if (index == 0 &&
-                            event.type == KeyEventType.KeyDown &&
-                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                        ) {
-                            onExitLeft()
-                            true
-                        } else false
-                    },
-                )
-            }
         }
     }
 }

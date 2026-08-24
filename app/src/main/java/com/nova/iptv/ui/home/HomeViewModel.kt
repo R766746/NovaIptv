@@ -26,7 +26,6 @@ import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
-import com.nova.iptv.domain.model.WatchKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +35,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -53,14 +51,6 @@ import javax.inject.Inject
 
 @Immutable
 data class GroupItem(val id: String, val label: String, val count: Int)
-
-@Immutable
-data class ContinueWatchItem(
-    val id: String,
-    val vod: VodItem,
-    val progress: Float,
-    val subtitle: String = "",
-)
 
 private data class RecordingActivity(
     val programIds: Set<String> = emptySet(),
@@ -107,8 +97,6 @@ class HomeViewModel @Inject constructor(
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
     private val shortEpgPermits = Semaphore(4)
-    private val continueItems = MutableStateFlow<List<ContinueWatchItem>>(emptyList())
-    val continueWatching: StateFlow<List<ContinueWatchItem>> = continueItems
 
     private val liveGroupCounts = playlistId.flatMapLatest(playlists::channelGroups)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -320,14 +308,6 @@ class HomeViewModel @Inject constructor(
                 refreshNowNext()
             }
         }
-
-        viewModelScope.launch {
-            combine(cachedHistory, category, playlistId) { hist, cat, pid ->
-                Triple(hist, cat, pid)
-            }.collect { (hist, cat, pid) ->
-                continueItems.value = resolveContinueWatching(hist, cat, pid)
-            }
-        }
     }
 
     private suspend fun refreshNowNext() {
@@ -477,45 +457,6 @@ class HomeViewModel @Inject constructor(
             }
             if (programs.isNotEmpty()) epg.ingestPrograms(programs)
         }
-    }
-
-    private suspend fun resolveContinueWatching(
-        hist: List<WatchHistory>,
-        category: HomeCategory,
-        playlistId: String,
-    ): List<ContinueWatchItem> {
-        val want = when (category) {
-            HomeCategory.MOVIES -> WatchKind.MOVIE
-            HomeCategory.SERIES -> WatchKind.SERIES
-            else -> return emptyList()
-        }
-        val seen = HashSet<String>()
-        val out = ArrayList<ContinueWatchItem>(12)
-        for (row in hist) {
-            if (out.size >= 12) break
-            if (row.kind != want) continue
-            if (!row.isContinueCandidate()) continue
-            val fraction = if (row.durationMs > 0L) row.fraction else 0.15f
-            val episode = if (row.kind == WatchKind.SERIES) playlists.getEpisode(row.refId) else null
-            val vod = when (row.kind) {
-                WatchKind.MOVIE -> playlists.getVod(row.refId)
-                WatchKind.SERIES -> episode?.let { playlists.getVod(it.seriesId) } ?: playlists.getVod(row.refId)
-                else -> null
-            } ?: continue
-            if (playlistId.isNotBlank() && vod.playlistId != playlistId) continue
-            if (!seen.add(vod.id)) continue
-            val subtitle = when {
-                episode != null -> "S${episode.season}:E${episode.episode}"
-                else -> row.subtitle
-            }
-            out += ContinueWatchItem(
-                id = row.id,
-                vod = vod.copy(posterUrl = vod.posterUrl.ifBlank { row.artwork }),
-                progress = fraction,
-                subtitle = subtitle,
-            )
-        }
-        return out
     }
 
     private fun decodeXtreamEpgText(value: String?): String {

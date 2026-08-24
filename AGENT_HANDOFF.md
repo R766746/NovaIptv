@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `5e23cbe` *fix: harden MultiView picker and VOD list access* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | check the cap in movies and series too. also check any other error before i pull |
-| Last known compile | **not verified here** (no JDK). Movies/series already UNBOUNDED; hardened MultiView picker. |
+| Branch tip | *(set after continue-row + Batch 6)* |
+| Pushed? | pushing |
+| Last user request | remove Continue Watching on All movies/series, then next batch |
+| Last known compile | **not verified here** (no JDK). |
 
 Recent commits (newest first):
 
 ```
-5e23cbe fix: harden MultiView picker and VOD list access
+(this push) feat: drop All-row Continue Watching and Batch 6 title cleaner
 e33cf68 fix: stop All Channels list crashing after ~240 rows
 a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
@@ -82,12 +82,13 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batches 0–5 are in. **Batch 5 unconfirmed** — user has not tested reconcile / one-at-a-time / SAF / stop / encrypted HLS. Next is **Batch 6** (ArtworkTitle tests + assembleRelease) only after Batch 5 is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+1. **Safe release:** Batches 0–6 code is in. User must run `:app:testDebugUnitTest` and `:app:assembleRelease` (Batch 6 done when those are green). Do **not** start Batch 7 until then. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down / All Channels crash** — live paging was `maxSize=240` and `channels[idx]` was unguarded. Fixed in this push. Re-open only if it dies again after pull.
+5. **Hold-Down / All Channels crash** — user confirmed the unbounded live list works. Re-open only if it dies again.
 6. **Skip intro / skip sponsors** — user said leave it.
+7. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 

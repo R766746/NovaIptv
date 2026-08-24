@@ -35,9 +35,12 @@ object ArtworkTitle {
         return extraSpace.replace(t, " ").trim().trim('-', '.', ':', '|', ' ')
     }
 
-    /** Title with language tags removed — better for TMDB / Wikipedia. */
-    fun withoutLanguage(raw: String): String =
-        extraSpace.replace(languageTag.replace(clean(raw), " "), " ").trim()
+    /** Title with language tags and bare years removed — better for TMDB / Wikipedia. */
+    fun withoutLanguage(raw: String): String {
+        var t = languageTag.replace(clean(raw), " ")
+        t = yearToken.replace(t, " ")
+        return extraSpace.replace(t, " ").trim()
+    }
 
     /**
      * Ordered unique queries to try against artwork providers.

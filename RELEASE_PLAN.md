@@ -109,8 +109,10 @@ If **D1 = hide:** remove Recordings from Home categories / listing; leave code i
 
 ## Batch 6 — Tests + title cleaner
 
-- [ ] `ArtworkTitle.withoutLanguage` also strips bare `(19|20)xx` year tokens so `Vikram 2022 Tamil 4K` → `Vikram`.
-- [ ] `variants()` must not re-add the raw string if it still contains quality tokens (`1080p`, `HEVC`, …).
+**Status: implemented.** User must run the two Gradle tasks.
+
+- [x] `ArtworkTitle.withoutLanguage` also strips bare `(19|20)xx` year tokens so `Vikram 2022 Tamil 4K` → `Vikram`.
+- [x] `variants()` must not re-add the raw string if it still contains quality tokens (`1080p`, `HEVC`, …).
 - [ ] User runs `:app:testDebugUnitTest` (expect the two ArtworkTitle failures gone; 68+ tests green).
 - [ ] User runs `:app:assembleRelease`. Paste any `e:` lines.
 
