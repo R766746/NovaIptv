@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `32258a3` *fix: XtreamUrls.creds accepts portal* |
+| Branch tip | `d9ad949` *fix: stop crashing movie play on injected nav URLs* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | assembleDebug failed: `PlaylistRepository.kt:124 Too many arguments for creds(type, user, pass)`. |
 | Last known compile | **not verified here** (no JDK). User must Clean / Rebuild after pull. |
