@@ -46,13 +46,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (playerManager.shouldEnterPip()) {
-            enterPip()
-        }
-    }
-
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration,
@@ -61,6 +54,7 @@ class MainActivity : ComponentActivity() {
         playerManager.setPip(isInPictureInPictureMode)
     }
 
+    /** Explicit in-app action only. Do not call from onUserLeaveHint. */
     fun enterPip() {
         if (Build.VERSION.SDK_INT >= 26) {
             val params = PictureInPictureParams.Builder()

@@ -14,7 +14,7 @@ interface TmdbApi {
         @Query("year") year: Int? = null,
         @Query("language") language: String? = null,
         @Query("region") region: String? = null,
-        @Query("include_adult") includeAdult: Boolean = true,
+        @Query("include_adult") includeAdult: Boolean = false,
     ): TmdbSearchResponse
 
     @GET("3/search/tv")
@@ -24,7 +24,7 @@ interface TmdbApi {
         @Query("first_air_date_year") year: Int? = null,
         @Query("language") language: String? = null,
         @Query("region") region: String? = null,
-        @Query("include_adult") includeAdult: Boolean = true,
+        @Query("include_adult") includeAdult: Boolean = false,
     ): TmdbSearchResponse
 
     @GET("3/movie/{id}/videos")

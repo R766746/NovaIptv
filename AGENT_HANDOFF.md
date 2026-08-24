@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(this push)* *docs: final pre-release report + RELEASE_PLAN* |
+| Branch tip | *(this push)* *fix: Batch 1 TV-only TLS backup and no auto-PiP* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Merge a third Play audit into a final report and implementation plan. |
-| Last known compile | `aa36c4a` fixed Models.kt missing `}`. ArtworkTitleTest is red by inspection. User must assembleRelease locally. |
+| Last user request | Keep recording; TV-only; check store names; start Batch 1. |
+| Last known compile | `aa36c4a` fixed Models.kt missing `}`. ArtworkTitleTest is red by inspection. User must assembleDebug after this pull. |
 
 Recent commits (newest first):
 

@@ -12,11 +12,11 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Decision gates (answer before Batch 3 / 4)
 
-| # | Question | Default if you do not answer |
+| # | Decision | Locked |
 |---|---|---|
-| D1 | **Recording in v1?** Keep (then Batch 4 is required) or hide from Home + listing? | **Hide** if Batch 4 slips. Safer for Play IP review. |
-| D2 | **Store name?** Keep “Nova IPTV” or list as **NOVA** (player) to reduce collision with existing Play apps? | List as **NOVA**. Package stays `com.nova.iptv`. |
-| D3 | **TV-only?** Drop phone `LAUNCHER`? | **Yes.** Avoids the 31 Aug 2026 API 36 phone rule. |
+| D1 | Recording in v1? | **Keep.** Batch 5 is required (do not hide). |
+| D2 | Store name? | **Open.** Your five candidates collide on Play — see `STORE_NAMES.md`. Stay **NOVA** until you pick. Package stays `com.nova.iptv`. |
+| D3 | TV-only? | **Yes.** Phone `LAUNCHER` removed in Batch 1. |
 
 ---
 
@@ -44,19 +44,11 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Batch 1 — TLS, PiP, adult artwork, backup surface
 
-**Small, high-leverage, low regression.**
+**Status: implemented** (`allowBackup=false`, user CAs debug-only, HTTPS domain-config, no auto-PiP, `include_adult=false`, phone `LAUNCHER` removed).
 
-| Change | File |
-|---|---|
-| User CAs → `<debug-overrides>`; HTTPS `domain-config` for TMDB / OS / iTunes / Wikipedia / TVMaze / OMDb | `res/xml/network_security_config.xml` |
-| `allowBackup="false"` **or** exclude `database` `nova.db` + DataStore `nova_settings` from backup + data-extraction | `AndroidManifest.xml`, `backup_rules.xml`, `data_extraction_rules.xml` |
-| Remove `onUserLeaveHint` → `enterPip()` | `MainActivity.kt` |
-| `include_adult` default `false` | `TmdbApi.kt` |
-| Drop phone `LAUNCHER` (D3) | `AndroidManifest.xml` |
+**Done when:** user Clean/Rebuild + assembleDebug on a **TV** emulator or stick. App must **not** appear on a phone launcher. HTTP LAN playlists still play.
 
-**Done when:** release TLS does not trust user CAs; first-party APIs cannot go HTTP; leaving the app does not auto-PiP; Android backup cannot upload Room/DataStore.
-
-**Landmine:** do not restore `tv_banner.xml`. Leanback `required=true` stays.
+**Landmine:** do not restore `tv_banner.xml`. Leanback `required=true` stays. Phone emulator will not show a launcher icon — that is intended.
 
 ---
 

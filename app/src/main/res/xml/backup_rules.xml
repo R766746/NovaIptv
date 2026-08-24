@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- allowBackup=false; these excludes still apply if a device ignores that. -->
     <exclude domain="sharedpref" path="nova_vault.xml" />
     <exclude domain="sharedpref" path="nova_vault_fallback.xml" />
     <exclude domain="sharedpref" path="nova_pin.xml" />
+    <exclude domain="database" path="nova.db" />
+    <exclude domain="file" path="datastore/" />
 </full-backup-content>
