@@ -20,9 +20,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -65,6 +66,18 @@ class RecordingService : Service() {
             return START_NOT_STICKY
         }
         val id = intent?.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
+        val runningId = activeId
+        val running = job
+        if (running?.isActive == true && runningId == id) {
+            return START_NOT_STICKY
+        }
+        if (running?.isActive == true && runningId != null && runningId != id) {
+            // Schedule already refuses overlap; never silently kill the first writer.
+            scope.launch {
+                runCatching { repo.updateProgress(id, RecordingStatus.FAILED, "", 0L) }
+            }
+            return START_NOT_STICKY
+        }
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(99, notif("Recording…"), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -72,11 +85,7 @@ class RecordingService : Service() {
         }
         cancelledIds.remove(id)
         stoppedIds.remove(id)
-        val previous = job
-        job = scope.launch {
-            previous?.cancelAndJoin()
-            record(id)
-        }
+        job = scope.launch { record(id) }
         return START_NOT_STICKY
     }
 
@@ -93,24 +102,30 @@ class RecordingService : Service() {
     private fun stopAndKeepRecording(id: String) {
         stoppedIds.add(id)
         if (activeId == id) {
+            // Interrupt the HTTP read only. Cancelling [job] would also cancel
+            // the COMPLETED write (Batch 5: finalize after the writer flushes).
             activeCall?.cancel()
-            job?.cancel()
         } else {
             scope.launch {
-                val rec = repo.get(id) ?: return@launch
-                if (rec.status == RecordingStatus.RECORDING) {
-                    val keep = rec.bytes > 0L && rec.fileUri.isNotBlank()
-                    repo.updateProgress(
-                        id,
-                        if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
-                        rec.fileUri,
-                        rec.bytes,
-                    )
+                withContext(NonCancellable) {
+                    val rec = repo.get(id) ?: return@withContext
+                    if (rec.status == RecordingStatus.RECORDING) {
+                        val keep = rec.bytes > 0L && rec.fileUri.isNotBlank()
+                        repo.updateProgress(
+                            id,
+                            if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
+                            rec.fileUri,
+                            rec.bytes,
+                        )
+                    }
                 }
             }
             stopSelf()
         }
     }
+
+    private fun shouldStop(id: String): Boolean =
+        cancelledIds.contains(id) || stoppedIds.contains(id)
 
     private suspend fun record(id: String) {
         activeId = id
@@ -156,14 +171,14 @@ class RecordingService : Service() {
                     if (isHls) {
                         val playlistText = body.string()
                         if (RecordingStorage.isEncryptedHls(playlistText)) error("encrypted")
-                        bytes = recordHls(resp.request.url, playlistText, os, deadline) { current ->
+                        bytes = recordHls(id, resp.request.url, playlistText, os, deadline) { current ->
                             bytes = current
                             repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, current)
                         }
                     } else {
                         directUrl = sourceRequest.url
                         val base = bytes
-                        val copied = copyBody(body.byteStream(), os, deadline) { current ->
+                        val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
                             bytes = base + current
                             repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
                         }
@@ -174,14 +189,15 @@ class RecordingService : Service() {
                 // Many IPTV providers rotate or close long-running transport
                 // stream sockets. EOF is not completion for live TV: reconnect
                 // and append until the programme deadline or explicit cancel.
-                while (directUrl != null && System.currentTimeMillis() < deadline && !cancelledIds.contains(id)) {
+                while (directUrl != null && System.currentTimeMillis() < deadline && !shouldStop(id)) {
                     delay(DIRECT_RECONNECT_MS)
+                    if (shouldStop(id)) break
                     try {
                         executeWithActive(streamRequest(directUrl!!.toString())) { resp ->
                             if (!resp.isSuccessful) error("stream reconnect HTTP ${resp.code}")
                             val body = resp.body ?: error("empty reconnect body")
                             val base = bytes
-                            val copied = copyBody(body.byteStream(), os, deadline) { current ->
+                            val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
                                 bytes = base + current
                                 repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
                             }
@@ -190,6 +206,7 @@ class RecordingService : Service() {
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         throw t
                     } catch (t: Throwable) {
+                        if (shouldStop(id)) break
                         Timber.w(t, "recording stream interrupted; retrying id=%s", id)
                         repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
                     }
@@ -211,6 +228,7 @@ class RecordingService : Service() {
                 if (t.message == "encrypted" || bytes <= 0L) deleteOutput(outUri)
                 updateIfPresent(rec.copy(status = RecordingStatus.FAILED, fileUri = if (bytes > 0L) outputUri else "", bytes = bytes))
             }
+            if (t is kotlinx.coroutines.CancellationException) throw t
         } finally {
             if (activeId == id) {
                 activeId = null
@@ -221,6 +239,7 @@ class RecordingService : Service() {
     }
 
     private suspend fun recordHls(
+        id: String,
         initialUrl: okhttp3.HttpUrl,
         initialText: String,
         output: OutputStream,
@@ -244,22 +263,25 @@ class RecordingService : Service() {
 
         val seen = LinkedHashSet<String>()
         var written = 0L
-        while (System.currentTimeMillis() < deadline) {
+        while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
             val lines = playlist.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
             lines.filter { it.startsWith("#EXT-X-MAP") }.forEach { line ->
+                if (shouldStop(id)) return@forEach
                 val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: return@forEach
                 val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(resolved, output, deadline, written, onProgress)
+                if (seen.add(resolved.toString())) written += download(id, resolved, output, deadline, written, onProgress)
             }
             lines.filter { !it.startsWith('#') }.forEach { uri ->
+                if (shouldStop(id)) return@forEach
                 val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(resolved, output, deadline, written, onProgress)
+                if (seen.add(resolved.toString())) written += download(id, resolved, output, deadline, written, onProgress)
             }
-            if (lines.any { it == "#EXT-X-ENDLIST" }) break
+            if (shouldStop(id) || lines.any { it == "#EXT-X-ENDLIST" }) break
             val targetSeconds = lines.firstNotNullOfOrNull {
                 it.removePrefix("#EXT-X-TARGETDURATION:").takeIf { _ -> it.startsWith("#EXT-X-TARGETDURATION:") }?.toLongOrNull()
             } ?: 4L
             delay((targetSeconds * 500L).coerceIn(1_000L, 10_000L))
+            if (shouldStop(id)) break
             playlist = fetchText(mediaUrl)
         }
         return written
@@ -273,6 +295,7 @@ class RecordingService : Service() {
     }
 
     private suspend fun download(
+        id: String,
         url: okhttp3.HttpUrl,
         output: OutputStream,
         deadline: Long,
@@ -281,13 +304,14 @@ class RecordingService : Service() {
     ): Long {
         return executeWithActive(streamRequest(url.toString())) { response ->
             if (!response.isSuccessful) error("HLS segment HTTP ${response.code}")
-            copyBody(response.body?.byteStream() ?: error("empty HLS segment"), output, deadline) { segmentBytes ->
+            copyBody(id, response.body?.byteStream() ?: error("empty HLS segment"), output, deadline) { segmentBytes ->
                 onProgress(baseBytes + segmentBytes)
             }
         }
     }
 
     private suspend fun copyBody(
+        id: String,
         input: java.io.InputStream,
         output: OutputStream,
         deadline: Long,
@@ -298,7 +322,7 @@ class RecordingService : Service() {
         var lastProgressBytes = 0L
         input.use { source ->
             val buffer = ByteArray(32 * 1024)
-            while (System.currentTimeMillis() < deadline) {
+            while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
                 val count = source.read(buffer)
                 if (count <= 0) break
                 output.write(buffer, 0, count)
@@ -332,7 +356,9 @@ class RecordingService : Service() {
     }
 
     private suspend fun updateIfPresent(rec: com.nova.iptv.domain.model.Recording) {
-        if (repo.get(rec.id) != null) repo.update(rec)
+        withContext(NonCancellable) {
+            if (repo.get(rec.id) != null) repo.update(rec)
+        }
     }
 
     private fun deleteOutput(uri: Uri) {

@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `ddbad85` *feat: Batch 5 recording reconcile and one-at-a-time* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | it works. continue next batch. |
-| Last known compile | **not verified here** (no JDK). User confirmed play + FF after 226508b. |
+| Branch tip | *(set to the stop-finalize commit hash in the follow-up pin)* |
+| Pushed? | pushing with this review |
+| Last user request | check again the code for any error before i pull and test |
+| Last known compile | **not verified here** (no JDK). Static review of Batch 5 + stop-finalize. |
 
 Recent commits (newest first):
 
 ```
+(this push) fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
 226508b fix: add EpgSourceDao.deleteByPlaylist
 f3c6c2e fix: harden FF seek and make import/delete atomic
@@ -79,7 +80,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batches 0–5 are in. Next is **Batch 6** (ArtworkTitle tests + assembleRelease) after this pull is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+1. **Safe release:** Batches 0–5 are in. **Batch 5 unconfirmed** — user has not tested reconcile / one-at-a-time / SAF / stop / encrypted HLS. Next is **Batch 6** (ArtworkTitle tests + assembleRelease) only after Batch 5 is green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
@@ -111,7 +112,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`. Do **not** set `overlay = true` in `setScrubFraction` / `beginScrub` (0-width seek bar crash). `seekTo`/`seekBy` must ignore `STATE_IDLE` and use `runCatching`.
 - **Continue Watching:** `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
-- **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy` (do not silently `cancelAndJoin`). Stop does not mark COMPLETED itself. Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
+- **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end.
 
 ---

@@ -101,7 +101,7 @@ If **D1 = hide:** remove Recordings from Home categories / listing; leave code i
 - [x] Stop only signals the service; COMPLETED is written after the writer flushes.
 - [x] Encrypted HLS (`#EXT-X-KEY`): fail, delete the empty file, do not write garbage.
 
-**Landmine:** do not add a Room column for the fail reason (no v5 migration). `RecordingStorage` is the unit-tested rule set.
+**Landmine:** do not add a Room column for the fail reason (no v5 migration). `RecordingStorage` is the unit-tested rule set. Stop must not `job.cancel()` the writer (that cancels the COMPLETED write). Do not `cancelAndJoin` a second live record.
 
 **Done when:** force-stop during a recording never leaves a forever-spinner, and a second record does not silently kill the first without a message.
 
