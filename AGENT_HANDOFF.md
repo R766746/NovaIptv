@@ -55,7 +55,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 | Branch tip | *(this push)* *fix: keep Xtream passwords out of Room URLs* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Start Batch 3 (Xtream credentials out of Room). |
-| Last known compile | Batches 1–3 unassembled here. User must assembleDebug after pull. |
+| Last known compile | assembleDebug failed on SettingsRepository missing helper. Fixed in this push. |
 
 Recent commits (newest first):
 

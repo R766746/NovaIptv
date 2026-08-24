@@ -57,4 +57,22 @@ class XtreamUrlsTest {
         assertFalse(safe.contains("s3cret"))
         assertTrue(safe.contains("/live/"))
     }
+
+    @Test
+    fun injectDoesNotRewriteMultiSegmentPaths() {
+        val tokenized = "http://cdn.example/live/tokenA/tokenB/index.m3u8"
+        assertEquals(tokenized, XtreamUrls.inject(tokenized, creds))
+    }
+
+    @Test
+    fun rebuildLiveFromPortalAndStreamId() {
+        val url = XtreamUrls.rebuild("live", "http://portal:8080", creds, "55", "ts")
+        assertEquals("http://portal:8080/live/alice/s3cret/55.ts", url)
+    }
+
+    @Test
+    fun extractPasswordFromLegacyUrl() {
+        assertEquals("s3cret", XtreamUrls.extractPassword("http://portal/live/alice/s3cret/55.ts", "alice"))
+        assertEquals("", XtreamUrls.extractPassword("http://portal/live/55.ts", "alice"))
+    }
 }

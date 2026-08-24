@@ -10,6 +10,7 @@ data class XtreamCreds(
     val xtream: Boolean,
     val user: String,
     val pass: String,
+    val portal: String = "",
 ) {
     companion object {
         val None = XtreamCreds(false, "", "")
@@ -66,9 +67,39 @@ object XtreamUrls {
             val parts = after.split('/')
             val file = parts.last()
             if (parts.size >= 3 && parts[0] == creds.user && parts[1] == creds.pass) return url
+            // Only rewrite one-segment stored paths (/live/55.ts). Leave
+            // multi-segment provider URLs alone so m3u_plus tokens survive.
+            if (parts.size != 1) return url
             return url.substring(0, idx) + marker + creds.user + "/" + creds.pass + "/" + file
         }
         return url
+    }
+
+    fun extractPassword(url: String, user: String): String {
+        if (url.isBlank() || user.isBlank()) return ""
+        val token = "/$user/"
+        val idx = url.indexOf(token)
+        if (idx < 0) return ""
+        val rest = url.substring(idx + token.length)
+        return rest.substringBefore('/').substringBefore('?')
+    }
+
+    fun rebuild(kind: String, portal: String, creds: XtreamCreds, streamId: String, ext: String): String {
+        if (!creds.xtream || creds.pass.isBlank() || streamId.isBlank()) return ""
+        val root = portal.trimEnd('/')
+        val suffix = ext.trim().trimStart('.').ifBlank { if (kind == "live") "ts" else "mp4" }
+        return "$root/$kind/${creds.user}/${creds.pass}/$streamId.$suffix"
+    }
+
+    fun fileExt(url: String, fallback: String): String {
+        val file = url.substringAfterLast('/').substringBefore('?')
+        val ext = file.substringAfter('.', "")
+        return ext.ifBlank { fallback }
+    }
+
+    fun streamIdFromUrl(url: String): String {
+        val file = url.substringAfterLast('/').substringBefore('?')
+        return file.substringBefore('.')
     }
 
     fun containsSecret(url: String, pass: String): Boolean =
@@ -86,14 +117,50 @@ object XtreamUrls {
         return out.trimEnd('?', '&')
     }
 
-    fun playable(channel: Channel, creds: XtreamCreds): Channel =
-        if (!creds.xtream) channel else channel.copy(streamUrl = inject(channel.streamUrl, creds))
+    fun playable(channel: Channel, creds: XtreamCreds, portal: String = ""): Channel {
+        if (!creds.xtream) return channel
+        val rebuilt = rebuild(
+            kind = "live",
+            portal = portal.ifBlank { creds.portal },
+            creds = creds,
+            streamId = channel.xtreamStreamId.ifBlank { streamIdFromUrl(channel.streamUrl) },
+            ext = fileExt(channel.streamUrl, "ts"),
+        )
+        val url = rebuilt.ifBlank { inject(channel.streamUrl, creds) }
+        return if (url == channel.streamUrl) channel else channel.copy(streamUrl = url)
+    }
 
-    fun playable(item: VodItem, creds: XtreamCreds): VodItem =
-        if (!creds.xtream) item else item.copy(streamUrl = inject(item.streamUrl, creds))
+    fun playable(item: VodItem, creds: XtreamCreds, portal: String = ""): VodItem {
+        if (!creds.xtream) return item
+        val kind = if (item.kind.name.equals("SERIES", true)) "series" else "movie"
+        val rebuilt = rebuild(
+            kind = kind,
+            portal = portal.ifBlank { creds.portal },
+            creds = creds,
+            streamId = item.xtreamId.ifBlank { streamIdFromUrl(item.streamUrl) },
+            ext = fileExt(item.streamUrl, "mp4"),
+        )
+        val url = when {
+            item.streamUrl.isBlank() && item.xtreamId.isBlank() -> item.streamUrl
+            rebuilt.isNotBlank() && item.kind.name.equals("MOVIE", true) -> rebuilt
+            else -> inject(item.streamUrl, creds)
+        }
+        return if (url == item.streamUrl) item else item.copy(streamUrl = url)
+    }
 
-    fun playable(episode: Episode, creds: XtreamCreds): Episode =
-        if (!creds.xtream) episode else episode.copy(streamUrl = inject(episode.streamUrl, creds))
+    fun playable(episode: Episode, creds: XtreamCreds, portal: String = ""): Episode {
+        if (!creds.xtream) return episode
+        val episodeId = episode.id.substringAfterLast(":episode:").ifBlank { streamIdFromUrl(episode.streamUrl) }
+        val rebuilt = rebuild(
+            kind = "series",
+            portal = portal.ifBlank { creds.portal },
+            creds = creds,
+            streamId = episodeId,
+            ext = fileExt(episode.streamUrl, "mp4"),
+        )
+        val url = rebuilt.ifBlank { inject(episode.streamUrl, creds) }
+        return if (url == episode.streamUrl) episode else episode.copy(streamUrl = url)
+    }
 
     fun creds(type: String, user: String, pass: String): XtreamCreds {
         val xtream = type.equals(PlaylistType.XTREAM.name, true)

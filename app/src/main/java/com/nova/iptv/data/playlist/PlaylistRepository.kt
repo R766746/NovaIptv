@@ -110,12 +110,23 @@ class PlaylistRepositoryImpl @Inject constructor(
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
         if (playlistId.isBlank()) return XtreamCreds.None
         val e = db.playlists().byId(playlistId) ?: return XtreamCreds.None
-        val pass = vault.getPassword(playlistId).ifBlank { e.passwordEnc }
-        return XtreamUrls.creds(e.type, e.username, pass)
+        var pass = vault.getPassword(playlistId).ifBlank { e.passwordEnc }
+        if (pass.isBlank() && e.username.isNotBlank()) {
+            val sample = db.channels().byPlaylistLimited(playlistId, 8)
+                .map { it.streamUrl }
+                .firstNotNullOfOrNull { XtreamUrls.extractPassword(it, e.username).takeIf(String::isNotBlank) }
+                .orEmpty()
+            if (sample.isNotBlank()) {
+                pass = sample
+                vault.putPassword(playlistId, sample)
+            }
+        }
+        return XtreamUrls.creds(e.type, e.username, pass, e.url)
     }
 
     private fun credsFlow(playlistId: String): Flow<XtreamCreds> = kotlinx.coroutines.flow.flow {
         emit(loadCreds(playlistId))
+        kotlinx.coroutines.awaitCancellation()
     }
 
     override fun playlists(): Flow<List<Playlist>> =
@@ -353,19 +364,33 @@ class PlaylistRepositoryImpl @Inject constructor(
         emit(hits)
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun snapshotChannels(playlistId: String): List<Channel> =
-        db.channels().byPlaylist(playlistId).map { it.toModel() }
+    override suspend fun snapshotChannels(playlistId: String): List<Channel> {
+        val creds = loadCreds(playlistId)
+        return db.channels().byPlaylist(playlistId).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
 
-    override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel> =
-        db.channels().byPlaylistLimited(playlistId, limit).map { it.toModel() }
+    override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel> {
+        val creds = loadCreds(playlistId)
+        return db.channels().byPlaylistLimited(playlistId, limit).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
 
     override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.toModel()
 
-    override suspend fun getChannel(id: String): Channel? = db.channels().byId(id)?.toModel()
+    override suspend fun getChannel(id: String): Channel? {
+        val e = db.channels().byId(id) ?: return null
+        return XtreamUrls.playable(e.toModel(), loadCreds(e.playlistId))
+    }
 
-    override suspend fun getVod(id: String): VodItem? = db.vod().byId(id)?.toModel()
+    override suspend fun getVod(id: String): VodItem? {
+        val e = db.vod().byId(id) ?: return null
+        return XtreamUrls.playable(e.toModel(), loadCreds(e.playlistId))
+    }
 
-    override suspend fun getEpisode(id: String): Episode? = db.episodes().byId(id)?.toModel()
+    override suspend fun getEpisode(id: String): Episode? {
+        val e = db.episodes().byId(id) ?: return null
+        val vod = db.vod().byId(e.seriesId)
+        return XtreamUrls.playable(e.toModel(), loadCreds(vod?.playlistId.orEmpty()))
+    }
 
     override suspend fun upsertPlaylist(playlist: Playlist) {
         db.playlists().upsert(PlaylistEntity.from(playlist))
@@ -397,8 +422,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedEpisodes = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
+        if (pass.isNotBlank()) vault.putPassword(playlist.id, pass)
+        val vaultOk = pass.isNotBlank() && vault.getPassword(playlist.id) == pass
         val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
-            playlist.copy(epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass), passwordEnc = "")
+            playlist.copy(
+                epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
+                passwordEnc = if (vaultOk) "" else pass,
+            )
         } else playlist
         val byId = existing.associateBy { it.id }
         val byKey = existing.associateBy { XtreamUrls.redact(it.streamUrl, playlist.username, pass) + "|" + it.name }
@@ -471,8 +501,8 @@ class PlaylistRepositoryImpl @Inject constructor(
                 db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
             }
         }
-        if (plaintextPassword.isNotBlank()) {
-            vault.putPassword(playlist.id, plaintextPassword)
+        if (pass.isNotBlank()) {
+            vault.putPassword(playlist.id, pass)
         }
         db.diagnostics().upsert(
             com.nova.iptv.data.local.entity.DiagnosticsEntity(

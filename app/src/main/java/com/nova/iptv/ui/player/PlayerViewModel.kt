@@ -144,12 +144,17 @@ class PlayerViewModel @Inject constructor(
             var channel: Channel? = null
             if (!target.channelId.isNullOrBlank()) {
                 channel = playlists.getChannel(target.channelId)
-                url = channel?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                if (!target.kind.equals("MOVIE", true) && !target.kind.equals("SERIES", true)) {
+                    url = channel?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                }
             }
-            if (target.kind.equals("MOVIE", true) || target.kind.equals("SERIES", true)) {
-                url = playlists.getVod(target.id)?.streamUrl?.takeIf { it.isNotBlank() }
-                    ?: playlists.getEpisode(target.id)?.streamUrl?.takeIf { it.isNotBlank() }
-                    ?: url
+            when {
+                target.kind.equals("MOVIE", true) -> {
+                    url = playlists.getVod(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                }
+                target.kind.equals("SERIES", true) -> {
+                    url = playlists.getEpisode(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                }
             }
             if (target.kind.equals("SERIES", true)) {
                 val episode = playlists.getEpisode(target.id)
