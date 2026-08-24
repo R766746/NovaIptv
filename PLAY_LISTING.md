@@ -20,10 +20,10 @@ What NOVA does:
 • Live TV in a three-pane Home (categories, groups, channels) built for a D-pad  
 • XMLTV and Xtream EPG with a full-screen guide  
 • Movies & series posters, continue watching, detail pages  
-• Catch-up / timeshift when your provider supports it  
-• Optional local recordings (time-shift of a stream you already receive — no transcode)  
-• 2 / 4 / 9 multi-view, search, parental PIN, backup/restore  
-• Tuned for low-RAM sticks (Fire TV class): one extra preview decoder, never nine plus preview  
+• Catch-up / archive playback when your provider supports it  
+• Optional local recordings of a live stream you are licensed to receive and to record (no transcode)  
+• 2 or 4 multi-view, search, household parental PIN, backup/restore  
+• Tuned for low-RAM sticks: one extra preview decoder, never fullscreen plus multi-view  
 
 What NOVA does **not** do:
 
@@ -44,10 +44,13 @@ Store poster: 1080×1920, same system. No channel or studio logos.
 ## Data safety (draft)
 
 - No account with the developer  
-- Playlist URLs, Xtream passwords, and the parental PIN stay on the device (EncryptedSharedPreferences / DataStore)  
-- Network goes to hosts *you* configure **and** to optional metadata services the app calls for artwork, trailers, and subtitles (TMDB, iTunes, Wikipedia, TVMaze, OpenSubtitles, YouTube)  
+- Playlist URLs and Xtream usernames stay on the device. The portal password is stored in the Android Keystore-backed vault when the device allows it. M3U stream URLs are stored as you pasted them and may include provider tokens.  
+- The parental PIN is a salted hash on device (household lock, not strong cryptography)  
+- Optional OpenSubtitles login and API keys you type in Settings stay on the device  
+- Network goes to hosts *you* configure **and** to optional metadata services (TMDB, iTunes, Wikipedia, TVMaze, OpenSubtitles, YouTube) for artwork, trailers, and subtitles. Those lookups can be left unused.  
 - Optional SAF folder for recordings and backups  
-- Backup export omits passwords unless you choose otherwise  
+- In-app backup export omits passwords by default  
+- Android Auto Backup must not include the Room library or Settings DataStore (see release plan)  
 
 ## Support / policy line
 

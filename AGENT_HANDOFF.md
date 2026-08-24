@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-23**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-24**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -52,10 +52,10 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `be218ef` *docs: merge independent Play review into PRE_RELEASE_REVIEW* |
+| Branch tip | *(this push)* *docs: final pre-release report + RELEASE_PLAN* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | Cross-check another AI’s Play review and update ours. |
-| Last known compile | `aa36c4a` fixed Models.kt missing `}`. User must assembleRelease locally. |
+| Last user request | Merge a third Play audit into a final report and implementation plan. |
+| Last known compile | `aa36c4a` fixed Models.kt missing `}`. ArtworkTitleTest is red by inspection. User must assembleRelease locally. |
 
 Recent commits (newest first):
 
@@ -81,7 +81,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Play Store:** read `PRE_RELEASE_REVIEW.md`. Do not submit until P0 data/TLS/listing items are done. TV-only listing recommended (drop phone LAUNCHER). Privacy policy URL is missing.
+1. **Safe release:** read `PRE_RELEASE_REVIEW.md` + `RELEASE_PLAN.md`. Next is Batch 0/1 after D1 (keep or hide recording), D2 (store name NOVA), D3 (TV-only). Do not start later batches until the current one is green on Windows.
 2. **Letter jump** in Movies/Series — next catalog win. Not started.
 3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 4. **Hold-Down crash** on Adaptive poster grid — hardened, not reproduced here.
