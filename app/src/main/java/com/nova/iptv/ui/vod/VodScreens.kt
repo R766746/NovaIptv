@@ -393,7 +393,7 @@ fun DetailRoute(
     val trailerOpeningYoutube = stringResource(R.string.trailer_opening_youtube)
     val trailerYoutubeUnavailable = stringResource(R.string.trailer_unavailable)
     androidx.compose.runtime.LaunchedEffect(item?.id) {
-        if (item != null) playFocus.requestFocus()
+        if (item != null) runCatching { playFocus.requestFocus() }
     }
     Box(Modifier.fillMaxSize().background(colors.background)) {
         if (item?.backdropUrl?.isNotBlank() == true) {

@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `e33cf68` *fix: stop All Channels list crashing after ~240 rows* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | the app crashed twice while navigating all channels |
-| Last known compile | **not verified here** (no JDK). Static review of live paging + list harden. |
+| Branch tip | *(set after movies/series + picker harden)* |
+| Pushed? | pushing |
+| Last user request | check the cap in movies and series too. also check any other error before i pull |
+| Last known compile | **not verified here** (no JDK). Movies/series already UNBOUNDED; hardened MultiView picker. |
 
 Recent commits (newest first):
 
 ```
+(this push) fix: harden MultiView picker and VOD list access
 e33cf68 fix: stop All Channels list crashing after ~240 rows
 a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time

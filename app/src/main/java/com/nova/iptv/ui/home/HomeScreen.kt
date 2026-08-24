@@ -82,8 +82,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemContentType
-import androidx.paging.compose.itemKey
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
@@ -1288,7 +1286,7 @@ private fun PagedChannelPane(
         val gridState = rememberLazyGridState()
         LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
             if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
-                gridState.scrollToItem(restoreFocusIndex)
+                runCatching { gridState.scrollToItem(restoreFocusIndex) }
                 repeat(3) {
                     withFrameNanos { }
                     runCatching { restoreRequester.requestFocus() }
@@ -1804,7 +1802,7 @@ private fun PagedVodPane(
                 // Index-qualified: duplicate provider ids crash LazyGrid.
                 if (id.isNullOrBlank()) "vod-slot-$idx" else "$id~$idx"
             },
-            contentType = items.itemContentType { "poster" },
+            contentType = { "poster" },
         ) { idx ->
             if (idx !in 0 until items.itemCount) return@items
             // Must use get() (items[idx]), not peek(): peek never asks Paging

@@ -622,8 +622,16 @@ fun MultiViewRoute(
                             }
                         }
                         TvLazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp)) {
-                            items(pickerChannels.itemCount) { index ->
-                                val ch = pickerChannels[index] ?: return@items
+                            items(
+                                count = pickerChannels.itemCount,
+                                key = { idx ->
+                                    val id = runCatching { pickerChannels.peek(idx)?.id }.getOrNull()
+                                    if (id.isNullOrBlank()) "mv-slot-$idx" else "$id~$idx"
+                                },
+                                contentType = { "mv-channel" },
+                            ) { index ->
+                                if (index !in 0 until pickerChannels.itemCount) return@items
+                                val ch = runCatching { pickerChannels[index] }.getOrNull() ?: return@items
                                 FocusButton(
                                     label = if (ch.number > 0) "${ch.number}  ${ch.name}" else ch.name,
                                     onClick = {
