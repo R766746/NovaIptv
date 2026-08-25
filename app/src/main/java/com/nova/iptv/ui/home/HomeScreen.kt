@@ -124,6 +124,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
 
 private enum class VodSort(val label: String) {
     PROVIDER("Provider"), TITLE("A–Z"), NEWEST("Newest")
@@ -1740,15 +1741,21 @@ private fun PagedVodPane(
     }
     val colors = LocalNovaPalette.current
     val gridState = rememberLazyGridState()
-    var loadImages by remember { mutableStateOf(true) }
-    val lastNavAt = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(loadImages) {
-        if (loadImages) return@LaunchedEffect
+    // Atomic so onPreviewKeyEvent can close the gate on this same KeyEvent,
+    // before LazyGrid composes newly revealed posters. Snapshot state would
+    // only flip on the next frame — too late, Coil already started.
+    val posterLoadGate = remember { AtomicBoolean(true) }
+    val lastNavAt = remember { longArrayOf(0L) }
+    var resumeImagesTick by remember { mutableIntStateOf(0) }
+    val canLoadPoster = remember(posterLoadGate, resumeImagesTick) { { posterLoadGate.get() } }
+    LaunchedEffect(Unit) {
         while (true) {
-            delay(220)
-            if (SystemClock.uptimeMillis() - lastNavAt.longValue >= 200L) {
-                loadImages = true
-                break
+            delay(250)
+            if (!posterLoadGate.get() &&
+                SystemClock.uptimeMillis() - lastNavAt[0] >= 250L
+            ) {
+                posterLoadGate.set(true)
+                resumeImagesTick++
             }
         }
     }
@@ -1783,14 +1790,14 @@ private fun PagedVodPane(
                     code == KeyEvent.KEYCODE_DPAD_DOWN ||
                     code == KeyEvent.KEYCODE_DPAD_LEFT ||
                     code == KeyEvent.KEYCODE_DPAD_RIGHT
-                if (event.type == KeyEventType.KeyDown && nav && event.nativeKeyEvent.repeatCount > 0) {
-                    lastNavAt.longValue = SystemClock.uptimeMillis()
-                    if (loadImages) loadImages = false
+                if (event.type == KeyEventType.KeyDown && nav) {
+                    lastNavAt[0] = SystemClock.uptimeMillis()
+                    posterLoadGate.set(false)
                 }
                 false
             },
         contentPadding = PaddingValues(12.dp),
-        dpadRepeatMs = 96L,
+        dpadRepeatMs = 120L,
     ) {
         items(
             count = items.itemCount,
@@ -1834,7 +1841,8 @@ private fun PagedVodPane(
                 progress = progress[item.id] ?: 0f,
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
-                loadImage = loadImages,
+                loadImage = true,
+                canLoadImage = canLoadPoster,
                 dateLabel = item.dateLabel(),
                 modifier = Modifier
                     .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)

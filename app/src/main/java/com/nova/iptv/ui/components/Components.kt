@@ -374,6 +374,7 @@ fun PosterCard(
     posterWidth: Dp = 140.dp,
     focusable: Boolean = true,
     loadImage: Boolean = true,
+    canLoadImage: (() -> Boolean)? = null,
     accentFallback: Color = LocalNovaPalette.current.accent,
     dateLabel: String = "",
 ) {
@@ -390,8 +391,14 @@ fun PosterCard(
             .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
             .precision(Precision.INEXACT)
             .crossfade(false)
+            .allowHardware(false)
             .build()
     }
+    // Latch: once a poster has started Coil, keep AsyncImage mounted. Tearing
+    // it down on hold-Down disposed bitmaps and ANR'd worse than leaving them.
+    var showImage by remember { mutableStateOf(false) }
+    val allowed = loadImage && (canLoadImage?.invoke() ?: true)
+    if (allowed) showImage = true
     Column(
         modifier
             .width(posterWidth)
@@ -423,7 +430,7 @@ fun PosterCard(
                     ),
                 ),
         ) {
-            if (loadImage && posterRequest != null) {
+            if (showImage && posterRequest != null) {
                 AsyncImage(
                     model = posterRequest,
                     contentDescription = title,

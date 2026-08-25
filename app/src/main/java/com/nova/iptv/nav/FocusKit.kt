@@ -370,11 +370,15 @@ private fun Modifier.limitDpadRepeatRate(
         native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
         native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
         native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-    if (event.type != KeyEventType.KeyDown || !isDirection || native.repeatCount == 0) {
+    // Fire TV (and some Bluetooth remotes) deliver a held D-pad as a stream of
+    // KeyDown with repeatCount=0. Throttle those the same as platform repeats
+    // or hold-Down outruns composition and ANRs.
+    if (event.type != KeyEventType.KeyDown || !isDirection) {
         false
     } else {
         val eventTime = native.eventTime
-        if (eventTime - lastAcceptedAt() < minIntervalMs) {
+        val last = lastAcceptedAt()
+        if (last != 0L && eventTime - last < minIntervalMs) {
             true
         } else {
             onAccepted(eventTime)
