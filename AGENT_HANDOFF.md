@@ -52,8 +52,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set after poster ANR commit)* |
-| Pushed? | pushing |
+| Branch tip | `c46f89b` *fix: stop poster hold-Down ANR from full-grid recomposes* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | Logcat ANR hold-scrolling posters (`Input dispatching timed out` / 5s KeyEvent) |
 | Last known compile | **not verified here** (no JDK). |
 
