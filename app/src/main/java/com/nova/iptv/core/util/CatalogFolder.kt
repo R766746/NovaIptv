@@ -10,6 +10,6 @@ package com.nova.iptv.core.util
 object CatalogFolder {
     fun matches(itemFolder: String, selectedFolder: String): Boolean {
         if (selectedFolder.isBlank()) return true
-        return itemFolder == selectedFolder
+        return itemFolder.trim() == selectedFolder.trim()
     }
 }

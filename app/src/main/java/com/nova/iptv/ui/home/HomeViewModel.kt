@@ -106,7 +106,7 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     private val liveRecentCount = playlistId.flatMapLatest(playlists::recentChannelCount)
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-    private val cachedHistory = playlists.history(30)
+    private val cachedHistory = playlists.history(250)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val recordingActivity = recordings.observe()
         .map { rows ->

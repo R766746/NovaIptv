@@ -340,6 +340,7 @@ fun TvLazyVerticalGrid(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(12.dp),
+    dpadRepeatMs: Long = 48L,
     content: LazyGridScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
@@ -348,6 +349,7 @@ fun TvLazyVerticalGrid(
         modifier = modifier.limitDpadRepeatRate(
             lastAcceptedAt = { lastAcceptedRepeatAt },
             onAccepted = { lastAcceptedRepeatAt = it },
+            minIntervalMs = dpadRepeatMs,
         ),
         state = state,
         contentPadding = contentPadding,

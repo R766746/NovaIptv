@@ -258,8 +258,8 @@ class PlaylistRepositoryImpl @Inject constructor(
         genre?.takeIf(String::isNotBlank)?.let {
             // Exact folder match. LIKE '%Tamil 2026%' also pulled
             // "Tamil 2026 Cam" into the parent folder.
-            clauses += "genresCsv = ?"
-            args += it
+            clauses += "TRIM(genresCsv) = ?"
+            args += it.trim()
         }
         if (continueWatching) {
             if (kind == "SERIES") {

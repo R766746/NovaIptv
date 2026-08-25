@@ -211,7 +211,7 @@ object M3uParser {
             year = year,
             posterUrl = info.attrs["tvg-logo"].orEmpty(),
             streamUrl = url,
-            genres = listOfNotNull(group.takeIf { it.isNotBlank() }),
+            genres = listOfNotNull(group.trim().takeIf { it.isNotBlank() }),
             description = "",
             addedMs = ArtworkTitle.parseProviderTimestamp(
                 info.attrs["tvg-rec"] ?: info.attrs["added"] ?: info.attrs["tvg-added"],

@@ -306,8 +306,22 @@ fun HomeScreen(
     val posterMode = state.category == HomeCategory.MOVIES || state.category == HomeCategory.SERIES
     val selectedFolder = state.groups.firstOrNull { it.id == state.groupId }
     val contentCatalog = state.category == HomeCategory.LIVE || posterMode
+    val pagedForCount = when (state.category) {
+        HomeCategory.MOVIES -> movieItems
+        HomeCategory.SERIES -> seriesItems
+        HomeCategory.LIVE -> liveItems
+        else -> null
+    }
+    val loadedCount = pagedForCount?.itemCount ?: 0
+    val pagingFinished = pagedForCount != null &&
+        pagedForCount.loadState.refresh is LoadState.NotLoading &&
+        (pagedForCount.loadState.append as? LoadState.NotLoading)?.endOfPaginationReached == true
     val folderHeadline = if (chrome == "content" && contentCatalog && selectedFolder != null) {
-        val total = selectedFolder.count
+        val total = when {
+            vodQuery.isNotBlank() || liveQuery.isNotBlank() -> loadedCount
+            pagingFinished && loadedCount > 0 -> loadedCount
+            else -> maxOf(selectedFolder.count, loadedCount)
+        }
         val pos = (focusedContentIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
         "${selectedFolder.label}  ·  $pos / $total"
     } else null
@@ -1677,31 +1691,40 @@ private fun PagedVodPane(
         PosterSize.MEDIUM -> 132.dp
         PosterSize.LARGE -> 156.dp
     }
+    // Fixed columns: Adaptive + hold-Down focus search crashed Compose on
+    // large folders. D-pad needs a stable column count.
+    val columns = when (posterSize) {
+        PosterSize.SMALL -> 7
+        PosterSize.MEDIUM -> 6
+        PosterSize.LARGE -> 5
+    }
     val colors = LocalNovaPalette.current
     val gridState = rememberLazyGridState()
     val context = LocalContext.current
     val imageLoader = context.imageLoader
     val density = LocalDensity.current
     val posterWidthPx = remember(width, density) { with(density) { width.roundToPx() } }
-    // Same folder, same order: warm Coil for the next couple of rows so
-    // hold-to-scroll does not wait on first decode.
-    LaunchedEffect(items.itemCount, posterWidthPx) {
-        snapshotFlow { gridState.firstVisibleItemIndex / 8 }
+    // Warm only the next couple of rows. Prefetching 72 posters while the
+    // user holds Down used to OOM Fire Sticks.
+    LaunchedEffect(items.itemCount, posterWidthPx, columns) {
+        snapshotFlow { gridState.firstVisibleItemIndex / columns }
             .distinctUntilChanged()
             .collect { bucket ->
-                val start = (bucket * 8).coerceAtLeast(0)
-                val end = (start + 72).coerceAtMost(items.itemCount)
+                val start = (bucket * columns).coerceAtLeast(0)
+                val end = (start + columns * 4).coerceAtMost(items.itemCount)
                 for (index in start until end) {
                     val url = runCatching { items.peek(index)?.posterUrl }.getOrNull().orEmpty()
                     if (url.isBlank()) continue
-                    imageLoader.enqueue(
-                        ImageRequest.Builder(context)
-                            .data(url)
-                            .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
-                            .precision(Precision.INEXACT)
-                            .crossfade(false)
-                            .build(),
-                    )
+                    runCatching {
+                        imageLoader.enqueue(
+                            ImageRequest.Builder(context)
+                                .data(url)
+                                .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
+                                .precision(Precision.INEXACT)
+                                .crossfade(false)
+                                .build(),
+                        )
+                    }
                 }
             }
     }
@@ -1725,18 +1748,17 @@ private fun PagedVodPane(
         }
     }
     TvLazyVerticalGrid(
-        columns = GridCells.Adaptive(width),
+        columns = GridCells.Fixed(columns),
         state = gridState,
         modifier = modifier.fillMaxSize().padding(8.dp),
         contentPadding = PaddingValues(12.dp),
+        dpadRepeatMs = 72L,
     ) {
         items(
             count = items.itemCount,
-            key = { idx ->
-                val id = runCatching { items.peek(idx)?.id }.getOrNull()
-                // Index-qualified: duplicate provider ids crash LazyGrid.
-                if (id.isNullOrBlank()) "vod-slot-$idx" else "$id~$idx"
-            },
+            // Index-only: peek() going null → item used to flip
+            // vod-slot-N to id~N and crash the grid mid-hold.
+            key = { idx -> "vod-$idx" },
             contentType = { "poster" },
         ) { idx ->
             if (idx !in 0 until items.itemCount) return@items

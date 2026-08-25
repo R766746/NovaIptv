@@ -320,7 +320,7 @@ class PlaylistImporter @Inject constructor(
                     year = ReleaseDates.yearOf(v.year),
                     rating = v.rating.orEmpty(),
                     durationMin = parseMinutes(v.duration),
-                    genres = vodMap[v.categoryId.orEmpty()]?.let { listOf(it) }.orEmpty(),
+                    genres = vodMap[v.categoryId.orEmpty()]?.trim()?.takeIf { it.isNotBlank() }?.let { listOf(it) }.orEmpty(),
                     posterUrl = v.streamIcon.orEmpty(),
                     description = v.plot.orEmpty(),
                     director = v.director.orEmpty(),

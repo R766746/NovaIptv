@@ -232,10 +232,10 @@ interface VodDao {
 
     @Query(
         """
-        SELECT genresCsv AS name, COUNT(*) AS count
+        SELECT TRIM(genresCsv) AS name, COUNT(*) AS count
         FROM vod
-        WHERE playlistId = :playlistId AND kind = :kind AND genresCsv != ''
-        GROUP BY genresCsv
+        WHERE playlistId = :playlistId AND kind = :kind AND TRIM(genresCsv) != ''
+        GROUP BY TRIM(genresCsv)
         ORDER BY MIN(pk)
         """,
     )
@@ -269,7 +269,7 @@ interface VodDao {
     )
     suspend fun search(playlistId: String, q: String): List<VodEntity>
 
-    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND genresCsv = :genre ORDER BY title")
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND TRIM(genresCsv) = TRIM(:genre) ORDER BY title")
     suspend fun byGenre(playlistId: String, kind: String, genre: String): List<VodEntity>
 
     @Query("SELECT * FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = '' ORDER BY pk LIMIT :limit")
