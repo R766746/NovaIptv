@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set after live hold-Down ANR commit)* |
-| Pushed? | pushing |
+| Branch tip | `5eed528` *fix: stop live hold-Down ANR from HomeScreen + preview recomposes* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | ANR while scrolling Live TV (KeyEvent 5s; SurfaceView + major faults) |
 | Last known compile | **not verified here** (no JDK). |
 
 Recent commits (newest first):
 
 ```
-(pending) fix: stop live hold-Down ANR from HomeScreen + preview recomposes
+5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
 00715b5 fix: pause poster Coil on Fire TV hold without tearing images
 c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
 968e948 docs: pin AGENT_HANDOFF tip to 4a62423
