@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set after Batch 6 green docs)* |
-| Pushed? | pushing |
+| Branch tip |  *docs: Batch 6 Gradle green on user machine* |
+| Pushed? | yes, to  |
 | Last user request | both `testDebugUnitTest` and `assembleRelease` passed |
 | Last known compile | **user verified** `:app:testDebugUnitTest` + `:app:assembleRelease` green after `39b74f6`. |
 
 Recent commits (newest first):
 
 ```
-(pending) docs: Batch 6 Gradle green on user machine
+34334e3 docs: Batch 6 Gradle green on user machine
 39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
 81e5327 fix: add canLoadImage to LiveGuideChannelRow
 5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
