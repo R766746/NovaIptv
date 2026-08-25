@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `5eed528` *fix: stop live hold-Down ANR from HomeScreen + preview recomposes* |
+| Branch tip | `81e5327` *fix: add canLoadImage to LiveGuideChannelRow* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | assembleDebug failed: LiveGuideChannelRow missing canLoadImage |
 | Last known compile | **not verified here** (no JDK). User hit `canLoadImage` on LiveGuideChannelRow. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+81e5327 fix: add canLoadImage to LiveGuideChannelRow
 5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
 00715b5 fix: pause poster Coil on Fire TV hold without tearing images
 c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
