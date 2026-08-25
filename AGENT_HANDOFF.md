@@ -60,7 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
-(pending) fix: stop poster hold-Down ANR from full-grid recomposes
+c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
 968e948 docs: pin AGENT_HANDOFF tip to 4a62423
 4a62423 fix: poster hold-Down crash and folder count mismatch
 e33cf68 fix: stop All Channels list crashing after ~240 rows
