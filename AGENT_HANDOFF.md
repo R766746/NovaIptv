@@ -54,8 +54,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 |---|---|
 | Branch tip | `5eed528` *fix: stop live hold-Down ANR from HomeScreen + preview recomposes* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | ANR while scrolling Live TV (KeyEvent 5s; SurfaceView + major faults) |
-| Last known compile | **not verified here** (no JDK). |
+| Last user request | assembleDebug failed: LiveGuideChannelRow missing canLoadImage |
+| Last known compile | **not verified here** (no JDK). User hit `canLoadImage` on LiveGuideChannelRow. |
 
 Recent commits (newest first):
 
@@ -170,6 +170,7 @@ FocusKit.kt: No parameter with name 'beyondBoundsItemCount'
 HomeScreen.kt: Unresolved reference 'distinctUntilChanged'
 HomeScreen.kt: live onFocus must use focusedContentIndex.intValue = index
   (val MutableIntState — assignment without .intValue does not compile)
+Components.kt: LiveGuideChannelRow must take canLoadImage if ChannelRow passes it
 SettingsScreen.kt: Unresolved reference 'KindCountRow'
 PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
   → player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)

@@ -704,6 +704,7 @@ private fun LiveGuideChannelRow(
     onLongPress: () -> Unit,
     onProgramClick: (Program) -> Unit,
     modifier: Modifier = Modifier,
+    canLoadImage: (() -> Boolean)? = null,
 ) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
