@@ -38,21 +38,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -63,7 +63,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,9 +84,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.size.Precision
 import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.TimeFmt
@@ -128,7 +124,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 private enum class VodSort(val label: String) {
     PROVIDER("Provider"), TITLE("A–Z"), NEWEST("Newest")
@@ -264,7 +259,9 @@ fun HomeScreen(
     var returnVodId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnVodIndex by rememberSaveable { mutableIntStateOf(-1) }
     var vodQuery by rememberSaveable { mutableStateOf("") }
-    var focusedContentIndex by rememberSaveable { mutableIntStateOf(-1) }
+    // Not `var by`: every D-pad move wrote this and recomposed HomeScreen +
+    // the whole poster grid, which ANR'd hold-Down (input timed out 5s).
+    val focusedContentIndex = rememberSaveable { mutableIntStateOf(-1) }
 
     // Bumped when Back leaves the toolbar: the content pane refocuses the
     // last browsed item instead of the app exiting.
@@ -285,7 +282,7 @@ fun HomeScreen(
         lastBrowserSignature = browserSignature
     }
     LaunchedEffect(state.category, state.groupId) {
-        focusedContentIndex = -1
+        focusedContentIndex.intValue = -1
     }
     LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
@@ -316,15 +313,29 @@ fun HomeScreen(
     val pagingFinished = pagedForCount != null &&
         pagedForCount.loadState.refresh is LoadState.NotLoading &&
         (pagedForCount.loadState.append as? LoadState.NotLoading)?.endOfPaginationReached == true
-    val folderHeadline = if (chrome == "content" && contentCatalog && selectedFolder != null) {
-        val total = when {
-            vodQuery.isNotBlank() || liveQuery.isNotBlank() -> loadedCount
-            pagingFinished && loadedCount > 0 -> loadedCount
-            else -> maxOf(selectedFolder.count, loadedCount)
+    val showFolderHeadline = chrome == "content" && contentCatalog && selectedFolder != null
+    val folderLabel = selectedFolder?.label.orEmpty()
+    val folderCount = selectedFolder?.count ?: 0
+    val searchingFolder = vodQuery.isNotBlank() || liveQuery.isNotBlank()
+    val onVodLatest = rememberUpdatedState(onVod)
+    val onPosterClick = remember {
+        { item: VodItem, index: Int ->
+            returnVodIndex = index
+            returnVodId = item.id
+            onVodLatest.value(item)
         }
-        val pos = (focusedContentIndex + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
-        "${selectedFolder.label}  ·  $pos / $total"
-    } else null
+    }
+    // Remembered so hold-Down does not rebuild PagedVodPane's item lambdas.
+    // Writing intValue must not go through `var by` or HomeScreen recomposes.
+    val onPosterFocus = remember(focusedContentIndex) {
+        { id: String, index: Int ->
+            focusedContentIndex.intValue = index
+            if (id == returnVodId) {
+                returnVodId = null
+                returnVodIndex = -1
+            }
+        }
+    }
     val catCollapsed = chrome != "main"
     val showNav = chrome != "content"
     val syncActive = syncProgress?.active == true
@@ -339,7 +350,19 @@ fun HomeScreen(
                 clock24h = state.settings.clock24h,
                 showClock = chrome != "content",
                 showBrand = chrome != "content",
-                headline = folderHeadline,
+                headlineContent = if (showFolderHeadline) {
+                    {
+                        FolderPosHeadline(
+                            label = folderLabel,
+                            index = focusedContentIndex,
+                            folderCount = folderCount,
+                            loadedCount = loadedCount,
+                            pagingFinished = pagingFinished,
+                            searching = searchingFolder,
+                            compact = chrome == "content",
+                        )
+                    }
+                } else null,
                 trailing = {
                     if (syncActive) {
                         Row(
@@ -458,18 +481,8 @@ fun HomeScreen(
                                         restoreFocusId = returnVodId,
                                         restoreFocusIndex = returnVodIndex,
                                         refocusRequest = contentRefocusRequest,
-                                        onClick = { item, index ->
-                                            returnVodIndex = index
-                                            returnVodId = item.id
-                                            onVod(item)
-                                        },
-                                        onFocus = { id, index ->
-                                            focusedContentIndex = index
-                                            if (id == returnVodId) {
-                                                returnVodId = null
-                                                returnVodIndex = -1
-                                            }
-                                        },
+                                        onClick = onPosterClick,
+                                        onFocus = onPosterFocus,
                                         onExitLeft = {
                                             chrome = "folders"
                                             restoreGroupRequest++
@@ -502,7 +515,7 @@ fun HomeScreen(
                                         onLongPress = { actionsFor = it },
                                         onProgram = { channel, program -> selectedProgram = channel to program },
                                         onFocus = { id, index ->
-                                            focusedContentIndex = index
+                                            focusedContentIndex.intValue = index
                                             returnChannelId = id
                                             returnChannelIndex = index
                                             onChannelFocus(id)
@@ -1661,6 +1674,33 @@ private fun PreviewPane(
 }
 
 @Composable
+private fun FolderPosHeadline(
+    label: String,
+    index: MutableIntState,
+    folderCount: Int,
+    loadedCount: Int,
+    pagingFinished: Boolean,
+    searching: Boolean,
+    compact: Boolean,
+) {
+    val colors = LocalNovaPalette.current
+    val total = when {
+        searching -> loadedCount
+        pagingFinished && loadedCount > 0 -> loadedCount
+        else -> maxOf(folderCount, loadedCount)
+    }
+    val pos = (index.intValue + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
+    Text(
+        text = "$label  ·  $pos / $total",
+        color = colors.onBackground,
+        fontSize = if (compact) 16.sp else 15.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
 private fun PagedVodPane(
     items: LazyPagingItems<VodItem>,
     history: List<com.nova.iptv.domain.model.WatchHistory>,
@@ -1700,33 +1740,17 @@ private fun PagedVodPane(
     }
     val colors = LocalNovaPalette.current
     val gridState = rememberLazyGridState()
-    val context = LocalContext.current
-    val imageLoader = context.imageLoader
-    val density = LocalDensity.current
-    val posterWidthPx = remember(width, density) { with(density) { width.roundToPx() } }
-    // Warm only the next couple of rows. Prefetching 72 posters while the
-    // user holds Down used to OOM Fire Sticks.
-    LaunchedEffect(items.itemCount, posterWidthPx, columns) {
-        snapshotFlow { gridState.firstVisibleItemIndex / columns }
-            .distinctUntilChanged()
-            .collect { bucket ->
-                val start = (bucket * columns).coerceAtLeast(0)
-                val end = (start + columns * 4).coerceAtMost(items.itemCount)
-                for (index in start until end) {
-                    val url = runCatching { items.peek(index)?.posterUrl }.getOrNull().orEmpty()
-                    if (url.isBlank()) continue
-                    runCatching {
-                        imageLoader.enqueue(
-                            ImageRequest.Builder(context)
-                                .data(url)
-                                .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
-                                .precision(Precision.INEXACT)
-                                .crossfade(false)
-                                .build(),
-                        )
-                    }
-                }
+    var loadImages by remember { mutableStateOf(true) }
+    val lastNavAt = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(loadImages) {
+        if (loadImages) return@LaunchedEffect
+        while (true) {
+            delay(220)
+            if (SystemClock.uptimeMillis() - lastNavAt.longValue >= 200L) {
+                loadImages = true
+                break
             }
+        }
     }
     // Focus-driven navigation only: LazyVerticalGrid performs beyond-bounds
     // focus search and scrolls just enough to reveal the target.
@@ -1750,9 +1774,23 @@ private fun PagedVodPane(
     TvLazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
-        modifier = modifier.fillMaxSize().padding(8.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(8.dp)
+            .onPreviewKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                val nav = code == KeyEvent.KEYCODE_DPAD_UP ||
+                    code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (event.type == KeyEventType.KeyDown && nav && event.nativeKeyEvent.repeatCount > 0) {
+                    lastNavAt.longValue = SystemClock.uptimeMillis()
+                    if (loadImages) loadImages = false
+                }
+                false
+            },
         contentPadding = PaddingValues(12.dp),
-        dpadRepeatMs = 72L,
+        dpadRepeatMs = 96L,
     ) {
         items(
             count = items.itemCount,
@@ -1796,7 +1834,7 @@ private fun PagedVodPane(
                 progress = progress[item.id] ?: 0f,
                 onClick = { onClick(item, idx) },
                 posterWidth = width,
-                loadImage = true,
+                loadImage = loadImages,
                 dateLabel = item.dateLabel(),
                 modifier = Modifier
                     .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)

@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-24**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-25**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -52,22 +52,22 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `4a62423` *fix: poster hold-Down crash and folder count mismatch* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | crashed twice scrolling posters fast; folder count 1587/1782 |
+| Branch tip | *(set after poster ANR commit)* |
+| Pushed? | pushing |
+| Last user request | Logcat ANR hold-scrolling posters (`Input dispatching timed out` / 5s KeyEvent) |
 | Last known compile | **not verified here** (no JDK). |
 
 Recent commits (newest first):
 
 ```
+(pending) fix: stop poster hold-Down ANR from full-grid recomposes
+968e948 docs: pin AGENT_HANDOFF tip to 4a62423
 4a62423 fix: poster hold-Down crash and folder count mismatch
 e33cf68 fix: stop All Channels list crashing after ~240 rows
 a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
 226508b fix: add EpgSourceDao.deleteByPlaylist
 f3c6c2e fix: harden FF seek and make import/delete atomic
-88e35be / d9ad949 movie/live nav URL crash
-32258a3 / 264d2e2 Xtream vault play URLs
 ```
 
 This branch is ahead of `main` `2fe4e28`.
@@ -86,7 +86,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down poster crash** — Adaptive grid + flipping keys. Fixed: Fixed columns, index-only keys, slower D-pad, smaller Coil prefetch. Re-open only if it dies after this pull.
+5. **Hold-Down poster ANR** — Logcat was `ActivityManager: ANR` / `Waited 5000ms for KeyEvent`, not a Kotlin FATAL. Isolation shipped this tip: headline is its own composable, `focusedContentIndex` is a `MutableIntState` **without** `var by`, Coil prefetch removed, images pause while D-pad is repeating. User must retest hold-Down on a large folder after this pull. If it still ANRs, paste another ActivityManager ANR / traces block.
 6. **Skip intro / skip sponsors** — user said leave it.
 7. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
@@ -101,7 +101,8 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **160-poster freeze:** `PagedVodPane` must use `items[idx]` (get), never `peek()`. `pageSize=160`, `initialLoadSize=320`, `prefetchDistance=160`, `maxSize=UNBOUNDED`.
 - **Search Back:** non-blank query keeps the field; hide IME; refocus posters. Clear (X) closes field.
 - **Chrome 3-stage:** `chrome` saveable `"main"` | `"folders"` | `"content"`. MAIN = full category labels. FOLDERS = 72.dp icon rail + groups. CONTENT = both left panes hidden.
-- **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"`. Clock hidden on content chrome. Folder name hidden when focus is on category/folder list.
+- **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"` lives in `FolderPosHeadline` via `NovaTopBar.headlineContent` so D-pad does not recompose HomeScreen. Clock hidden on content chrome (`showClock = chrome != "content"`). Folder name hidden when focus is on category/folder list.
+- **Poster hold-Down ANR:** do **not** write the folder position with `var focusedContentIndex by rememberSaveable`. Use `val focusedContentIndex = rememberSaveable { mutableIntStateOf(-1) }` and `focusedContentIndex.intValue = …`. Live `onFocus` must assign `.intValue` or it will not compile. Do **not** restore Coil prefetch-on-hold. Do **not** restore `GridCells.Adaptive` on the paged poster grid (`Fixed` 7/6/5, keys `"vod-$idx"` only, `dpadRepeatMs = 96L`). `PosterCard(loadImage = false)` while `repeatCount > 0`; restore after ~200ms idle.
 - **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
 - **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl`, then the official YouTube watch page (or a `{title} official trailer` search if there is no video id). `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.
 - **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. Player sheet lists **all** ranked hits (up to 6) and scrolls so every row is focusable — do not `take(4)` again. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Nova IPTV v1.0.0`.
@@ -164,6 +165,8 @@ User Studio compile errors that already happened (and the fix):
 ```
 FocusKit.kt: No parameter with name 'beyondBoundsItemCount'
 HomeScreen.kt: Unresolved reference 'distinctUntilChanged'
+HomeScreen.kt: live onFocus must use focusedContentIndex.intValue = index
+  (val MutableIntState — assignment without .intValue does not compile)
 SettingsScreen.kt: Unresolved reference 'KindCountRow'
 PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
   → player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)

@@ -95,6 +95,7 @@ fun NovaTopBar(
     showClock: Boolean = true,
     showBrand: Boolean = true,
     headline: String? = null,
+    headlineContent: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -131,7 +132,10 @@ fun NovaTopBar(
                     letterSpacing = 3.sp,
                 )
             }
-            if (!headline.isNullOrBlank()) {
+            if (headlineContent != null) {
+                if (showBrand) Spacer(Modifier.width(18.dp))
+                Box(Modifier.weight(1f)) { headlineContent() }
+            } else if (!headline.isNullOrBlank()) {
                 if (showBrand) Spacer(Modifier.width(18.dp))
                 Text(
                     text = headline,
@@ -146,7 +150,7 @@ fun NovaTopBar(
                 Spacer(Modifier.weight(1f))
             }
             trailing()
-            if (showClock && headline.isNullOrBlank()) {
+            if (showClock && headlineContent == null && headline.isNullOrBlank()) {
                 Text(
                     text = TimeFmt.clockWithDate(now, clock24h),
                     color = colors.muted,
