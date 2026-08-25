@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `39b74f6` *fix: do not keep 1080p in ArtworkTitle.variants()* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | `:app:testDebugUnitTest` — 88 tests, 1 failed (`variantsPreferCleanThenTamil`) |
-| Last known compile | User assembleDebug worked after `81e5327`. Tests: 1 fail until this tip. |
+| Branch tip | *(set after Batch 6 green docs)* |
+| Pushed? | pushing |
+| Last user request | both `testDebugUnitTest` and `assembleRelease` passed |
+| Last known compile | **user verified** `:app:testDebugUnitTest` + `:app:assembleRelease` green after `39b74f6`. |
 
 Recent commits (newest first):
 
 ```
+(pending) docs: Batch 6 Gradle green on user machine
 39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
 81e5327 fix: add canLoadImage to LiveGuideChannelRow
 5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
@@ -86,7 +87,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batches 0–6 code is in. Unit tests: 88 ran, `variantsPreferCleanThenTamil` failed because `variants()` re-added raw `1080p` titles — fix on this tip. User must re-run `.\gradlew :app:testDebugUnitTest` then `.\gradlew :app:assembleRelease`. Do **not** start Batch 7 until both are green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`. PowerShell needs `.\gradlew`, not `gradlew`.
+1. **Safe release:** Batch 6 Gradle is **green** on the user’s Windows box (`testDebugUnitTest` + `assembleRelease`). Next is **Batch 7** store package — only when they say start. D1 keep recording. D3 TV-only. D2 name still open — stay **NOVA** until they pick (`STORE_NAMES.md`). PowerShell: `.\gradlew`. Do **not** ship the bundled TMDB fallback `3a269259…` in an AAB.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.

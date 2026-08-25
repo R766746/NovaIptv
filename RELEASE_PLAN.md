@@ -109,14 +109,14 @@ If **D1 = hide:** remove Recordings from Home categories / listing; leave code i
 
 ## Batch 6 — Tests + title cleaner
 
-**Status: implemented.** User must run the two Gradle tasks.
+**Status: done on the user’s machine** (`.\gradlew :app:testDebugUnitTest` + `.\gradlew :app:assembleRelease` both green after `39b74f6`).
 
 - [x] `ArtworkTitle.withoutLanguage` also strips bare `(19|20)xx` year tokens so `Vikram 2022 Tamil 4K` → `Vikram`.
 - [x] `variants()` must not re-add the raw string if it still contains quality tokens (`1080p`, `HEVC`, …).
-- [ ] User runs `:app:testDebugUnitTest` (expect the two ArtworkTitle failures gone; 68+ tests green).
-- [ ] User runs `:app:assembleRelease`. Paste any `e:` lines.
+- [x] User ran `:app:testDebugUnitTest` (88 tests, 0 failed after `39b74f6`).
+- [x] User ran `:app:assembleRelease` — success.
 
-**Done when:** unit tests green and a minified release APK/AAB installs on a TV.
+**Done when:** unit tests green and a minified release APK/AAB installs on a TV. Gradle half is green; install the release APK on a stick when you can.
 
 ---
 
