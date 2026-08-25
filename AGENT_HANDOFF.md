@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set after continue-row + Batch 6)* |
-| Pushed? | pushing |
-| Last user request | remove Continue Watching on All movies/series, then next batch |
+| Branch tip | `4a62423` *fix: poster hold-Down crash and folder count mismatch* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
+| Last user request | crashed twice scrolling posters fast; folder count 1587/1782 |
 | Last known compile | **not verified here** (no JDK). |
 
 Recent commits (newest first):
 
 ```
-(this push) feat: drop All-row Continue Watching and Batch 6 title cleaner
+4a62423 fix: poster hold-Down crash and folder count mismatch
 e33cf68 fix: stop All Channels list crashing after ~240 rows
 a0f7687 fix: finalize recording after stop without cancelling writer
 ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
@@ -86,7 +86,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down / All Channels crash** — user confirmed the unbounded live list works. Re-open only if it dies again.
+5. **Hold-Down poster crash** — Adaptive grid + flipping keys. Fixed: Fixed columns, index-only keys, slower D-pad, smaller Coil prefetch. Re-open only if it dies after this pull.
 6. **Skip intro / skip sponsors** — user said leave it.
 7. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
