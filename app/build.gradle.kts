@@ -9,11 +9,9 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-// Developer's TMDB key resolution order:
-//   1. local.properties -> tmdbApiKey=...   (git-ignored; never committed)
-//   2. TMDB_API_KEY environment variable
-//   3. bundled default below (works with zero setup, but is visible to anyone
-//      with the APK - replace with your own key for forks)
+// TMDB key: local.properties tmdbApiKey=  then TMDB_API_KEY env.
+// Blank disables TMDB artwork (iTunes / Wikipedia / TVMaze can still run).
+// Never bake a fallback key into the AAB.
 // Note: `java.util.Properties` cannot be referenced by dotted name in a .kts
 // script (`java` binds to script scope), hence the top-level import.
 val localProps: Properties = Properties().apply {
@@ -24,7 +22,6 @@ val localProps: Properties = Properties().apply {
 val tmdbApiKey: String = run {
     localProps.getProperty("tmdbApiKey").orEmpty()
         .ifBlank { System.getenv("TMDB_API_KEY") ?: "" }
-        .ifBlank { "3a2692592d41043b9b4fce3f62aeaaf7" }
         .trim()
 }
 
@@ -43,6 +40,15 @@ if (openSubtitlesApiKey.isBlank()) {
     )
 } else {
     logger.lifecycle("OpenSubtitles: consumer key configured (${openSubtitlesApiKey.length} chars)")
+}
+if (tmdbApiKey.isBlank()) {
+    logger.warn(
+        "TMDB: no tmdbApiKey in ${localPropertiesFile.absolutePath}. " +
+            "Artwork from TMDB is disabled until you add tmdbApiKey= then Clean/Rebuild. " +
+            "Do not put a key in source.",
+    )
+} else {
+    logger.lifecycle("TMDB: API key configured (${tmdbApiKey.length} chars)")
 }
 
 android {

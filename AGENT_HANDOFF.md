@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `34334e3` *docs: Batch 6 Gradle green on user machine* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | both `testDebugUnitTest` and `assembleRelease` passed |
-| Last known compile | **user verified** `:app:testDebugUnitTest` + `:app:assembleRelease` green after `39b74f6`. |
+| Branch tip | *(set after Batch 7 commit)* |
+| Pushed? | pushing |
+| Last user request | start Batch 7 |
+| Last known compile | **user verified** Batch 6 Gradle. Batch 7 not assembled yet. |
 
 Recent commits (newest first):
 
 ```
+(pending) feat: Batch 7 store package (art, privacy, no TMDB fallback)
 34334e3 docs: Batch 6 Gradle green on user machine
 39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
 81e5327 fix: add canLoadImage to LiveGuideChannelRow
@@ -87,7 +88,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batch 6 Gradle is **green** on the user’s Windows box (`testDebugUnitTest` + `assembleRelease`). Next is **Batch 7** store package — only when they say start. D1 keep recording. D3 TV-only. D2 name still open — stay **NOVA** until they pick (`STORE_NAMES.md`). PowerShell: `.\gradlew`. Do **not** ship the bundled TMDB fallback `3a269259…` in an AAB.
+1. **Batch 7 (started):** TMDB fallback removed — user **must** have `tmdbApiKey=` in real `local.properties` or posters from TMDB stop. Host `docs/privacy.html` (GitHub Pages `/docs`) so About links work. Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. D2 name still **NOVA**. Never commit keys.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.

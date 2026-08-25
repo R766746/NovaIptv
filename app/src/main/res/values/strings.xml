@@ -138,7 +138,7 @@
     <string name="resume">Resume</string>
     <string name="state_on">On</string>
     <string name="tmdb_key">TMDB API key</string>
-    <string name="tmdb_key_hint">Optional — overrides the key bundled with this build. Free key: themoviedb.org/settings/api</string>
+    <string name="tmdb_key_hint">Optional override. Prefer tmdbApiKey= in the project-root local.properties, then Clean/Rebuild. There is no key bundled in the APK. Free key: themoviedb.org/settings/api</string>
     <string name="omdb_key">OMDb API key</string>
     <string name="omdb_key_hint">Optional extra source for regional posters. Free key: omdbapi.com/apikey.aspx</string>
     <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
@@ -298,6 +298,10 @@
     <string name="about_memory">Device memory</string>
     <string name="about_memory_status">RAM %1$s  lowRam=%2$b</string>
     <string name="about_diagnostics">Diagnostics</string>
+    <string name="about_privacy">Privacy policy</string>
+    <string name="about_terms">Terms of use</string>
+    <string name="privacy_url">https://r766746.github.io/NovaIptv/privacy.html</string>
+    <string name="terms_url">https://r766746.github.io/NovaIptv/terms.html</string>
 
     <string name="diag_heap">Heap</string>
     <string name="diag_decoders">Decoder count</string>

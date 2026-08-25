@@ -658,6 +658,18 @@ fun SettingsScreen(
                             val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
                             Text(stringResource(R.string.about_memory_status, formatBytes(mi.totalMem), LowRam.isLowRam), color = colors.muted, fontSize = 13.sp)
                             Spacer(Modifier.height(12.dp))
+                            FocusButton(label = stringResource(R.string.about_privacy), onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.privacy_url))))
+                                }
+                            })
+                            Spacer(Modifier.height(8.dp))
+                            FocusButton(label = stringResource(R.string.about_terms), onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.terms_url))))
+                                }
+                            })
+                            Spacer(Modifier.height(8.dp))
                             FocusButton(label = stringResource(R.string.about_diagnostics), onClick = onDiagnostics)
                         }
                     }

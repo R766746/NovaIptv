@@ -7,6 +7,7 @@
 # Then Clean Project + Rebuild so BuildConfig picks it up.
 openSubtitlesApiKey=
 
-# Optional: your free TMDB v3 key (themoviedb.org/settings/api).
-# Overrides the key bundled in app/build.gradle.kts at build time.
+# Your TMDB v3 key (themoviedb.org/settings/api). Required for TMDB posters.
+# Blank = TMDB lookups off (iTunes / Wikipedia / TVMaze may still run).
+# There is no key bundled in the APK.
 tmdbApiKey=

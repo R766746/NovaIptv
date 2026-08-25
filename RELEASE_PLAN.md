@@ -122,11 +122,14 @@ If **D1 = hide:** remove Recordings from Home categories / listing; leave code i
 
 ## Batch 7 — Store package (you + art)
 
-- [ ] Rotate TMDB key; remove Gradle hardcoded fallback (blank → disable artwork, do not ship `3a269259…`).
-- [ ] Confirm OpenSubtitles consumer key is yours, in **real** `local.properties`, never committed.
-- [ ] Generate: `store/app_icon.png` 512×512; `store/feature.png` 1024×500 no alpha; `store/tv_banner.png` **1280×720**; 4× 1920×1080 screenshots (Add Playlist, empty Home, Settings, player chrome **without** real channels).
-- [ ] Host privacy policy + terms. Link in About.
-- [ ] Play Console: Data Safety from the report §1.4; FGS demo video; App Access legal M3U; internal track.
+**Status: repo work implemented.** User still hosts the policy URL, keeps keys in `local.properties`, and finishes Console.
+
+- [x] Gradle hardcoded TMDB fallback **removed**. Blank `tmdbApiKey` → TMDB artwork off (do not ship `3a269259…`).
+- [x] OpenSubtitles still one app consumer key from **real** `local.properties` (never committed).
+- [x] Store art at Console sizes in `store/`: icon 512×512, `feature.png` 1024×500 RGB, `tv_banner.png` 1280×720 RGB, four 1920×1080 screenshots (no real channels).
+- [x] `docs/privacy.html` + `docs/terms.html`. About opens `privacy_url` / `terms_url`.
+- [ ] **User:** enable GitHub Pages (`/docs`) or host those HTML files so the URLs load. Put `tmdbApiKey=` in real `local.properties` for the store AAB.
+- [ ] **User:** Play Console — Data Safety (`store/DATA_SAFETY.md`); FGS demo video; App Access legal M3U; internal track (`store/CONSOLE.md`).
 
 **Done when:** Console accepts the graphics and the privacy URL loads without a geo-block.
 

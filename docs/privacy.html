@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>NOVA — Privacy policy</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #05060B; color: #F2F4F8; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.55; }
+    h1, h2 { font-weight: 600; }
+    a { color: #3D8BFD; }
+    .muted { color: #8B93A7; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <p class="muted">NOVA (package <code>com.nova.iptv</code>) · last updated 25 August 2026</p>
+  <h1>Privacy policy</h1>
+  <p><strong>This is not legal advice.</strong> NOVA is a media <em>player</em>. It does not provide, host, sell, or recommend television channels, playlists, or VOD.</p>
+
+  <h2>Who we are</h2>
+  <p>The publisher of the Android TV app NOVA, application id <code>com.nova.iptv</code>. Contact the email you list on the Play Console for this app.</p>
+
+  <h2>What stays on your TV</h2>
+  <ul>
+    <li>Playlist URLs, Xtream usernames, and related settings.</li>
+    <li>The portal password, in the Android Keystore-backed vault when the device allows it.</li>
+    <li>M3U stream URLs exactly as you paste them (they may include provider tokens).</li>
+    <li>Parental PIN as a salted hash (a household lock, not strong cryptography).</li>
+    <li>Watch history, favorites, EPG cache, and optional recordings you choose to keep.</li>
+    <li>Optional OpenSubtitles username and API keys you type in Settings.</li>
+  </ul>
+  <p>We do not run an account system. We do not receive your playlists.</p>
+
+  <h2>What leaves the device</h2>
+  <p>Network traffic goes to:</p>
+  <ul>
+    <li><strong>Hosts you configure</strong> — your IPTV / Xtream / EPG / stream servers, including credentials those URLs contain.</li>
+    <li><strong>Optional metadata services</strong> you can leave unused: TMDB, Apple iTunes Search, Wikipedia, TVMaze, OMDb (if you add a key), OpenSubtitles, and YouTube (trailers in an official IFrame or the YouTube app). Those lookups send titles, TMDB ids, and your IP address to those operators under <em>their</em> policies.</li>
+  </ul>
+  <p>There is no crash reporter in v1.</p>
+
+  <h2>Recordings and backup</h2>
+  <p>Optional recordings and file backups use storage you pick (app folder or a SAF folder). In-app backup export omits passwords by default. Android Auto Backup of the library is disabled.</p>
+
+  <h2>Children</h2>
+  <p>NOVA is a general-audience player. The PIN is a household lock, not a children’s service.</p>
+
+  <h2>Deletion</h2>
+  <p>Uninstall the app, or delete a playlist in Settings, to remove that library from the device. Recordings in a folder you picked stay until you delete them.</p>
+
+  <h2>Changes</h2>
+  <p>We will date this page when the policy changes. Keep using the app only if you accept the current version.</p>
+</body>
+</html>
