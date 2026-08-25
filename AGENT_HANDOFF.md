@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `c46f89b` *fix: stop poster hold-Down ANR from full-grid recomposes* |
+| Branch tip | `00715b5` *fix: pause poster Coil on Fire TV hold without tearing images* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | ANR still after c46f89b (194k minor faults, 5001ms KeyEvent) |
 | Last known compile | **not verified here** (no JDK). |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+00715b5 fix: pause poster Coil on Fire TV hold without tearing images
 c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
 968e948 docs: pin AGENT_HANDOFF tip to 4a62423
 4a62423 fix: poster hold-Down crash and folder count mismatch
