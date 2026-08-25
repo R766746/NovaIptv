@@ -52,15 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(set after ArtworkTitle variants fix)* |
-| Pushed? | pushing |
+| Branch tip | `39b74f6` *fix: do not keep 1080p in ArtworkTitle.variants()* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | `:app:testDebugUnitTest` — 88 tests, 1 failed (`variantsPreferCleanThenTamil`) |
 | Last known compile | User assembleDebug worked after `81e5327`. Tests: 1 fail until this tip. |
 
 Recent commits (newest first):
 
 ```
-(pending) fix: do not keep 1080p in ArtworkTitle.variants()
+39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
 81e5327 fix: add canLoadImage to LiveGuideChannelRow
 5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
 00715b5 fix: pause poster Coil on Fire TV hold without tearing images
