@@ -52,8 +52,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip |  *docs: Batch 6 Gradle green on user machine* |
-| Pushed? | yes, to  |
+| Branch tip | `34334e3` *docs: Batch 6 Gradle green on user machine* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | both `testDebugUnitTest` and `assembleRelease` passed |
 | Last known compile | **user verified** `:app:testDebugUnitTest` + `:app:assembleRelease` green after `39b74f6`. |
 
