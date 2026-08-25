@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `81e5327` *fix: add canLoadImage to LiveGuideChannelRow* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | assembleDebug failed: LiveGuideChannelRow missing canLoadImage |
-| Last known compile | **not verified here** (no JDK). User hit `canLoadImage` on LiveGuideChannelRow. |
+| Branch tip | *(set after ArtworkTitle variants fix)* |
+| Pushed? | pushing |
+| Last user request | `:app:testDebugUnitTest` — 88 tests, 1 failed (`variantsPreferCleanThenTamil`) |
+| Last known compile | User assembleDebug worked after `81e5327`. Tests: 1 fail until this tip. |
 
 Recent commits (newest first):
 
 ```
+(pending) fix: do not keep 1080p in ArtworkTitle.variants()
 81e5327 fix: add canLoadImage to LiveGuideChannelRow
 5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
 00715b5 fix: pause poster Coil on Fire TV hold without tearing images
@@ -85,7 +86,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Safe release:** Batches 0–6 code is in. User must run `:app:testDebugUnitTest` and `:app:assembleRelease` (Batch 6 done when those are green). Do **not** start Batch 7 until then. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`.
+1. **Safe release:** Batches 0–6 code is in. Unit tests: 88 ran, `variantsPreferCleanThenTamil` failed because `variants()` re-added raw `1080p` titles — fix on this tip. User must re-run `.\gradlew :app:testDebugUnitTest` then `.\gradlew :app:assembleRelease`. Do **not** start Batch 7 until both are green. D1 keep recording. D3 TV-only. D2 name still open — `STORE_NAMES.md`. PowerShell needs `.\gradlew`, not `gradlew`.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.

@@ -54,7 +54,9 @@ object ArtworkTitle {
         if (noLang.isNotBlank()) out += noLang
         if (cleaned.isNotBlank()) out += cleaned
         if (noLang.isNotBlank() && !noLang.contains("tamil", true)) out += "$noLang Tamil"
-        raw.trim().takeIf { it.isNotBlank() && it != cleaned }?.let { out += it }
+        // Never send 1080p/HEVC/… to TMDB. The raw playlist title is only a
+        // fallback when it has no quality tags left to strip.
+        raw.trim().takeIf { it.isNotBlank() && it != cleaned && !quality.containsMatchIn(it) }?.let { out += it }
         return out.filter { it.length >= 2 }
     }
 
