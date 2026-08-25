@@ -337,6 +337,15 @@ fun HomeScreen(
             }
         }
     }
+    val onChannelFocusLatest = rememberUpdatedState(onChannelFocus)
+    // Do not write returnChannelId here: that recomposed HomeScreen + PreviewPane
+    // (SurfaceView) on every live D-pad move and ANR'd hold-Down.
+    val onLiveFocus = remember(focusedContentIndex) {
+        { id: String?, index: Int ->
+            focusedContentIndex.intValue = index
+            onChannelFocusLatest.value(id)
+        }
+    }
     val catCollapsed = chrome != "main"
     val showNav = chrome != "content"
     val syncActive = syncProgress?.active == true
@@ -515,12 +524,7 @@ fun HomeScreen(
                                         },
                                         onLongPress = { actionsFor = it },
                                         onProgram = { channel, program -> selectedProgram = channel to program },
-                                        onFocus = { id, index ->
-                                            focusedContentIndex.intValue = index
-                                            returnChannelId = id
-                                            returnChannelIndex = index
-                                            onChannelFocus(id)
-                                        },
+                                        onFocus = onLiveFocus,
                                         onVisible = onChannelVisible,
                                         onExitLeft = {
                                             chrome = "folders"
@@ -1248,10 +1252,7 @@ private fun GroupPane(
     }
 }
 
-private fun channelPagingKey(channels: LazyPagingItems<Channel>, idx: Int): String {
-    val id = runCatching { channels.peek(idx)?.id }.getOrNull()
-    return if (id.isNullOrBlank()) "ch-slot-$idx" else "$id~$idx"
-}
+private fun channelPagingKey(idx: Int): String = "ch-$idx"
 
 private fun channelAt(channels: LazyPagingItems<Channel>, idx: Int): Channel? {
     if (idx !in 0 until channels.itemCount) return null
@@ -1292,66 +1293,131 @@ private fun PagedChannelPane(
     }
     val restoreRequester = remember { FocusRequester() }
     val style = state.settings.listStyle
-    if (style == ListStyle.LOGOS) {
-        val gridState = rememberLazyGridState()
-        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
-            if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
-                runCatching { gridState.scrollToItem(restoreFocusIndex) }
-                repeat(3) {
-                    withFrameNanos { }
-                    runCatching { restoreRequester.requestFocus() }
-                    delay(50)
-                }
+    // Same gate as posters: Fire TV hold is often repeatCount=0, so close on
+    // every directional KeyDown before newly revealed rows start Coil / EPG.
+    val logoLoadGate = remember { AtomicBoolean(true) }
+    val lastNavAt = remember { longArrayOf(0L) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val canLoadLogo = remember(logoLoadGate, resumeTick) { { logoLoadGate.get() } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(250)
+            if (!logoLoadGate.get() && SystemClock.uptimeMillis() - lastNavAt[0] >= 250L) {
+                logoLoadGate.set(true)
+                resumeTick++
             }
         }
-        TvLazyVerticalGrid(columns = GridCells.Fixed(if (compactForPreview) 3 else 6), state = gridState, modifier = modifier.fillMaxSize().padding(8.dp), contentPadding = PaddingValues(8.dp)) {
+    }
+    val lastFocusedIndex = remember { intArrayOf(-1) }
+    var pendingFocusIndex by remember { mutableIntStateOf(-1) }
+    val navGate: Modifier = Modifier.onPreviewKeyEvent { event ->
+        val code = event.nativeKeyEvent.keyCode
+        val nav = code == KeyEvent.KEYCODE_DPAD_UP ||
+            code == KeyEvent.KEYCODE_DPAD_DOWN ||
+            code == KeyEvent.KEYCODE_DPAD_LEFT ||
+            code == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (event.type == KeyEventType.KeyDown && nav) {
+            lastNavAt[0] = SystemClock.uptimeMillis()
+            logoLoadGate.set(false)
+        }
+        false
+    }
+    LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount) {
+        if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
+            pendingFocusIndex = restoreFocusIndex
+        }
+    }
+    LaunchedEffect(refocusRequest) {
+        if (refocusRequest > 0 && channels.itemCount > 0) {
+            pendingFocusIndex = lastFocusedIndex[0].takeIf { it in 0 until channels.itemCount } ?: 0
+        }
+    }
+    if (style == ListStyle.LOGOS) {
+        val gridState = rememberLazyGridState()
+        LaunchedEffect(pendingFocusIndex, channels.itemCount) {
+            if (pendingFocusIndex in 0 until channels.itemCount) {
+                runCatching { gridState.scrollToItem(pendingFocusIndex) }
+            }
+        }
+        TvLazyVerticalGrid(
+            columns = GridCells.Fixed(if (compactForPreview) 3 else 6),
+            state = gridState,
+            modifier = modifier.fillMaxSize().padding(8.dp).then(navGate),
+            contentPadding = PaddingValues(8.dp),
+            dpadRepeatMs = 120L,
+        ) {
             items(
                 count = channels.itemCount,
-                // Index-qualified: legacy playlists in the DB may still hold
-                // duplicate ids, and a raw duplicate key crashes the grid.
-                key = { idx -> channelPagingKey(channels, idx) },
+                key = { idx -> channelPagingKey(idx) },
                 contentType = { "channel-logo" },
             ) { idx ->
                 val ch = channelAt(channels, idx) ?: return@items
-                LaunchedEffect(ch.id) { onVisible(ch.id) }
+                LaunchedEffect(ch.id, resumeTick) { if (logoLoadGate.get()) onVisible(ch.id) }
+                val restoreHere = pendingFocusIndex == idx || ch.id == restoreFocusId
+                if (restoreHere) {
+                    LaunchedEffect(ch.id, restoreFocusId, pendingFocusIndex) {
+                        repeat(3) {
+                            withFrameNanos { }
+                            runCatching { restoreRequester.requestFocus() }
+                            delay(50)
+                        }
+                    }
+                }
                 ChannelRow(
                     channel = ch, nowNext = state.nowNext[ch.id], style = style,
                     showNumber = state.settings.showNumbers, clock24h = state.settings.clock24h, nowMs = nowMs,
                     recording = state.nowNext[ch.id]?.now?.id in state.activeRecordingProgramIds,
                     onClick = { onWatch(ch, idx) }, onLongPress = { onLongPress(ch) },
                     onProgramClick = { onProgram(ch, it) },
+                    canLoadImage = canLoadLogo,
                     modifier = Modifier
-                        .then(if (ch.id == restoreFocusId) Modifier.focusRequester(restoreRequester) else Modifier)
+                        .then(if (restoreHere) Modifier.focusRequester(restoreRequester) else Modifier)
                         .onPreviewKeyEvent { event ->
                             val leftEdge = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }?.column == 0
                             if (leftEdge && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                                 onExitLeft(); true
                             } else false
                         }
-                        .onFocusChanged { if (it.isFocused) onFocus(ch.id, idx) },
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                lastFocusedIndex[0] = idx
+                                if (pendingFocusIndex != -1) pendingFocusIndex = -1
+                                onFocus(ch.id, idx)
+                            }
+                        },
                 )
             }
         }
     } else {
         val listState = rememberLazyListState()
-        LaunchedEffect(restoreFocusId, restoreFocusIndex, channels.itemCount, refocusRequest) {
-            if (restoreFocusId != null && restoreFocusIndex in 0 until channels.itemCount) {
-                runCatching { listState.scrollToItem(restoreFocusIndex) }
-                repeat(3) {
-                    withFrameNanos { }
-                    runCatching { restoreRequester.requestFocus() }
-                    delay(50)
-                }
+        LaunchedEffect(pendingFocusIndex, channels.itemCount) {
+            if (pendingFocusIndex in 0 until channels.itemCount) {
+                runCatching { listState.scrollToItem(pendingFocusIndex) }
             }
         }
-        TvLazyColumn(state = listState, modifier = modifier.fillMaxSize().padding(end = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        TvLazyColumn(
+            state = listState,
+            modifier = modifier.fillMaxSize().padding(end = 16.dp).then(navGate),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            dpadRepeatMs = 120L,
+        ) {
             items(
                 count = channels.itemCount,
-                key = { idx -> channelPagingKey(channels, idx) },
+                key = { idx -> channelPagingKey(idx) },
                 contentType = { "channel-row" },
             ) { idx ->
                 val ch = channelAt(channels, idx) ?: return@items
-                LaunchedEffect(ch.id) { onVisible(ch.id) }
+                LaunchedEffect(ch.id, resumeTick) { if (logoLoadGate.get()) onVisible(ch.id) }
+                val restoreHere = pendingFocusIndex == idx || ch.id == restoreFocusId
+                if (restoreHere) {
+                    LaunchedEffect(ch.id, restoreFocusId, pendingFocusIndex) {
+                        repeat(3) {
+                            withFrameNanos { }
+                            runCatching { restoreRequester.requestFocus() }
+                            delay(50)
+                        }
+                    }
+                }
                 ChannelRow(
                     channel = ch, nowNext = state.nowNext[ch.id], style = style,
                     showNumber = state.settings.showNumbers, clock24h = state.settings.clock24h, nowMs = nowMs,
@@ -1359,14 +1425,21 @@ private fun PagedChannelPane(
                     onClick = { onWatch(ch, idx) }, onLongPress = { onLongPress(ch) },
                     onProgramClick = { onProgram(ch, it) },
                     simpleRow = compactForPreview,
+                    canLoadImage = canLoadLogo,
                     modifier = Modifier
-                        .then(if (ch.id == restoreFocusId) Modifier.focusRequester(restoreRequester) else Modifier)
+                        .then(if (restoreHere) Modifier.focusRequester(restoreRequester) else Modifier)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                                 onExitLeft(); true
                             } else false
                         }
-                        .onFocusChanged { if (it.isFocused) onFocus(ch.id, idx) },
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                lastFocusedIndex[0] = idx
+                                if (pendingFocusIndex != -1) pendingFocusIndex = -1
+                                onFocus(ch.id, idx)
+                            }
+                        },
                 )
             }
         }

@@ -293,6 +293,7 @@ fun TvLazyColumn(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    dpadRepeatMs: Long = 48L,
     content: LazyListScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
@@ -300,6 +301,7 @@ fun TvLazyColumn(
         modifier = modifier.limitDpadRepeatRate(
             lastAcceptedAt = { lastAcceptedRepeatAt },
             onAccepted = { lastAcceptedRepeatAt = it },
+            minIntervalMs = dpadRepeatMs,
         ),
         state = state,
         contentPadding = contentPadding,

@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `00715b5` *fix: pause poster Coil on Fire TV hold without tearing images* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | ANR still after c46f89b (194k minor faults, 5001ms KeyEvent) |
+| Branch tip | *(set after live hold-Down ANR commit)* |
+| Pushed? | pushing |
+| Last user request | ANR while scrolling Live TV (KeyEvent 5s; SurfaceView + major faults) |
 | Last known compile | **not verified here** (no JDK). |
 
 Recent commits (newest first):
 
 ```
+(pending) fix: stop live hold-Down ANR from HomeScreen + preview recomposes
 00715b5 fix: pause poster Coil on Fire TV hold without tearing images
 c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
 968e948 docs: pin AGENT_HANDOFF tip to 4a62423
@@ -87,7 +88,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down poster ANR** — still ANR'd after `c46f89b` (194k minor faults). Root cause: Fire TV hold is often `repeatCount=0`, so the pause never ran; flipping Compose `loadImages` also tore AsyncImage down and decoded again. New fix: AtomicBoolean gate closed on every D-pad KeyDown (same event, before new posters compose), already-shown images stay mounted, FocusKit throttles ALL directional KeyDowns not only platform repeats. User must Clean/Rebuild and retest hold-Down. If it still ANRs, paste ActivityManager ANR + traces.
+5. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
 6. **Skip intro / skip sponsors** — user said leave it.
 7. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
@@ -103,6 +104,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Search Back:** non-blank query keeps the field; hide IME; refocus posters. Clear (X) closes field.
 - **Chrome 3-stage:** `chrome` saveable `"main"` | `"folders"` | `"content"`. MAIN = full category labels. FOLDERS = 72.dp icon rail + groups. CONTENT = both left panes hidden.
 - **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"` lives in `FolderPosHeadline` via `NovaTopBar.headlineContent` so D-pad does not recompose HomeScreen. Clock hidden on content chrome (`showClock = chrome != "content"`). Folder name hidden when focus is on category/folder list.
+- **Live hold-Down ANR:** do **not** write `returnChannelId` / `returnChannelIndex` in live `onFocus`. Only on OK (`onWatch`). Use remembered `onLiveFocus` → `focusedContentIndex.intValue` + `focusChannel`. `PagedChannelPane` keys are `"ch-$idx"` only. Gate logos/EPG with the same AtomicBoolean as posters. `TvLazyColumn` now has `dpadRepeatMs` (live list 120L; category/group keep 48L).
 - **Poster hold-Down ANR:** do **not** write the folder position with `var focusedContentIndex by rememberSaveable`. Use `val focusedContentIndex = rememberSaveable { mutableIntStateOf(-1) }` and `focusedContentIndex.intValue = …`. Live `onFocus` must assign `.intValue` or it will not compile. Do **not** restore Coil prefetch-on-hold. Do **not** restore `GridCells.Adaptive` on the paged poster grid (`Fixed` 7/6/5, keys `"vod-$idx"` only, `dpadRepeatMs = 120L`). Do **not** pause Coil with snapshot `loadImages` / `repeatCount > 0` — Fire TV hold is often `repeatCount=0`, and unmounting AsyncImage ANRs worse. Use an `AtomicBoolean` gate closed in `onPreviewKeyEvent` on every directional KeyDown; `PosterCard` latches `showImage` so already-decoded posters stay mounted. Resume after ~250ms idle via `resumeImagesTick`. `FocusKit.limitDpadRepeatRate` must throttle **all** directional KeyDowns, not only `repeatCount != 0`.
 - **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
 - **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl`, then the official YouTube watch page (or a `{title} official trailer` search if there is no video id). `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.

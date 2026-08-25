@@ -200,9 +200,13 @@ fun LogoTile(
     logoColor: Int,
     size: Dp,
     modifier: Modifier = Modifier,
+    canLoadImage: (() -> Boolean)? = null,
 ) {
     val initials = logoText.ifBlank { logoInitials(name) }
     val bg = Color(logoColor)
+    // Latch like PosterCard: already-shown logos stay mounted during hold-Down.
+    var showImage by remember { mutableStateOf(false) }
+    if (logoUrl.isNotBlank() && (canLoadImage?.invoke() ?: true)) showImage = true
     Box(
         modifier
             .size(size)
@@ -210,7 +214,7 @@ fun LogoTile(
             .background(bg.copy(alpha = 0.85f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (logoUrl.isNotBlank()) {
+        if (showImage && logoUrl.isNotBlank()) {
             Initials(initials)
             AsyncImage(
                 model = logoUrl,
@@ -243,6 +247,7 @@ fun ChannelRow(
     onProgramClick: (Program) -> Unit = {},
     modifier: Modifier = Modifier,
     simpleRow: Boolean = false,
+    canLoadImage: (() -> Boolean)? = null,
 ) {
     if (style == ListStyle.LIST && !simpleRow) {
         LiveGuideChannelRow(
@@ -256,6 +261,7 @@ fun ChannelRow(
             onLongPress = onLongPress,
             onProgramClick = onProgramClick,
             modifier = modifier,
+            canLoadImage = canLoadImage,
         )
         return
     }
@@ -293,7 +299,7 @@ fun ChannelRow(
                 modifier = Modifier.width(40.dp),
             )
         }
-        LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, if (style == ListStyle.LOGOS) 64.dp else 40.dp)
+        LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, if (style == ListStyle.LOGOS) 64.dp else 40.dp, canLoadImage = canLoadImage)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -759,7 +765,7 @@ private fun LiveGuideChannelRow(
             if (showNumber) {
                 Text(channel.number.toString(), color = colors.muted, fontSize = 12.sp, modifier = Modifier.width(34.dp))
             }
-            LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, 40.dp)
+            LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, 40.dp, canLoadImage = canLoadImage)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(
