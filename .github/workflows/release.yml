@@ -1,0 +1,196 @@
+Diff
+
+name: Build APK and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Version tag (e.g., v1.0.0) — used for manual release"
+        required: false
+        default: ""
+      create_release:
+        description: "Create GitHub Release with APKs?"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Decode release keystore (if secret present)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Decoding release keystore from secret..."
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            ls -lh release.keystore
+            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+          else
+            echo "No KEYSTORE_BASE64 secret — will use debug keystore fallback (see app/build.gradle.kts)"
+            # Generate a persistent debug-like keystore for consistent CI builds
+            # If we don't have one, create one that will be uploaded as artifact so user can save as secret
+            if [ ! -f release.keystore ]; then
+              echo "Generating temporary release keystore for CI..."
+              keytool -genkey -v -keystore release.keystore -alias vesper -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass android -keypass android \
+                -dname "CN=Vesper, OU=Mobile, O=Vesper Player, L=Internet, S=Internet, C=US"
+              echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+              echo "GENERATED_KEYSTORE=true" >> $GITHUB_ENV
+            fi
+          fi
+
+      - name: Create keystore.properties if keystore exists
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -f "${KEYSTORE_FILE:-release.keystore}" ]; then
+            echo "Creating keystore.properties..."
+            STORE_PASS="${KEYSTORE_PASSWORD:-android}"
+            ALIAS="${KEY_ALIAS:-vesper}"
+            KEY_PASS="${KEY_PASSWORD:-android}"
+            # If secrets were provided, use them; otherwise default android/vesper
+            if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+              # When user provides real keystore, require real passwords from secrets
+              STORE_PASS="${KEYSTORE_PASSWORD}"
+              KEY_PASS="${KEY_PASSWORD}"
+              ALIAS="${KEY_ALIAS}"
+            fi
+            cat > keystore.properties <<EOF
+          storeFile=${KEYSTORE_FILE:-$(pwd)/release.keystore}
+          storePassword=${STORE_PASS}
+          keyAlias=${ALIAS}
+          keyPassword=${KEY_PASS}
+          EOF
+            cat keystore.properties
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug & Release APKs
+        env:
+          KEYSTORE_FILE: ${{ env.KEYSTORE_FILE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace --no-daemon
+          ls -lh app/build/outputs/apk/debug/
+          ls -lh app/build/outputs/apk/release/ || true
+
+      - name: Rename APKs for release
+        run: |
+          VERSION="${{ github.ref_name }}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then
+            VERSION="${{ inputs.version_name }}"
+          fi
+          if [ -z "$VERSION" ]; then
+            VERSION="v1.0.0-${{ github.sha }}"
+            VERSION=$(echo $VERSION | cut -c1-16)
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/vesper-${VERSION}-release.apk 2>/dev/null || cp app/build/outputs/apk/release/*.apk dist/ || true
+          cp app/build/outputs/apk/debug/app-debug.apk dist/vesper-${VERSION}-debug.apk 2>/dev/null || cp app/build/outputs/apk/debug/*.apk dist/ || true
+          # Also keep generic names for stable URLs
+          cp app/build/outputs/apk/release/app-release.apk dist/app-release.apk 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-debug.apk dist/app-debug.apk 2>/dev/null || true
+          ls -lh dist/
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesper-apks-${{ env.VERSION }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+            release.keystore
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload generated keystore as separate artifact (if generated)
+        if: env.GENERATED_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-keystore-IMPORTANT-save-as-secret
+          path: |
+            release.keystore
+            keystore.properties
+          retention-days: 90
+
+      - name: Create GitHub Release (on tag push or manual with create_release=true)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          body: |
+            ## Vesper ${{ env.VERSION }}
+
+            A 10-foot IPTV player for Android TV — a player, not a provider.
+
+            **Package:** `com.nova.iptv`
+            **Install:**
+            - On TV: Downloader app → `https://r766746.github.io/NovaIptv/` → Download APK
+            - ADB: `adb install -r app-release.apk`
+
+            **What's included:**
+            - `app-release.apk` — release build (signed with ${{ env.GENERATED_KEYSTORE == 'true' && 'temporary CI keystore — save as secret for future consistent updates' || 'your production keystore or debug fallback' }})
+            - `app-debug.apk` — debug variant `com.nova.iptv.debug`
+
+            **Signing note:**
+            If this release used a generated keystore, download `generated-keystore-IMPORTANT-save-as-secret` artifact from the Actions run, base64 it (`base64 -w0 release.keystore`), and save as GitHub secret `KEYSTORE_BASE64` with `KEYSTORE_PASSWORD=android`, `KEY_ALIAS=vesper`, `KEY_PASSWORD=android` — then future builds will have consistent updates. For production Play Store, generate your own keystore and replace secrets.
+
+            **Changelog:** https://r766746.github.io/NovaIptv/changelog.html
+            **Privacy:** https://r766746.github.io/NovaIptv/privacy.html
+            **Contact:** vesper_player@proton.me
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summary
+        run: |
+          echo "### Build complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** ${{ env.VERSION }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "APKs built:" >> $GITHUB_STEP_SUMMARY
+          ls -lh dist/ >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "SHA256:" >> $GITHUB_STEP_SUMMARY
+          cat dist/SHA256SUMS.txt >> $GITHUB_STEP_SUMMARY
+          if [ "${{ env.GENERATED_KEYSTORE }}" = "true" ]; then
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "⚠️ **Generated a temporary keystore** — download artifact \`generated-keystore-IMPORTANT-save-as-secret\` and save as \`KEYSTORE_BASE64\` secret for consistent updates!" >> $GITHUB_STEP_SUMMARY
+          fi
