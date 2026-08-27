@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `a1b252d` *fix: live/poster restore-once, folder focus reset, TV PIN pad* |
+| Branch tip | `0b1b413` *fix: stop live list remount, Search steal, splash font crash* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | six bugs: launch crash, live preview focus jump/shake/Back-to-search, hold-Down snap-back, series Back to search, first-open folder jumps to 200+/last row, Settings Set PIN unusable on TV |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
@@ -60,7 +60,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
-(pending) fix: live/poster restore-once, folder focus reset, TV PIN pad
+0b1b413 fix: stop live list remount, Search steal, splash font crash
+a1b252d fix: live/poster restore-once, folder focus reset, TV PIN pad
 a3e90b9 feat: rebrand listing and UI to Vesper with dusk gold theme
 84f288e feat: Batch 7 store package (art, privacy, no TMDB fallback)
 34334e3 docs: Batch 6 Gradle green on user machine
