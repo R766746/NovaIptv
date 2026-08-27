@@ -3,17 +3,326 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Vesper</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #08070C; color: #F4F0E8; max-width: 720px; margin: 48px auto; padding: 0 20px; }
-    a { color: #C9A36A; }
-    .muted { color: #9A9286; }
-  </style>
+  <title>Vesper — 10-foot IPTV Player for Android TV</title>
+  <meta name="description" content="Vesper is a 10-foot IPTV player for Android TV. Player only — does not provide channels, movies or series. M3U, Xtream, EPG, multi-view, recording."/>
+  <meta property="og:title" content="Vesper — IPTV Player for Android TV"/>
+  <meta property="og:description" content="A player. Not a provider. TiviMate-style home, EPG, catch-up, multi-view, local PVR."/>
+  <meta property="og:image" content="./assets/feature.png"/>
+  <meta property="og:type" content="website"/>
+  <meta name="theme-color" content="#08070C"/>
+  <link rel="icon" href="./assets/app_icon.png"/>
+  <link rel="stylesheet" href="./assets/style.css"/>
 </head>
 <body>
-  <h1>VESPER</h1>
-  <p>A player. Not a provider.</p>
-  <p><a href="privacy.html">Privacy policy</a> · <a href="terms.html">Terms of use</a></p>
-  <p class="muted">Android TV package <code>com.nova.iptv</code></p>
+<header class="header">
+  <div class="container header-inner">
+    <a class="brand" href="./">
+      <img src="./assets/app_icon.png" alt="Vesper icon"/> VESPER
+    </a>
+    <nav class="nav" id="nav">
+      <a href="#features">Features</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#download">Download</a>
+      <a href="./changelog.html">Changelog</a>
+      <a href="./privacy.html">Privacy</a>
+      <a href="./terms.html">Terms</a>
+      <a href="https://github.com/R766746/NovaIptv" target="_blank" rel="noopener">GitHub</a>
+      <a class="btn btn-primary" href="#download" style="padding:8px 16px">Get APK</a>
+    </nav>
+    <button class="mobile-toggle" onclick="document.getElementById('nav').classList.toggle('open')">Menu</button>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="kicker">● Android TV • Leanback • com.nova.iptv</div>
+        <h1>VESPER <span>A player.<br/>Not a provider.</span></h1>
+        <p class="lead">The effortless 10-foot IPTV <em>player</em> for Android TV. It does not provide channels, movies, or series — you add your own M3U, local file, or Xtream portal. TiviMate-style three-pane Home, full-screen EPG, catch-up, and local PVR.</p>
+        <div class="hero-actions">
+          <a id="hero-dl" class="btn btn-primary btn-lg" href="https://github.com/R766746/NovaIptv/releases/latest" target="_blank" rel="noopener">
+            <span>⬇</span> Download APK
+          </a>
+          <a class="btn btn-ghost btn-lg" href="https://github.com/R766746/NovaIptv" target="_blank" rel="noopener">View source</a>
+        </div>
+        <div class="hero-meta">
+          <span><strong>1.0.0</strong> • minSdk 26 • target 35</span>
+          <span>• No account • Data stays on TV</span>
+          <span>• <span id="latest-version">Checking latest…</span></span>
+        </div>
+        <div style="margin-top:18px" class="small muted">
+          <strong style="color:var(--gold)">IMPORTANT!</strong> Vesper is a media player only and does not provide any content. Any playlists you add must be content you are authorised to watch.
+        </div>
+      </div>
+      <div class="hero-visual">
+        <div class="badge-live">● Live Preview • Android TV</div>
+        <img src="./assets/feature.png" alt="Vesper feature graphic"/>
+      </div>
+    </div>
+  </section>
+
+  <div class="trust">
+    <div class="container trust-inner">
+      <span><strong>Player-only</strong> — no channels included</span>
+      <span>•</span>
+      <span><strong>Open source</strong> on GitHub</span>
+      <span>•</span>
+      <span><strong>Privacy first</strong> — passwords in Keystore, no tracking</span>
+      <span>•</span>
+      <span><strong>D-pad native</strong> — 10-foot UI</span>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <section id="features" class="section">
+    <div class="container">
+      <div class="kicker">Why Vesper?</div>
+      <h2>Everything you expect from a premium TV player. Nothing you don't.</h2>
+      <p class="sub">Built for Android TV sticks and boxes with Compose + androidx.tv + Media3. Tuned for low-RAM devices with a hard decoder budget.</p>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="icon">◫</div>
+          <h3>Three-pane Home</h3>
+          <p>Categories · Groups · Channels / Posters. Built for D-pad, like TiviMate. Fast, focus-safe, no mouse needed.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◧</div>
+          <h3>Full-screen EPG</h3>
+          <p>XMLTV & Xtream EPG with timeline grid, detail, search, and catch-up / archive when your provider supports it.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◎</div>
+          <h3>Movies & Series</h3>
+          <p>Posters, continue watching, detail pages. Optional metadata from TMDB, iTunes, Wikipedia, TVMaze, OMDb.</p>
+        </div>
+        <div class="card">
+          <div class="icon">⧉</div>
+          <h3>2 / 4 / 9 Multi-view</h3>
+          <p>Watch multiple channels at once. Hard decoder budget: 1 fullscreen + 1 preview <em>or</em> N multi-view, never both.</p>
+        </div>
+        <div class="card">
+          <div class="icon">● Rec</div>
+          <h3>Local PVR</h3>
+          <p>Optional recording of a live stream you are licensed to receive & record. SAF folder, one at a time, no transcode.</p>
+        </div>
+        <div class="card">
+          <div class="icon">◐</div>
+          <h3>Parental & Backup</h3>
+          <p>Household PIN (salted hash), backup/restore, four themes — dusk #08070C + champagne gold #C9A36A.</p>
+        </div>
+        <div class="card">
+          <div class="icon">⌕</div>
+          <h3>Search & Continue</h3>
+          <p>Global search across live, VOD, EPG. Continue watching, favorites, watch history — all on device.</p>
+        </div>
+        <div class="card">
+          <div class="icon">⎆</div>
+          <h3>M3U / Xtream Import</h3>
+          <p>M3U URL, local file, or Xtream Codes portal. Streaming parser, no sample streams on first launch.</p>
+        </div>
+        <div class="card">
+          <div class="icon">⚡</div>
+          <h3>Low-RAM Tuned</h3>
+          <p>Tested on sticks. One extra preview decoder, baseline profiles, R8 minify for release builds.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREENSHOTS -->
+  <section id="screenshots" class="section section-alt">
+    <div class="container">
+      <div class="kicker">Screenshots</div>
+      <h2>Designed for the couch, not the desk.</h2>
+      <p class="sub">Screenshots are from the actual Android TV build. No channel logos are shipped — what you see depends on your own playlist.</p>
+
+      <div class="screens">
+        <div class="screen">
+          <img src="./screenshots/screenshot_01_add_playlist.png" alt="Add playlist screen" loading="lazy"/>
+          <div class="cap"><b>Add Playlist</b><span>First launch — no sample streams</span></div>
+        </div>
+        <div class="screen">
+          <img src="./screenshots/screenshot_02_empty_home.png" alt="Home three-pane" loading="lazy"/>
+          <div class="cap"><b>Three-pane Home</b><span>Categories · Groups · Channels</span></div>
+        </div>
+        <div class="screen">
+          <img src="./screenshots/screenshot_03_settings.png" alt="Settings rail" loading="lazy"/>
+          <div class="cap"><b>Settings Rail</b><span>Player, EPG, Parental, Backup</span></div>
+        </div>
+        <div class="screen">
+          <img src="./screenshots/screenshot_04_player.png" alt="Player UI" loading="lazy"/>
+          <div class="cap"><b>Player</b><span>Media3 ExoPlayer • Timeshift • Subtitles</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DOWNLOAD -->
+  <section id="download" class="section">
+    <div class="container">
+      <div class="kicker">Download</div>
+      <h2>Install Vesper on your Android TV</h2>
+      <p class="sub">Direct APK sideload gives you fewer restrictions and instant updates. Also planned for Google Play (TV).</p>
+
+      <div class="download-box">
+        <div>
+          <h3>Get the latest APK</h3>
+          <p class="muted">Package <code>com.nova.iptv</code> • Version <span id="dl-version">1.0.0</span> • Built by GitHub Actions on every tag. Debug and release APKs attached to Releases.</p>
+
+          <div class="dl-meta">
+            <span>✓ No ads • No IAP</span>
+            <span>✓ Open source</span>
+            <span>✓ <a href="./changelog.html">Changelog</a></span>
+          </div>
+
+          <div class="dl-actions">
+            <a id="dl-btn" class="btn btn-primary btn-lg" href="https://github.com/R766746/NovaIptv/releases/latest" target="_blank" rel="noopener">⬇ Download latest APK</a>
+            <a class="btn btn-ghost" href="https://github.com/R766746/NovaIptv/releases" target="_blank" rel="noopener">All releases</a>
+          </div>
+
+          <div style="margin-top:18px" class="code-box">
+            <div><b>Downloader app code / URL for TV:</b></div>
+            <div style="margin-top:8px">URL: <code>https://r766746.github.io/NovaIptv/</code></div>
+            <div>or direct APK: <code>https://github.com/R766746/NovaIptv/releases/latest/download/app-release.apk</code></div>
+            <div style="margin-top:10px" class="muted small">Tip: On Android TV, install “Downloader by AFTVnews” or “Send Files to TV”, then paste the URL above. Enable “Unknown sources” for Downloader.</div>
+          </div>
+
+          <div style="margin-top:16px" class="small muted">
+            <div id="release-notes" class="muted">Fetching latest release info…</div>
+          </div>
+        </div>
+        <div>
+          <div class="code-box" style="background:var(--card)">
+            <b>How to sideload:</b>
+            <ol style="margin:10px 0 0 18px; padding:0; line-height:1.7" class="muted">
+              <li>On TV: Settings → Device Preferences → Security → Unknown sources → Allow Downloader</li>
+              <li>Open Downloader, enter <code>r766746.github.io/NovaIptv</code></li>
+              <li>Tap “Download APK” → Install</li>
+              <li>Open Vesper → Add Playlist (M3U URL or Xtream)</li>
+            </ol>
+            <div style="margin-top:14px"><b>Update:</b> Download new APK and install over existing — data (playlists, favorites) stays. Requires same signing key (CI now uses consistent debug key; add your own keystore secrets for production).</div>
+            <div style="margin-top:12px"><b>ADB:</b><br/><code>adb connect &lt;tv-ip&gt;<br/>adb install -r app-release.apk</code></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="kicker">FAQ • Legal</div>
+      <h2>A player. Not a provider.</h2>
+      <p class="sub">Vesper does not provide, host, sell, or recommend any IPTV content. You are responsible for every stream URL you add.</p>
+
+      <div class="faq">
+        <div class="faq-item">
+          <h4>Does Vesper include channels, movies, or series?</h4>
+          <p>No. First launch is Add Playlist only. There is no built-in catalogue, no sample streams, no adult content.</p>
+        </div>
+        <div class="faq-item">
+          <h4>What playlists are supported?</h4>
+          <p>M3U / M3U8 URL, local file, or Xtream Codes-compatible portal (username / password / portal URL). EPG via XMLTV URL or Xtream.</p>
+        </div>
+        <div class="faq-item">
+          <h4>Is recording allowed?</h4>
+          <p>Optional local recording copies a live stream you already receive. Viewing rights are not recording rights. One at a time, no transcode, encrypted streams cannot be recorded. You are responsible for recording rights in your country.</p>
+        </div>
+        <div class="faq-item">
+          <h4>What data does Vesper collect?</h4>
+          <p>Nothing on our servers — there is no developer account system. Playlists, credentials, PIN (salted hash), watch history, favorites, EPG cache stay on your TV. Portal password uses Android Keystore vault when available. Network goes only to hosts you configure plus optional metadata services (TMDB, iTunes, Wikipedia, TVMaze, OMDb, OpenSubtitles, YouTube) if you use artwork/trailers/subtitles. See <a href="./privacy.html">Privacy</a>.</p>
+        </div>
+        <div class="faq-item">
+          <h4>How is this different from TiviMate?</h4>
+          <p>Inspired by TiviMate's 10-foot UX (three-pane Home, EPG grid, multi-view) but Vesper is open-source, no premium paywall in v1, tuned for low-RAM sticks, and built with modern Compose TV + Media3.</p>
+        </div>
+        <div class="faq-item">
+          <h4>Will it be on Google Play?</h4>
+          <p>Planned. For now use the APK from GitHub Releases. The Play listing will use the same package <code>com.nova.iptv</code> with launcher name Vesper.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="brand"><img src="./assets/app_icon.png" alt=""/> VESPER</div>
+        <p class="muted small">A 10-foot IPTV player for Android TV.<br/>A player. Not a provider.<br/>Package <code>com.nova.iptv</code></p>
+        <p class="small muted" style="margin-top:12px">Contact: <a href="mailto:vesper_player@proton.me">vesper_player@proton.me</a></p>
+      </div>
+      <div>
+        <h5>Product</h5>
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#download">Download APK</a>
+        <a href="./changelog.html">Changelog</a>
+      </div>
+      <div>
+        <h5>Legal</h5>
+        <a href="./privacy.html">Privacy policy</a>
+        <a href="./terms.html">Terms of use</a>
+        <a href="https://github.com/R766746/NovaIptv/blob/main/store/DATA_SAFETY.md">Data safety</a>
+        <a href="https://github.com/R766746/NovaIptv">Source code</a>
+      </div>
+      <div>
+        <h5>Community</h5>
+        <a href="https://github.com/R766746/NovaIptv/issues">Issues / Feature requests</a>
+        <a href="https://github.com/R766746/NovaIptv/releases">Releases</a>
+        <a href="https://github.com/R766746/NovaIptv/actions">CI / Builds</a>
+        <a href="mailto:vesper_player@proton.me">Email support</a>
+      </div>
+    </div>
+    <div class="copy">
+      <span>© 2026 Vesper • Built with dusk #08070C + champagne gold #C9A36A</span>
+      <span>Not affiliated with TiviMate. TiviMate is a trademark of its owner. This product uses TMDB API but is not endorsed by TMDB.</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Fetch latest release for dynamic download button
+(function(){
+  const repo = "R766746/NovaIptv";
+  const api = `https://api.github.com/repos/${repo}/releases/latest`;
+  const dlBtn = document.getElementById('dl-btn');
+  const heroDl = document.getElementById('hero-dl');
+  const verEl = document.getElementById('latest-version');
+  const dlVer = document.getElementById('dl-version');
+  const notes = document.getElementById('release-notes');
+
+  fetch(api, {headers:{'Accept':'application/vnd.github+json'}})
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if(!data || !data.tag_name){ 
+        verEl.textContent = "No release yet — CI will create on tag push";
+        notes.textContent = "No GitHub Release found. Push a tag like v1.0.0 or run the Build APK workflow to generate APKs. Download will still work once a release exists.";
+        return;
+      }
+      const tag = data.tag_name;
+      const assets = data.assets || [];
+      const apk = assets.find(a => a.name.toLowerCase().includes('release') && a.name.endsWith('.apk')) || assets.find(a => a.name.endsWith('.apk')) || null;
+      const url = apk ? apk.browser_download_url : data.html_url;
+      verEl.textContent = `${tag} • ${new Date(data.published_at).toLocaleDateString()}`;
+      dlVer.textContent = tag.replace(/^v/,'');
+      if(apk){
+        dlBtn.href = url;
+        heroDl.href = url;
+        notes.innerHTML = `Latest: <b>${tag}</b> • ${apk.name} • ${(apk.size/1024/1024).toFixed(1)} MB • <a href="${data.html_url}" target="_blank">Release notes</a>`;
+      } else {
+        notes.innerHTML = `Latest tag <b>${tag}</b> — no APK asset attached yet. See <a href="${data.html_url}">release page</a>.`;
+      }
+    })
+    .catch(()=>{
+      verEl.textContent = "Could not fetch release — see GitHub Releases";
+      notes.textContent = "API rate-limited or offline. Visit GitHub Releases directly.";
+    });
+})();
+</script>
 </body>
 </html>

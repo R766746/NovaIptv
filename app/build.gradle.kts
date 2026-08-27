@@ -70,6 +70,45 @@ android {
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
     }
 
+    // Release signing: loads keystore.properties (storeFile, storePassword, keyAlias, keyPassword)
+    // or env vars KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD,
+    // or fallback files release.keystore. If not found, CI falls back to debug keystore.
+    signingConfigs {
+        create("release") {
+            val propsFile = rootProject.file("keystore.properties")
+            val ksProps = Properties().apply {
+                if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+            }
+            val envStorePath = System.getenv("KEYSTORE_FILE")
+                ?: System.getenv("KEYSTORE_PATH")
+                ?: ksProps.getProperty("storeFile")
+                ?: ""
+            val explicitFile = if (envStorePath.isNotBlank()) file(envStorePath) else null
+
+            val fallbackCandidates = listOf(
+                explicitFile,
+                rootProject.file("release.keystore"),
+                file("release.keystore"),
+                rootProject.file("app/release.keystore"),
+            ).filterNotNull()
+
+            val finalStore = fallbackCandidates.firstOrNull { it.exists() }
+
+            if (finalStore != null && finalStore.exists()) {
+                storeFile = finalStore
+                storePassword = ksProps.getProperty("storePassword")
+                    ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = ksProps.getProperty("keyAlias")
+                    ?: System.getenv("KEY_ALIAS") ?: ""
+                keyPassword = ksProps.getProperty("keyPassword")
+                    ?: System.getenv("KEY_PASSWORD") ?: ""
+                logger.lifecycle("Release signing: using keystore ${finalStore.absolutePath} alias=${keyAlias}")
+            } else {
+                logger.warn("Release keystore not found at keystore.properties / release.keystore — CI will fall back to debug keystore. For production, add KEYSTORE_BASE64 secret.")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -83,6 +122,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Use release keystore if present, otherwise debug for CI installability
+            val releaseSigning = signingConfigs.findByName("release")
+            signingConfig = if (releaseSigning != null && releaseSigning.storeFile != null && releaseSigning.storeFile!!.exists()) {
+                releaseSigning
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         create("benchmark") {
             initWith(getByName("release"))

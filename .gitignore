@@ -23,6 +23,7 @@ app/release/
 app/debug/
 *.jks
 *.keystore
+keystore.properties
 google-services.json
 .cxx/
 captures/

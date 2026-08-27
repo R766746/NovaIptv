@@ -56,6 +56,31 @@ di/  nav/  core/util  core/perf
 - Play listing draft: [PLAY_LISTING.md](PLAY_LISTING.md)
 - Leftover work: [TODOS.md](TODOS.md)
 
+## Website & Downloads
+
+**Live site:** https://r766746.github.io/NovaIptv/ — hosted via GitHub Pages from `docs/` folder (inspired by https://tivimate.com/)
+
+- Download APK: https://github.com/R766746/NovaIptv/releases/latest
+- Direct APK URL for TV Downloader: `https://github.com/R766746/NovaIptv/releases/latest/download/app-release.apk`
+- Privacy: https://r766746.github.io/NovaIptv/privacy.html
+- Terms: https://r766746.github.io/NovaIptv/terms.html
+- Changelog: https://r766746.github.io/NovaIptv/changelog.html
+
+**How releases work (CI auto-build):**
+1. Push a tag: `git tag v1.0.0 && git push origin v1.0.0`
+2. GitHub Actions builds `:app:assembleRelease` & `:app:assembleDebug`, attaches APKs to Release
+3. Site auto-fetches latest release via GitHub API to show download button
+
+**Signing:**
+- For consistent updates, set repo secrets: `KEYSTORE_BASE64` (base64 of .keystore), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
+- Without secrets, CI generates a temporary keystore and uploads as artifact — save it as secret for next builds
+- Local: copy `keystore.properties.example` → `keystore.properties` and fill
+
+**Enable Pages (one-time):**
+- GitHub → Settings → Pages → Source: GitHub Actions
+- Push to `main` with `docs/` changes triggers deploy
+
 ## Legal
 
 Vesper is a player only and does not provide IPTV content. You are responsible for every stream URL you add.
+Contact: vesper_player@proton.me
