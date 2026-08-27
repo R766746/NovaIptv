@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `0b1b413` *fix: stop live list remount, Search steal, splash font crash* |
+| Branch tip | `6e1c977` *fix: do not use Modifier.weight inside key() (compile)* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | six bugs: launch crash, live preview focus jump/shake/Back-to-search, hold-Down snap-back, series Back to search, first-open folder jumps to 200+/last row, Settings Set PIN unusable on TV |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
@@ -162,6 +162,7 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 | `ui/player/SeekController.kt` / `PlayerSeekUi.kt` | Hold-to-scrub math + bar |
 | `data/player/OpenSubtitles.kt` + `data/remote/OpenSubtitlesApi.kt` | Official OS search/download/login |
 | `ui/vod/TrailerOverlay.kt` / `TrailerEmbed.kt` / `data/player/TrailerSource.kt` | In-app trailers |
+| `ui/settings/SettingsScrayer/TrailerSource.kt` | In-app trailers |
 | `ui/settings/SettingsScreen.kt` | `KindCountRow` must exist. Player + OS rows |
 | `app/build.gradle.kts` | `tmdbApiKey` / `openSubtitlesApiKey` from **real** `local.properties` |
 | `local.properties.example` | Template only. Gradle ignores it. Do not replace `local.properties` with it. |
