@@ -1,10 +1,5 @@
 name: Publish APK to Public Website Repo
 
-# This workflow runs after building APKs in private repo R766746/NovaIptv
-# and copies them to the public repo R766746/vesper-website Releases
-# so the public GitHub Pages site can offer downloads without making
-# the private app source public.
-
 on:
   push:
     tags:
@@ -12,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag to publish (e.g., v1.0.0). Leave empty to use latest built."
+        description: "Version tag to publish (e.g., v1.0.0)"
         required: false
       public_repo:
         description: "Public repo (owner/name) that hosts website + public APKs"
@@ -91,7 +86,7 @@ jobs:
           sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
           ls -lh dist/
 
-      - name: Create Release in PRIVATE repo (optional, keeps history)
+      - name: Create Release in PRIVATE repo
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -103,44 +98,30 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create Release in PUBLIC website repo
-        if: env.PUBLIC_REPO_PAT != '' || secrets.PUBLIC_REPO_PAT != ''
         env:
           PUBLIC_REPO: ${{ inputs.public_repo || 'R766746/vesper-website' }}
           PUBLIC_REPO_PAT: ${{ secrets.PUBLIC_REPO_PAT }}
           VERSION: ${{ env.VERSION }}
         run: |
+          if [ -z "$PUBLIC_REPO_PAT" ]; then
+            echo "::warning::PUBLIC_REPO_PAT not set — skipping public repo publish"
+            echo "Create PAT with repo scope and add as secret PUBLIC_REPO_PAT"
+            exit 0
+          fi
           echo "Publishing to public repo: $PUBLIC_REPO"
-          # Use gh CLI with PAT to create release in public repo
           echo "$PUBLIC_REPO_PAT" | gh auth login --with-token
-          gh release create "$VERSION" \
-            --repo "$PUBLIC_REPO" \
-            --title "Vesper $VERSION" \
+          gh release create "$VERSION" --repo "$PUBLIC_REPO" --title "Vesper $VERSION" \
             --notes "Vesper $VERSION — IPTV player for Android TV (com.nova.iptv).
 
           Built from private repo R766746/NovaIptv tag $VERSION.
 
-          **Install:**
+          Install:
           - Downloader URL: https://r766746.github.io/vesper-website/
           - Direct APK: https://github.com/$PUBLIC_REPO/releases/latest/download/app-release.apk
           - ADB: adb install -r app-release.apk
-
-          **Files:**
-          - app-release.apk — release build
-          - app-debug.apk — debug variant
 
           Contact: vesper_player@proton.me
           Changelog: https://r766746.github.io/vesper-website/changelog.html
           " \
             dist/*.apk dist/SHA256SUMS.txt --generate-notes || \
           gh release upload "$VERSION" dist/*.apk dist/SHA256SUMS.txt --repo "$PUBLIC_REPO" --clobber
-
-      - name: Instructions if PUBLIC_REPO_PAT missing
-        if: secrets.PUBLIC_REPO_PAT == ''
-        run: |
-          echo "::warning::PUBLIC_REPO_PAT secret not set — APKs built but NOT copied to public repo."
-          echo "To enable auto-copy:"
-          echo "1. Create PAT classic at https://github.com/settings/tokens/new"
-          echo "   Scopes: repo (full)"
-          echo "2. Add to private repo secrets: Settings → Secrets → Actions → PUBLIC_REPO_PAT = <token>"
-          echo "3. Also add PUBLIC_REPO = R766746/vesper-website if different"
-          echo "4. Re-run this workflow or push new tag"
