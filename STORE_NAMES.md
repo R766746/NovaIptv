@@ -7,6 +7,8 @@ Package stays `com.nova.iptv`. Only the **listing title** (≤30 chars) and laun
 
 Current launcher label: **NOVA** (`app_name`). Full string still says Nova IPTV.
 
+**NOVA itself collides** on a `nova player` Play search (2026-08-25): [NOVA Video Player](https://play.google.com/store/apps/details?id=org.courville.nova) (1M+), [Nova Player](https://play.google.com/store/apps/details?id=com.novaplayer) (Xtream/M3U smart TVs), [IPTV Nova player](https://play.google.com/store/apps/details?id=com.novaplayer.iptvnova) (M3U/Xtream), plus Nova Player Pro. Do **not** list as Nova Player. Package can stay `com.nova.iptv`.
+
 ---
 
 ## Your five names
@@ -50,6 +52,6 @@ Still search Console yourself before reserving. Prefer **no “IPTV”** in the 
 
 **Skip:** Lumen TV (exists), Overscan (Play developer name), Meridian Player (old media player), anything with Prime / Omni / Nova / Global IPTV.
 
-**Safest short-term listing title:** keep **NOVA** (already the launcher label). Pair with “A player. Not a provider.” You can rename later without changing the package.
+**Do not list as Nova Player.** From the second five, **Vesper** is the only reasonably clean Play hit. Package stays `com.nova.iptv`.
 
 When you pick one, we change `app_name` / `app_name_full` / listing draft only — not `applicationId`.
