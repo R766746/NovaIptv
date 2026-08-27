@@ -520,11 +520,12 @@ fun HomeScreen(
                         CenteredProgressIndicator()
                     } else {
                         when (state.category) {
-                            HomeCategory.MOVIES, HomeCategory.SERIES -> Column(Modifier.fillMaxSize()) {
+                            HomeCategory.MOVIES, HomeCategory.SERIES -> {
                                 // All metadata and the toolbar moved: the grid
                                 // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
                                 if (pagedItems != null) {
+                                    // key() is not ColumnScope — do not use Modifier.weight here.
                                     key(contentListKey) {
                                         PagedVodPane(
                                             items = pagedItems,
@@ -541,7 +542,7 @@ fun HomeScreen(
                                                 chrome = "folders"
                                                 restoreGroupRequest++
                                             },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.fillMaxSize(),
                                         )
                                     }
                                 }
