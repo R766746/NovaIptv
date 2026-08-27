@@ -52,8 +52,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | *(hash filled after commit)* *fix: live/poster restore-once, folder focus reset, TV PIN pad* |
-| Pushed? | pending this push |
+| Branch tip | `a1b252d` *fix: live/poster restore-once, folder focus reset, TV PIN pad* |
+| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
 | Last user request | six bugs: launch crash, live preview focus jump/shake/Back-to-search, hold-Down snap-back, series Back to search, first-open folder jumps to 200+/last row, Settings Set PIN unusable on TV |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
 
