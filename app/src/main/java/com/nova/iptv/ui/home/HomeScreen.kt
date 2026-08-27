@@ -252,7 +252,7 @@ fun HomeScreen(
     val contentFocus = rememberFocusRestorer()
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
     var assignFor by remember { mutableStateOf<Channel?>(null) }
-    var pinFor by remember { mutableStateOf<Channel?>(null) }
+    var pinFor by remember { mutableStateOf<Pair<Channel, Int>?>(null) }
     var pinError by remember { mutableStateOf(false) }
     var selectedProgram by remember { mutableStateOf<Pair<Channel, Program>?>(null) }
     // main = full Live/Movies labels; folders = icon rail + groups; content = both hidden.
@@ -275,6 +275,19 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // Do not consume a return target on the click that created it. The Home
+    // entry can still be composed for a short transition while Player/Detail
+    // takes focus. These arms are enabled only after Home resumes, or when a
+    // restored Home entry is created with an already-pending target.
+    var channelRestoreArmed by remember { mutableStateOf(returnChannelId != null) }
+    var vodRestoreArmed by remember { mutableStateOf(returnVodId != null) }
+    val firstResumeTick = remember { resumeTick }
+    LaunchedEffect(resumeTick) {
+        if (resumeTick != firstResumeTick) {
+            if (returnChannelId != null) channelRestoreArmed = true
+            if (returnVodId != null) vodRestoreArmed = true
+        }
+    }
     var vodQuery by rememberSaveable { mutableStateOf("") }
     // Not `var by`: every D-pad move wrote this and recomposed HomeScreen +
     // the whole poster grid, which ANR'd hold-Down (input timed out 5s).
@@ -296,6 +309,7 @@ fun HomeScreen(
             returnVodId = null
             returnVodIndex = -1
             returnVodListKey = ""
+            vodRestoreArmed = false
         }
         lastBrowserSignature = browserSignature
     }
@@ -310,6 +324,8 @@ fun HomeScreen(
             returnChannelId = null
             returnChannelIndex = -1
             returnChannelListKey = ""
+            channelRestoreArmed = false
+            vodRestoreArmed = false
         }
         lastCatGroup = key
     }
@@ -349,8 +365,26 @@ fun HomeScreen(
     val onVodLatest = rememberUpdatedState(onVod)
     val contentListKey = "${state.category.name}:${state.groupId}"
     val contentListKeyLatest = rememberUpdatedState(contentListKey)
+    // Capture the exact row before navigating to Player. The list can be
+    // paged, reordered by the provider, or rebuilt while the player is open, so
+    // the return target needs both the list key and the index that was focused
+    // at the moment playback started.
+    val rememberChannelReturn: (Channel, Int) -> Unit = { channel, index ->
+        // This is a new navigation request, not the completion of an older
+        // restore. Re-arm it only when Home comes back from Player.
+        channelRestoreArmed = false
+        returnChannelId = channel.id
+        returnChannelIndex = index.coerceAtLeast(0)
+        returnChannelListKey = contentListKey
+    }
+    val rememberFocusedChannelReturn: (Channel) -> Unit = { channel ->
+        rememberChannelReturn(channel, focusedContentIndex.intValue)
+    }
     val onPosterClick = remember {
         { item: VodItem, index: Int ->
+            // This is a new navigation request, not the completion of an older
+            // restore. Re-arm it only when Home comes back from Detail/Player.
+            vodRestoreArmed = false
             returnVodIndex = index
             returnVodId = item.id
             returnVodListKey = contentListKeyLatest.value
@@ -362,9 +396,14 @@ fun HomeScreen(
     val onPosterFocus = remember(focusedContentIndex) {
         { id: String, index: Int ->
             focusedContentIndex.intValue = index
-            if (id == returnVodId) {
+            // Clear only after Home has actually resumed. Without this arm a
+            // focus callback during the outgoing navigation could consume the
+            // target before the detail/player route was opened.
+            if (vodRestoreArmed && id == returnVodId && returnVodListKey == contentListKeyLatest.value) {
+                vodRestoreArmed = false
                 returnVodId = null
                 returnVodIndex = -1
+                returnVodListKey = ""
             }
         }
     }
@@ -374,9 +413,11 @@ fun HomeScreen(
     val onLiveFocus = remember(focusedContentIndex) {
         { id: String?, index: Int ->
             focusedContentIndex.intValue = index
-            if (id != null && id == returnChannelId) {
+            if (channelRestoreArmed && id != null && id == returnChannelId && returnChannelListKey == contentListKeyLatest.value) {
+                channelRestoreArmed = false
                 returnChannelId = null
                 returnChannelIndex = -1
+                returnChannelListKey = ""
             }
             onChannelFocusLatest.value(id)
         }
@@ -471,6 +512,7 @@ fun HomeScreen(
                 if (showNav) {
                     CategoryPane(
                         selected = state.category,
+                        selectedFocusRequester = catFocus,
                         collapsed = catCollapsed,
                         recordingActive = state.recordingInProgress,
                         onSelect = onCategory,
@@ -478,7 +520,6 @@ fun HomeScreen(
                             .width(if (catCollapsed) 72.dp else 156.dp)
                             .fillMaxHeight()
                             .onFocusChanged { if (it.hasFocus) chrome = "main" }
-                            .focusRequester(catFocus)
                             .focusProperties { right = groupFocus },
                     )
                     GroupPane(
@@ -568,11 +609,9 @@ fun HomeScreen(
                                             onWatch = { ch, index ->
                                                 val locked = state.settings.parentalEnabled &&
                                                     (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                                if (locked) pinFor = ch else {
-                                                    if (state.previewChannel?.id == ch.id) {
-                                                        returnChannelIndex = index
-                                                        returnChannelId = ch.id
-                                                        returnChannelListKey = contentListKey
+                                                if (locked) pinFor = ch to index else {
+                                                    if (!showPreview || state.previewChannel?.id == ch.id) {
+                                                        rememberChannelReturn(ch, index)
                                                         playerManager.beginPreviewHandoff()
                                                         onWatch(ch)
                                                     } else {
@@ -618,11 +657,9 @@ fun HomeScreen(
                                             onWatch = { ch, index ->
                                                 val locked = state.settings.parentalEnabled &&
                                                     (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                                if (locked) pinFor = ch else {
-                                                    if (state.previewChannel?.id == ch.id) {
-                                                        returnChannelIndex = index
-                                                        returnChannelId = ch.id
-                                                        returnChannelListKey = contentListKey
+                                                if (locked) pinFor = ch to index else {
+                                                    if (!showPreview || state.previewChannel?.id == ch.id) {
+                                                        rememberChannelReturn(ch, index)
                                                         playerManager.beginPreviewHandoff()
                                                         onWatch(ch)
                                                     } else {
@@ -658,9 +695,7 @@ fun HomeScreen(
                 channel = ch,
                 onWatch = {
                     actionsFor = null
-                    returnChannelId = ch.id
-                    returnChannelIndex = focusedContentIndex.intValue
-                    returnChannelListKey = contentListKey
+                    rememberFocusedChannelReturn(ch)
                     onWatch(ch)
                 },
                 onFavorite = { onToggleFav(ch.id); actionsFor = null },
@@ -686,6 +721,7 @@ fun HomeScreen(
                 clock24h = state.settings.clock24h,
                 onWatch = {
                     selectedProgram = null
+                    rememberFocusedChannelReturn(channel)
                     onWatch(channel)
                 },
                 onCatchup = {
@@ -714,12 +750,11 @@ fun HomeScreen(
                 onSubmit = { pin ->
                     if (verifyPin(pin)) {
                         pinError = false
-                        val ch = pinFor
+                        val target = pinFor
                         pinFor = null
-                        if (ch != null) {
-                            returnChannelId = ch.id
-                            returnChannelListKey = contentListKey
-                            onWatch(ch)
+                        if (target != null) {
+                            rememberChannelReturn(target.first, target.second)
+                            onWatch(target.first)
                         }
                     } else pinError = true
                 },
@@ -732,6 +767,7 @@ fun HomeScreen(
 @Composable
 private fun CategoryPane(
     selected: HomeCategory,
+    selectedFocusRequester: FocusRequester,
     collapsed: Boolean,
     recordingActive: Boolean,
     onSelect: (HomeCategory) -> Unit,
@@ -750,10 +786,24 @@ private fun CategoryPane(
         items(cats, key = { it.name }, contentType = { "category" }) { cat ->
             val active = cat == selected
             var focused by remember { mutableStateOf(false) }
+            val rowFocus = remember { FocusRequester() }
+            val categoryFocus = if (active) selectedFocusRequester else rowFocus
+            // A pointer/touch click does not reliably move TV focus. More
+            // importantly, changing the category replaces the content pane and
+            // can leave the old content child as the platform's fallback target.
+            // Re-assert the selected rail item after that change so the category
+            // the user clicked remains focused instead of jumping into its list.
+            LaunchedEffect(active) {
+                if (active) {
+                    withFrameNanos { }
+                    runCatching { selectedFocusRequester.requestFocus() }
+                }
+            }
             val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .focusRequester(categoryFocus)
                     .padding(vertical = 3.dp)
                     .onFocusChanged { focused = it.isFocused }
                     .focusHighlight(
@@ -764,7 +814,14 @@ private fun CategoryPane(
                         showBorder = false,
                     )
                     .clip(RoundedCornerShape(0.dp))
-                    .dpadClickable { onSelect(cat) }
+                    .dpadClickable {
+                        // Focus the clicked rail item before changing the content
+                        // branch. This prevents the outgoing content child from
+                        // becoming the platform fallback while the new list is
+                        // being composed.
+                        runCatching { categoryFocus.requestFocus() }
+                        onSelect(cat)
+                    }
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1258,6 +1315,7 @@ private fun GroupPane(
         TvLazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
             items(displayed, key = { it.id }, contentType = { "group" }) { g ->
                 var focused by remember { mutableStateOf(false) }
+                val groupRowFocus = remember { FocusRequester() }
                 val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
                 val moving = reordering && g.id == movingId
                 val pinned = GroupOrder.isPinned(g.id)
@@ -1271,6 +1329,7 @@ private fun GroupPane(
                                 Modifier
                             },
                         )
+                        .focusRequester(groupRowFocus)
                         .padding(vertical = 2.dp)
                         .onFocusChanged { focusState ->
                             focused = focusState.isFocused
@@ -1318,6 +1377,10 @@ private fun GroupPane(
                                 }
                             },
                             onClick = {
+                                // Pointer selection must have the same focus
+                                // result as an OK press on the already-focused
+                                // group row.
+                                runCatching { groupRowFocus.requestFocus() }
                                 if (reordering) {
                                     onReorder(displayed.map { it.id })
                                     draft = null
@@ -1479,8 +1542,9 @@ private fun PagedChannelPane(
         }
         false
     }
-    // Restore only when IDs change or Home resumes — never on paging itemCount,
-    // which used to snap hold-Down back to the start channel.
+    // Create a restore request only when the target changes or Home resumes.
+    // The item-count effect below only walks Paging forward while this pending
+    // request is waiting; ordinary paging must never reset the focused row.
     LaunchedEffect(restoreFocusId, restoreFocusIndex, screenResumeTick) {
         if (restoreFocusId != null && restoreFocusIndex >= 0) {
             pendingFocusIndex = restoreFocusIndex
@@ -1493,9 +1557,25 @@ private fun PagedChannelPane(
     }
     if (style == ListStyle.LOGOS) {
         val gridState = remember(listKey) { androidx.compose.foundation.lazy.grid.LazyGridState() }
-        LaunchedEffect(pendingFocusIndex, channels.itemCount) {
-            if (pendingFocusIndex in 0 until channels.itemCount) {
-                runCatching { gridState.scrollToItem(pendingFocusIndex) }
+        LaunchedEffect(pendingFocusIndex, channels.itemCount, channels.loadState.append) {
+            val target = pendingFocusIndex
+            val append = channels.loadState.append
+            when {
+                target in 0 until channels.itemCount -> {
+                    runCatching { gridState.scrollToItem(target) }
+                }
+                target >= channels.itemCount && channels.itemCount > 0 &&
+                    append !is LoadState.Loading &&
+                    (append as? LoadState.NotLoading)?.endOfPaginationReached != true -> {
+                    // A fresh Paging collection may only contain its first page.
+                    // Walk the viewport to the loaded tail so Paging appends until
+                    // the remembered row exists; never fall back to row zero.
+                    runCatching { gridState.scrollToItem(channels.itemCount - 1) }
+                }
+                target >= channels.itemCount &&
+                    (append as? LoadState.NotLoading)?.endOfPaginationReached == true -> {
+                    pendingFocusIndex = -1
+                }
             }
         }
         TvLazyVerticalGrid(
@@ -1520,6 +1600,7 @@ private fun PagedChannelPane(
                             runCatching { restoreRequester.requestFocus() }
                             delay(40)
                         }
+                        if (pendingFocusIndex == idx) pendingFocusIndex = -1
                     }
                 }
                 ChannelRow(
@@ -1549,9 +1630,25 @@ private fun PagedChannelPane(
         }
     } else {
         val listState = remember(listKey) { androidx.compose.foundation.lazy.LazyListState() }
-        LaunchedEffect(pendingFocusIndex, channels.itemCount) {
-            if (pendingFocusIndex in 0 until channels.itemCount) {
-                runCatching { listState.scrollToItem(pendingFocusIndex) }
+        LaunchedEffect(pendingFocusIndex, channels.itemCount, channels.loadState.append) {
+            val target = pendingFocusIndex
+            val append = channels.loadState.append
+            when {
+                target in 0 until channels.itemCount -> {
+                    runCatching { listState.scrollToItem(target) }
+                }
+                target >= channels.itemCount && channels.itemCount > 0 &&
+                    append !is LoadState.Loading &&
+                    (append as? LoadState.NotLoading)?.endOfPaginationReached != true -> {
+                    // A fresh Paging collection may only contain its first page.
+                    // Walk the viewport to the loaded tail so Paging appends until
+                    // the remembered row exists; never fall back to row zero.
+                    runCatching { listState.scrollToItem(channels.itemCount - 1) }
+                }
+                target >= channels.itemCount &&
+                    (append as? LoadState.NotLoading)?.endOfPaginationReached == true -> {
+                    pendingFocusIndex = -1
+                }
             }
         }
         TvLazyColumn(
@@ -1575,6 +1672,7 @@ private fun PagedChannelPane(
                             runCatching { restoreRequester.requestFocus() }
                             delay(40)
                         }
+                        if (pendingFocusIndex == idx) pendingFocusIndex = -1
                     }
                 }
                 ChannelRow(
@@ -2004,15 +2102,33 @@ private fun PagedVodPane(
     // Not snapshot state: writing this on every D-pad move used to recompose
     // the whole poster grid and made hold-to-scroll feel stuck.
     val lastFocusedIndex = remember(listKey) { intArrayOf(-1) }
-    // Restore only when IDs change or Home resumes — never on paging itemCount.
+    // Create a restore request only when the target changes or Home resumes.
+    // The item-count effect below only walks Paging forward while this pending
+    // request is waiting; ordinary paging must never reset the focused poster.
     LaunchedEffect(restoreFocusId, restoreFocusIndex, screenResumeTick) {
         if (restoreFocusId != null && restoreFocusIndex >= 0) {
             pendingFocusIndex = restoreFocusIndex
         }
     }
-    LaunchedEffect(pendingFocusIndex, items.itemCount) {
-        if (pendingFocusIndex in 0 until items.itemCount) {
-            runCatching { gridState.scrollToItem(pendingFocusIndex) }
+    LaunchedEffect(pendingFocusIndex, items.itemCount, items.loadState.append) {
+        val target = pendingFocusIndex
+        val append = items.loadState.append
+        when {
+            target in 0 until items.itemCount -> {
+                runCatching { gridState.scrollToItem(target) }
+            }
+            target >= items.itemCount && items.itemCount > 0 &&
+                append !is LoadState.Loading &&
+                (append as? LoadState.NotLoading)?.endOfPaginationReached != true -> {
+                // Restore may target an item beyond Paging's first page. Scroll
+                // to the loaded tail to request the next page, then repeat only
+                // while this one restore target is still pending.
+                runCatching { gridState.scrollToItem(items.itemCount - 1) }
+            }
+            target >= items.itemCount &&
+                (append as? LoadState.NotLoading)?.endOfPaginationReached == true -> {
+                pendingFocusIndex = -1
+            }
         }
     }
     // Returning from the toolbar: refocus the last browsed poster.
@@ -2075,6 +2191,7 @@ private fun PagedVodPane(
                         runCatching { returnFocus.requestFocus() }
                         delay(40)
                     }
+                    if (pendingFocusIndex == idx) pendingFocusIndex = -1
                 }
             }
             PosterCard(

@@ -13,15 +13,15 @@ Today’s date: **2026-08-27**. Identity: helpful agent on Arena.ai.
 Paste this as the first user message (or tell the agent to read this file):
 
 > Read `AGENT_HANDOFF.md` at the repo root. Continue from the Current tip and
-> Open items. Work only on branch `arena/01a01aa3-novaiptv`. Do not switch
-> branches. After code changes, commit and `git push origin arena/01a01aa3-novaiptv`.
+> Open items. Work only on branch `arena/01a043a2-novaiptv`. Do not switch
+> branches. After code changes, commit and `git push origin arena/01a043a2-novaiptv`.
 > Then update this file.
 
 Also tell the user:
 
 ```
-git checkout arena/01a01aa3-novaiptv
-git pull origin arena/01a01aa3-novaiptv
+git checkout arena/01a043a2-novaiptv
+git pull origin arena/01a043a2-novaiptv
 ```
 
 Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
@@ -36,13 +36,13 @@ Player architecture (do not re-plan): `PLAYER_IMPL_PLAN.md`.
 |---|---|
 | GitHub | `R766746/NovaIptv` |
 | Package | `com.nova.iptv` |
-| **Session branch** | `arena/01a01aa3-novaiptv` — **never** switch, create, or push any other branch |
+| **Session branch** | `arena/01a043a2-novaiptv` — **never** switch, create, or push any other branch |
 | `main` | still `2fe4e28` “project copy” — user must **not** checkout `main` for these fixes |
 | Sandbox | `/home/user/NovaIptv` — **no JDK / Android SDK**. Static review + git push only. Cannot run Gradle here. |
 | Compile | happens on the user’s Windows Android Studio |
-| Push | `git push origin arena/01a01aa3-novaiptv` after every user-facing fix |
+| Push | `git push origin arena/01a043a2-novaiptv` after every user-facing fix |
 | Do not commit | `gradlew` mode-only changes, `local.properties`, API keys, `image-search/` |
-| Sandbox git gotcha | working tree can silently reset to `30f33bf`. Recover with `git fetch origin arena/01a01aa3-novaiptv && git reset --hard FETCH_HEAD` then implement only the new delta |
+| Sandbox git gotcha | working tree can silently reset to `30f33bf`. Recover with `git fetch origin arena/01a043a2-novaiptv && git reset --hard FETCH_HEAD` then implement only the new delta |
 
 Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Compose BOM `2024.12.01`. AGP 8.7.3 / Kotlin 2.0.21.
 
@@ -52,31 +52,16 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `6e1c977` *fix: do not use Modifier.weight inside key() (compile)* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | six bugs: launch crash, live preview focus jump/shake/Back-to-search, hold-Down snap-back, series Back to search, first-open folder jumps to 200+/last row, Settings Set PIN unusable on TV |
+| Branch tip | `ac87f0e` *fix: keep Search reachable with Up after content is focused* (code fix in progress) |
+| Pushed? | no — focus-retention fix is being implemented on this session branch |
+| Last user request | keep focus on the clicked Home category; restore the exact live channel/movie/series item after fullscreen playback Back |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
 
 Recent commits (newest first):
 
 ```
-0b1b413 fix: stop live list remount, Search steal, splash font crash
-a1b252d fix: live/poster restore-once, folder focus reset, TV PIN pad
-a3e90b9 feat: rebrand listing and UI to Vesper with dusk gold theme
-84f288e feat: Batch 7 store package (art, privacy, no TMDB fallback)
-34334e3 docs: Batch 6 Gradle green on user machine
-39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
-81e5327 fix: add canLoadImage to LiveGuideChannelRow
-5eed528 fix: stop live hold-Down ANR from HomeScreen + preview recomposes
-00715b5 fix: pause poster Coil on Fire TV hold without tearing images
-c46f89b fix: stop poster hold-Down ANR from full-grid recomposes
-968e948 docs: pin AGENT_HANDOFF tip to 4a62423
-4a62423 fix: poster hold-Down crash and folder count mismatch
-e33cf68 fix: stop All Channels list crashing after ~240 rows
-a0f7687 fix: finalize recording after stop without cancelling writer
-ddbad85 feat: Batch 5 recording reconcile and one-at-a-time
-226508b fix: add EpgSourceDao.deleteByPlaylist
-f3c6c2e fix: harden FF seek and make import/delete atomic
+ac87f0e fix: keep Search reachable with Up after content is focused
+2fe4e28 project copy
 ```
 
 This branch is ahead of `main` `2fe4e28`.
@@ -91,7 +76,7 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **Six focus/PIN bugs (this push):** user must pull and retest. (1) cold start always Home, never last-channel fullscreen. (2/3) preview OK must not set `returnChannelId`; restore is index-only and once per resume, never on paging `itemCount`. (4) toolbar Search is unfocusable ~400ms after resume so poster restore wins. (5) pane `remember(listKey)` + restore IDs only apply when `return*ListKey` matches the current folder. (6) `PinDialog` is a D-pad 0–9 pad; Settings Set/Change PIN; Enable PIN with blank hash opens Set PIN. If launch still crashes, paste first FATAL EXCEPTION.
+1. **Home focus retention (this push):** category/group clicks explicitly reclaim focus before their content pane changes; live/movie/series playback records the exact list key and index; Back restores that item, including a paged target beyond the first page. User must build and retest on Android TV. If focus still jumps, capture the exact D-pad/click sequence and whether Preview is enabled.
 2. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 3. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
@@ -130,6 +115,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
 - **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus` only when content has focus (or search/sort is open). **Never** wrap `PagedChannelPane` in a local `@Composable` lambda — a new lambda identity remounts the list on every Home recompose (preview/EPG) and snaps hold-Down back to the start. Use `HomeLiveChannels` + `key(listKey)`. Register `outfit_variable` **once** in `NovaFontFamily` (duplicate Normal+Medium crashed splash on some TVs).
+- **Home category/return focus:** CategoryPane attaches the shared category requester to the selected row and reclaims the clicked row before changing category state; GroupPane and the shared `dpadClickable` also promote pointer clicks to focus. Do not clear a live/VOD return ID from the outgoing focus callback; consume it only after Home resumes so Detail/Player navigation cannot lose the target. Locked-channel PIN playback carries the original Paging index.
 - **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end. `key { }` is **not** ColumnScope — never `Modifier.weight` inside `key`. Use `fillMaxSize()` or wrap `key` in a `Box(Modifier.weight(1f))`.
 
@@ -219,5 +205,5 @@ Keep this file under ~400 lines. Do not dump stack traces. Do not duplicate `ANA
 
 ```
 Read AGENT_HANDOFF.md. Fix: <one sentence>.
-Pull/push branch arena/01a01aa3-novaiptv only.
+Pull/push branch arena/01a043a2-novaiptv only.
 ```

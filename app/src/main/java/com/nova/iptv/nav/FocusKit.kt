@@ -221,6 +221,7 @@ fun Modifier.dpadClickable(
     onClick: () -> Unit,
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
+    val focusTarget = remember { FocusRequester() }
     val hostView = LocalView.current
     var downAt by remember { mutableLongStateOf(0L) }
     var longFired by remember { mutableStateOf(false) }
@@ -233,8 +234,12 @@ fun Modifier.dpadClickable(
         enabled = enabled,
         interactionSource = interaction,
         indication = null,
-        onClick = ::clickWithSound,
+        onClick = {
+            runCatching { focusTarget.requestFocus() }
+            clickWithSound()
+        },
     )
+        .focusRequester(focusTarget)
         .focusable(enabled, interaction)
         .onFocusChanged { state ->
             if (state.isFocused && !focused && hostView.isSoundEffectsEnabled) {
@@ -280,8 +285,17 @@ fun Modifier.dpadClickable(
         }
         .pointerInput(onClick, onLongPress) {
             detectTapGestures(
-                onLongPress = { onLongPress?.invoke() },
-                onTap = { clickWithSound() },
+                onLongPress = {
+                    runCatching { focusTarget.requestFocus() }
+                    onLongPress?.invoke()
+                },
+                onTap = {
+                    // Pointer input does not always promote a clicked TV card
+                    // to the Compose focus owner. Do it before the callback so
+                    // navigation leaves the clicked item as the return target.
+                    runCatching { focusTarget.requestFocus() }
+                    clickWithSound()
+                },
             )
         }
 }
