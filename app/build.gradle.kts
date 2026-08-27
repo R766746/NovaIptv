@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,40 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.baselineprofile)
+}
+
+val localProps: Properties = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+val tmdbApiKey: String = run {
+    localProps.getProperty("tmdbApiKey").orEmpty()
+        .ifBlank { System.getenv("TMDB_API_KEY") ?: "" }
+        .trim()
+}
+
+val localPropertiesFile = rootProject.file("local.properties")
+val openSubtitlesApiKey: String =
+    localProps.getProperty("openSubtitlesApiKey").orEmpty()
+        .ifBlank { System.getenv("OPENSUBTITLES_API_KEY") ?: "" }
+        .trim()
+if (openSubtitlesApiKey.isBlank()) {
+    logger.warn(
+        "OpenSubtitles: no openSubtitlesApiKey in ${localPropertiesFile.absolutePath}. " +
+            "Add that line (not in local.properties.example) then Clean/Rebuild.",
+    )
+} else {
+    logger.lifecycle("OpenSubtitles: consumer key configured (${openSubtitlesApiKey.length} chars)")
+}
+if (tmdbApiKey.isBlank()) {
+    logger.warn(
+        "TMDB: no tmdbApiKey in ${localPropertiesFile.absolutePath}. " +
+            "Artwork from TMDB is disabled until you add tmdbApiKey= then Clean/Rebuild. " +
+            "Do not put a key in source.",
+    )
+} else {
+    logger.lifecycle("TMDB: API key configured (${tmdbApiKey.length} chars)")
 }
 
 android {
@@ -22,6 +58,44 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("int", "QA_CHANNEL_COUNT", "0")
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            val propsFile = rootProject.file("keystore.properties")
+            val ksProps = Properties().apply {
+                if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+            }
+            val envStorePath = System.getenv("KEYSTORE_FILE")
+                ?: System.getenv("KEYSTORE_PATH")
+                ?: ksProps.getProperty("storeFile")
+                ?: ""
+            val explicitFile = if (envStorePath.isNotBlank()) file(envStorePath) else null
+
+            val fallbackCandidates = listOf(
+                explicitFile,
+                rootProject.file("release.keystore"),
+                file("release.keystore"),
+                rootProject.file("app/release.keystore"),
+            ).filterNotNull()
+
+            val finalStore = fallbackCandidates.firstOrNull { it.exists() }
+
+            if (finalStore != null && finalStore.exists()) {
+                storeFile = finalStore
+                storePassword = ksProps.getProperty("storePassword")
+                    ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = ksProps.getProperty("keyAlias")
+                    ?: System.getenv("KEY_ALIAS") ?: ""
+                keyPassword = ksProps.getProperty("keyPassword")
+                    ?: System.getenv("KEY_PASSWORD") ?: ""
+                logger.lifecycle("Release signing: using keystore ${finalStore.absolutePath} alias=${keyAlias}")
+            } else {
+                logger.warn("Release keystore not found — release build will fall back to debug keystore in CI. Add keystore.properties or KEYSTORE_BASE64 secret for production.")
+            }
+        }
     }
 
     buildTypes {
@@ -37,6 +111,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            val releaseSigning = signingConfigs.findByName("release")
+            signingConfig = if (releaseSigning != null && releaseSigning.storeFile != null && releaseSigning.storeFile!!.exists()) {
+                releaseSigning
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         create("benchmark") {
             initWith(getByName("release"))
@@ -91,6 +171,12 @@ composeCompiler {
 ksp {
     arg("room.schemaLocation", file("schemas").path)
     arg("room.generateKotlin", "true")
+}
+
+afterEvaluate {
+    tasks.matching { it.name.contains("BuildConfig", ignoreCase = true) }.configureEach {
+        if (localPropertiesFile.exists()) inputs.file(localPropertiesFile)
+    }
 }
 
 dependencies {
