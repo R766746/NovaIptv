@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-26**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-27**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `a3e90b9` *feat: rebrand listing and UI to Vesper with dusk gold theme* |
-| Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | change name to Vesper, premium icons, theme |
+| Branch tip | *(hash filled after commit)* *fix: live/poster restore-once, folder focus reset, TV PIN pad* |
+| Pushed? | pending this push |
+| Last user request | six bugs: launch crash, live preview focus jump/shake/Back-to-search, hold-Down snap-back, series Back to search, first-open folder jumps to 200+/last row, Settings Set PIN unusable on TV |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
 
 Recent commits (newest first):
 
 ```
+(pending) fix: live/poster restore-once, folder focus reset, TV PIN pad
 a3e90b9 feat: rebrand listing and UI to Vesper with dusk gold theme
 84f288e feat: Batch 7 store package (art, privacy, no TMDB fallback)
 34334e3 docs: Batch 6 Gradle green on user machine
@@ -89,13 +90,14 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
-2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
-3. **Letter jump** in Movies/Series — next catalog win. Not started.
-4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-5. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
-6. **Skip intro / skip sponsors** — user said leave it.
-7. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
+1. **Six focus/PIN bugs (this push):** user must pull and retest. (1) cold start always Home, never last-channel fullscreen. (2/3) preview OK must not set `returnChannelId`; restore is index-only and once per resume, never on paging `itemCount`. (4) toolbar Search is unfocusable ~400ms after resume so poster restore wins. (5) pane `remember(listKey)` + restore IDs only apply when `return*ListKey` matches the current folder. (6) `PinDialog` is a D-pad 0–9 pad; Settings Set/Change PIN; Enable PIN with blank hash opens Set PIN. If launch still crashes, paste first FATAL EXCEPTION.
+2. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
+3. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
+4. **Letter jump** in Movies/Series — next catalog win. Not started.
+5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
+6. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
+7. **Skip intro / skip sponsors** — user said leave it.
+8. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -126,6 +128,8 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **ArtworkTitle (Batch 6):** `withoutLanguage` strips bare `(19|20)xx` after `clean()`. `variants()` must not re-add `raw` when `quality` still matches (`1080p`, `HEVC`, …).
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
+- **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus=false` for ~400ms after resume.
+- **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end.
 
 ---

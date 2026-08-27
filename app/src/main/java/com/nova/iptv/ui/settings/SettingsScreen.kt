@@ -316,6 +316,7 @@ fun SettingsScreen(
     var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
+    var setPinOpen by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let { onExport(it, true) }
     }
@@ -605,8 +606,19 @@ fun SettingsScreen(
                             Text(stringResource(R.string.player_external_pkg_hint), color = colors.muted, fontSize = 12.sp)
                         }
                         SettingsSection.PARENTAL -> {
-                            ToggleRow(stringResource(R.string.parental_enable), settings.parentalEnabled) { onUpdate { s -> s.copy(parentalEnabled = it) } }
-                            FocusButton(label = stringResource(R.string.parental_set_default), onClick = { onPin("0000") })
+                            ToggleRow(stringResource(R.string.parental_enable), settings.parentalEnabled) { enabled ->
+                                if (enabled && settings.parentalPinHash.isBlank()) {
+                                    setPinOpen = true
+                                } else {
+                                    onUpdate { s -> s.copy(parentalEnabled = enabled) }
+                                }
+                            }
+                            FocusButton(
+                                label = stringResource(
+                                    if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
+                                ),
+                                onClick = { setPinOpen = true },
+                            )
                             ToggleRow(stringResource(R.string.parental_lock_settings), settings.lockSettings) { onUpdate { s -> s.copy(lockSettings = it) } }
                             Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 12.sp)
                             groups.forEach { group ->
@@ -730,10 +742,22 @@ fun SettingsScreen(
             onSubmit = {
                 if (verifyPin(it)) {
                     pinGate = false
+                    pinError = false
                     section = SettingsSection.PARENTAL
                 } else pinError = true
             },
             onDismiss = { pinGate = false },
+        )
+    }
+    if (setPinOpen) {
+        PinDialog(
+            title = stringResource(R.string.parental_set),
+            error = false,
+            onSubmit = { pin ->
+                onPin(pin)
+                setPinOpen = false
+            },
+            onDismiss = { setPinOpen = false },
         )
     }
 }

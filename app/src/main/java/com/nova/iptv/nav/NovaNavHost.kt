@@ -148,11 +148,9 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
                             StartupMode.HOME -> Routes.Home
                             StartupMode.FAVORITES -> Routes.HomeFavorites
                             StartupMode.GUIDE -> Routes.Guide
-                            StartupMode.LAST_CHANNEL -> {
-                                if (readySettings.lastChannelId.isNotBlank()) {
-                                    Routes.player(PlayTarget.live(readySettings.lastChannelId))
-                                } else Routes.Home
-                            }
+                            // Never open fullscreen on cold start: a bad last
+                            // URL used to crash before Home or Add Playlist.
+                            StartupMode.LAST_CHANNEL -> Routes.Home
                         }
                         nav.navigate(dest) { popUpTo(Routes.Splash) { inclusive = true } }
                     }

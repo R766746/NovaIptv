@@ -82,6 +82,7 @@ import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Program
+import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.theme.LocalNovaPalette
@@ -527,49 +528,119 @@ fun PinDialog(
     error: Boolean,
 ) {
     val colors = LocalNovaPalette.current
-    var value = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-    val cancelFocus = remember { FocusRequester() }
+    var value by remember { mutableStateOf("") }
+    val firstDigitFocus = remember { FocusRequester() }
+    LaunchedEffect(error) {
+        if (error) value = ""
+    }
+    fun appendDigit(digit: Int) {
+        if (value.length >= 4) return
+        val next = value + digit.toString()
+        value = next
+        if (next.length == 4) onSubmit(next)
+    }
+    fun deleteDigit() {
+        if (value.isNotEmpty()) value = value.dropLast(1)
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LaunchedEffect(Unit) {
             withFrameNanos { }
-            runCatching { cancelFocus.requestFocus() }
+            runCatching { firstDigitFocus.requestFocus() }
         }
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(0.55f)),
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(0.55f))
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val code = event.nativeKeyEvent.keyCode
+                    val digit = digitFromKey(code)
+                    when {
+                        digit != null -> {
+                            appendDigit(digit)
+                            true
+                        }
+                        code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL -> {
+                            deleteDigit()
+                            true
+                        }
+                        else -> false
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            GlassPanel(Modifier.width(360.dp).padding(8.dp)) {
-                Column(Modifier.padding(24.dp)) {
-                Text(title, color = colors.onBackground, fontSize = 18.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "•".repeat(value.value.length).padEnd(4, '·'),
-                    color = colors.accent,
-                    fontSize = 28.sp,
-                    letterSpacing = 8.sp,
-                )
-                if (error) {
-                    Text(stringResource(R.string.parental_wrong), color = colors.danger, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(16.dp))
-                androidx.compose.foundation.text.BasicTextField(
-                    value = value.value,
-                    onValueChange = {
-                        val digits = it.filter { c -> c.isDigit() }.take(4)
-                        value.value = digits
-                        if (digits.length == 4) onSubmit(digits)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp),
-                    singleLine = true,
-                )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusButton("Cancel", onDismiss, Modifier.focusRequester(cancelFocus))
+            GlassPanel(Modifier.width(320.dp).padding(8.dp)) {
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(title, color = colors.onBackground, fontSize = 18.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "•".repeat(value.length).padEnd(4, '·'),
+                        color = colors.accent,
+                        fontSize = 28.sp,
+                        letterSpacing = 8.sp,
+                    )
+                    if (error) {
+                        Text(stringResource(R.string.parental_wrong), color = colors.danger, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    val rows = listOf(
+                        listOf("1", "2", "3"),
+                        listOf("4", "5", "6"),
+                        listOf("7", "8", "9"),
+                        listOf("⌫", "0", "C"),
+                    )
+                    rows.forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { label ->
+                                PinKey(
+                                    label = label,
+                                    onClick = {
+                                        when (label) {
+                                            "⌫" -> deleteDigit()
+                                            "C" -> onDismiss()
+                                            else -> appendDigit(label.toInt())
+                                        }
+                                    },
+                                    modifier = if (label == "1") Modifier.focusRequester(firstDigitFocus) else Modifier,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PinKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    Box(
+        modifier
+            .size(64.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusHighlight(
+                focusedScale = 1.04f,
+                cornerRadius = 0.dp,
+                tint = colors.accent,
+                unfocusedTint = colors.surface2,
+                showBorder = false,
+            )
+            .dpadClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (focused) onTint else colors.onBackground,
+            fontSize = if (label.length == 1) 22.sp else 18.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
