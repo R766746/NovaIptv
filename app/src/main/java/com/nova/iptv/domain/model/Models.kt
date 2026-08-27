@@ -67,7 +67,7 @@ data class Channel(
     val groupName: String,
     val logoUrl: String = "",
     val logoText: String = "",
-    val logoColor: Int = 0xFF3D8BFD.toInt(),
+    val logoColor: Int = 0xFFC9A36A.toInt(),
     val streamUrl: String,
     val epgId: String = "",
     val catchup: Boolean = false,

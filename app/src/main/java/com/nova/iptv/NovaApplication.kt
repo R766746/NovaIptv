@@ -70,7 +70,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 EpgRefreshWorker.enqueueNow(this@NovaApplication)
             }
         }
-        Timber.i("NOVA started on %s / %s  lowRam=%s mem=%dMB", Build.MODEL, Build.DEVICE, LowRam.isLowRam, LowRam.totalMemMb)
+        Timber.i("Vesper started on %s / %s  lowRam=%s mem=%dMB", Build.MODEL, Build.DEVICE, LowRam.isLowRam, LowRam.totalMemMb)
     }
 
     override fun onTrimMemory(level: Int) {

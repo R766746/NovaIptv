@@ -156,6 +156,7 @@ fun colorFromName(name: String): Int {
     var hash = 0
     name.forEach { hash = 31 * hash + it.code }
     val palette = intArrayOf(
+        0xFFC9A36A.toInt(),
         0xFF3D8BFD.toInt(),
         0xFF6C5CE7.toInt(),
         0xFFFF6B6B.toInt(),

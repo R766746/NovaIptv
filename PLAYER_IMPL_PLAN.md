@@ -157,7 +157,7 @@ Official API only: `https://api.opensubtitles.com/api/v1`
 | POST `/download` `{file_id}` | Burns quota. Cache `cacheDir/subs/{fileId}.srt` so repeats do not |
 | POST `/login` `{username,password}` | Optional. JWT in memory (~24 h). `Authorization: Bearer` |
 
-Headers: `Api-Key`, `User-Agent: Nova IPTV v1.0.0`, `Accept: application/json`.
+Headers: `Api-Key`, `User-Agent: Vesper v1.0.0`, `Accept: application/json`.
 
 **Key policy (OpenSubtitles will ban per-user consumer keys):**
 

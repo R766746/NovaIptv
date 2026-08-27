@@ -172,6 +172,6 @@ class OpenSubtitlesRepository @Inject constructor(
     }
 
     companion object {
-        const val USER_AGENT = "Nova IPTV v1.0.0"
+        const val USER_AGENT = "Vesper v1.0.0"
     }
 }

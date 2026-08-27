@@ -1,21 +1,21 @@
 # Play Console — TV listing draft
 
-**Application name:** NOVA  
+**Application name:** Vesper  
 **Package:** `com.nova.iptv`  
 **Category:** Video Players & Editors  
 **Form factor:** Android TV (Leanback required)
 
 ## Short description (80)
 
-NOVA is a player only. It does not provide IPTV channels or VOD — add a playlist you already have.
+Vesper is a player only. It does not provide IPTV channels or VOD — add a playlist you already have.
 
 ## Full description
 
-NOVA is a 10-foot IPTV *player* for Android TV.
+Vesper is a 10-foot IPTV *player* for Android TV.
 
-Nova IPTV is a media player. It does not provide, host, or contain any playlists, streams, or media content. Users must supply their own authorised content (M3U/M3U8 URL, local file, or Xtream-compatible portal).
+Vesper is a media player. It does not provide, host, or contain any playlists, streams, or media content. Users must supply their own authorised content (M3U/M3U8 URL, local file, or Xtream-compatible portal).
 
-What NOVA does:
+What Vesper does:
 
 • Live TV in a three-pane Home (categories, groups, channels) built for a D-pad  
 • XMLTV and Xtream EPG with a full-screen guide  
@@ -25,7 +25,7 @@ What NOVA does:
 • 2 or 4 multi-view, search, household parental PIN, backup/restore  
 • Tuned for low-RAM sticks: one extra preview decoder, never fullscreen plus multi-view  
 
-What NOVA does **not** do:
+What Vesper does **not** do:
 
 • Provide IPTV or VOD content  
 • Circumvent DRM or geo-blocks  
@@ -54,4 +54,4 @@ Store poster: 1080×1920, same system. No channel or studio logos.
 
 ## Support / policy line
 
-NOVA is a player only and does not provide IPTV content.
+Vesper is a player only and does not provide IPTV content.

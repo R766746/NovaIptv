@@ -1,4 +1,4 @@
-# NOVA
+# Vesper
 
 A 10-foot IPTV **player** for Android TV. It does not provide channels, movies, or series.
 
@@ -18,7 +18,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - M3U URL / local file / Xtream Codes import (streaming parse)
 - Movies, series, detail, continue watching
 - 2 / 4 / 9 multi-view with a hard decoder budget
-- Parental PIN, backup/restore, four themes, midnight `#07080D` + accent `#3D8BFD`
+- Parental PIN, backup/restore, four themes, dusk `#08070C` + champagne gold `#C9A36A`
 - First launch is Add Playlist only — the app does not ship sample streams
 
 ## Open in Android Studio
@@ -58,4 +58,4 @@ di/  nav/  core/util  core/perf
 
 ## Legal
 
-NOVA is a player only and does not provide IPTV content. You are responsible for every stream URL you add.
+Vesper is a player only and does not provide IPTV content. You are responsible for every stream URL you add.

@@ -8,7 +8,7 @@ import okhttp3.Request
  * one default-header map and leak Referer / User-Agent across hosts.
  */
 object StreamHeaders {
-    const val DEFAULT_UA = "NOVA-IPTV"
+    const val DEFAULT_UA = "VESPER"
 
     fun snapshot(headers: Map<String, String>): Map<String, String> {
         if (headers.isEmpty()) return emptyMap()

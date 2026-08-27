@@ -1,6 +1,6 @@
 # Play Console — remaining Batch 7 (you)
 
-**Not legal advice.** Package `com.nova.iptv`. Listing title **NOVA** until you pick a name (`STORE_NAMES.md`).
+**Not legal advice.** Package `com.nova.iptv`. Listing title **Vesper**.
 
 ## Graphics
 

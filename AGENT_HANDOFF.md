@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-25**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-26**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -82,13 +82,13 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 4. Product (one paragraph)
 
-Android TV IPTV **player** (not a content provider). Three-pane Home: categories, folders, content. Live / Movies / Series, Xtream + M3U, EPG, recordings, multi-view, parental PIN, TMDB artwork, in-app trailers, OpenSubtitles for VOD.
+**Vesper** (listing/launcher). Package still `com.nova.iptv`. Android TV IPTV **player** (not a content provider). Three-pane Home: categories, folders, content. Live / Movies / Series, Xtream + M3U, EPG, recordings, multi-view, parental PIN, TMDB artwork, in-app trailers, OpenSubtitles for VOD. Dusk theme + champagne gold `#C9A36A`.
 
 ---
 
 ## 5. Open items / likely next user reports
 
-1. **Batch 7 (started):** TMDB fallback removed — user **must** have `tmdbApiKey=` in real `local.properties` or posters from TMDB stop. Host `docs/privacy.html` (GitHub Pages `/docs`) so About links work. Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. D2: **do not list as Nova Player** (Play search is full of Nova IPTV/video players). Second five: only **Vesper** is reasonably clean. Waiting for user to pick. Never commit keys.
+1. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
@@ -112,7 +112,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Poster hold-Down ANR:** do **not** write the folder position with `var focusedContentIndex by rememberSaveable`. Use `val focusedContentIndex = rememberSaveable { mutableIntStateOf(-1) }` and `focusedContentIndex.intValue = …`. Live `onFocus` must assign `.intValue` or it will not compile. Do **not** restore Coil prefetch-on-hold. Do **not** restore `GridCells.Adaptive` on the paged poster grid (`Fixed` 7/6/5, keys `"vod-$idx"` only, `dpadRepeatMs = 120L`). Do **not** pause Coil with snapshot `loadImages` / `repeatCount > 0` — Fire TV hold is often `repeatCount=0`, and unmounting AsyncImage ANRs worse. Use an `AtomicBoolean` gate closed in `onPreviewKeyEvent` on every directional KeyDown; `PosterCard` latches `showImage` so already-decoded posters stay mounted. Resume after ~250ms idle via `resumeImagesTick`. `FocusKit.limitDpadRepeatRate` must throttle **all** directional KeyDowns, not only `repeatCount != 0`.
 - **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
 - **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl`, then the official YouTube watch page (or a `{title} official trailer` search if there is no video id). `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.
-- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. Player sheet lists **all** ranked hits (up to 6) and scrolls so every row is focusable — do not `take(4)` again. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Nova IPTV v1.0.0`.
+- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. Player sheet lists **all** ranked hits (up to 6) and scrolls so every row is focusable — do not `take(4)` again. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Vesper v1.0.0`.
 - **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground`. In-app top-bar chip only.
 - **Update now:** blocking Dialog while `ImportProgress.active`; `KindCountRow` must exist in `SettingsScreen.kt`.
 - **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE.

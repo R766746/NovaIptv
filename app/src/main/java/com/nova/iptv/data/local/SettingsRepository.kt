@@ -142,7 +142,7 @@ class SettingsRepository @Inject constructor(
         fun <T> Preferences.getOr(key: Preferences.Key<T>, fallback: T): T = this[key] ?: fallback
         return AppSettings(
             theme = enumValueOfOr(this[Keys.theme], ThemeName.MIDNIGHT),
-            accentArgb = getOr(Keys.accent, 0xFF3D8BFD),
+            accentArgb = getOr(Keys.accent, 0xFFC9A36A),
             fontScale = getOr(Keys.fontScale, 1f),
             listStyle = enumValueOfOr(this[Keys.listStyle], ListStyle.LIST),
             posterSize = enumValueOfOr(this[Keys.posterSize], PosterSize.MEDIUM),

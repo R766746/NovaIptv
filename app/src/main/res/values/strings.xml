@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NOVA</string>
-    <string name="app_name_full">Nova IPTV</string>
-    <string name="app_mark">NOVA</string>
+    <string name="app_name">Vesper</string>
+    <string name="app_name_full">Vesper</string>
+    <string name="app_mark">VESPER</string>
 
     <!-- Categories -->
     <string name="cat_live">Live TV</string>
@@ -32,7 +32,7 @@
     <string name="empty_search_none">No matches for “%1$s”.</string>
     <string name="empty_recordings">No recordings scheduled. Open the guide and press Record on a programme.</string>
     <string name="empty_epg">No programme data. Add an XMLTV source in Settings → EPG.</string>
-    <string name="cd_app_mark">NOVA home</string>
+    <string name="cd_app_mark">Vesper home</string>
     <string name="cd_back">Back</string>
     <string name="cd_logo">Channel logo</string>
     <string name="cd_poster">Poster</string>
@@ -44,8 +44,8 @@
     <string name="cd_preview">Live preview</string>
 
     <!-- First run -->
-    <string name="first_run_title">Welcome to NOVA</string>
-    <string name="first_run_body">NOVA is a player only. Add a playlist from your IPTV provider to begin.</string>
+    <string name="first_run_title">Welcome to Vesper</string>
+    <string name="first_run_body">Vesper is a player only. Add a playlist from your IPTV provider to begin.</string>
     <string name="first_run_add">Add a playlist</string>
     <string name="welcome_subtitle">Welcome. Configure your stream.</string>
     <string name="welcome_body">Choose your provider format. Your playlist credentials remain on this device.</string>
@@ -143,7 +143,7 @@
     <string name="omdb_key_hint">Optional extra source for regional posters. Free key: omdbapi.com/apikey.aspx</string>
     <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
     <string name="tmdb_fill">Fill missing posters (TMDB, iTunes, Wikipedia…)</string>
-    <string name="tmdb_fill_idle_hint">Nova also looks up a few missing posters automatically in the background when the TV is online. A large library can take several passes.</string>
+    <string name="tmdb_fill_idle_hint">Vesper also looks up a few missing posters automatically in the background when the TV is online. A large library can take several passes.</string>
     <string name="key_press_ok">Press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
@@ -293,7 +293,7 @@
     <string name="reset_settings">Reset settings</string>
 
     <string name="about_version">Version %1$s (%2$d)</string>
-    <string name="about_player_only">NOVA is a player only and does not provide IPTV content.</string>
+    <string name="about_player_only">Vesper is a player only and does not provide IPTV content.</string>
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_memory">Device memory</string>
     <string name="about_memory_status">RAM %1$s  lowRam=%2$b</string>
@@ -340,8 +340,8 @@
     <string name="search_series">Series</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
 
-    <string name="exit_title">Leave NOVA?</string>
-    <string name="exit_body">Choose Exit to close NOVA, or press Back to stay.</string>
+    <string name="exit_title">Leave Vesper?</string>
+    <string name="exit_body">Choose Exit to close Vesper, or press Back to stay.</string>
     <string name="exit_confirm">Exit</string>
     <string name="exit_stay">Stay</string>
 

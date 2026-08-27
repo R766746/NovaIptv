@@ -5,7 +5,7 @@
 
 Package stays `com.nova.iptv`. Only the **listing title** (≤30 chars) and launcher label change if you pick a new name.
 
-Current launcher label: **NOVA** (`app_name`). Full string still says Nova IPTV.
+Current launcher label: **Vesper** (`app_name` / `app_mark` = VESPER). Package stays `com.nova.iptv`.
 
 **NOVA itself collides** on a `nova player` Play search (2026-08-25): [NOVA Video Player](https://play.google.com/store/apps/details?id=org.courville.nova) (1M+), [Nova Player](https://play.google.com/store/apps/details?id=com.novaplayer) (Xtream/M3U smart TVs), [IPTV Nova player](https://play.google.com/store/apps/details?id=com.novaplayer.iptvnova) (M3U/Xtream), plus Nova Player Pro. Do **not** list as Nova Player. Package can stay `com.nova.iptv`.
 

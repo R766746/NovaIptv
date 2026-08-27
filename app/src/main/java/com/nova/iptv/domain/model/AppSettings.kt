@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 data class AppSettings(
     val theme: ThemeName = ThemeName.MIDNIGHT,
-    val accentArgb: Long = 0xFF3D8BFD,
+    val accentArgb: Long = 0xFFC9A36A,
     val fontScale: Float = 1.0f,
     val listStyle: ListStyle = ListStyle.LIST,
     val posterSize: PosterSize = PosterSize.MEDIUM,

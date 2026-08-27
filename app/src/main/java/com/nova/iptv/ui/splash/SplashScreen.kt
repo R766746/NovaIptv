@@ -28,13 +28,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import androidx.compose.ui.res.stringResource
+import com.nova.iptv.R
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaEmphasized
 import com.nova.iptv.ui.theme.NovaFontFamily
 
 /**
  * Startup mark: an accent ring that sweeps in around a play glyph, with the
- * NOVA wordmark settling from wide tracking. Everything is drawn in a single
+ * VESPER wordmark settling from wide tracking. Everything is drawn in a single
  * Canvas with deferred animation reads, so the splash costs nothing per frame.
  */
 @Composable
@@ -96,7 +98,7 @@ fun SplashScreen() {
             }
             Spacer(Modifier.height(26.dp))
             Text(
-                "NOVA",
+                stringResource(R.string.app_mark),
                 color = colors.onBackground,
                 fontFamily = NovaFontFamily,
                 fontWeight = FontWeight.SemiBold,

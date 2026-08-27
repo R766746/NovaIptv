@@ -35,13 +35,13 @@ class HomeAndNavTest {
     @Test
     fun splashShowsBrand() {
         rule.setContent { NovaTheme(AppSettings()) { SplashScreen() } }
-        rule.onNodeWithText("NOVA", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("VESPER", substring = true).assertIsDisplayed()
     }
 
     @Test
     fun homeShowsThreePanesAndCategories() {
         val ch = Channel(
-            id = "c1", playlistId = "test-playlist", number = 101, name = "NOVA News 24",
+            id = "c1", playlistId = "test-playlist", number = 101, name = "World News 24",
             groupName = "News", streamUrl = "http://example/1",
         )
         rule.setContent {
@@ -79,13 +79,13 @@ class HomeAndNavTest {
         }
         rule.onNodeWithText("Live TV").assertIsDisplayed()
         rule.onNodeWithText("All Channels").assertIsDisplayed()
-        rule.onNodeWithText("NOVA News 24").assertIsDisplayed()
+        rule.onNodeWithText("World News 24").assertIsDisplayed()
     }
 
     @Test
     fun topBarShowsClock() {
         rule.setContent { NovaTheme(AppSettings()) { NovaTopBar(clock24h = true) } }
-        rule.onNodeWithText("NOVA").assertIsDisplayed()
+        rule.onNodeWithText("VESPER").assertIsDisplayed()
     }
 
     @Test
@@ -109,6 +109,6 @@ class HomeAndNavTest {
         rule.onNodeWithText("Stay").assertIsFocused()
         pressBack()
         rule.waitForIdle()
-        rule.onNodeWithText("Leave NOVA?").assertDoesNotExist()
+        rule.onNodeWithText("Leave Vesper?").assertDoesNotExist()
     }
 }

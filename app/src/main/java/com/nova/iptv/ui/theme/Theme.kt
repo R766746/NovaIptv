@@ -26,16 +26,16 @@ import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ThemeName
 
-val NovaBg = Color(0xFF05060B)
-val NovaAccent = Color(0xFF3D8BFD)
-val NovaAccentDim = Color(0x333D8BFD)
-val NovaOnBg = Color(0xFFF2F4F8)
-val NovaMuted = Color(0xFF8B93A7)
-val NovaSurface = Color(0xFF0C0F17)
-val NovaSurface2 = Color(0xFF171B2A)
+val NovaBg = Color(0xFF08070C)
+val NovaAccent = Color(0xFFC9A36A)
+val NovaAccentDim = Color(0x33C9A36A)
+val NovaOnBg = Color(0xFFF4F0E8)
+val NovaMuted = Color(0xFF9A9286)
+val NovaSurface = Color(0xFF110F18)
+val NovaSurface2 = Color(0xFF1C1826)
 val NovaDanger = Color(0xFFFF5C7A)
-val NovaLive = Color(0xFFFF3B4E)
-val NovaGlass = Color(0xC7141824)
+val NovaLive = Color(0xFFE24B5A)
+val NovaGlass = Color(0xC7121018)
 
 @Immutable
 data class NovaPalette(
@@ -177,7 +177,7 @@ fun paletteFor(settings: AppSettings, lowRam: Boolean): NovaPalette {
     val glass = if (settings.theme == ThemeName.LIGHT) {
         Color.White.copy(alpha = settings.panelOpacity)
     } else {
-        Color(0xFF141824).copy(alpha = settings.panelOpacity)
+        Color(0xFF121018).copy(alpha = settings.panelOpacity)
     }
     return NovaPalette(
         background = bg,

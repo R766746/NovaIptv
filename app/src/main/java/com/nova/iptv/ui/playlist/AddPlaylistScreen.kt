@@ -155,7 +155,7 @@ fun AddPlaylistRoute(
                 .padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("NOVA IPTV", color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.app_mark), color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
             Text(stringResource(R.string.welcome_subtitle), color = colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
