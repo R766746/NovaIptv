@@ -451,6 +451,7 @@ fun HomeScreen(
                             onSort = { liveSort = it },
                             liveMode = true,
                             contentHasFocus = contentPaneHasFocus,
+                            resumeTick = resumeTick,
                             onExit = { contentRefocusRequest++ },
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
@@ -459,6 +460,7 @@ fun HomeScreen(
                             sort = vodSort,
                             onSort = { vodSort = it },
                             contentHasFocus = contentPaneHasFocus,
+                            resumeTick = resumeTick,
                             onExit = { contentRefocusRequest++ },
                         )
                         else -> {}
@@ -900,6 +902,7 @@ private fun VodToolbar(
     onSort: (VodSort) -> Unit,
     liveMode: Boolean = false,
     contentHasFocus: Boolean = false,
+    resumeTick: Int = 0,
     onExit: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -927,10 +930,15 @@ private fun VodToolbar(
         }
     }
     var toolbarHasFocus by remember { mutableStateOf(false) }
-    // Search is composed above the grid, so it would steal focus on every
-    // resume. Keep it unfocusable until a poster/channel actually has focus
-    // (or the user already opened search/sort).
-    val toolbarFocusEnabled = contentHasFocus || searchOpen || sortOpen
+    // Latch so Search stays reachable after Up. Tying canFocus to
+    // contentHasFocus bounced immediately: Up made the grid lose hasFocus,
+    // which disabled Search, which kicked focus back to the row.
+    var toolbarUnlocked by remember { mutableStateOf(false) }
+    LaunchedEffect(resumeTick) { toolbarUnlocked = false }
+    LaunchedEffect(contentHasFocus, resumeTick) {
+        if (contentHasFocus) toolbarUnlocked = true
+    }
+    val toolbarFocusEnabled = toolbarUnlocked || toolbarHasFocus || searchOpen || sortOpen
     // Back from the toolbar (nothing open) hands focus back to the content
     // pane instead of triggering the app exit dialog.
     BackHandler(enabled = sortOpen || searchOpen || toolbarHasFocus) {
