@@ -1,0 +1,146 @@
+name: Publish APK to Public Website Repo
+
+# This workflow runs after building APKs in private repo R766746/NovaIptv
+# and copies them to the public repo R766746/vesper-website Releases
+# so the public GitHub Pages site can offer downloads without making
+# the private app source public.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag to publish (e.g., v1.0.0). Leave empty to use latest built."
+        required: false
+      public_repo:
+        description: "Public repo (owner/name) that hosts website + public APKs"
+        required: false
+        default: "R766746/vesper-website"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-to-public:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private app repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Decode release keystore (if secret)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+          else
+            echo "No KEYSTORE_BASE64 — generating temp keystore"
+            keytool -genkey -v -keystore release.keystore -alias vesper -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android -dname "CN=Vesper, OU=Mobile, O=Vesper Player, L=Internet, S=Internet, C=US"
+            echo "KEYSTORE_FILE=$(pwd)/release.keystore" >> $GITHUB_ENV
+          fi
+
+      - name: Create keystore.properties
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          STORE_PASS="${KEYSTORE_PASSWORD:-android}"
+          ALIAS="${KEY_ALIAS:-vesper}"
+          KEY_PASS="${KEY_PASSWORD:-android}"
+          cat > keystore.properties <<EOF
+          storeFile=${KEYSTORE_FILE:-$(pwd)/release.keystore}
+          storePassword=${STORE_PASS}
+          keyAlias=${ALIAS}
+          keyPassword=${KEY_PASS}
+          EOF
+
+      - name: Build APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease :app:assembleDebug --no-daemon
+          ls -lh app/build/outputs/apk/release/ app/build/outputs/apk/debug/
+
+      - name: Prepare dist
+        run: |
+          VERSION="${{ github.ref_name }}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="${{ inputs.version }}"; fi
+          if [ -z "$VERSION" ]; then VERSION="v1.0.0-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/app-release.apk || true
+          cp app/build/outputs/apk/debug/app-debug.apk dist/app-debug.apk || true
+          cp app/build/outputs/apk/release/app-release.apk dist/vesper-${VERSION}-release.apk || true
+          cp app/build/outputs/apk/debug/app-debug.apk dist/vesper-${VERSION}-debug.apk || true
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Create Release in PRIVATE repo (optional, keeps history)
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          tag_name: ${{ env.VERSION }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create Release in PUBLIC website repo
+        if: env.PUBLIC_REPO_PAT != '' || secrets.PUBLIC_REPO_PAT != ''
+        env:
+          PUBLIC_REPO: ${{ inputs.public_repo || 'R766746/vesper-website' }}
+          PUBLIC_REPO_PAT: ${{ secrets.PUBLIC_REPO_PAT }}
+          VERSION: ${{ env.VERSION }}
+        run: |
+          echo "Publishing to public repo: $PUBLIC_REPO"
+          # Use gh CLI with PAT to create release in public repo
+          echo "$PUBLIC_REPO_PAT" | gh auth login --with-token
+          gh release create "$VERSION" \
+            --repo "$PUBLIC_REPO" \
+            --title "Vesper $VERSION" \
+            --notes "Vesper $VERSION — IPTV player for Android TV (com.nova.iptv).
+
+          Built from private repo R766746/NovaIptv tag $VERSION.
+
+          **Install:**
+          - Downloader URL: https://r766746.github.io/vesper-website/
+          - Direct APK: https://github.com/$PUBLIC_REPO/releases/latest/download/app-release.apk
+          - ADB: adb install -r app-release.apk
+
+          **Files:**
+          - app-release.apk — release build
+          - app-debug.apk — debug variant
+
+          Contact: vesper_player@proton.me
+          Changelog: https://r766746.github.io/vesper-website/changelog.html
+          " \
+            dist/*.apk dist/SHA256SUMS.txt --generate-notes || \
+          gh release upload "$VERSION" dist/*.apk dist/SHA256SUMS.txt --repo "$PUBLIC_REPO" --clobber
+
+      - name: Instructions if PUBLIC_REPO_PAT missing
+        if: secrets.PUBLIC_REPO_PAT == ''
+        run: |
+          echo "::warning::PUBLIC_REPO_PAT secret not set — APKs built but NOT copied to public repo."
+          echo "To enable auto-copy:"
+          echo "1. Create PAT classic at https://github.com/settings/tokens/new"
+          echo "   Scopes: repo (full)"
+          echo "2. Add to private repo secrets: Settings → Secrets → Actions → PUBLIC_REPO_PAT = <token>"
+          echo "3. Also add PUBLIC_REPO = R766746/vesper-website if different"
+          echo "4. Re-run this workflow or push new tag"
