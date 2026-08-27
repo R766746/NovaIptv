@@ -1,4 +1,4 @@
-name: Publish APK to Public Website Repo
+name: Publish APK to Public Website Repo (Fixed)
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
         description: "Version tag to publish (e.g., v1.0.0)"
         required: false
       public_repo:
-        description: "Public repo (owner/name) that hosts website + public APKs"
+        description: "Public repo (owner/name)"
         required: false
         default: "R766746/vesper-website"
 
@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -65,12 +65,14 @@ jobs:
           keyAlias=${ALIAS}
           keyPassword=${KEY_PASS}
           EOF
+          cat keystore.properties
 
       - name: Build APKs
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease :app:assembleDebug --no-daemon
-          ls -lh app/build/outputs/apk/release/ app/build/outputs/apk/debug/
+          ./gradlew :app:assembleRelease :app:assembleDebug --stacktrace --no-daemon
+          ls -lh app/build/outputs/apk/release/
+          ls -lh app/build/outputs/apk/debug/
 
       - name: Prepare dist
         run: |
@@ -79,12 +81,22 @@ jobs:
           if [ -z "$VERSION" ]; then VERSION="v1.0.0-${GITHUB_SHA::7}"; fi
           echo "VERSION=$VERSION" >> $GITHUB_ENV
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/app-release.apk || true
-          cp app/build/outputs/apk/debug/app-debug.apk dist/app-debug.apk || true
-          cp app/build/outputs/apk/release/app-release.apk dist/vesper-${VERSION}-release.apk || true
-          cp app/build/outputs/apk/debug/app-debug.apk dist/vesper-${VERSION}-debug.apk || true
-          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          ls -lh app/build/outputs/apk/release/ app/build/outputs/apk/debug/ || true
+          cp app/build/outputs/apk/release/app-release.apk dist/app-release.apk || echo "WARNING: release APK not found"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/app-debug.apk || echo "WARNING: debug APK not found"
+          cp app/build/outputs/apk/release/app-release.apk dist/vesper-${VERSION}-release.apk 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-debug.apk dist/vesper-${VERSION}-debug.apk 2>/dev/null || true
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt || true
           ls -lh dist/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesper-apks-${{ env.VERSION }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          retention-days: 30
 
       - name: Create Release in PRIVATE repo
         uses: softprops/action-gh-release@v2
@@ -97,31 +109,52 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create Release in PUBLIC website repo
+      - name: Check PUBLIC_REPO_PAT
+        id: check_pat
         env:
-          PUBLIC_REPO: ${{ inputs.public_repo || 'R766746/vesper-website' }}
           PUBLIC_REPO_PAT: ${{ secrets.PUBLIC_REPO_PAT }}
-          VERSION: ${{ env.VERSION }}
         run: |
           if [ -z "$PUBLIC_REPO_PAT" ]; then
-            echo "::warning::PUBLIC_REPO_PAT not set — skipping public repo publish"
-            echo "Create PAT with repo scope and add as secret PUBLIC_REPO_PAT"
-            exit 0
+            echo "has_pat=false" >> $GITHUB_OUTPUT
+            echo "::warning::PUBLIC_REPO_PAT not set — will skip public repo publish"
+          else
+            echo "has_pat=true" >> $GITHUB_OUTPUT
+            echo "PAT is set (length ${#PUBLIC_REPO_PAT})"
           fi
-          echo "Publishing to public repo: $PUBLIC_REPO"
-          echo "$PUBLIC_REPO_PAT" | gh auth login --with-token
-          gh release create "$VERSION" --repo "$PUBLIC_REPO" --title "Vesper $VERSION" \
-            --notes "Vesper $VERSION — IPTV player for Android TV (com.nova.iptv).
 
-          Built from private repo R766746/NovaIptv tag $VERSION.
+      - name: Create Release in PUBLIC website repo (via PAT)
+        if: steps.check_pat.outputs.has_pat == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          tag_name: ${{ env.VERSION }}
+          repository: ${{ inputs.public_repo || 'R766746/vesper-website' }}
+          token: ${{ secrets.PUBLIC_REPO_PAT }}
+          body: |
+            ## Vesper ${{ env.VERSION }}
 
-          Install:
-          - Downloader URL: https://r766746.github.io/vesper-website/
-          - Direct APK: https://github.com/$PUBLIC_REPO/releases/latest/download/app-release.apk
-          - ADB: adb install -r app-release.apk
+            IPTV player for Android TV (com.nova.iptv) — a player, not a provider.
 
-          Contact: vesper_player@proton.me
-          Changelog: https://r766746.github.io/vesper-website/changelog.html
-          " \
-            dist/*.apk dist/SHA256SUMS.txt --generate-notes || \
-          gh release upload "$VERSION" dist/*.apk dist/SHA256SUMS.txt --repo "$PUBLIC_REPO" --clobber
+            Built from private repo R766746/NovaIptv tag ${{ env.VERSION }}.
+
+            **Install:**
+            - Downloader URL: https://r766746.github.io/vesper-website/
+            - Direct APK: https://github.com/R766746/vesper-website/releases/latest/download/app-release.apk
+            - ADB: adb install -r app-release.apk
+
+            **Files:**
+            - app-release.apk — release build
+            - app-debug.apk — debug
+
+            Contact: vesper_player@proton.me
+            Changelog: https://r766746.github.io/vesper-website/changelog.html
+
+      - name: Summary
+        run: |
+          echo "### Build complete" >> $GITHUB_STEP_SUMMARY
+          echo "Version: ${{ env.VERSION }}" >> $GITHUB_STEP_SUMMARY
+          ls -lh dist/ >> $GITHUB_STEP_SUMMARY
+          cat dist/SHA256SUMS.txt >> $GITHUB_STEP_SUMMARY
