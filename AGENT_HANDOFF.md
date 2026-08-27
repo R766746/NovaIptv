@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `ac87f0e` *fix: keep Search reachable with Up after content is focused* (code fix in progress) |
-| Pushed? | no — focus-retention fix is being implemented on this session branch |
+| Branch tip | `eeb368c` *fix: retain Home category and return focus* |
+| Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | keep focus on the clicked Home category; restore the exact live channel/movie/series item after fullscreen playback Back |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
 
 Recent commits (newest first):
 
 ```
+eeb368c fix: retain Home category and return focus
 ac87f0e fix: keep Search reachable with Up after content is focused
 2fe4e28 project copy
 ```
