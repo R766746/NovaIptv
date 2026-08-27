@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
@@ -382,6 +383,7 @@ fun HomeScreen(
     }
     val catCollapsed = chrome != "main"
     val showNav = chrome != "content"
+    var contentPaneHasFocus by remember { mutableStateOf(false) }
     val syncActive = syncProgress?.active == true
     BackHandler(enabled = chrome == "folders") {
         chrome = "main"
@@ -448,7 +450,7 @@ fun HomeScreen(
                             sort = liveSort,
                             onSort = { liveSort = it },
                             liveMode = true,
-                            resumeTick = resumeTick,
+                            contentHasFocus = contentPaneHasFocus,
                             onExit = { contentRefocusRequest++ },
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
@@ -456,7 +458,7 @@ fun HomeScreen(
                             onQueryChange = { vodQuery = it },
                             sort = vodSort,
                             onSort = { vodSort = it },
-                            resumeTick = resumeTick,
+                            contentHasFocus = contentPaneHasFocus,
                             onExit = { contentRefocusRequest++ },
                         )
                         else -> {}
@@ -500,7 +502,10 @@ fun HomeScreen(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .onFocusChanged { if (it.hasFocus) chrome = "content" }
+                        .onFocusChanged {
+                            contentPaneHasFocus = it.hasFocus
+                            if (it.hasFocus) chrome = "content"
+                        }
                         .onKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                                 chrome = "folders"
@@ -520,66 +525,68 @@ fun HomeScreen(
                                 // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
                                 if (pagedItems != null) {
-                                    PagedVodPane(
-                                        items = pagedItems,
-                                        history = state.history,
-                                        posterSize = state.settings.posterSize,
-                                        listKey = contentListKey,
-                                        restoreFocusId = returnVodId.takeIf { returnVodListKey == contentListKey },
-                                        restoreFocusIndex = if (returnVodListKey == contentListKey) returnVodIndex else -1,
-                                        refocusRequest = contentRefocusRequest,
-                                        screenResumeTick = resumeTick,
-                                        onClick = onPosterClick,
-                                        onFocus = onPosterFocus,
-                                        onExitLeft = {
-                                            chrome = "folders"
-                                            restoreGroupRequest++
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    key(contentListKey) {
+                                        PagedVodPane(
+                                            items = pagedItems,
+                                            history = state.history,
+                                            posterSize = state.settings.posterSize,
+                                            listKey = contentListKey,
+                                            restoreFocusId = returnVodId.takeIf { returnVodListKey == contentListKey },
+                                            restoreFocusIndex = if (returnVodListKey == contentListKey) returnVodIndex else -1,
+                                            refocusRequest = contentRefocusRequest,
+                                            screenResumeTick = resumeTick,
+                                            onClick = onPosterClick,
+                                            onFocus = onPosterFocus,
+                                            onExitLeft = {
+                                                chrome = "folders"
+                                                restoreGroupRequest++
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                             }
                             else -> {
-                                val liveList: @Composable (Modifier) -> Unit = { listMod ->
-                                    PagedChannelPane(
-                                        channels = liveItems,
-                                        state = state,
-                                        listKey = contentListKey,
-                                        restoreFocusId = returnChannelId.takeIf { returnChannelListKey == contentListKey },
-                                        restoreFocusIndex = if (returnChannelListKey == contentListKey) returnChannelIndex else -1,
-                                        refocusRequest = contentRefocusRequest,
-                                        screenResumeTick = resumeTick,
-                                        compactForPreview = showPreview,
-                                        onWatch = { ch, index ->
-                                            val locked = state.settings.parentalEnabled &&
-                                                (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                            if (locked) pinFor = ch else {
-                                                if (state.previewChannel?.id == ch.id) {
-                                                    returnChannelIndex = index
-                                                    returnChannelId = ch.id
-                                                    returnChannelListKey = contentListKey
-                                                    playerManager.beginPreviewHandoff()
-                                                    onWatch(ch)
-                                                } else {
-                                                    onPreviewChannel(ch.id)
-                                                }
-                                            }
-                                        },
-                                        onLongPress = { actionsFor = it },
-                                        onProgram = { channel, program -> selectedProgram = channel to program },
-                                        onFocus = onLiveFocus,
-                                        onVisible = onChannelVisible,
-                                        onExitLeft = {
-                                            chrome = "folders"
-                                            restoreGroupRequest++
-                                        },
-                                        modifier = listMod,
-                                    )
-                                }
+                                // Named composable (not a local lambda): a new lambda
+                                // identity on every Home recompose used to remount the
+                                // list, jump focus to the top, and snap hold-Down back.
                                 if (showPreview) {
                                     // TiviMate-style: list left, large 16:9 preview right.
                                     Row(Modifier.fillMaxSize()) {
-                                        liveList(Modifier.weight(0.44f).fillMaxHeight())
+                                        HomeLiveChannels(
+                                            channels = liveItems,
+                                            state = state,
+                                            listKey = contentListKey,
+                                            restoreFocusId = returnChannelId.takeIf { returnChannelListKey == contentListKey },
+                                            restoreFocusIndex = if (returnChannelListKey == contentListKey) returnChannelIndex else -1,
+                                            refocusRequest = contentRefocusRequest,
+                                            screenResumeTick = resumeTick,
+                                            compactForPreview = true,
+                                            onWatch = { ch, index ->
+                                                val locked = state.settings.parentalEnabled &&
+                                                    (ch.locked || ch.groupName in state.settings.lockedGroups)
+                                                if (locked) pinFor = ch else {
+                                                    if (state.previewChannel?.id == ch.id) {
+                                                        returnChannelIndex = index
+                                                        returnChannelId = ch.id
+                                                        returnChannelListKey = contentListKey
+                                                        playerManager.beginPreviewHandoff()
+                                                        onWatch(ch)
+                                                    } else {
+                                                        onPreviewChannel(ch.id)
+                                                    }
+                                                }
+                                            },
+                                            onLongPress = { actionsFor = it },
+                                            onProgram = { channel, program -> selectedProgram = channel to program },
+                                            onFocus = onLiveFocus,
+                                            onVisible = onChannelVisible,
+                                            onExitLeft = {
+                                                chrome = "folders"
+                                                restoreGroupRequest++
+                                            },
+                                            modifier = Modifier.weight(0.44f).fillMaxHeight(),
+                                        )
                                         PreviewPane(
                                             channel = state.previewChannel,
                                             nowNext = state.previewChannel?.let { state.nowNext[it.id] },
@@ -596,7 +603,40 @@ fun HomeScreen(
                                         if (state.settings.listStyle == ListStyle.LIST) {
                                             LiveGuideHeader(state.settings.clock24h)
                                         }
-                                        liveList(Modifier.weight(1f))
+                                        HomeLiveChannels(
+                                            channels = liveItems,
+                                            state = state,
+                                            listKey = contentListKey,
+                                            restoreFocusId = returnChannelId.takeIf { returnChannelListKey == contentListKey },
+                                            restoreFocusIndex = if (returnChannelListKey == contentListKey) returnChannelIndex else -1,
+                                            refocusRequest = contentRefocusRequest,
+                                            screenResumeTick = resumeTick,
+                                            compactForPreview = false,
+                                            onWatch = { ch, index ->
+                                                val locked = state.settings.parentalEnabled &&
+                                                    (ch.locked || ch.groupName in state.settings.lockedGroups)
+                                                if (locked) pinFor = ch else {
+                                                    if (state.previewChannel?.id == ch.id) {
+                                                        returnChannelIndex = index
+                                                        returnChannelId = ch.id
+                                                        returnChannelListKey = contentListKey
+                                                        playerManager.beginPreviewHandoff()
+                                                        onWatch(ch)
+                                                    } else {
+                                                        onPreviewChannel(ch.id)
+                                                    }
+                                                }
+                                            },
+                                            onLongPress = { actionsFor = it },
+                                            onProgram = { channel, program -> selectedProgram = channel to program },
+                                            onFocus = onLiveFocus,
+                                            onVisible = onChannelVisible,
+                                            onExitLeft = {
+                                                chrome = "folders"
+                                                restoreGroupRequest++
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                 }
                             }
@@ -858,7 +898,7 @@ private fun VodToolbar(
     sort: VodSort,
     onSort: (VodSort) -> Unit,
     liveMode: Boolean = false,
-    resumeTick: Int = 0,
+    contentHasFocus: Boolean = false,
     onExit: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -886,13 +926,10 @@ private fun VodToolbar(
         }
     }
     var toolbarHasFocus by remember { mutableStateOf(false) }
-    // After returning from player/detail, keep Search out of the initial
-    // focus search so the poster/channel restore can win.
-    var toolbarFocusEnabled by remember(resumeTick) { mutableStateOf(false) }
-    LaunchedEffect(resumeTick) {
-        delay(400)
-        toolbarFocusEnabled = true
-    }
+    // Search is composed above the grid, so it would steal focus on every
+    // resume. Keep it unfocusable until a poster/channel actually has focus
+    // (or the user already opened search/sort).
+    val toolbarFocusEnabled = contentHasFocus || searchOpen || sortOpen
     // Back from the toolbar (nothing open) hands focus back to the content
     // pane instead of triggering the app exit dialog.
     BackHandler(enabled = sortOpen || searchOpen || toolbarHasFocus) {
@@ -1330,6 +1367,45 @@ private fun channelAt(channels: LazyPagingItems<Channel>, idx: Int): Channel? {
 }
 
 @Composable
+private fun HomeLiveChannels(
+    channels: LazyPagingItems<Channel>?,
+    state: HomeUiState,
+    listKey: String,
+    restoreFocusId: String?,
+    restoreFocusIndex: Int,
+    refocusRequest: Int,
+    screenResumeTick: Int,
+    compactForPreview: Boolean,
+    onWatch: (Channel, Int) -> Unit,
+    onLongPress: (Channel) -> Unit,
+    onProgram: (Channel, Program) -> Unit,
+    onFocus: (String?, Int) -> Unit,
+    onVisible: (String) -> Unit,
+    onExitLeft: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    key(listKey) {
+        PagedChannelPane(
+            channels = channels,
+            state = state,
+            listKey = listKey,
+            restoreFocusId = restoreFocusId,
+            restoreFocusIndex = restoreFocusIndex,
+            refocusRequest = refocusRequest,
+            screenResumeTick = screenResumeTick,
+            compactForPreview = compactForPreview,
+            onWatch = onWatch,
+            onLongPress = onLongPress,
+            onProgram = onProgram,
+            onFocus = onFocus,
+            onVisible = onVisible,
+            onExitLeft = onExitLeft,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
 private fun PagedChannelPane(
     channels: LazyPagingItems<Channel>?,
     state: HomeUiState,
@@ -1733,7 +1809,9 @@ private fun PreviewPane(
     var previewPlayer by remember { mutableStateOf(playerManager.currentPreviewPlayer()) }
     LaunchedEffect(channel?.id, previewAlive) {
         previewPlayer = channel?.let {
-            playerManager.previewPlayer(it.streamUrl, headersFor(it.userAgent, it.referrer), autoPlay = true)
+            runCatching {
+                playerManager.previewPlayer(it.streamUrl, headersFor(it.userAgent, it.referrer), autoPlay = true)
+            }.getOrNull()
         }
     }
     DisposableEffect(Unit) {
@@ -1921,7 +1999,11 @@ private fun PagedVodPane(
     LaunchedEffect(restoreFocusId, restoreFocusIndex, screenResumeTick) {
         if (restoreFocusId != null && restoreFocusIndex >= 0) {
             pendingFocusIndex = restoreFocusIndex
-            runCatching { gridState.scrollToItem(restoreFocusIndex) }
+        }
+    }
+    LaunchedEffect(pendingFocusIndex, items.itemCount) {
+        if (pendingFocusIndex in 0 until items.itemCount) {
+            runCatching { gridState.scrollToItem(pendingFocusIndex) }
         }
     }
     // Returning from the toolbar: refocus the last browsed poster.

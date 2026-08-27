@@ -100,8 +100,9 @@ fun novaIntTween(duration: Int = 220) = tween<Int>(
  * res/font/outfit.ttf; until then we use the device geometric sans.
  */
 val NovaFontFamily: FontFamily = FontFamily(
+    // One entry only: listing the same TTF twice (Normal + Medium) crashed
+    // some Android TV devices during splash, before Add Playlist.
     Font(R.font.outfit_variable, FontWeight.Normal),
-    Font(R.font.outfit_variable, FontWeight.Medium),
 )
 
 fun novaTypography(scale: Float) = androidx.tv.material3.Typography(
