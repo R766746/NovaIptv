@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `84f288e` *feat: Batch 7 store package (art, privacy, no TMDB fallback)* |
+| Branch tip | `a3e90b9` *feat: rebrand listing and UI to Vesper with dusk gold theme* |
 | Pushed? | yes, to `origin/arena/01a01aa3-novaiptv` |
-| Last user request | start Batch 7 |
-| Last known compile | **user verified** Batch 6 Gradle. Batch 7 not assembled yet. |
+| Last user request | change name to Vesper, premium icons, theme |
+| Last known compile | **not verified here** (no JDK). User must assembleDebug. |
 
 Recent commits (newest first):
 
 ```
+a3e90b9 feat: rebrand listing and UI to Vesper with dusk gold theme
 84f288e feat: Batch 7 store package (art, privacy, no TMDB fallback)
 34334e3 docs: Batch 6 Gradle green on user machine
 39b74f6 fix: do not keep 1080p in ArtworkTitle.variants()
