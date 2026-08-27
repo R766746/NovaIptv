@@ -1,6 +1,6 @@
 # Play Store display-name check
 
-**Date:** 2026-08-24  
+**Date:** 2026-08-25 (second name round)  
 **Not legal advice.** Play does **not** reserve titles the way it reserves `applicationId`. A search miss is not a trademark clearance. Close names still get impersonation complaints.
 
 Package stays `com.nova.iptv`. Only the **listing title** (≤30 chars) and launcher label change if you pick a new name.
@@ -19,7 +19,19 @@ Current launcher label: **NOVA** (`app_name`). Full string still says Nova IPTV.
 | **StreamWave** | [Stream Wave](https://play.google.com/store/apps/details?id=com.alphil.networks.streamwave) (music/video). [Wave IPTV](https://play.google.com/store/apps/details?id=com.smartwave.wave_iptv). | **Avoid.** Too close. |
 | **GlobalCast** | Exact: [GlobalCast](https://play.google.com/store/apps/details?id=com.kellytechnology.globalcast) weather app, 100K+ downloads. Also several “Global IPTV” players. | **Do not use.** |
 
-None of the five is a clean listing title.
+None of those five is a clean listing title.
+
+---
+
+## Second five (2026-08-25)
+
+| Name | Play hit | Verdict |
+|---|---|---|
+| **Aether Player** | No exact “Aether Player”. [Aether: Movies & TV](https://play.google.com/store/apps/details?id=com.aether.moviesandtv) is an entertainment discovery app. [IPTV Smart Player](https://play.google.com/store/apps/details?id=io.aetherstudios.iptv.player) is published by **Aether Studios**. AetherSX2 emulator also uses “Aether”. | **Avoid.** Same “movies & TV” shelf + an IPTV publisher named Aether. |
+| **Lumina TV** | Exact: [Lumina TV: Movies & Series](https://play.google.com/store/apps/details?id=com.luminatv.entertainmentcataloguehub). Also [Lumina Player](https://play.google.com/store/apps/details?id=com.inorain.lumina) (M3U/Xtream) and [IPTV Lumina +](https://play.google.com/store/apps/details?id=com.abacusai.luminaplus.t1781952368). | **Do not use.** Same category. |
+| **Vesper Media** | No “Vesper Media” player. Other Vespers: notes, Vegas companion, AI chat — not TV players. | **Best of this set.** Still search Console. “Media” sounds like a studio; listing can be just **Vesper**. |
+| **Apex Stream** | Exact: [Apex Stream IPTV](https://play.google.com/store/apps/details?id=ca.apexstream) (“Private Server and Code for Sale”). Also APEX TV and web “Apex IPTV” services. | **Do not use.** Exact IPTV listing + shop optics. |
+| **Axiom Player** | No exact “Axiom Player”. Very close: [Axis IPTV Player](https://play.google.com/store/apps/details?id=com.exclusiif.axisiptvplayer), [Axon Player](https://play.google.com/store/apps/details?id=com.axonplayer.app) (M3U/Xtream). | **Avoid.** Sounds like Axis / Axon IPTV. |
 
 ---
 

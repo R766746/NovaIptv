@@ -88,7 +88,7 @@ Android TV IPTV **player** (not a content provider). Three-pane Home: categories
 
 ## 5. Open items / likely next user reports
 
-1. **Batch 7 (started):** TMDB fallback removed — user **must** have `tmdbApiKey=` in real `local.properties` or posters from TMDB stop. Host `docs/privacy.html` (GitHub Pages `/docs`) so About links work. Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. D2 name still **NOVA**. Never commit keys.
+1. **Batch 7 (started):** TMDB fallback removed — user **must** have `tmdbApiKey=` in real `local.properties` or posters from TMDB stop. Host `docs/privacy.html` (GitHub Pages `/docs`) so About links work. Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. D2 name still **NOVA**. Second five: only **Vesper Media** is reasonably clean; Lumina TV / Apex Stream are do-not-use (`STORE_NAMES.md`). Never commit keys.
 2. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 3. **Letter jump** in Movies/Series — next catalog win. Not started.
 4. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
