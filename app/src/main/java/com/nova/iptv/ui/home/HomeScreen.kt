@@ -1537,6 +1537,9 @@ private fun PagedChannelPane(
             code == KeyEvent.KEYCODE_DPAD_LEFT ||
             code == KeyEvent.KEYCODE_DPAD_RIGHT
         if (event.type == KeyEventType.KeyDown && nav) {
+            // A directional key after the return transition is an explicit user
+            // choice; cancel a still-pending automatic restore before focus moves.
+            pendingFocusIndex = -1
             lastNavAt[0] = SystemClock.uptimeMillis()
             logoLoadGate.set(false)
         }
@@ -1548,6 +1551,8 @@ private fun PagedChannelPane(
     LaunchedEffect(restoreFocusId, restoreFocusIndex, screenResumeTick) {
         if (restoreFocusId != null && restoreFocusIndex >= 0) {
             pendingFocusIndex = restoreFocusIndex
+        } else {
+            pendingFocusIndex = -1
         }
     }
     LaunchedEffect(refocusRequest) {
@@ -1621,7 +1626,7 @@ private fun PagedChannelPane(
                         .onFocusChanged {
                             if (it.isFocused) {
                                 lastFocusedIndex[0] = idx
-                                if (pendingFocusIndex != -1) pendingFocusIndex = -1
+                                if (pendingFocusIndex == idx) pendingFocusIndex = -1
                                 onFocus(ch.id, idx)
                             }
                         },
@@ -1693,7 +1698,7 @@ private fun PagedChannelPane(
                         .onFocusChanged {
                             if (it.isFocused) {
                                 lastFocusedIndex[0] = idx
-                                if (pendingFocusIndex != -1) pendingFocusIndex = -1
+                                if (pendingFocusIndex == idx) pendingFocusIndex = -1
                                 onFocus(ch.id, idx)
                             }
                         },
@@ -2108,6 +2113,8 @@ private fun PagedVodPane(
     LaunchedEffect(restoreFocusId, restoreFocusIndex, screenResumeTick) {
         if (restoreFocusId != null && restoreFocusIndex >= 0) {
             pendingFocusIndex = restoreFocusIndex
+        } else {
+            pendingFocusIndex = -1
         }
     }
     LaunchedEffect(pendingFocusIndex, items.itemCount, items.loadState.append) {
@@ -2151,6 +2158,9 @@ private fun PagedVodPane(
                     code == KeyEvent.KEYCODE_DPAD_LEFT ||
                     code == KeyEvent.KEYCODE_DPAD_RIGHT
                 if (event.type == KeyEventType.KeyDown && nav) {
+                    // Let an explicit D-pad move win over an automatic return
+                    // request instead of snapping back to the saved poster.
+                    pendingFocusIndex = -1
                     lastNavAt[0] = SystemClock.uptimeMillis()
                     posterLoadGate.set(false)
                 }
@@ -2224,7 +2234,7 @@ private fun PagedVodPane(
                     .onFocusChanged {
                         if (it.isFocused) {
                             lastFocusedIndex[0] = idx
-                            if (pendingFocusIndex != -1) pendingFocusIndex = -1
+                            if (pendingFocusIndex == idx) pendingFocusIndex = -1
                             onFocus(item.id, idx)
                         }
                     },
