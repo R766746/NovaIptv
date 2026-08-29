@@ -138,6 +138,24 @@ class PlayerViewModel @Inject constructor(
         scrubJob?.cancel()
         pendingSeekDirection = 0
         bindJob?.cancel()
+        // Mark the new target and invalidate the old duration before the
+        // database/provider lookup. A held remote key must not seek the old
+        // movie while the new player is still preparing.
+        val targetIsLive = target.kind.equals("LIVE", true)
+        _state.value = _state.value.copy(
+            target = target,
+            isLive = targetIsLive,
+            isCatchup = target.kind.equals("CATCHUP", true),
+            seekable = !targetIsLive,
+            position = 0L,
+            duration = 0L,
+            bufferedPosition = 0L,
+            isBuffering = false,
+            error = null,
+            scrubbing = false,
+            scrubPosition = 0L,
+            seekHolding = false,
+        )
         bindJob = viewModelScope.launch {
             val s = settings.settings.value
             var url = target.url
@@ -333,6 +351,18 @@ class PlayerViewModel @Inject constructor(
      * Returns true when the event was consumed.
      */
     fun onSeekKey(down: Boolean, forward: Boolean): Boolean {
+        // A remote may send a long repeat before ExoPlayer publishes a VOD
+        // duration. Consume the key but never enter the scrub coroutine with an
+        // unset duration; that path caused TV-specific crashes while loading.
+        val current = _state.value
+        if (current.target == null || (current.seekable && current.duration <= 0L)) {
+            pendingSeekDirection = 0
+            scrubJob?.cancel()
+            if (current.scrubbing || current.seekHolding) {
+                _state.value = current.copy(scrubbing = false, seekHolding = false)
+            }
+            return true
+        }
         return runCatching { handleSeekKey(down, forward) }.getOrDefault(true)
     }
 

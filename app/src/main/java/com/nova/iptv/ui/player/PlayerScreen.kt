@@ -144,6 +144,13 @@ fun PlayerRoute(
                 code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD
             if (seekKey) {
                 if (state.sheet) return@PlayerScreen false
+                // Do not start hold-to-seek until a VOD duration exists. During
+                // initial preparation the duration is unset and some TV key
+                // remotes repeat Right fast enough to race the first frame.
+                // Live playback remains focus-navigable while its overlay is open.
+                if (state.target == null || (state.seekable && state.duration <= 0L)) {
+                    return@PlayerScreen true
+                }
                 val dpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                 // Overlay open: Left/Right move between Play / Rewind / Audio / …
                 // Hidden picture: Left/Right seek. Hardware FF/RW always seek.
@@ -539,7 +546,7 @@ fun PlayerScreen(
                         PlayerControlIcon(
                             Icons.Default.FastRewind,
                             "Rewind",
-                            enabled = state.seekable,
+                            enabled = state.seekable && state.duration > 0L,
                             onClick = onSeekBack,
                             seekHoldForward = false,
                             onSeekHold = onSeekKey,
@@ -560,7 +567,7 @@ fun PlayerScreen(
                         PlayerControlIcon(
                             Icons.Default.FastForward,
                             "Forward",
-                            enabled = state.seekable,
+                            enabled = state.seekable && state.duration > 0L,
                             onClick = onSeekForward,
                             seekHoldForward = true,
                             onSeekHold = onSeekKey,
