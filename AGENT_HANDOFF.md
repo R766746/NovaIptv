@@ -52,14 +52,16 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `fcc9a80` *Fix fast-forward playback ANR* |
+| Branch tip | `5a00750` *Fix catalog sort persistence* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | Fast-forward hold ANR is fixed and user confirmed it is working. Update this handoff. |
-| Last known compile | **Verified on Windows:** `compileDebugKotlin testDebugUnitTest` and `assembleDebug` passed; APK installed and launched on the affected Stream TV. |
+| Last user request | Persist the selected sort after closing and reopening the app. |
+| Last known compile | **Verified on Windows:** `compileDebugKotlin`, `testDebugUnitTest`, and `assembleDebug` passed; APK installed and launched on the Stream TV. `assembleDebugAndroidTest` is currently blocked by the pre-existing stale `FakePlayerManager` missing the newer `vault` constructor argument. |
 
 Recent commits (newest first):
 
 ```
+5a00750 Fix catalog sort persistence
+476dfaf docs: record fast-forward ANR fix
 fcc9a80 Fix fast-forward playback ANR
 0f411a6 docs: record movie seek crash fix
 3cc49b3 fix: ignore seek input while movie loads
@@ -123,6 +125,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus` only when content has focus (or search/sort is open). **Never** wrap `PagedChannelPane` in a local `@Composable` lambda — a new lambda identity remounts the list on every Home recompose (preview/EPG) and snaps hold-Down back to the start. Use `HomeLiveChannels` + `key(listKey)`. Register `outfit_variable` **once** in `NovaFontFamily` (duplicate Normal+Medium crashed splash on some TVs).
 - **Home category/return focus:** CategoryPane attaches the shared category requester to the selected row and reclaims the clicked row before changing category state; GroupPane and the shared `dpadClickable` also promote pointer clicks to focus. Do not clear a live/VOD return ID from the outgoing focus callback; consume it only after Home resumes so Detail/Player navigation cannot lose the target. Locked-channel PIN playback carries the original Paging index.
 - **Live stream recovery:** PlayerManager uses a per-player OkHttp factory, Medium live buffering by default, and bounded reconnect backoff for live playback errors or `STATE_ENDED` (including Home preview). Cancel retries when changing/releasing players; do not retry VOD/decoder errors forever.
+- **Catalog sort persistence:** Movie, Series, and Live have independent `CatalogSort` values in `AppSettings`/DataStore. Home must initialize each toolbar from `state.settings` and `HomeViewModel` must restore from `loadedSettings.filterNotNull().first()`, not the temporary default emitted by `settings`. Keep `rememberSaveable` keyed by the corresponding saved sort so the real DataStore value replaces the startup placeholder. Changing a sort persists it through `updateMovieBrowser`, `updateSeriesBrowser`, or `updateLiveBrowser`. Fix `5a00750` compiled, passed debug unit tests, and was installed on the Stream TV.
 - **Fast-forward playback ANR (confirmed fixed):** The exit was an input-dispatch ANR, not a seek exception. Five captured ANR traces had the main thread materializing the full Xtream VOD catalog in `PlaylistRepositoryImpl.vod` (`XtreamUrls.playable/fileExt`) while playback was open. `DetailViewModel.load` must use the bounded `similarVod` Room query; never restore `repo.vod(...).first()` for related titles. Keep `.flowOn(Dispatchers.Default)` on the full VOD transformation. Also keep the seek-on-load guard: PlayerScreen consumes seek keys until duration is known, controls stay disabled during preparation, and PlayerViewModel resets duration/cancels scrub on bind. Fix `fcc9a80` compiled, passed all debug unit tests, was installed on the affected Stream TV, and the user confirmed hold-Right now works.
 - **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end. `key { }` is **not** ColumnScope — never `Modifier.weight` inside `key`. Use `fillMaxSize()` or wrap `key` in a `Box(Modifier.weight(1f))`.
@@ -148,7 +151,8 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 | File | Why |
 |---|---|
 | `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
-| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching |
+| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching, and persisted per-catalog sort |
+| `data/local/SettingsRepository.kt` / `domain/model/AppSettings.kt` | Durable app preferences, including independent Movie/Series/Live sort choices |
 | `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload. Per-player OkHttp factory — no shared header map. |
 | `data/player/StreamHeaders.kt` | Immutable UA/Referer snapshots |
 | `ui/player/PlayerScreen.kt` | Fullscreen; Back must demote live |
