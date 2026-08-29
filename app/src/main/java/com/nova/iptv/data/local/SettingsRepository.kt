@@ -165,7 +165,9 @@ class SettingsRepository @Inject constructor(
             bufferSize = enumValueOfOr(this[Keys.bufferSize], BufferSize.MEDIUM).let {
                 if (it == BufferSize.NONE) BufferSize.MEDIUM else it
             },
-            liveBufferSize = enumValueOfOr(this[Keys.liveBufferSize], BufferSize.SMALL),
+            liveBufferSize = enumValueOfOr(this[Keys.liveBufferSize], BufferSize.MEDIUM).let {
+                if (it == BufferSize.NONE) BufferSize.MEDIUM else it
+            },
             afr = getOr(Keys.afr, false),
             liveAfr = getOr(Keys.liveAfr, false),
             liveTunneling = getOr(Keys.liveTunneling, false),

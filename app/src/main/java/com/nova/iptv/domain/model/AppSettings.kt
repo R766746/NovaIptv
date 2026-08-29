@@ -25,7 +25,10 @@ data class AppSettings(
     val autoplayPreview: Boolean = false,
     val overlayTimeoutSec: Int = 5,
     val bufferSize: BufferSize = BufferSize.MEDIUM,
-    val liveBufferSize: BufferSize = BufferSize.SMALL,
+    // Live streams are long-running and more sensitive to short network dips
+    // than VOD. Medium is still a modest 15–30 second buffer on normal RAM
+    // devices; low-RAM devices use the capped profile in PlayerManager.
+    val liveBufferSize: BufferSize = BufferSize.MEDIUM,
     val afr: Boolean = false,
     val liveAfr: Boolean = false,
     val liveTunneling: Boolean = false,

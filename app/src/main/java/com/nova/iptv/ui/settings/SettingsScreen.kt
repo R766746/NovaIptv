@@ -557,7 +557,7 @@ fun SettingsScreen(
                             Spacer(Modifier.height(8.dp))
                             CycleRow(
                                 stringResource(R.string.player_live_buffer),
-                                listOf(BufferSize.NONE, BufferSize.SMALL, BufferSize.MEDIUM),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
                                 settings.liveBufferSize,
                             ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
                             ToggleRow(stringResource(R.string.player_live_afr), settings.liveAfr) { onUpdate { s -> s.copy(liveAfr = it) } }

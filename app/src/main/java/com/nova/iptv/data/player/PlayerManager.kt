@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -51,6 +53,11 @@ class PlayerManager @Inject constructor(
     @Volatile private var previewUrl: String? = null
     @Volatile private var previewHandoff = false
     private var mainListener: Player.Listener? = null
+    private var previewListener: Player.Listener? = null
+    private var previewListenerPlayer: ExoPlayer? = null
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
+    private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private val multi = mutableListOf<ExoPlayer>()
     private val httpByPlayer = IdentityHashMap<ExoPlayer, OkHttpDataSource.Factory>()
     @Volatile private var lastHeaders: Map<String, String> = emptyMap()
@@ -89,6 +96,7 @@ class PlayerManager @Inject constructor(
         val existing = main
         if (existing != null && engineKind == kind) return existing
         if (existing != null) {
+            cancelLiveRetry(existing)
             existing.runCatching {
                 stop()
                 clearMediaItems()
@@ -112,6 +120,7 @@ class PlayerManager @Inject constructor(
     fun attachablePlayer(): ExoPlayer? = main ?: preview
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
+        cancelLiveRetry()
         _error.value = null
         _target.value = target
         if (tryPromotePreview(target, headers)) {
@@ -225,6 +234,8 @@ class PlayerManager @Inject constructor(
 
     private fun tryPromotePreview(target: PlayTarget, headers: Map<String, String>): Boolean {
         val p = preview ?: return false
+        cancelLiveRetry(p)
+        detachPreviewListener(p)
         val url = target.url.orEmpty()
         if (url.isBlank() || !sameStream(previewUrl, url)) return false
         val unusedMain = main
@@ -257,6 +268,9 @@ class PlayerManager @Inject constructor(
         p.playWhenReady = true
         applyAfr(p)
         _isPlaying.value = p.isPlaying
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+            scheduleLiveRetry(p, previewPlayer = false)
+        }
         return true
     }
 
@@ -267,6 +281,8 @@ class PlayerManager @Inject constructor(
         preview = null
         previewUrl = null
         _previewAlive.value = false
+        cancelLiveRetry(p)
+        detachPreviewListener(p)
         p?.runCatching {
             stop()
             release()
@@ -283,14 +299,30 @@ class PlayerManager @Inject constructor(
             }
             override fun onPlayerError(error: PlaybackException) {
                 Timber.e(error, "main player error")
-                _error.value = error.message ?: "Playback failed"
+                if (_target.value?.kind.equals("LIVE", true) && player === main) {
+                    // IPTV servers commonly close a live connection without
+                    // warning. Re-prepare the same item instead of leaving the
+                    // viewer stopped after a transient network failure.
+                    scheduleLiveRetry(player, previewPlayer = false)
+                } else {
+                    _error.value = error.message ?: "Playback failed"
+                }
             }
             override fun onTracksChanged(tracks: Tracks) {
                 applyAfr(player)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY &&
+                    _target.value?.kind.equals("LIVE", true) && player === main
+                ) {
+                    livePlayerReady(player)
+                }
                 if (playbackState == Player.STATE_ENDED) {
-                    _target.value?.let { _completed.tryEmit(it) }
+                    if (_target.value?.kind.equals("LIVE", true) && player === main) {
+                        scheduleLiveRetry(player, previewPlayer = false)
+                    } else {
+                        _target.value?.let { _completed.tryEmit(it) }
+                    }
                 }
             }
         }
@@ -298,12 +330,109 @@ class PlayerManager @Inject constructor(
         player.addListener(listener)
     }
 
+    private fun attachPreviewListener(player: ExoPlayer) {
+        detachPreviewListener()
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                Timber.e(error, "preview player error")
+                if (player === preview) scheduleLiveRetry(player, previewPlayer = true)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && player === preview) {
+                    livePlayerReady(player)
+                } else if (playbackState == Player.STATE_ENDED && player === preview) {
+                    scheduleLiveRetry(player, previewPlayer = true)
+                }
+            }
+        }
+        previewListener = listener
+        previewListenerPlayer = player
+        player.addListener(listener)
+    }
+
+    private fun detachPreviewListener(player: ExoPlayer? = null) {
+        val attached = previewListenerPlayer
+        val listener = previewListener
+        if (attached != null && listener != null && (player == null || attached === player)) {
+            attached.removeListener(listener)
+            previewListener = null
+            previewListenerPlayer = null
+        }
+    }
+
     private fun sameStream(a: String?, b: String?): Boolean {
         if (a.isNullOrBlank() || b.isNullOrBlank()) return false
         return a == b
     }
 
+    private fun scheduleLiveRetry(player: ExoPlayer, previewPlayer: Boolean) {
+        if (!isCurrentLivePlayer(player, previewPlayer)) return
+        if (liveRetryRunnables.containsKey(player)) return
+        val attempt = (liveRetryAttempts[player] ?: 0) + 1
+        if (attempt > 5) {
+            liveRetryAttempts.remove(player)
+            if (!previewPlayer) {
+                _error.value = "Live stream disconnected. Press Retry to reconnect."
+            }
+            return
+        }
+        liveRetryAttempts[player] = attempt
+        val waitMs = when (attempt) {
+            1 -> 750L
+            2 -> 1_500L
+            3 -> 3_000L
+            4 -> 5_000L
+            else -> 10_000L
+        }
+        val retry = Runnable {
+            liveRetryRunnables.remove(player)
+            if (!isCurrentLivePlayer(player, previewPlayer)) {
+                liveRetryAttempts.remove(player)
+                return@Runnable
+            }
+            runCatching {
+                // Start from the provider's current live window. Retaining the
+                // old position can repeatedly fail with BehindLiveWindow.
+                player.seekToDefaultPosition()
+                player.prepare()
+                player.playWhenReady = true
+            }.onFailure {
+                Timber.w(it, "live reconnect attempt %d failed", attempt)
+                scheduleLiveRetry(player, previewPlayer)
+            }
+        }
+        liveRetryRunnables[player] = retry
+        retryHandler.postDelayed(retry, waitMs)
+    }
+
+    private fun livePlayerReady(player: ExoPlayer) {
+        cancelLiveRetry(player)
+        if (player === main && _target.value?.kind.equals("LIVE", true)) {
+            _error.value = null
+        }
+    }
+
+    private fun isCurrentLivePlayer(player: ExoPlayer, previewPlayer: Boolean): Boolean =
+        if (previewPlayer) {
+            preview === player
+        } else {
+            main === player && _target.value?.kind.equals("LIVE", true)
+        }
+
+    private fun cancelLiveRetry(player: ExoPlayer? = null) {
+        if (player == null) {
+            liveRetryRunnables.values.forEach { retryHandler.removeCallbacks(it) }
+            liveRetryRunnables.clear()
+            liveRetryAttempts.clear()
+        } else {
+            liveRetryRunnables.remove(player)?.let { retryHandler.removeCallbacks(it) }
+            liveRetryAttempts.remove(player)
+        }
+    }
+
     fun zap(url: String, title: String, headers: Map<String, String>) {
+        cancelLiveRetry()
         _error.value = null
         val player = mainPlayer(EngineKind.LIVE)
         rememberHeaders(headers)
@@ -342,12 +471,20 @@ class PlayerManager @Inject constructor(
             rememberHeaders(headers)
             applyPlayerHeaders(existing, lastHeaders)
             if (previewUrl != url) {
+                cancelLiveRetry(existing)
                 val switched = existing.runCatching {
                     setMediaItem(mediaItem(url, "preview", lastHeaders, live = true))
                     prepare()
                 }.isSuccess
                 if (!switched) return existing
                 previewUrl = url
+            } else if (existing.playbackState == Player.STATE_IDLE) {
+                // A previous live request may have exhausted its retries. A
+                // later preview request should be able to re-open that same URL.
+                runCatching {
+                    existing.seekToDefaultPosition()
+                    existing.prepare()
+                }
             }
             existing.playWhenReady = true
             _previewAlive.value = true
@@ -355,6 +492,7 @@ class PlayerManager @Inject constructor(
         }
         if (!budget.acquirePreview()) return null
         val p = buildPlayer(preview = true).also { preview = it }
+        attachPreviewListener(p)
         p.volume = 1f
         rememberHeaders(headers)
         applyPlayerHeaders(p, lastHeaders)
@@ -363,6 +501,8 @@ class PlayerManager @Inject constructor(
             prepare()
         }.onFailure {
             Timber.w(it, "preview prepare failed")
+            cancelLiveRetry(p)
+            detachPreviewListener(p)
             runCatching { p.release() }
             forgetHttp(p)
             preview = null
@@ -380,11 +520,14 @@ class PlayerManager @Inject constructor(
             _previewAlive.value = false
             return
         }
-        preview?.runCatching {
+        val dying = preview
+        cancelLiveRetry(dying)
+        detachPreviewListener(dying)
+        dying?.runCatching {
             stop()
             release()
         }
-        forgetHttp(preview)
+        forgetHttp(dying)
         preview = null
         previewUrl = null
         _previewAlive.value = false
@@ -445,12 +588,14 @@ class PlayerManager @Inject constructor(
         releasePreview()
         releaseMultiView()
         if (!configChange && !pip) {
+            cancelLiveRetry(main)
             main?.playWhenReady = false
         }
     }
 
     fun releaseMain() {
         val dying = main
+        cancelLiveRetry(dying)
         dying?.runCatching {
             stop()
             clearVideoSurface()
@@ -459,6 +604,7 @@ class PlayerManager @Inject constructor(
         }
         forgetHttp(dying)
         main = null
+        mainListener = null
         engineKind = null
         _isPlaying.value = false
         _target.value = null
@@ -470,6 +616,7 @@ class PlayerManager @Inject constructor(
 
     /** Frees decoder/buffer pressure immediately while navigation disposes the view. */
     fun stopMain() {
+        cancelLiveRetry(main)
         main?.runCatching {
             playWhenReady = false
             stop()
@@ -610,7 +757,7 @@ class PlayerManager @Inject constructor(
             kind == EngineKind.LIVE -> s.liveBufferSize
             else -> s.bufferSize
         }
-        val (min, max, play, rebuffer) = loadControlFor(buffer, preview)
+        val (min, max, play, rebuffer) = loadControlFor(buffer, preview, kind == EngineKind.LIVE)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
             .build()
@@ -746,8 +893,21 @@ class PlayerManager @Inject constructor(
         }
     }
 
-    private fun loadControlFor(size: BufferSize, preview: Boolean): Quad {
-        if (preview || LowRam.isLowRam) return Quad(2_000, 5_000, 500, 1_000)
+    private fun loadControlFor(size: BufferSize, preview: Boolean, live: Boolean): Quad {
+        if (preview) return Quad(2_000, 5_000, 500, 1_000)
+        if (LowRam.isLowRam) {
+            // Keep VOD conservative on small boxes, but do not give live TV
+            // only a 2–5 second cushion: one short Wi-Fi dip would stop it.
+            if (live) {
+                return when (size) {
+                    BufferSize.NONE -> Quad(4_000, 10_000, 1_000, 2_000)
+                    BufferSize.SMALL -> Quad(8_000, 20_000, 1_500, 3_000)
+                    BufferSize.MEDIUM -> Quad(12_000, 30_000, 2_000, 4_000)
+                    BufferSize.LARGE -> Quad(20_000, 45_000, 2_500, 5_000)
+                }
+            }
+            return Quad(2_000, 5_000, 500, 1_000)
+        }
         return when (size) {
             BufferSize.NONE -> Quad(800, 3_000, 350, 800)
             BufferSize.SMALL -> Quad(5_000, 15_000, 1_000, 2_000)
