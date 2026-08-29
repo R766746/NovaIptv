@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-27**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-28**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -52,14 +52,16 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `3cc49b3` *fix: ignore seek input while movie loads* |
+| Branch tip | `fcc9a80` *Fix fast-forward playback ANR* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | live channels stop after playing for a while; some channels buffer or play slowly |
-| Last known compile | **not verified here** (no JDK). User must assembleDebug. |
+| Last user request | Fast-forward hold ANR is fixed and user confirmed it is working. Update this handoff. |
+| Last known compile | **Verified on Windows:** `compileDebugKotlin testDebugUnitTest` and `assembleDebug` passed; APK installed and launched on the affected Stream TV. |
 
 Recent commits (newest first):
 
 ```
+fcc9a80 Fix fast-forward playback ANR
+0f411a6 docs: record movie seek crash fix
 3cc49b3 fix: ignore seek input while movie loads
 0cc421f docs: update live playback handoff
 8af166f fix: recover stalled live streams
@@ -82,14 +84,12 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **Movie seek-on-load crash (this push):** ignore D-pad/fast-forward hold input until a VOD duration is available, disable the seek controls during preparation, and invalidate the old duration immediately when binding a new target. User must reproduce by holding Right as a movie opens. If it still exits, capture `adb logcat -b all` while reproducing and `dumpsys activity exit-info com.nova.iptv`.
-2. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
-3. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
-4. **Letter jump** in Movies/Series — next catalog win. Not started.
-5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-6. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
-7. **Skip intro / skip sponsors** — user said leave it.
-8. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
+1. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
+2. **Letter jump** in Movies/Series — next catalog win. Not started.
+3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
+4. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
+5. **Skip intro / skip sponsors** — user said leave it.
+6. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -123,7 +123,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus` only when content has focus (or search/sort is open). **Never** wrap `PagedChannelPane` in a local `@Composable` lambda — a new lambda identity remounts the list on every Home recompose (preview/EPG) and snaps hold-Down back to the start. Use `HomeLiveChannels` + `key(listKey)`. Register `outfit_variable` **once** in `NovaFontFamily` (duplicate Normal+Medium crashed splash on some TVs).
 - **Home category/return focus:** CategoryPane attaches the shared category requester to the selected row and reclaims the clicked row before changing category state; GroupPane and the shared `dpadClickable` also promote pointer clicks to focus. Do not clear a live/VOD return ID from the outgoing focus callback; consume it only after Home resumes so Detail/Player navigation cannot lose the target. Locked-channel PIN playback carries the original Paging index.
 - **Live stream recovery:** PlayerManager uses a per-player OkHttp factory, Medium live buffering by default, and bounded reconnect backoff for live playback errors or `STATE_ENDED` (including Home preview). Cancel retries when changing/releasing players; do not retry VOD/decoder errors forever.
-- **Movie seek-on-load:** PlayerScreen consumes seek keys until the VOD duration is known; rewind/forward controls stay disabled during preparation. PlayerViewModel resets the old duration immediately on a new bind and cancels any scrub job. Keep this guard: some TV remotes repeat Right before the first movie frame and previously crashed the process.
+- **Fast-forward playback ANR (confirmed fixed):** The exit was an input-dispatch ANR, not a seek exception. Five captured ANR traces had the main thread materializing the full Xtream VOD catalog in `PlaylistRepositoryImpl.vod` (`XtreamUrls.playable/fileExt`) while playback was open. `DetailViewModel.load` must use the bounded `similarVod` Room query; never restore `repo.vod(...).first()` for related titles. Keep `.flowOn(Dispatchers.Default)` on the full VOD transformation. Also keep the seek-on-load guard: PlayerScreen consumes seek keys until duration is known, controls stay disabled during preparation, and PlayerViewModel resets duration/cancels scrub on bind. Fix `fcc9a80` compiled, passed all debug unit tests, was installed on the affected Stream TV, and the user confirmed hold-Right now works.
 - **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end. `key { }` is **not** ColumnScope — never `Modifier.weight` inside `key`. Use `fillMaxSize()` or wrap `key` in a `Box(Modifier.weight(1f))`.
 
@@ -160,7 +160,8 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 | `ui/settings/SettingsScreen.kt` | `KindCountRow` must exist. Player + OS rows |
 | `app/build.gradle.kts` | `tmdbApiKey` / `openSubtitlesApiKey` from **real** `local.properties` |
 | `local.properties.example` | Template only. Gradle ignores it. Do not replace `local.properties` with it. |
-| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging. Xtream URLs redacted in Room. |
+| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging. Xtream URLs redacted in Room. Full VOD mapping stays off-main; related titles use bounded `similarVod`. |
+| `data/local/dao/Daos.kt` | `VodDao.similar` is the bounded related-title query used by Detail; do not replace it with a full catalog flow. |
 | `data/playlist/XtreamUrls.kt` | Persist `/live/$id.ts`; inject vault password at play/EPG |
 | `PRE_RELEASE_REVIEW.md` / `RELEASE_PLAN.md` | Final Play report + sequenced batches |
 | `STORE_NAMES.md` | Play title collision check |
