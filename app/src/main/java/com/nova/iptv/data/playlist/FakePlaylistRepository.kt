@@ -89,6 +89,13 @@ class FakePlaylistRepository : PlaylistRepository {
         }
     override fun vodCount(playlistId: String, kind: String) =
         vod(playlistId, kind).map { it.size }
+    override suspend fun similarVod(item: VodItem, limit: Int) =
+        vodList.value.filter { candidate ->
+            candidate.id != item.id &&
+                candidate.playlistId == item.playlistId &&
+                candidate.kind == item.kind &&
+                candidate.genres.any { it in item.genres }
+        }.take(limit.coerceAtLeast(0))
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int) =
         vodList.value.filter { (playlistId.isBlank() || it.playlistId == playlistId) && it.posterUrl.isBlank() }.take(limit)
     override suspend fun countMissingPosters(playlistId: String) =

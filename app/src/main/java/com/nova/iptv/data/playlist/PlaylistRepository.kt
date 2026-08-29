@@ -68,6 +68,7 @@ interface PlaylistRepository {
     ): Flow<PagingData<VodItem>>
     fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
     fun vodCount(playlistId: String, kind: String): Flow<Int>
+    suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
     suspend fun countMissingPosters(playlistId: String): Int
     fun watchlistCount(playlistId: String, kind: String): Flow<Int>
@@ -241,7 +242,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
         else combine(db.vod().observe(playlistId, kind), credsFlow(playlistId)) { rows, creds ->
             rows.map { XtreamUrls.playable(it.toModel(), creds) }
-        }
+        // Large Xtream catalogs can contain tens of thousands of rows. Room
+        // delivers the rows off-main, but combine executes this URL/model
+        // transformation in the collector context unless it is shifted here.
+        }.flowOn(Dispatchers.Default)
 
     override fun pagedVod(
         playlistId: String,
@@ -314,6 +318,18 @@ class PlaylistRepositoryImpl @Inject constructor(
     override fun vodCount(playlistId: String, kind: String): Flow<Int> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
         else db.vod().observeCount(playlistId, kind)
+
+    override suspend fun similarVod(item: VodItem, limit: Int): List<VodItem> {
+        if (item.playlistId.isBlank() || item.genresCsv.isBlank() || limit <= 0) return emptyList()
+        val creds = loadCreds(item.playlistId)
+        return db.vod().similar(
+            playlistId = item.playlistId,
+            kind = item.kind.name,
+            genresCsv = item.genresCsv,
+            excludedId = item.id,
+            limit = limit,
+        ).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
 
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> {
         val creds = loadCreds(playlistId)

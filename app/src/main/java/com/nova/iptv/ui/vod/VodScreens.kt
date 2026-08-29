@@ -132,8 +132,10 @@ class DetailViewModel @Inject constructor(
             enrichFromXtream(vod)
             enrichArtwork(item ?: vod)
             val enriched = item ?: vod
-            val all = repo.vod(enriched.playlistId, enriched.kind.name).first()
-            similar = all.filter { it.id != id && it.genres.any { g -> g in enriched.genres } }.take(8)
+            // Query only the handful of related titles. Materializing and
+            // rewriting the full provider catalog here can keep running after
+            // playback starts and starve TV key dispatch long enough to ANR.
+            similar = repo.similarVod(enriched)
         }
     }
 

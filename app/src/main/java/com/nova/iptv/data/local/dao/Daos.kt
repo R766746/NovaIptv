@@ -272,6 +272,25 @@ interface VodDao {
     @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND TRIM(genresCsv) = TRIM(:genre) ORDER BY title")
     suspend fun byGenre(playlistId: String, kind: String, genre: String): List<VodEntity>
 
+    @Query(
+        """
+        SELECT * FROM vod
+        WHERE playlistId = :playlistId
+          AND kind = :kind
+          AND id != :excludedId
+          AND TRIM(genresCsv) = TRIM(:genresCsv)
+        ORDER BY pk
+        LIMIT :limit
+        """,
+    )
+    suspend fun similar(
+        playlistId: String,
+        kind: String,
+        genresCsv: String,
+        excludedId: String,
+        limit: Int,
+    ): List<VodEntity>
+
     @Query("SELECT * FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = '' ORDER BY pk LIMIT :limit")
     suspend fun missingPosters(playlistId: String, limit: Int): List<VodEntity>
 
