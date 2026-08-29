@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `df02bd9` *fix: protect pending Home focus restore* |
+| Branch tip | `8af166f` *fix: recover stalled live streams* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | live channels stop after playing for a while; some channels buffer or play slowly |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+8af166f fix: recover stalled live streams
 df02bd9 fix: protect pending Home focus restore
 d938685 docs: update focus fix handoff
 eeb368c fix: retain Home category and return focus
