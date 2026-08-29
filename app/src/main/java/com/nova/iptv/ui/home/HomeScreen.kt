@@ -296,14 +296,26 @@ fun HomeScreen(
     // Bumped when Back leaves the toolbar: the content pane refocuses the
     // last browsed item instead of the app exiting.
     var contentRefocusRequest by rememberSaveable { mutableIntStateOf(0) }
-    var vodSort by rememberSaveable { mutableStateOf(VodSort.PROVIDER) }
+    var movieSort by rememberSaveable(state.settings.movieSort) {
+        mutableStateOf(VodSort.valueOf(state.settings.movieSort.name))
+    }
+    var seriesSort by rememberSaveable(state.settings.seriesSort) {
+        mutableStateOf(VodSort.valueOf(state.settings.seriesSort.name))
+    }
     var liveQuery by rememberSaveable { mutableStateOf("") }
-    var liveSort by rememberSaveable { mutableStateOf(VodSort.PROVIDER) }
+    var liveSort by rememberSaveable(state.settings.liveSort) {
+        mutableStateOf(VodSort.valueOf(state.settings.liveSort.name))
+    }
     val groupListState = rememberLazyListState()
     // A saved restore point must survive returning from detail, but must not
     // jump the grid after the query/sort actually changes.
     var lastBrowserSignature by rememberSaveable { mutableStateOf(" ") }
-    val browserSignature = "$vodQuery|$vodSort"
+    val activeVodSort = when (state.category) {
+        HomeCategory.MOVIES -> movieSort
+        HomeCategory.SERIES -> seriesSort
+        else -> VodSort.PROVIDER
+    }
+    val browserSignature = "$vodQuery|$activeVodSort"
     LaunchedEffect(browserSignature) {
         if (lastBrowserSignature != " " && browserSignature != lastBrowserSignature) {
             returnVodId = null
@@ -329,12 +341,12 @@ fun HomeScreen(
         }
         lastCatGroup = key
     }
-    LaunchedEffect(state.category, state.groupId, vodQuery, vodSort) {
+    LaunchedEffect(state.category, state.groupId, vodQuery, activeVodSort) {
         // Debounce keystrokes so typing does not re-query Room per character.
         if (vodQuery.isNotEmpty()) delay(180)
         when (state.category) {
-            HomeCategory.MOVIES -> onMovieBrowserChange(vodQuery, CatalogSort.valueOf(vodSort.name))
-            HomeCategory.SERIES -> onSeriesBrowserChange(vodQuery, CatalogSort.valueOf(vodSort.name))
+            HomeCategory.MOVIES -> onMovieBrowserChange(vodQuery, CatalogSort.valueOf(movieSort.name))
+            HomeCategory.SERIES -> onSeriesBrowserChange(vodQuery, CatalogSort.valueOf(seriesSort.name))
             else -> Unit
         }
     }
@@ -498,8 +510,14 @@ fun HomeScreen(
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
                             query = vodQuery,
                             onQueryChange = { vodQuery = it },
-                            sort = vodSort,
-                            onSort = { vodSort = it },
+                            sort = activeVodSort,
+                            onSort = { selected ->
+                                when (state.category) {
+                                    HomeCategory.MOVIES -> movieSort = selected
+                                    HomeCategory.SERIES -> seriesSort = selected
+                                    else -> Unit
+                                }
+                            },
                             contentHasFocus = contentPaneHasFocus,
                             resumeTick = resumeTick,
                             onExit = { contentRefocusRequest++ },

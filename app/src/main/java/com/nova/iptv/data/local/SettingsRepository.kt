@@ -16,6 +16,7 @@ import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
+import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.ListStyle
@@ -93,6 +94,9 @@ class SettingsRepository @Inject constructor(
             p[Keys.lastPlaylist] = next.lastPlaylistId
             p[Keys.lastCategory] = next.lastCategory.name
             p[Keys.lastGroup] = next.lastGroup
+            p[Keys.movieSort] = next.movieSort.name
+            p[Keys.seriesSort] = next.seriesSort.name
+            p[Keys.liveSort] = next.liveSort.name
             p[Keys.multiViewPlaylist] = next.multiViewPlaylistId
             p[Keys.multiViewLayout] = next.multiViewLayout
             p[Keys.multiViewChannel1] = next.multiViewChannel1Id
@@ -184,6 +188,9 @@ class SettingsRepository @Inject constructor(
             lastPlaylistId = getOr(Keys.lastPlaylist, ""),
             lastCategory = enumValueOfOr(this[Keys.lastCategory], HomeCategory.LIVE),
             lastGroup = getOr(Keys.lastGroup, ""),
+            movieSort = enumValueOfOr(this[Keys.movieSort], CatalogSort.PROVIDER),
+            seriesSort = enumValueOfOr(this[Keys.seriesSort], CatalogSort.PROVIDER),
+            liveSort = enumValueOfOr(this[Keys.liveSort], CatalogSort.PROVIDER),
             multiViewPlaylistId = getOr(Keys.multiViewPlaylist, ""),
             multiViewLayout = getOr(Keys.multiViewLayout, 2).let { if (it == 4) 4 else 2 },
             multiViewChannel1Id = getOr(Keys.multiViewChannel1, ""),
@@ -266,6 +273,9 @@ class SettingsRepository @Inject constructor(
         val lastPlaylist = stringPreferencesKey("lastPlaylist")
         val lastCategory = stringPreferencesKey("lastCategory")
         val lastGroup = stringPreferencesKey("lastGroup")
+        val movieSort = stringPreferencesKey("movieSort")
+        val seriesSort = stringPreferencesKey("seriesSort")
+        val liveSort = stringPreferencesKey("liveSort")
         val multiViewPlaylist = stringPreferencesKey("multiViewPlaylist")
         val multiViewLayout = intPreferencesKey("multiViewLayout")
         val multiViewChannel1 = stringPreferencesKey("multiViewChannel1")

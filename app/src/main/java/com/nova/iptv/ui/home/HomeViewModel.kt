@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -286,8 +287,13 @@ class HomeViewModel @Inject constructor(
     init {
         // Restore state as quickly as possible
         viewModelScope.launch {
-            val s = settingsRepo.settings.first()
+            // `settings` starts with AppSettings() while DataStore is loading;
+            // restoring from that placeholder resets durable browser choices.
+            val s = settingsRepo.loadedSettings.filterNotNull().first()
             playlistId.value = s.lastPlaylistId
+            movieSort.value = s.movieSort
+            seriesSort.value = s.seriesSort
+            liveSort.value = s.liveSort
             if (s.lastCategory in listOf(HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)) {
                 category.value = s.lastCategory
             }
@@ -470,17 +476,26 @@ class HomeViewModel @Inject constructor(
 
     fun updateMovieBrowser(query: String, sort: CatalogSort) {
         if (movieQuery.value != query) movieQuery.value = query
-        if (movieSort.value != sort) movieSort.value = sort
+        if (movieSort.value != sort) {
+            movieSort.value = sort
+            viewModelScope.launch { settingsRepo.update { it.copy(movieSort = sort) } }
+        }
     }
 
     fun updateSeriesBrowser(query: String, sort: CatalogSort) {
         if (seriesQuery.value != query) seriesQuery.value = query
-        if (seriesSort.value != sort) seriesSort.value = sort
+        if (seriesSort.value != sort) {
+            seriesSort.value = sort
+            viewModelScope.launch { settingsRepo.update { it.copy(seriesSort = sort) } }
+        }
     }
 
     fun updateLiveBrowser(query: String, sort: CatalogSort) {
         if (liveQuery.value != query) liveQuery.value = query
-        if (liveSort.value != sort) liveSort.value = sort
+        if (liveSort.value != sort) {
+            liveSort.value = sort
+            viewModelScope.launch { settingsRepo.update { it.copy(liveSort = sort) } }
+        }
     }
 
     fun selectPreviewChannel(id: String) {
