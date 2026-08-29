@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `8af166f` *fix: recover stalled live streams* |
+| Branch tip | `3cc49b3` *fix: ignore seek input while movie loads* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | live channels stop after playing for a while; some channels buffer or play slowly |
 | Last known compile | **not verified here** (no JDK). User must assembleDebug. |
@@ -60,6 +60,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+3cc49b3 fix: ignore seek input while movie loads
+0cc421f docs: update live playback handoff
 8af166f fix: recover stalled live streams
 df02bd9 fix: protect pending Home focus restore
 d938685 docs: update focus fix handoff
@@ -80,7 +82,7 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **Live stream stability (this push):** transient live errors and end-of-stream events now retry the same item with backoff; normal-RAM live buffering defaults to Medium, with Small/Medium/Large available in Settings → Player. User must build and test both fullscreen and Home preview. If a channel still stops, capture the visible error and `adb logcat` around `main player error`.
+1. **Movie seek-on-load crash (this push):** ignore D-pad/fast-forward hold input until a VOD duration is available, disable the seek controls during preparation, and invalidate the old duration immediately when binding a new target. User must reproduce by holding Right as a movie opens. If it still exits, capture `adb logcat -b all` while reproducing and `dumpsys activity exit-info com.nova.iptv`.
 2. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 3. **Seek FF:** one-shot crash then worked. Hardened in `f3c6c2e`. Re-open only if it dies again after this pull.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
@@ -121,6 +123,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus` only when content has focus (or search/sort is open). **Never** wrap `PagedChannelPane` in a local `@Composable` lambda — a new lambda identity remounts the list on every Home recompose (preview/EPG) and snaps hold-Down back to the start. Use `HomeLiveChannels` + `key(listKey)`. Register `outfit_variable` **once** in `NovaFontFamily` (duplicate Normal+Medium crashed splash on some TVs).
 - **Home category/return focus:** CategoryPane attaches the shared category requester to the selected row and reclaims the clicked row before changing category state; GroupPane and the shared `dpadClickable` also promote pointer clicks to focus. Do not clear a live/VOD return ID from the outgoing focus callback; consume it only after Home resumes so Detail/Player navigation cannot lose the target. Locked-channel PIN playback carries the original Paging index.
 - **Live stream recovery:** PlayerManager uses a per-player OkHttp factory, Medium live buffering by default, and bounded reconnect backoff for live playback errors or `STATE_ENDED` (including Home preview). Cancel retries when changing/releasing players; do not retry VOD/decoder errors forever.
+- **Movie seek-on-load:** PlayerScreen consumes seek keys until the VOD duration is known; rewind/forward controls stay disabled during preparation. PlayerViewModel resets the old duration immediately on a new bind and cancels any scrub job. Keep this guard: some TV remotes repeat Right before the first movie frame and previously crashed the process.
 - **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
 - **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end. `key { }` is **not** ColumnScope — never `Modifier.weight` inside `key`. Use `fillMaxSize()` or wrap `key` in a `Box(Modifier.weight(1f))`.
 
