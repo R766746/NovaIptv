@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `ce6d827` *Fix For You shelves stuck loading* |
+| Branch tip | `733ac98` *Stabilize For You refresh lifecycle* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | Fix the Windows checkout where For You filters render but the recommendation shelves remain stuck loading. |
 | Last known compile | **Not verified for this change:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. The earlier Windows result was before the AGP/Kotlin/JDK toolchain upgrade; validate on Windows. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+733ac98 Stabilize For You refresh lifecycle
 ce6d827 Fix For You shelves stuck loading
 3d469f0 docs: correct Windows checkout path
 3b36e39 Harden For You error rendering
@@ -91,7 +92,7 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **For You Windows validation after the loading fix:** pull `ce6d827` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
+1. **For You Windows validation after the loading fix:** pull `733ac98` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
 2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves. The fix bounds recommendation catalog reads, loads history references separately, and prevents Home catalog bootstrap loading from masking the For You pane.
 3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
