@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 private const val RECOMMENDATIONS_TAG = "RecommendationsVM"
@@ -85,6 +86,7 @@ class RecommendationsViewModel @Inject constructor(
     private var trendingCacheKey = ""
     private var trendingCacheAt = 0L
     private var trendingCache: List<OnlineTrend> = emptyList()
+    private val titleKeyCache = ConcurrentHashMap<String, String>()
 
     private fun debug(message: String) {
         if (BuildConfig.DEBUG) Log.d(RECOMMENDATIONS_TAG, message)
@@ -677,7 +679,13 @@ class RecommendationsViewModel @Inject constructor(
         }
 
     private fun titleKey(title: String): String {
-        val cleaned = ArtworkTitle.withoutLanguage(title).ifBlank { title }
-        return cleaned.lowercase().filter { it.isLetterOrDigit() }
+        // The same provider title is compared by several shelves and sort
+        // passes. Cache the normalized value and cap malformed IPTV labels so
+        // one enormous title cannot monopolize the UI refresh thread.
+        val source = title.trim().take(256)
+        return titleKeyCache.getOrPut(source) {
+            val cleaned = ArtworkTitle.withoutLanguage(source).ifBlank { source }
+            cleaned.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+        }
     }
 }
