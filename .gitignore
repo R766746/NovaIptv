@@ -9,6 +9,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+keystore.properties
 *.apk
 *.aab
 *.ap_
@@ -19,6 +20,7 @@ local.properties
 *.log
 .kotlin
 .arena
+.worktrees/
 app/release/
 app/debug/
 *.jks

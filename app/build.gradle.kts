@@ -25,6 +25,29 @@ val tmdbApiKey: String = run {
         .trim()
 }
 
+// Reproducible release signing. Keep credentials in the ignored
+// keystore.properties file or provide the VESPER_* environment variables.
+val keystoreProps: Properties = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun signingValue(propertyName: String, environmentName: String): String =
+    keystoreProps.getProperty(propertyName).orEmpty()
+        .ifBlank { System.getenv(environmentName) ?: "" }
+        .trim()
+
+val releaseStorePath = signingValue("storeFile", "VESPER_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "VESPER_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "VESPER_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "VESPER_KEY_PASSWORD")
+val releaseStoreFile = releaseStorePath.takeIf { it.isNotBlank() }?.let(rootProject::file)
+val releaseSigningConfigured =
+    releaseStoreFile?.isFile == true &&
+        releaseStorePassword.isNotBlank() &&
+        releaseKeyAlias.isNotBlank() &&
+        releaseKeyPassword.isNotBlank()
+
 // One consumer key for the whole Nova app (not per end user).
 // Must live in the REAL project-root local.properties (the file Android
 // Studio already created with sdk.dir). local.properties.example is ignored.
@@ -59,8 +82,8 @@ android {
         applicationId = "com.nova.iptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "com.nova.iptv.NovaTestRunner"
         vectorDrawables.useSupportLibrary = true
@@ -68,6 +91,26 @@ android {
         buildConfigField("int", "QA_CHANNEL_COUNT", "0")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        } else {
+            logger.warn(
+                "Release signing is not configured. Copy keystore.properties.example to " +
+                    "keystore.properties and fill it locally; release APKs will otherwise be unsigned.",
+            )
+        }
     }
 
     buildTypes {
@@ -79,6 +122,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
