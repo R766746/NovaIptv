@@ -52,14 +52,15 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `5a00750` *Fix catalog sort persistence* |
+| Branch tip | `df8856a` *Build playlist-scoped For You recommendations* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | Build the playlist-scoped For You recommendations surface with filters and full-width shelves. |
-| Last known compile | **Verified on Windows:** `compileDebugKotlin`, `testDebugUnitTest`, and `assembleDebug` passed; APK installed and launched on the Stream TV. `assembleDebugAndroidTest` is currently blocked by the pre-existing stale `FakePlayerManager` missing the newer `vault` constructor argument. |
+| Last known compile | **Not verified for this change:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. The earlier Windows result was before the AGP/Kotlin/JDK toolchain upgrade; validate on Windows. |
 
 Recent commits (newest first):
 
 ```
+df8856a Build playlist-scoped For You recommendations
 5a00750 Fix catalog sort persistence
 476dfaf docs: record fast-forward ANR fix
 fcc9a80 Fix fast-forward playback ANR
