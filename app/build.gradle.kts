@@ -32,12 +32,34 @@ val keystoreProps: Properties = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+fun String.withoutOptionalQuotes(): String {
+    val value = trim()
+    return when {
+        value.length >= 2 && value.first() == '"' && value.last() == '"' -> value.substring(1, value.length - 1)
+        value.length >= 2 && value.first() == '\'' && value.last() == '\'' -> value.substring(1, value.length - 1)
+        else -> value
+    }
+}
+
 fun signingValue(propertyName: String, environmentName: String): String =
     keystoreProps.getProperty(propertyName).orEmpty()
         .ifBlank { System.getenv(environmentName) ?: "" }
-        .trim()
+        .withoutOptionalQuotes()
 
-val releaseStorePath = signingValue("storeFile", "VESPER_KEYSTORE_PATH")
+// Read the path directly so a normal Windows path such as C:\Users\... keeps
+// its backslashes; java.util.Properties treats backslashes as escape markers.
+val configuredStorePath = rootProject.file("keystore.properties")
+    .takeIf { it.isFile }
+    ?.useLines { lines ->
+        lines.map(String::trim)
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") && it.substringBefore('=').trim() == "storeFile" }
+            ?.substringAfter('=', "")
+    }
+    .orEmpty()
+
+val releaseStorePath = configuredStorePath
+    .ifBlank { System.getenv("VESPER_KEYSTORE_PATH") ?: "" }
+    .withoutOptionalQuotes()
 val releaseStorePassword = signingValue("storePassword", "VESPER_KEYSTORE_PASSWORD")
 val releaseKeyAlias = signingValue("keyAlias", "VESPER_KEY_ALIAS")
 val releaseKeyPassword = signingValue("keyPassword", "VESPER_KEY_PASSWORD")
