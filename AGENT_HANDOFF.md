@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `b8740ea` *Tighten TMDB provider title matching* |
+| Branch tip | `5685846` *Show provider fallback before online catalog completes* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | Redesign For You as Movies/Series-only TMDB-inclusive browsing with ten generic category tabs and visible provider availability dots. |
 | Last known compile | **Not verified:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. Windows validation is still required from `C:\Users\Raja\Documents\GitHub\NovaIptv`. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+5685846 Show provider fallback before online catalog completes
 b8740ea Tighten TMDB provider title matching
 b775d82 docs: record For You catalog redesign
 22ec711 Redesign For You with TMDB catalog categories
@@ -100,8 +101,8 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **For You Windows validation:** pull `22ec711`, then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here. Windows validation must use the branch tip.
-2. **For You device QA:** verify active-playlist switching, ten category tabs for Movies and Series, TMDB-only cards, green/red poster dots, external-title inspection, left-edge focus restoration, parental behavior, and that red-dot cards never enter provider detail/playback. With no TMDB key or when the network is unavailable, the ten shelves should use the local provider fallback. Debug builds log phases under `RecommendationsVM`. The complete provider VOD snapshot is intentional so availability matching covers titles beyond the first page; watch the 20-second timeout on very large playlists.
+1. **For You Windows validation:** pull `5685846`, then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here. Windows validation must use the branch tip.
+2. **For You device QA:** verify active-playlist switching, ten category tabs for Movies and Series, TMDB-only cards, green/red poster dots, external-title inspection, left-edge focus restoration, parental behavior, and that red-dot cards never enter provider detail/playback. With no TMDB key or when the network is unavailable, the ten shelves should use the local provider fallback. Debug builds log phases under `RecommendationsVM`. A quick provider snapshot is published before the complete VOD availability index and TMDB calls finish, so a slow catalog keeps showing usable shelves instead of the timeout error. The complete snapshot still corrects availability for titles beyond the first page; watch the 20-second timeout on very large playlists.
 3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
 5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
