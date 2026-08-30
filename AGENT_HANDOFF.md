@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `5d5af3e` *Keep For You refresh from being cancelled* |
+| Branch tip | `820fd62` *Speed up For You recommendation assembly* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | Fix the Windows checkout where For You filters render but the recommendation shelves remain stuck loading. |
 | Last known compile | **Not verified for this change:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. The earlier Windows result was before the AGP/Kotlin/JDK toolchain upgrade; validate on Windows. |
@@ -60,6 +60,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+820fd62 Speed up For You recommendation assembly
 5d5af3e Keep For You refresh from being cancelled
 4be4799 Avoid cancelling active For You refreshes
 733ac98 Stabilize For You refresh lifecycle
@@ -94,8 +95,8 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **For You Windows validation after the loading fix:** pull `5d5af3e` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
-2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves. The fix bounds recommendation catalog reads, loads history references separately, prevents Home catalog bootstrap loading from masking the For You pane, avoids cancelling equivalent in-flight refreshes, and no longer waits on nullable settings bootstrap state. Debug builds log phases under `RecommendationsVM`. If the spinner persists on this tip, capture that tag from Logcat; it will distinguish an old APK from a Room/settings/query failure.
+1. **For You Windows validation after the loading fix:** pull `820fd62` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
+2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves. The fix bounds recommendation catalog reads, loads history references separately, prevents Home catalog bootstrap loading from masking the For You pane, avoids cancelling equivalent in-flight refreshes, no longer waits on nullable settings bootstrap state, and caches expensive title normalization. Debug builds log phases under `RecommendationsVM`. The prior Logcat showed Room/network snapshots completed but post-query assembly timed out; if the spinner persists on this tip, capture the new phase logs to identify the remaining assembly stage.
 3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
 5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
