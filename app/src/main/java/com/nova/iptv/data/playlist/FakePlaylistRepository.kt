@@ -25,6 +25,21 @@ class FakePlaylistRepository : PlaylistRepository {
     private val episodeList = MutableStateFlow(emptyList<Episode>())
     private val hist = MutableStateFlow(emptyList<WatchHistory>())
 
+    /** Fixture loader used by recommendation and playlist-scope tests. */
+    fun seed(
+        playlistRows: List<Playlist> = emptyList(),
+        channels: List<Channel> = emptyList(),
+        vod: List<VodItem> = emptyList(),
+        episodes: List<Episode> = emptyList(),
+        history: List<WatchHistory> = emptyList(),
+    ) {
+        playlists.value = playlistRows
+        channelList.value = channels
+        vodList.value = vod
+        episodeList.value = episodes
+        hist.value = history
+    }
+
     override fun playlists(): Flow<List<Playlist>> = playlists
     override fun channels(playlistId: String) = channelList.map { it.filter { c -> c.playlistId == playlistId } }
     override fun channelsByGroup(playlistId: String, group: String) =
@@ -106,6 +121,19 @@ class FakePlaylistRepository : PlaylistRepository {
         vodList.value.filter { it.playlistId == playlistId && it.watchlist }.map { it.id }
     override fun episodes(seriesId: String) = episodeList.map { it.filter { e -> e.seriesId == seriesId } }
     override fun history(limit: Int) = hist.map { it.take(limit) }
+    override suspend fun historyForPlaylist(playlistId: String, limit: Int): List<WatchHistory> {
+        if (playlistId.isBlank() || limit <= 0) return emptyList()
+        val refs = buildSet {
+            channelList.value.filter { it.playlistId == playlistId }.forEach { add(it.id) }
+            vodList.value.filter { it.playlistId == playlistId }.forEach { add(it.id) }
+            val seriesIds = vodList.value.filter { it.playlistId == playlistId }.map { it.id }.toSet()
+            episodeList.value.filter { it.seriesId in seriesIds }.forEach { add(it.id) }
+        }
+        return hist.value
+            .filter { it.refId in refs }
+            .sortedByDescending { it.atMs }
+            .take(limit)
+    }
     override fun recentChannels(playlistId: String) = favorites(playlistId)
     override fun searchAll(playlistId: String, query: String) = channelList.map { list ->
         list.filter { it.name.contains(query, true) }

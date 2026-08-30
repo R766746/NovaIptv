@@ -38,6 +38,18 @@ interface TmdbApi {
         @Path("id") id: String,
         @Query("api_key") apiKey: String,
     ): TmdbVideosResponse
+
+    @GET("3/trending/movie/week")
+    suspend fun trendingMovies(
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String = "en-US",
+    ): TmdbTrendingResponse
+
+    @GET("3/trending/tv/week")
+    suspend fun trendingTv(
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String = "en-US",
+    ): TmdbTrendingResponse
 }
 
 @JsonClass(generateAdapter = true)
@@ -49,6 +61,20 @@ data class TmdbSearchResult(
     @Json(name = "poster_path") val posterPath: String? = null,
     @Json(name = "backdrop_path") val backdropPath: String? = null,
     @Json(name = "vote_average") val voteAverage: Double? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbTrendingResponse(val results: List<TmdbTrendingResult> = emptyList())
+
+@JsonClass(generateAdapter = true)
+data class TmdbTrendingResult(
+    val id: Long,
+    val title: String? = null,
+    val name: String? = null,
+    @Json(name = "vote_average") val voteAverage: Double? = null,
+    @Json(name = "genre_ids") val genreIds: List<Int> = emptyList(),
+    @Json(name = "poster_path") val posterPath: String? = null,
+    @Json(name = "backdrop_path") val backdropPath: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

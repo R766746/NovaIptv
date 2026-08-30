@@ -18,6 +18,7 @@ data class RecommendationVod(
     val vodItem: VodItem,
     val reason: String,
     val source: RecommendationSource,
+    val progress: Float = 0f,
 )
 
 enum class RecommendationSource {

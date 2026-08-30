@@ -1,249 +1,605 @@
 package com.nova.iptv.ui.home
 
-import android.content.Context
-import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nova.iptv.BuildConfig
+import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.remote.ArtworkResolver
+import com.nova.iptv.data.remote.TmdbApi
+import com.nova.iptv.data.remote.TmdbTrendingResult
 import com.nova.iptv.domain.model.Channel
-import com.nova.iptv.domain.model.HomeCategory
+import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.RecommendationChannel
 import com.nova.iptv.domain.model.RecommendationGenres
 import com.nova.iptv.domain.model.RecommendationSection
 import com.nova.iptv.domain.model.RecommendationSource
 import com.nova.iptv.domain.model.RecommendationVod
 import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.WatchKind
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @Immutable
 data class RecommendationsUiState(
     val sections: List<RecommendationSection> = emptyList(),
     val isLoading: Boolean = true,
+    val error: String? = null,
+)
+
+private data class ResolvedVodHistory(
+    val history: WatchHistory,
+    val vod: VodItem,
+    val episode: Episode? = null,
+)
+
+private data class OnlineTrend(
+    val kind: VodKind,
+    val title: String,
+    val voteAverage: Double,
+    val genreIds: Set<Int>,
+    val posterPath: String? = null,
+    val backdropPath: String? = null,
+)
+
+private data class GenreRanking(
+    val index: Int,
+    val genre: RecommendationGenres.GenreInfo,
+    val historyAffinity: Int,
+    val onlineAffinity: Int,
 )
 
 @HiltViewModel
 class RecommendationsViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
-    private val artwork: ArtworkResolver,
-    @ApplicationContext private val context: Context,
+    private val settings: SettingsRepository,
+    private val tmdb: TmdbApi,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RecommendationsUiState())
     val state: StateFlow<RecommendationsUiState> = _state
 
-    fun refresh() {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true)
-            val sections = withContext(Dispatchers.IO) { generateRecommendations() }
-            _state.value = RecommendationsUiState(sections = sections, isLoading = false)
+    private var refreshJob: Job? = null
+    private var loadedPlaylistId: String? = null
+    private var trendingCacheKey = ""
+    private var trendingCacheAt = 0L
+    private var trendingCache: List<OnlineTrend> = emptyList()
+
+    fun refresh(activePlaylistId: String? = null) {
+        refreshJob?.cancel()
+        val requestedPlaylistId = activePlaylistId?.trim().orEmpty().ifBlank { null }
+        val playlistChanged = requestedPlaylistId != null && requestedPlaylistId != loadedPlaylistId
+        refreshJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                sections = if (playlistChanged) emptyList() else _state.value.sections,
+                isLoading = true,
+                error = null,
+            )
+            try {
+                val sections = withContext(Dispatchers.IO) {
+                    generateRecommendations(activePlaylistId)
+                }
+                loadedPlaylistId = requestedPlaylistId ?: loadedPlaylistId
+                _state.value = RecommendationsUiState(sections = sections, isLoading = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _state.value = RecommendationsUiState(
+                    // Do not present an apparently current shelf after its
+                    // provider query failed; the pane can show a focused retry.
+                    sections = emptyList(),
+                    isLoading = false,
+                    error = "Recommendations are temporarily unavailable.",
+                )
+            }
         }
     }
 
-    private suspend fun generateRecommendations(): List<RecommendationSection> {
-        val playlistId = playlists.playlists().first().firstOrNull()?.id.orEmpty()
-        if (playlistId.isBlank()) return emptyList()
+    private suspend fun generateRecommendations(activePlaylistId: String?): List<RecommendationSection> {
+        val availablePlaylists = playlists.playlists().first()
+        if (availablePlaylists.isEmpty()) return emptyList()
 
-        val history = playlists.history(200).first()
+        // Prefer the playlist currently rendered by HomeViewModel. The settings
+        // value is the startup fallback only; using it unconditionally could
+        // show history from a different playlist after an in-app switch.
+        val saved = settings.loadedSettings.filterNotNull().first()
+        val requestedPlaylistId = activePlaylistId?.trim().orEmpty()
+        val playlistId = if (requestedPlaylistId.isNotBlank()) {
+            // A non-empty active id is authoritative. Never fall back to a
+            // different playlist during a transient switch/delete operation.
+            requestedPlaylistId.takeIf { id -> availablePlaylists.any { it.id == id } }
+                ?: return emptyList()
+        } else {
+            saved.lastPlaylistId
+                .takeIf { id -> availablePlaylists.any { it.id == id } }
+                ?: availablePlaylists.first().id
+        }
+
+        val history = playlists.historyForPlaylist(playlistId, 200)
         val liveHistory = history.filter { it.kind == WatchKind.LIVE }
-        val vodHistory = history.filter { it.kind in listOf(WatchKind.MOVIE, WatchKind.SERIES) }
+        val vodHistory = history.filter { it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES }
 
-        // Fetch the VOD catalog once and share it across genre + trend sections.
-        // Re-reading the whole table once per genre was ~10 full scans per refresh.
-        val allVod = playlists.vod(playlistId, "MOVIE").first() +
-            playlists.vod(playlistId, "SERIES").first()
+        // These are still provider-backed so every displayed VOD recommendation
+        // is playable. Read the two catalog kinds concurrently, then use the
+        // snapshot maps below to avoid one database lookup per history item.
+        val providerVod = coroutineScope {
+            val movies = async { playlists.vod(playlistId, VodKind.MOVIE.name).first() }
+            val series = async { playlists.vod(playlistId, VodKind.SERIES.name).first() }
+            (movies.await() + series.await()).filter {
+                // Xtream series rows are parent containers and intentionally
+                // have no streamUrl; their episode routes make the card
+                // playable. Movies and M3U rows need a direct stream.
+                it.kind == VodKind.SERIES || it.streamUrl.isNotBlank()
+            }
+        }
+        val onlineTrending = loadOnlineTrending(
+            saved.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY },
+        )
+        // Only provider rows enter the result. TMDB contributes artwork and
+        // ranking metadata to those playable rows; it can never create a card
+        // without the provider's streamUrl and playlist ownership.
+        val allVod = applyOnlineArtwork(providerVod, onlineTrending)
+        val vodById = allVod.associateBy { it.id }
+        val resolvedVodHistory = resolveVodHistory(vodHistory, vodById)
+
+        // Fetch the provider live catalog even for a brand-new profile so the
+        // Live TV shelf has a useful cold-start fallback.
+        val allChannels = playlists.snapshotChannels(playlistId)
+        val channelsById = allChannels.associateBy { it.id }
 
         val sections = mutableListOf<RecommendationSection>()
 
-        // 1. Continue Watching (in-progress VOD from history)
-        val continueWatching = buildContinueWatching(vodHistory)
-        if (continueWatching.isNotEmpty()) {
-            sections.add(RecommendationSection(
+        buildContinueWatching(resolvedVodHistory).takeIf { it.isNotEmpty() }?.let { items ->
+            sections += RecommendationSection(
                 title = "Continue Watching",
                 subtitle = "Pick up where you left off",
-                items = continueWatching,
-            ))
+                items = items,
+            )
         }
 
-        // 2. Recommended Live Channels (based on watch history affinity)
-        val liveRecs = buildLiveRecommendations(liveHistory, playlistId)
-        if (liveRecs.isNotEmpty()) {
-            sections.add(RecommendationSection(
-                title = "Recommended Live",
-                subtitle = "Based on your viewing habits",
-                items = liveRecs,
-            ))
-        }
+        buildLiveRecommendations(liveHistory, channelsById, allChannels)
+            .takeIf { it.isNotEmpty() }
+            ?.let { items ->
+                sections += RecommendationSection(
+                    title = "Recommended Live TV",
+                    subtitle = "Channels from the groups you watch most",
+                    items = items,
+                )
+            }
 
-        // 3. Recently Watched Channels (quick access)
-        val recentChannels = buildRecentChannels(liveHistory, playlistId)
-        if (recentChannels.isNotEmpty()) {
-            sections.add(RecommendationSection(
-                title = "Recently Watched",
-                subtitle = "Quick access to your recent channels",
-                items = recentChannels,
-            ))
-        }
+        buildRecentChannels(liveHistory, channelsById)
+            .takeIf { it.isNotEmpty() }
+            ?.let { items ->
+                sections += RecommendationSection(
+                    title = "Recently Watched Live TV",
+                    subtitle = "Quick access to your recent channels",
+                    items = items,
+                )
+            }
 
-        // 4. Genre-based Movie/Series recommendations (curated genres)
-        val genreSections = buildGenreRecommendations(vodHistory, allVod)
-        sections.addAll(genreSections)
+        buildKindRecommendation(
+            kind = VodKind.MOVIE,
+            allVod = allVod,
+            watchedIds = resolvedVodHistory.mapTo(mutableSetOf()) { it.vod.id },
+            online = onlineTrending,
+        )?.let { sections += it }
+        buildKindRecommendation(
+            kind = VodKind.SERIES,
+            allVod = allVod,
+            watchedIds = resolvedVodHistory.mapTo(mutableSetOf()) { it.vod.id },
+            online = onlineTrending,
+        )?.let { sections += it }
 
-        // 5. Trending/Popular from provider catalog (fallback)
-        val trending = buildTrendingFromProvider(allVod)
-        if (trending.isNotEmpty()) {
-            sections.add(RecommendationSection(
-                title = "Popular on Your Provider",
-                subtitle = "Trending in your playlist",
-                items = trending,
-            ))
-        }
+        sections += buildGenreRecommendations(resolvedVodHistory, allVod, onlineTrending)
+
+        buildTrendingFromProvider(allVod, onlineTrending)
+            .takeIf { it.isNotEmpty() }
+            ?.let { items ->
+                sections += RecommendationSection(
+                    title = if (onlineTrending.isNotEmpty()) "Trending now" else "Popular on Your Provider",
+                    subtitle = if (onlineTrending.isNotEmpty()) {
+                        "TMDB trends matched to your playlist"
+                    } else {
+                        "Popular in your playlist"
+                    },
+                    items = items,
+                )
+            }
 
         return sections
     }
 
-    private suspend fun buildContinueWatching(history: List<WatchHistory>): List<RecommendationVod> {
-        val continueItems = history
-            .filter { it.isContinueCandidate() }
-            .distinctBy { it.refId }
-            .take(10)
-            .mapNotNull { h ->
-                playlists.getVod(h.refId)?.let { vod ->
-                    RecommendationVod(
-                        vodItem = vod,
-                        reason = "Resume at ${h.positionMs / 60000} min",
-                        source = RecommendationSource.CONTINUE_WATCHING,
-                    )
-                }
+    private suspend fun resolveVodHistory(
+        history: List<WatchHistory>,
+        vodById: Map<String, VodItem>,
+    ): List<ResolvedVodHistory> {
+        val episodeCache = mutableMapOf<String, Episode?>()
+        val resolved = mutableListOf<ResolvedVodHistory>()
+        for (watched in history) {
+            val direct = vodById[watched.refId]
+            if (direct != null) {
+                resolved += ResolvedVodHistory(watched, direct)
+                continue
             }
-        return continueItems
+            if (watched.kind != WatchKind.SERIES) continue
+
+            val episode = if (episodeCache.containsKey(watched.refId)) {
+                episodeCache[watched.refId]
+            } else {
+                playlists.getEpisode(watched.refId).also { episodeCache[watched.refId] = it }
+            }
+            val series = episode?.let { vodById[it.seriesId] }
+            if (series != null) resolved += ResolvedVodHistory(watched, series, episode)
+        }
+        return resolved
     }
 
-    private suspend fun buildLiveRecommendations(liveHistory: List<WatchHistory>, playlistId: String): List<RecommendationChannel> {
-        // Analyze group/genre affinity from watch history
-        val groupAffinity = mutableMapOf<String, Int>()
-        val channelFrequency = mutableMapOf<String, Int>()
-
-        liveHistory.forEach { h ->
-            val channel = playlists.getChannel(h.refId)
-            channel?.let { ch ->
-                groupAffinity[ch.groupName] = groupAffinity.getOrDefault(ch.groupName, 0) + 1
-                channelFrequency[ch.id] = channelFrequency.getOrDefault(ch.id, 0) + 1
-            }
-        }
-
-        if (groupAffinity.isEmpty()) return emptyList()
-
-        // Get channels from top groups
-        val topGroups = groupAffinity.entries.sortedByDescending { it.value }.take(3).map { it.key }
-        val topGroup = topGroups.maxByOrNull { groupAffinity[it] ?: 0 } ?: ""
-        val allChannels = playlists.snapshotChannels(playlistId)
-
-        val recommended = allChannels
-            .filter { it.groupName in topGroups }
-            .filterNot { channelFrequency.containsKey(it.id) } // Exclude already watched
-            .sortedByDescending { groupAffinity[it.groupName] ?: 0 }
-            .take(12)
-            .map { ch ->
-                RecommendationChannel(
-                    channel = ch,
-                    reason = "From $topGroup",
-                    affinityScore = (groupAffinity[ch.groupName] ?: 0).toDouble(),
+    private fun buildContinueWatching(history: List<ResolvedVodHistory>): List<RecommendationVod> =
+        history
+            .filter { it.history.isContinueCandidate() }
+            .distinctBy { it.vod.id }
+            .take(10)
+            .map { resolved ->
+                val episode = resolved.episode
+                val episodeLabel = episode?.let { "S${it.season}:E${it.episode} · " }.orEmpty()
+                RecommendationVod(
+                    vodItem = resolved.vod,
+                    reason = "$episodeLabel" + "Resume at ${resolved.history.positionMs / 60000} min",
+                    source = RecommendationSource.CONTINUE_WATCHING,
+                    progress = resolved.history.fraction,
                 )
             }
-        return recommended
+
+    private fun buildLiveRecommendations(
+        liveHistory: List<WatchHistory>,
+        channelsById: Map<String, Channel>,
+        allChannels: List<Channel>,
+    ): List<RecommendationChannel> {
+        val groupAffinity = mutableMapOf<String, Int>()
+        val channelFrequency = mutableSetOf<String>()
+
+        liveHistory.forEach { watched ->
+            channelsById[watched.refId]?.let { channel ->
+                groupAffinity[channel.groupName] = groupAffinity.getOrDefault(channel.groupName, 0) + 1
+                channelFrequency += channel.id
+            }
+        }
+        if (groupAffinity.isEmpty()) {
+            return allChannels
+                .filter { !it.hidden && it.streamUrl.isNotBlank() }
+                .sortedBy { it.number }
+                .take(12)
+                .map { channel ->
+                    RecommendationChannel(
+                        channel = channel,
+                        reason = "From your playlist",
+                        affinityScore = 0.0,
+                    )
+                }
+        }
+
+        val topGroups = groupAffinity.entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .map { it.key }
+            .toSet()
+        val topGroup = groupAffinity.entries.maxByOrNull { it.value }?.key.orEmpty()
+
+        val affinityCandidates = allChannels
+            .filter { it.groupName in topGroups && it.id !in channelFrequency }
+            .filter { !it.hidden && it.streamUrl.isNotBlank() }
+        val candidates = if (affinityCandidates.isNotEmpty()) {
+            affinityCandidates
+        } else {
+            allChannels
+                .filter { it.id !in channelFrequency && !it.hidden && it.streamUrl.isNotBlank() }
+        }
+        return candidates
+            .sortedWith(
+                compareByDescending<Channel> { groupAffinity[it.groupName] ?: 0 }
+                    .thenBy { it.number },
+            )
+            .take(12)
+            .map { channel ->
+                RecommendationChannel(
+                    channel = channel,
+                    reason = if (channel.groupName in topGroups) "From $topGroup" else "From your playlist",
+                    affinityScore = (groupAffinity[channel.groupName] ?: 0).toDouble(),
+                )
+            }
     }
 
-    private suspend fun buildRecentChannels(liveHistory: List<WatchHistory>, playlistId: String): List<RecommendationChannel> {
-        val recentChannelIds = liveHistory
+    private fun buildRecentChannels(
+        liveHistory: List<WatchHistory>,
+        channelsById: Map<String, Channel>,
+    ): List<RecommendationChannel> =
+        liveHistory
             .distinctBy { it.refId }
             .take(8)
-            .map { it.refId }
-
-        return recentChannelIds
-            .mapNotNull { playlists.getChannel(it) }
-            .map { ch ->
+            .mapNotNull { channelsById[it.refId] }
+            .filter { it.streamUrl.isNotBlank() && !it.hidden }
+            .map { channel ->
                 RecommendationChannel(
-                    channel = ch,
+                    channel = channel,
                     reason = "Watched recently",
                     affinityScore = 1.0,
                 )
             }
+
+    private fun buildKindRecommendation(
+        kind: VodKind,
+        allVod: List<VodItem>,
+        watchedIds: Set<String>,
+        online: List<OnlineTrend>,
+    ): RecommendationSection? {
+        val candidates = allVod.filter { it.kind == kind }
+        if (candidates.isEmpty()) return null
+        val onlineTitles = online
+            .filter { it.kind == kind }
+            .mapTo(mutableSetOf()) { titleKey(it.title) }
+        val unwatched = candidates.filterNot { it.id in watchedIds }
+        val pool = if (unwatched.isNotEmpty()) unwatched else candidates
+        val ranked = pool.sortedWith(
+            compareByDescending<VodItem> { titleKey(it.title) in onlineTitles }
+                .thenByDescending { it.localRating }
+                .thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                .thenByDescending { it.releaseMs }
+                .thenBy { it.title.lowercase() },
+        ).take(12)
+        val label = if (kind == VodKind.MOVIE) "Movies" else "Series"
+        return RecommendationSection(
+            title = "Recommended $label",
+            subtitle = if (onlineTitles.isNotEmpty()) {
+                "TMDB trends matched to your playlist"
+            } else {
+                "Picked from your playlist"
+            },
+            items = ranked.map { vod ->
+                val onlineMatch = titleKey(vod.title) in onlineTitles
+                RecommendationVod(
+                    vodItem = vod,
+                    reason = if (onlineMatch) "Trending on TMDB" else "Popular on your provider",
+                    source = if (onlineMatch) {
+                        RecommendationSource.TMDB_TRENDING
+                    } else {
+                        RecommendationSource.PROVIDER_CATALOG
+                    },
+                )
+            },
+        )
     }
 
-    private suspend fun buildGenreRecommendations(vodHistory: List<WatchHistory>, allVod: List<VodItem>): List<RecommendationSection> {
-        val sections = mutableListOf<RecommendationSection>()
-
-        // Analyze genre affinity from VOD watch history
+    private fun buildGenreRecommendations(
+        watched: List<ResolvedVodHistory>,
+        allVod: List<VodItem>,
+        online: List<OnlineTrend>,
+    ): List<RecommendationSection> {
         val genreAffinity = mutableMapOf<String, Int>()
-        vodHistory.forEach { h ->
-            val vod = playlists.getVod(h.refId)
-            vod?.genres?.forEach { genre ->
+        watched.distinctBy { it.vod.id }.forEach { resolved ->
+            resolved.vod.genres.forEach { genre ->
                 genreAffinity[genre] = genreAffinity.getOrDefault(genre, 0) + 1
             }
         }
+        val watchedIds = watched.mapTo(mutableSetOf()) { it.vod.id }
 
-        // For each curated genre, get items from provider catalog matching that genre
-        for (genreInfo in RecommendationGenres.CURATED_GENRES) {
-            val affinity = genreAffinity.entries
-                .filter { it.key.contains(genreInfo.name, ignoreCase = true) }
-                .sumOf { it.value }
-
-            // Get items from provider catalog matching this genre
-            val genreItems = getVodItemsForGenre(genreInfo.name, allVod)
-
-            if (genreItems.isNotEmpty()) {
-                val reason = if (affinity > 0) "You watch $affinity ${genreInfo.name.lowercase()} titles" else "Popular ${genreInfo.name.lowercase()}"
-                val items = genreItems.take(12).map { vod ->
-                    RecommendationVod(
-                        vodItem = vod,
-                        reason = reason,
-                        source = RecommendationSource.TMDB_GENRE,
-                    )
-                }
-                sections.add(RecommendationSection(
-                    title = genreInfo.name,
-                    subtitle = reason,
-                    items = items,
-                    actionLabel = "View all ${genreInfo.name}",
-                    actionId = "genre:${genreInfo.name}",
-                ))
+        // TMDB's genre ids are used as a second signal when provider genre
+        // labels are incomplete or inconsistent. Provider labels still decide
+        // which cards are eligible, so online metadata cannot leak in an
+        // unplayable title.
+        val rankedGenres = RecommendationGenres.CURATED_GENRES
+            .mapIndexed { index, genre ->
+                val historyAffinity = genreAffinityFor(genre.name, genreAffinity)
+                val onlineAffinity = online.count { trend -> trend.matches(genre) }
+                GenreRanking(index, genre, historyAffinity, onlineAffinity)
             }
+            .sortedWith(
+                compareByDescending<GenreRanking> { it.historyAffinity * 10 + it.onlineAffinity }
+                    .thenBy { it.index },
+            )
+
+        return rankedGenres.mapNotNull { ranking ->
+            val onlineTitles = online
+                .filter { it.matches(ranking.genre) }
+                .mapTo(mutableSetOf()) { titleKey(it.title) }
+            val genreItems = getVodItemsForGenre(
+                ranking.genre.name,
+                allVod,
+                watchedIds,
+                onlineTitles,
+            )
+            if (genreItems.isEmpty()) return@mapNotNull null
+
+            val reason = when {
+                ranking.historyAffinity > 0 ->
+                    "Because you watch ${ranking.genre.name.lowercase()}"
+                ranking.onlineAffinity > 0 ->
+                    "Trending ${ranking.genre.name.lowercase()}"
+                else ->
+                    "Popular ${ranking.genre.name.lowercase()}"
+            }
+            val source = when {
+                ranking.historyAffinity > 0 -> RecommendationSource.WATCH_HISTORY
+                ranking.onlineAffinity > 0 -> RecommendationSource.TMDB_GENRE
+                else -> RecommendationSource.PROVIDER_CATALOG
+            }
+            RecommendationSection(
+                title = ranking.genre.name,
+                subtitle = reason,
+                items = genreItems.take(12).map { vod ->
+                    RecommendationVod(vodItem = vod, reason = reason, source = source)
+                },
+            )
         }
-
-        return sections
     }
 
-    private fun getVodItemsForGenre(genre: String, allVod: List<VodItem>): List<VodItem> {
-        return allVod
-            .filter { it.genres.any { it.contains(genre, ignoreCase = true) } }
-            .sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-            .take(50) // Limit for performance
+    private fun genreAffinityFor(name: String, affinity: Map<String, Int>): Int =
+        affinity.entries
+            .filter { it.key.contains(name, ignoreCase = true) }
+            .sumOf { it.value }
+
+    private fun getVodItemsForGenre(
+        genre: String,
+        allVod: List<VodItem>,
+        watchedIds: Set<String>,
+        onlineTitles: Set<String>,
+    ): List<VodItem> {
+        val candidates = allVod.filter { vod ->
+            vod.genres.any { it.contains(genre, ignoreCase = true) }
+        }
+        val unwatched = candidates.filterNot { it.id in watchedIds }
+        val pool = if (unwatched.isNotEmpty()) unwatched else candidates
+        return pool.sortedWith(
+            compareByDescending<VodItem> { titleKey(it.title) in onlineTitles }
+                .thenByDescending { it.localRating }
+                .thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                .thenByDescending { it.releaseMs }
+                .thenBy { it.title.lowercase() },
+        ).take(50)
     }
 
-    private fun buildTrendingFromProvider(allVod: List<VodItem>): List<RecommendationVod> {
-        // Get recently added / highest rated items from provider catalog
-        val trending = allVod
-            .filter { it.posterUrl.isNotBlank() } // Only items with artwork
-            .sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-            .take(20)
+    private fun buildTrendingFromProvider(
+        allVod: List<VodItem>,
+        online: List<OnlineTrend>,
+    ): List<RecommendationVod> {
+        val byTitleAndKind = allVod.groupBy { it.kind to titleKey(it.title) }
+        val matched = online.mapNotNull { trend ->
+            byTitleAndKind[trend.kind to titleKey(trend.title)]
+                ?.maxByOrNull { it.rating.toDoubleOrNull() ?: 0.0 }
+        }.distinctBy { it.id }
 
-        return trending.map { vod ->
+        val fallback = allVod
+            .filterNot { candidate -> matched.any { it.id == candidate.id } }
+            .sortedWith(
+                compareByDescending<VodItem> { it.localRating }
+                    .thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                    .thenByDescending { it.releaseMs }
+                    .thenBy { it.title.lowercase() },
+            )
+
+        return (matched.map { vod ->
+            RecommendationVod(
+                vodItem = vod,
+                reason = "Trending on TMDB",
+                source = RecommendationSource.TMDB_TRENDING,
+            )
+        } + fallback.map { vod ->
             RecommendationVod(
                 vodItem = vod,
                 reason = "Popular on your provider",
                 source = RecommendationSource.PROVIDER_CATALOG,
             )
+        }).take(20)
+    }
+
+    private fun OnlineTrend.matches(genre: RecommendationGenres.GenreInfo): Boolean =
+        genreIds.contains(
+            if (kind == VodKind.MOVIE) genre.tmdbMovieId else genre.tmdbTvId,
+        )
+
+    private fun applyOnlineArtwork(
+        providerVod: List<VodItem>,
+        online: List<OnlineTrend>,
+    ): List<VodItem> {
+        if (online.isEmpty()) return providerVod
+        return providerVod.map { vod ->
+            val trend = online.firstOrNull { candidate ->
+                candidate.kind == vod.kind && titleKey(candidate.title) == titleKey(vod.title)
+            }
+            if (trend == null) {
+                vod
+            } else {
+                vod.copy(
+                    posterUrl = vod.posterUrl.ifBlank { tmdbImageUrl(trend.posterPath, "w500") },
+                    backdropUrl = vod.backdropUrl.ifBlank { tmdbImageUrl(trend.backdropPath, "w1280") },
+                    rating = vod.rating.ifBlank {
+                        trend.voteAverage.takeIf { it > 0.0 }
+                            ?.let { "%.1f".format(java.util.Locale.US, it) }
+                            .orEmpty()
+                    },
+                )
+            }
         }
+    }
+
+    private fun tmdbImageUrl(path: String?, size: String): String =
+        path.orEmpty().trim().takeIf { it.isNotBlank() }?.let {
+            "https://image.tmdb.org/t/p/$size/${it.removePrefix("/")}"
+        }.orEmpty()
+
+    private suspend fun loadOnlineTrending(apiKey: String): List<OnlineTrend> {
+        if (apiKey.isBlank()) return emptyList()
+        val now = System.currentTimeMillis()
+        if (apiKey == trendingCacheKey && now - trendingCacheAt < 15 * 60_000L) {
+            return trendingCache
+        }
+
+        val result = withTimeoutOrNull(4_500L) {
+            coroutineScope {
+                val movies = async {
+                    try {
+                        tmdb.trendingMovies(apiKey).results
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+                val series = async {
+                    try {
+                        tmdb.trendingTv(apiKey).results
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+                val movieTrends = movies.await().mapNotNull { it.toOnlineTrend(VodKind.MOVIE) }
+                val seriesTrends = series.await().mapNotNull { it.toOnlineTrend(VodKind.SERIES) }
+                buildList {
+                    val count = maxOf(movieTrends.size, seriesTrends.size)
+                    repeat(count) { index ->
+                        movieTrends.getOrNull(index)?.let(::add)
+                        seriesTrends.getOrNull(index)?.let(::add)
+                    }
+                }
+            }
+        }.orEmpty()
+
+        trendingCacheKey = apiKey
+        trendingCacheAt = now
+        trendingCache = result
+        return result
+    }
+
+    private fun TmdbTrendingResult.toOnlineTrend(kind: VodKind): OnlineTrend? =
+        (title ?: name).orEmpty().trim().takeIf { it.isNotBlank() }?.let {
+            OnlineTrend(
+                kind = kind,
+                title = it,
+                voteAverage = voteAverage ?: 0.0,
+                genreIds = genreIds.toSet(),
+                posterPath = posterPath,
+                backdropPath = backdropPath,
+            )
+        }
+
+    private fun titleKey(title: String): String {
+        val cleaned = ArtworkTitle.withoutLanguage(title).ifBlank { title }
+        return cleaned.lowercase().filter { it.isLetterOrDigit() }
     }
 }

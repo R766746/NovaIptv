@@ -401,6 +401,23 @@ interface HistoryDao {
     @Query("SELECT * FROM watch_history ORDER BY atMs DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<WatchHistoryEntity>
 
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE refId IN (
+            SELECT id FROM channels WHERE playlistId = :playlistId
+            UNION
+            SELECT id FROM vod WHERE playlistId = :playlistId
+            UNION
+            SELECT id FROM episodes
+            WHERE seriesId IN (SELECT id FROM vod WHERE playlistId = :playlistId)
+        )
+        ORDER BY atMs DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun recentByPlaylist(playlistId: String, limit: Int): List<WatchHistoryEntity>
+
     @Query("SELECT * FROM watch_history WHERE kind = :kind ORDER BY atMs DESC LIMIT :limit")
     fun observeByKind(kind: String, limit: Int): Flow<List<WatchHistoryEntity>>
 

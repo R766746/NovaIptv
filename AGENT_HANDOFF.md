@@ -4,7 +4,7 @@
 Update it at the end of every session (or after a batch of user-facing fixes)
 and commit + push with the code. Chat history and tokens do **not** survive.
 
-Today’s date: **2026-08-28**. Identity: helpful agent on Arena.ai.
+Today’s date: **2026-08-30**. Identity: helpful agent on Arena.ai.
 
 ---
 
@@ -24,7 +24,7 @@ git checkout arena/01a043a2-novaiptv
 git pull origin arena/01a043a2-novaiptv
 ```
 
-Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
+Studio path: `C:\Users\Raja\Documents\GitHub\NovaIptv`
 
 Player architecture (do not re-plan): `PLAYER_IMPL_PLAN.md`.
 
@@ -44,7 +44,7 @@ Player architecture (do not re-plan): `PLAYER_IMPL_PLAN.md`.
 | Do not commit | `gradlew` mode-only changes, `local.properties`, API keys, `image-search/` |
 | Sandbox git gotcha | working tree can silently reset to `30f33bf`. Recover with `git fetch origin arena/01a043a2-novaiptv && git reset --hard FETCH_HEAD` then implement only the new delta |
 
-Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Compose BOM `2024.12.01`. AGP 8.7.3 / Kotlin 2.0.21.
+Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Compose BOM `2024.12.01`. AGP 9.3.2 / Kotlin 2.4.10 / KSP 2.3.11 / JDK 21 (Windows validation required).
 
 ---
 
@@ -54,7 +54,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 |---|---|
 | Branch tip | `5a00750` *Fix catalog sort persistence* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | Persist the selected sort after closing and reopening the app. |
+| Last user request | Build the playlist-scoped For You recommendations surface with filters and full-width shelves. |
 | Last known compile | **Verified on Windows:** `compileDebugKotlin`, `testDebugUnitTest`, and `assembleDebug` passed; APK installed and launched on the Stream TV. `assembleDebugAndroidTest` is currently blocked by the pre-existing stale `FakePlayerManager` missing the newer `vault` constructor argument. |
 
 Recent commits (newest first):
@@ -86,12 +86,14 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
-2. **Letter jump** in Movies/Series — next catalog win. Not started.
-3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-4. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
-5. **Skip intro / skip sponsors** — user said leave it.
-6. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
+1. **For You Windows validation:** run `bash gradlew :app:testDebugUnitTest` or `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
+2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves.
+3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
+4. **Letter jump** in Movies/Series — next catalog win. Not started.
+5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
+6. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
+7. **Skip intro / skip sponsors** — user said leave it.
+8. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -119,6 +121,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. `creds(type, user, pass, portal="")` — portal is required by `PlaylistRepository.loadCreds`. `playable()` injects into the stored host first; rebuilds from portal only when the stored URL is relative/blank. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again. `saveVodDetails` must write **storedEpisodes**, not the original list.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`. Do **not** set `overlay = true` in `setScrubFraction` / `beginScrub` (0-width seek bar crash). `seekTo`/`seekBy` must ignore `STATE_IDLE` and use `runCatching`.
 - **Continue Watching:** folder in Movies/Series groups stays. Do **not** put a Continue Watching row on top of All. `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
+- **For You recommendations:** the Home rail keeps the For You category; its middle pane contains All, Live TV, Movies, Series, and Continue Watching filters. Shelves are provider-playable horizontal rows. History is scoped by active playlist, series episode history resolves to the parent series, TMDB weekly trends can rank/enrich matching provider rows, and local provider ranking is the offline fallback. `RecommendationsViewModel` refreshes after active playlist/history/settings changes and clears stale shelves across playlist switches. `PlaylistRepository.historyForPlaylist` and `HistoryDao.recentByPlaylist` must remain playlist-scoped.
 - **ArtworkTitle (Batch 6):** `withoutLanguage` strips bare `(19|20)xx` after `clean()`. `variants()` must not re-add `raw` when `quality` still matches (`1080p`, `HEVC`, …).
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
@@ -152,6 +155,8 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 |---|---|
 | `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
 | `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching, and persisted per-catalog sort |
+| `ui/home/RecommendationsViewModel.kt` | Active-playlist history, episode-parent resolution, TMDB-assisted ranking/artwork, and local fallback shelves |
+| `data/local/dao/Daos.kt` / `data/playlist/PlaylistRepository.kt` | Playlist-scoped recommendation history query and fake repository fixture support |
 | `data/local/SettingsRepository.kt` / `domain/model/AppSettings.kt` | Durable app preferences, including independent Movie/Series/Live sort choices |
 | `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload. Per-player OkHttp factory — no shared header map. |
 | `data/player/StreamHeaders.kt` | Immutable UA/Referer snapshots |

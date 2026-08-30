@@ -75,6 +75,7 @@ interface PlaylistRepository {
     suspend fun watchlistIds(playlistId: String): List<String>
     fun episodes(seriesId: String): Flow<List<Episode>>
     fun history(limit: Int = 20): Flow<List<WatchHistory>>
+    suspend fun historyForPlaylist(playlistId: String, limit: Int = 20): List<WatchHistory>
     fun recentChannels(playlistId: String): Flow<List<Channel>>
     fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
 
@@ -361,6 +362,10 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun history(limit: Int): Flow<List<WatchHistory>> =
         db.history().observeRecent(limit).map { it.map { e -> e.toModel() } }
+
+    override suspend fun historyForPlaylist(playlistId: String, limit: Int): List<WatchHistory> =
+        if (playlistId.isBlank() || limit <= 0) emptyList()
+        else db.history().recentByPlaylist(playlistId, limit).map { it.toModel() }
 
     override fun recentChannels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())

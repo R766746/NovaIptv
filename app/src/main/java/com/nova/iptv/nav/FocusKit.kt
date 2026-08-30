@@ -332,6 +332,7 @@ fun TvLazyRow(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    dpadRepeatMs: Long = 48L,
     content: LazyListScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
@@ -339,6 +340,7 @@ fun TvLazyRow(
         modifier = modifier.limitDpadRepeatRate(
             lastAcceptedAt = { lastAcceptedRepeatAt },
             onAccepted = { lastAcceptedRepeatAt = it },
+            minIntervalMs = dpadRepeatMs,
         ),
         state = state,
         contentPadding = contentPadding,

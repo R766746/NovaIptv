@@ -294,7 +294,7 @@ class HomeViewModel @Inject constructor(
             movieSort.value = s.movieSort
             seriesSort.value = s.seriesSort
             liveSort.value = s.liveSort
-            if (s.lastCategory in listOf(HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)) {
+            if (s.lastCategory in listOf(HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES, HomeCategory.RECOMMENDATIONS)) {
                 category.value = s.lastCategory
             }
             groupId.value = s.lastGroup.ifBlank { "all" }
