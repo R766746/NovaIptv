@@ -7,18 +7,13 @@ import androidx.compose.runtime.Immutable
  */
 
 @Immutable
-data class RecommendationChannel(
-    val channel: Channel,
-    val reason: String,
-    val affinityScore: Double,
-)
-
-@Immutable
 data class RecommendationVod(
     val vodItem: VodItem,
     val reason: String,
     val source: RecommendationSource,
     val progress: Float = 0f,
+    /** True when this title was matched to a playable row in the active playlist. */
+    val availableOnProvider: Boolean = true,
 )
 
 enum class RecommendationSource {
@@ -29,13 +24,32 @@ enum class RecommendationSource {
     TMDB_GENRE,        // TMDB genre-based (Action, Thriller, etc.)
 }
 
+/** The ten generic catalog shelves shown above Movies and Series. */
+enum class RecommendationCollection {
+    TRENDING,
+    TOP_10,
+    POPULAR,
+    NOW_PLAYING,
+    ACTION,
+    COMEDY,
+    DRAMA,
+    THRILLER,
+    SCI_FI,
+    HORROR,
+    CONTINUE,
+}
+
 @Immutable
 data class RecommendationSection(
     val title: String,
     val subtitle: String? = null,
-    val items: List<Any>, // RecommendationChannel or RecommendationVod
+    // Kept broad for compatibility with older callers; the current For You
+    // generator emits RecommendationVod only (no Live TV cards).
+    val items: List<Any>,
     val actionLabel: String? = null, // e.g., "View all Action"
     val actionId: String? = null,    // e.g., "genre:Action"
+    val kind: VodKind? = null,
+    val collection: RecommendationCollection = RecommendationCollection.TRENDING,
 )
 
 /**

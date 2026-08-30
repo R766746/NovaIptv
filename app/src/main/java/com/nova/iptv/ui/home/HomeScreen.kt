@@ -101,7 +101,7 @@ import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.HomeCategory
-import com.nova.iptv.domain.model.RecommendationChannel
+import com.nova.iptv.domain.model.RecommendationCollection
 import com.nova.iptv.domain.model.RecommendationSection
 import com.nova.iptv.domain.model.RecommendationVod
 import com.nova.iptv.ui.home.RecommendationsViewModel
@@ -147,19 +147,37 @@ private enum class VodSort(val label: String) {
 
 private object RecommendationFilter {
     const val ALL = "all"
-    const val LIVE = "live"
     const val MOVIES = "movies"
     const val SERIES = "series"
     const val CONTINUE = "continue"
 }
 
+private data class RecommendationTab(
+    val id: String,
+    val label: String,
+)
+
+/** Ten generic catalog tabs shared by the Movies and Series filters. */
+private val RECOMMENDATION_TABS = listOf(
+    RecommendationTab("all", "All"),
+    RecommendationTab(RecommendationCollection.TRENDING.name, "Trending"),
+    RecommendationTab(RecommendationCollection.TOP_10.name, "Top 10"),
+    RecommendationTab(RecommendationCollection.POPULAR.name, "Popular"),
+    RecommendationTab(RecommendationCollection.NOW_PLAYING.name, "New & Airing"),
+    RecommendationTab(RecommendationCollection.ACTION.name, "Action"),
+    RecommendationTab(RecommendationCollection.COMEDY.name, "Comedy"),
+    RecommendationTab(RecommendationCollection.DRAMA.name, "Drama"),
+    RecommendationTab(RecommendationCollection.THRILLER.name, "Thriller"),
+    RecommendationTab(RecommendationCollection.SCI_FI.name, "Sci-Fi"),
+    RecommendationTab(RecommendationCollection.HORROR.name, "Horror"),
+)
+
 private fun recommendationMatches(item: Any, filter: String): Boolean = when (filter) {
-    RecommendationFilter.LIVE -> item is RecommendationChannel
     RecommendationFilter.MOVIES -> item is RecommendationVod && item.vodItem.kind == VodKind.MOVIE
     RecommendationFilter.SERIES -> item is RecommendationVod && item.vodItem.kind == VodKind.SERIES
     RecommendationFilter.CONTINUE -> item is RecommendationVod &&
         item.source == com.nova.iptv.domain.model.RecommendationSource.CONTINUE_WATCHING
-    else -> true
+    else -> item is RecommendationVod
 }
 
 private fun recommendationCount(sections: List<RecommendationSection>, filter: String): Int =
@@ -330,6 +348,7 @@ fun HomeScreen(
     var pinFor by remember { mutableStateOf<Pair<Channel, Int>?>(null) }
     var pinError by remember { mutableStateOf(false) }
     var selectedProgram by remember { mutableStateOf<Pair<Channel, Program>?>(null) }
+    var recommendationInfo by remember { mutableStateOf<RecommendationVod?>(null) }
     // main = full Live/Movies labels; folders = icon rail + groups; content = both hidden.
     var chrome by rememberSaveable { mutableStateOf("main") }
     var restoreGroupRequest by rememberSaveable { mutableStateOf(0) }
@@ -506,42 +525,22 @@ fun HomeScreen(
         }
     }
 
-    // Recommendations content key for focus restoration (state declared above)
-    // `remember {}` captures by value at the first composition, so the plain
-    // `val`s it reads (showPreview, rememberChannelReturn) go stale — pull the
-    // live values through rememberUpdatedState like onVodLatest/contentListKeyLatest.
-    val showPreviewLatest = rememberUpdatedState(showPreview)
-    val previewChannelLatest = rememberUpdatedState(state.previewChannel)
-    val settingsLatest = rememberUpdatedState(state.settings)
-    val onWatchLatest = rememberUpdatedState(onWatch)
-    val onPreviewChannelLatest = rememberUpdatedState(onPreviewChannel)
-    val rememberChannelReturnLatest = rememberUpdatedState(rememberChannelReturn)
+    // Recommendations content key for focus restoration (state declared above).
     val onRecClick = remember {
         { item: Any, index: Int ->
-            recRestoreArmed = false
-            returnRecIndex = index
-            returnRecId = when (item) {
-                is RecommendationChannel -> item.channel.id
-                is RecommendationVod -> item.vodItem.id
-                else -> null
-            }
-            returnRecListKey = recListKeyLatest.value
-            when (item) {
-                is RecommendationChannel -> {
-                    val currentSettings = settingsLatest.value
-                    val locked = currentSettings.parentalEnabled &&
-                        (item.channel.locked || item.channel.groupName in currentSettings.lockedGroups)
-                    if (locked) pinFor = item.channel to index else {
-                        if (!showPreviewLatest.value || previewChannelLatest.value?.id == item.channel.id) {
-                            rememberChannelReturnLatest.value(item.channel, index)
-                            playerManager.beginPreviewHandoff()
-                            onWatchLatest.value(item.channel)
-                        } else {
-                            onPreviewChannelLatest.value(item.channel.id)
-                        }
-                    }
-                }
-                is RecommendationVod -> onVodLatest.value(item.vodItem)
+            val recommendation = item as? RecommendationVod
+            if (recommendation == null) {
+                Unit
+            } else if (!recommendation.availableOnProvider) {
+                // TMDB-only cards are intentionally inspectable, but never enter
+                // the provider playback/detail route with a synthetic id.
+                recommendationInfo = recommendation
+            } else {
+                recRestoreArmed = false
+                returnRecIndex = index
+                returnRecId = recommendation.vodItem.id
+                returnRecListKey = recListKeyLatest.value
+                onVodLatest.value(recommendation.vodItem)
             }
         }
     }
@@ -584,6 +583,18 @@ fun HomeScreen(
     var contentPaneHasFocus by remember { mutableStateOf(false) }
     var recommendationFilter by rememberSaveable { mutableStateOf(RecommendationFilter.ALL) }
     var previousRecommendationFilter by rememberSaveable { mutableStateOf(RecommendationFilter.ALL) }
+    LaunchedEffect(Unit) {
+        // Migrate a saved For You selection from builds that exposed Live TV.
+        if (recommendationFilter !in setOf(
+                RecommendationFilter.ALL,
+                RecommendationFilter.MOVIES,
+                RecommendationFilter.SERIES,
+                RecommendationFilter.CONTINUE,
+            )
+        ) {
+            recommendationFilter = RecommendationFilter.ALL
+        }
+    }
     LaunchedEffect(state.playlistId) {
         recommendationFilter = RecommendationFilter.ALL
     }
@@ -602,11 +613,6 @@ fun HomeScreen(
             RecommendationFilter.ALL,
             "All",
             recommendationCount(recState.sections, RecommendationFilter.ALL),
-        ),
-        GroupItem(
-            RecommendationFilter.LIVE,
-            "Live TV",
-            recommendationCount(recState.sections, RecommendationFilter.LIVE),
         ),
         GroupItem(
             RecommendationFilter.MOVIES,
@@ -993,6 +999,12 @@ fun HomeScreen(
                     onRemindProgram(channel, program)
                 },
                 onDismiss = { selectedProgram = null },
+            )
+        }
+        recommendationInfo?.let { recommendation ->
+            RecommendationInfoDialog(
+                recommendation = recommendation,
+                onDismiss = { recommendationInfo = null },
             )
         }
         pinFor?.let {
@@ -2502,18 +2514,98 @@ private fun PagedVodPane(
     }
 }
 
-private fun recommendationItemId(item: Any): String? = when (item) {
-    is RecommendationChannel -> item.channel.id
-    is RecommendationVod -> item.vodItem.id
-    else -> null
-}
+private fun recommendationItemId(item: Any): String? =
+    (item as? RecommendationVod)?.vodItem?.id
 
 private fun recommendationFilterLabel(filter: String): String = when (filter) {
-    RecommendationFilter.LIVE -> "Live TV"
     RecommendationFilter.MOVIES -> "Movies"
     RecommendationFilter.SERIES -> "Series"
     RecommendationFilter.CONTINUE -> "Continue Watching"
     else -> "All"
+}
+
+@Composable
+private fun RecommendationStatusLegend() {
+    val colors = LocalNovaPalette.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(9.dp).background(Color(0xFF35D07F), CircleShape))
+        Spacer(Modifier.width(5.dp))
+        Text("On provider", color = colors.muted, fontSize = 11.sp)
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(9.dp).background(Color(0xFFFF5264), CircleShape))
+        Spacer(Modifier.width(5.dp))
+        Text("Not on provider", color = colors.muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun RecommendationCollectionTabs(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onExitLeft: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    val tabListState = remember { androidx.compose.foundation.lazy.LazyListState() }
+    TvLazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown ||
+                    event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_DPAD_LEFT
+                ) {
+                    return@onPreviewKeyEvent false
+                }
+                val firstVisible = tabListState.layoutInfo.visibleItemsInfo.minByOrNull { it.index }?.index
+                if (firstVisible == 0) {
+                    onExitLeft()
+                    true
+                } else {
+                    false
+                }
+            },
+        state = tabListState,
+        contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        dpadRepeatMs = 120L,
+    ) {
+        itemsIndexed(
+            RECOMMENDATION_TABS,
+            key = { _, tab -> "recommendation-tab:${tab.id}" },
+        ) { _, tab ->
+            val isSelected = tab.id == selected
+            Row(
+                Modifier
+                    .background(
+                        if (isSelected) colors.accent.copy(alpha = 0.82f) else colors.surface2,
+                        RoundedCornerShape(18.dp),
+                    )
+                    .focusHighlight(
+                        focusedScale = 1.02f,
+                        cornerRadius = 18.dp,
+                        tint = colors.accent,
+                        unfocusedTint = Color.Transparent,
+                        showBorder = false,
+                    )
+                    .clip(RoundedCornerShape(18.dp))
+                    .dpadClickable { onSelect(tab.id) }
+                    .padding(horizontal = 15.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    tab.label,
+                    color = if (isSelected) Color.White else colors.onBackground,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -2534,10 +2626,17 @@ private fun RecommendationsPane(
     val colors = LocalNovaPalette.current
     val sections = recState.sections
     val error = recState.error
+    var selectedCollection by rememberSaveable(listKey, filter) { mutableStateOf("all") }
+    LaunchedEffect(filter) { selectedCollection = "all" }
+
     val filteredSections = sections.mapNotNull { section ->
+        val categoryMatches = selectedCollection == "all" ||
+            section.collection.name == selectedCollection
+        if (!categoryMatches) return@mapNotNull null
         val matching = section.items.filter { recommendationMatches(it, filter) }
         section.takeIf { matching.isNotEmpty() }?.copy(items = matching)
     }
+    val showCollectionTabs = filter != RecommendationFilter.CONTINUE
 
     if (recState.isLoading && sections.isEmpty()) {
         CenteredProgressIndicator(modifier.fillMaxSize())
@@ -2570,23 +2669,29 @@ private fun RecommendationsPane(
     }
 
     if (filteredSections.isEmpty()) {
-        EmptyState(
-            title = "No ${recommendationFilterLabel(filter)} recommendations yet",
-            body = if (filter == RecommendationFilter.ALL) {
-                "Add a playlist or watch something to build your For You shelves."
-            } else {
-                "Try All recommendations or keep watching to personalize this filter."
-            },
-            modifier = modifier.fillMaxSize(),
-        )
+        Column(modifier.fillMaxSize()) {
+            RecommendationStatusLegend()
+            if (showCollectionTabs) {
+                RecommendationCollectionTabs(selectedCollection, { selectedCollection = it }, onExitLeft)
+            }
+            EmptyState(
+                title = "No ${recommendationFilterLabel(filter)} recommendations yet",
+                body = if (filter == RecommendationFilter.ALL) {
+                    "Add a playlist or wait for the online catalog to build your For You shelves."
+                } else {
+                    "Try another category or keep watching to personalize this filter."
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
         return
     }
 
-    val rowListState = remember(listKey, filter) {
+    val rowListState = remember(listKey, filter, selectedCollection) {
         androidx.compose.foundation.lazy.LazyListState()
     }
-    val lastFocusedIndex = remember(listKey, filter) { intArrayOf(-1) }
-    var pendingFocusIndex by remember(listKey, filter) { mutableIntStateOf(-1) }
+    val lastFocusedIndex = remember(listKey, filter, selectedCollection) { intArrayOf(-1) }
+    var pendingFocusIndex by remember(listKey, filter, selectedCollection) { mutableIntStateOf(-1) }
     val sectionOffsets = remember(filteredSections) {
         buildList {
             var offset = 0
@@ -2627,203 +2732,148 @@ private fun RecommendationsPane(
         }
     }
 
-    TvLazyColumn(
-        state = rowListState,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(8.dp)
-            .onPreviewKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
-                val nav = code == KeyEvent.KEYCODE_DPAD_UP ||
-                    code == KeyEvent.KEYCODE_DPAD_DOWN ||
-                    code == KeyEvent.KEYCODE_DPAD_LEFT ||
-                    code == KeyEvent.KEYCODE_DPAD_RIGHT
-                if (event.type == KeyEventType.KeyDown && nav) pendingFocusIndex = -1
-                false
-            },
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        dpadRepeatMs = 120L,
-    ) {
-        itemsIndexed(
-            filteredSections,
-            key = { _, section -> "${listKey}:${filter}:${section.title}" },
-            contentType = { _, _ -> "recommendation-shelf" },
-        ) { sectionIndex, section ->
-            val rowState = remember(listKey, filter, sectionIndex, section.title) {
-                androidx.compose.foundation.lazy.LazyListState()
-            }
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            section.title,
-                            color = colors.onBackground,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        section.subtitle?.let { subtitle ->
-                            Spacer(Modifier.height(2.dp))
+    Column(modifier.fillMaxSize()) {
+        RecommendationStatusLegend()
+        if (showCollectionTabs) {
+            RecommendationCollectionTabs(selectedCollection, { selectedCollection = it }, onExitLeft)
+        }
+        TvLazyColumn(
+            state = rowListState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(8.dp)
+                .onPreviewKeyEvent { event ->
+                    val code = event.nativeKeyEvent.keyCode
+                    val nav = code == KeyEvent.KEYCODE_DPAD_UP ||
+                        code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                        code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                        code == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (event.type == KeyEventType.KeyDown && nav) pendingFocusIndex = -1
+                    false
+                },
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            dpadRepeatMs = 120L,
+        ) {
+            itemsIndexed(
+                filteredSections,
+                key = { _, section ->
+                    "${listKey}:${filter}:${selectedCollection}:${section.collection.name}:${section.kind}"
+                },
+                contentType = { _, _ -> "recommendation-shelf" },
+            ) { sectionIndex, section ->
+                val rowState = remember(listKey, filter, selectedCollection, sectionIndex, section.collection) {
+                    androidx.compose.foundation.lazy.LazyListState()
+                }
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                subtitle,
-                                color = colors.muted,
-                                fontSize = 12.sp,
+                                section.title,
+                                color = colors.onBackground,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                TvLazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    state = rowState,
-                    contentPadding = PaddingValues(start = 4.dp, end = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    dpadRepeatMs = 120L,
-                ) {
-                    itemsIndexed(
-                        section.items,
-                        key = { itemIndex, item ->
-                            "${recommendationItemId(item) ?: "item"}-$itemIndex"
-                        },
-                        contentType = { _, item ->
-                            if (item is RecommendationChannel) "live-recommendation" else "vod-recommendation"
-                        },
-                    ) { itemIndex, item ->
-                        val globalIndex = sectionOffsets[sectionIndex] + itemIndex
-                        val itemId = recommendationItemId(item)
-                        val restoreHere = pendingFocusIndex == globalIndex
-                        val returnFocus = remember(itemId, globalIndex) { FocusRequester() }
-
-                        if (restoreHere) {
-                            LaunchedEffect(itemId, pendingFocusIndex) {
-                                // First bring the horizontal shelf item into the
-                                // composition; vertical scrolling alone only
-                                // guarantees that the shelf header is visible.
-                                safeScrollToItem(rowState, itemIndex)
-                                repeat(8) {
-                                    withFrameNanos { }
-                                    runCatching { returnFocus.requestFocus() }
-                                    delay(40)
-                                }
-                                if (pendingFocusIndex == globalIndex) pendingFocusIndex = -1
+                            section.subtitle?.let { subtitle ->
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    subtitle,
+                                    color = colors.muted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                )
                             }
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TvLazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        state = rowState,
+                        contentPadding = PaddingValues(start = 4.dp, end = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        dpadRepeatMs = 120L,
+                    ) {
+                        itemsIndexed(
+                            section.items,
+                            key = { itemIndex, item ->
+                                "${recommendationItemId(item) ?: "item"}-$itemIndex"
+                            },
+                            contentType = { _, _ -> "vod-recommendation" },
+                        ) { itemIndex, item ->
+                            // The recommendation VM only emits VOD cards. Keep
+                            // the section model broad for compatibility with
+                            // older saved state, but do not render a live card here.
+                            val recommendation = item as? RecommendationVod ?: return@itemsIndexed
+                            val globalIndex = sectionOffsets[sectionIndex] + itemIndex
+                            val itemId = recommendationItemId(recommendation)
+                            val restoreHere = pendingFocusIndex == globalIndex
+                            val returnFocus = remember(itemId, globalIndex) { FocusRequester() }
 
-                        Box(
-                            Modifier
-                                .width(if (item is RecommendationChannel) 148.dp else 136.dp)
-                                .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown &&
-                                        event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                    ) {
-                                        val firstVisible = rowState.layoutInfo.visibleItemsInfo.minByOrNull { it.index }?.index
-                                        if (firstVisible == itemIndex) {
-                                            onExitLeft()
-                                            true
+                            if (restoreHere) {
+                                LaunchedEffect(itemId, pendingFocusIndex) {
+                                    // First bring the horizontal shelf item into
+                                    // composition; vertical scroll alone only
+                                    // guarantees that the shelf header is visible.
+                                    safeScrollToItem(rowState, itemIndex)
+                                    repeat(8) {
+                                        withFrameNanos { }
+                                        runCatching { returnFocus.requestFocus() }
+                                        delay(40)
+                                    }
+                                    if (pendingFocusIndex == globalIndex) pendingFocusIndex = -1
+                                }
+                            }
+
+                            Box(
+                                Modifier
+                                    .width(136.dp)
+                                    .then(if (restoreHere) Modifier.focusRequester(returnFocus) else Modifier)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown &&
+                                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                        ) {
+                                            val firstVisible = rowState.layoutInfo.visibleItemsInfo.minByOrNull { it.index }?.index
+                                            if (firstVisible == itemIndex) {
+                                                onExitLeft()
+                                                true
+                                            } else {
+                                                false
+                                            }
                                         } else {
                                             false
                                         }
-                                    } else {
-                                        false
                                     }
-                                }
-                                .onFocusChanged {
-                                    if (it.isFocused) {
-                                        lastFocusedIndex[0] = globalIndex
-                                        if (pendingFocusIndex == globalIndex) pendingFocusIndex = -1
-                                        onFocus(itemId, globalIndex)
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            lastFocusedIndex[0] = globalIndex
+                                            if (pendingFocusIndex == globalIndex) pendingFocusIndex = -1
+                                            onFocus(itemId, globalIndex)
+                                        }
                                     }
-                                }
-                                .dpadClickable { onClick(item, globalIndex) }
-                                .focusHighlight(
-                                    focusedScale = 1.05f,
-                                    cornerRadius = 8.dp,
-                                    tint = colors.accent,
-                                    unfocusedTint = Color.Transparent,
-                                    showBorder = false,
-                                )
-                                .clip(RoundedCornerShape(8.dp))
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            when (item) {
-                                is RecommendationChannel -> RecommendationChannelCard(item, colors)
-                                is RecommendationVod -> RecommendationVodCard(item)
+                                    .dpadClickable { onClick(recommendation, globalIndex) }
+                                    .focusHighlight(
+                                        focusedScale = 1.05f,
+                                        cornerRadius = 8.dp,
+                                        tint = colors.accent,
+                                        unfocusedTint = Color.Transparent,
+                                        showBorder = false,
+                                    )
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                RecommendationVodCard(recommendation)
                             }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RecommendationChannelCard(
-    item: RecommendationChannel,
-    colors: com.nova.iptv.ui.theme.NovaPalette,
-) {
-    val channel = item.channel
-    Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .width(140.dp)
-                .height(78.dp)
-                .background(colors.surface2, RoundedCornerShape(6.dp))
-                .clip(RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (channel.logoUrl.isNotBlank()) {
-                coil.compose.AsyncImage(
-                    model = channel.logoUrl,
-                    contentDescription = channel.name,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)),
-                )
-            } else {
-                Icon(
-                    Icons.Outlined.LiveTv,
-                    contentDescription = channel.name,
-                    tint = colors.muted,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp)
-                    .background(colors.live, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text("LIVE", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            channel.name,
-            color = colors.onBackground,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.width(140.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            item.reason,
-            color = colors.muted,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.width(140.dp),
-        )
     }
 }
 
@@ -2831,20 +2881,31 @@ private fun RecommendationChannelCard(
 private fun RecommendationVodCard(item: RecommendationVod) {
     val vod = item.vodItem
     val colors = LocalNovaPalette.current
+    val statusColor = if (item.availableOnProvider) Color(0xFF35D07F) else Color(0xFFFF5264)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PosterCard(
-            title = vod.title,
-            year = vod.year,
-            posterUrl = vod.posterUrl,
-            rating = vod.rating,
-            progress = item.progress,
-            onClick = { },
-            posterWidth = 120.dp,
-            loadImage = true,
-            focusable = false,
-            dateLabel = vod.dateLabel(),
-            modifier = Modifier.width(120.dp),
-        )
+        Box(Modifier.width(120.dp)) {
+            PosterCard(
+                title = vod.title,
+                year = vod.year,
+                posterUrl = vod.posterUrl,
+                rating = vod.rating,
+                progress = item.progress,
+                onClick = { },
+                posterWidth = 120.dp,
+                loadImage = true,
+                focusable = false,
+                dateLabel = vod.dateLabel(),
+                modifier = Modifier.width(120.dp),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(14.dp)
+                    .background(statusColor, CircleShape)
+                    .border(2.dp, Color.Black.copy(alpha = 0.8f), CircleShape),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             item.reason,
@@ -2855,6 +2916,96 @@ private fun RecommendationVodCard(item: RecommendationVod) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.width(128.dp),
         )
+    }
+}
+
+@Composable
+private fun RecommendationInfoDialog(
+    recommendation: RecommendationVod,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    val closeFocus = remember { FocusRequester() }
+    val vod = recommendation.vodItem
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BackHandler(onBack = onDismiss)
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { closeFocus.requestFocus() }
+        }
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassPanel(Modifier.width(520.dp)) {
+                Column(Modifier.padding(24.dp)) {
+                    Text(
+                        vod.title,
+                        color = colors.onBackground,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("TMDB online catalog", color = colors.muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(12.dp)
+                                .background(Color(0xFFFF5264), CircleShape)
+                                .border(2.dp, Color.Black.copy(alpha = 0.8f), CircleShape),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Not available on the active provider",
+                            color = Color(0xFFFFA8B1),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (vod.year > 0 || vod.rating.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            listOfNotNull(
+                                vod.year.takeIf { it > 0 }?.toString(),
+                                vod.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
+                            ).joinToString("  ·  "),
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (vod.genres.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            vod.genres.joinToString("  ·  "),
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                        )
+                    }
+                    if (vod.description.isNotBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            vod.description,
+                            color = colors.onBackground.copy(alpha = 0.86f),
+                            fontSize = 13.sp,
+                            maxLines = 6,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    FocusButton(
+                        "Close",
+                        onDismiss,
+                        Modifier.focusRequester(closeFocus),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -145,6 +145,8 @@ class FakePlaylistRepository : PlaylistRepository {
         if (limit <= 0) emptyList() else snapshotChannels(playlistId).take(limit)
     override suspend fun snapshotChannelsByIds(playlistId: String, ids: List<String>) =
         channelList.value.filter { it.playlistId == playlistId && it.id in ids }
+    override suspend fun snapshotVod(playlistId: String, kind: String) =
+        vodList.value.filter { it.playlistId == playlistId && it.kind.name == kind }
     override suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int) =
         if (limit <= 0) emptyList() else vodList.value
             .filter { it.playlistId == playlistId && it.kind.name == kind }

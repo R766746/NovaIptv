@@ -82,6 +82,8 @@ interface PlaylistRepository {
     suspend fun snapshotChannels(playlistId: String): List<Channel>
     suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
     suspend fun snapshotChannelsByIds(playlistId: String, ids: List<String>): List<Channel>
+    suspend fun snapshotVod(playlistId: String, kind: String): List<VodItem> =
+        snapshotVodLimited(playlistId, kind, Int.MAX_VALUE)
     suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int): List<VodItem>
     suspend fun snapshotVodByIds(playlistId: String, ids: List<String>): List<VodItem>
     suspend fun episodesByIds(playlistId: String, ids: List<String>): List<Episode>
@@ -422,6 +424,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         if (playlistId.isBlank() || ids.isEmpty()) return emptyList()
         val creds = loadCreds(playlistId)
         return db.channels().byIds(playlistId, ids.distinct()).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
+
+    override suspend fun snapshotVod(playlistId: String, kind: String): List<VodItem> {
+        if (playlistId.isBlank()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return db.vod().byKind(playlistId, kind)
+            .map { XtreamUrls.playable(it.toModel(), creds) }
     }
 
     override suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int): List<VodItem> {
