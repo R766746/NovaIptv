@@ -52,14 +52,17 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `820fd62` *Speed up For You recommendation assembly* |
+| Branch tip | `22ec711` *Redesign For You with TMDB catalog categories* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | Fix the Windows checkout where For You filters render but the recommendation shelves remain stuck loading. |
-| Last known compile | **Not verified for this change:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. The earlier Windows result was before the AGP/Kotlin/JDK toolchain upgrade; validate on Windows. |
+| Last user request | Redesign For You as Movies/Series-only TMDB-inclusive browsing with ten generic category tabs and visible provider availability dots. |
+| Last known compile | **Not verified:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. Windows validation is still required from `C:\Users\Raja\Documents\GitHub\NovaIptv`. |
 
 Recent commits (newest first):
 
 ```
+22ec711 Redesign For You with TMDB catalog categories
+720279e docs: require JDK 21 for the current Gradle build
+ed49371 docs: record For You assembly bottleneck
 820fd62 Speed up For You recommendation assembly
 5d5af3e Keep For You refresh from being cancelled
 4be4799 Avoid cancelling active For You refreshes
@@ -95,14 +98,14 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **For You Windows validation after the loading fix:** pull `820fd62` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
-2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves. The fix bounds recommendation catalog reads, loads history references separately, prevents Home catalog bootstrap loading from masking the For You pane, avoids cancelling equivalent in-flight refreshes, no longer waits on nullable settings bootstrap state, and caches expensive title normalization. Debug builds log phases under `RecommendationsVM`. The prior Logcat showed Room/network snapshots completed but post-query assembly timed out; if the spinner persists on this tip, capture the new phase logs to identify the remaining assembly stage.
+1. **For You Windows validation:** pull `22ec711`, then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here. Windows validation must use the branch tip.
+2. **For You device QA:** verify active-playlist switching, ten category tabs for Movies and Series, TMDB-only cards, green/red poster dots, external-title inspection, left-edge focus restoration, parental behavior, and that red-dot cards never enter provider detail/playback. With no TMDB key or when the network is unavailable, the ten shelves should use the local provider fallback. Debug builds log phases under `RecommendationsVM`. The complete provider VOD snapshot is intentional so availability matching covers titles beyond the first page; watch the 20-second timeout on very large playlists.
 3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
 5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
 6. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
 7. **Skip intro / skip sponsors** — user said leave it.
-8. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
+8. **For You layout:** Live TV recommendations and filters are removed. Movies and Series remain the content filters, Continue Watching remains a provider-only utility filter, and each media filter has ten generic online/local-fallback category tabs.
 
 Do **not** re-implement already-shipped items unless the user says they are still broken.
 
@@ -130,7 +133,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. `creds(type, user, pass, portal="")` — portal is required by `PlaylistRepository.loadCreds`. `playable()` injects into the stored host first; rebuilds from portal only when the stored URL is relative/blank. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again. `saveVodDetails` must write **storedEpisodes**, not the original list.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`. Do **not** set `overlay = true` in `setScrubFraction` / `beginScrub` (0-width seek bar crash). `seekTo`/`seekBy` must ignore `STATE_IDLE` and use `runCatching`.
 - **Continue Watching:** folder in Movies/Series groups stays. Do **not** put a Continue Watching row on top of All. `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
-- **For You recommendations:** the Home rail keeps the For You category; its middle pane contains All, Live TV, Movies, Series, and Continue Watching filters. Shelves are provider-playable horizontal rows. History is scoped by active playlist, series episode history resolves to the parent series, TMDB weekly trends can rank/enrich matching provider rows, and local provider ranking is the offline fallback. `RecommendationsViewModel` refreshes after active playlist/history/settings changes and clears stale shelves across playlist switches. Recommendation reads use bounded catalog/channel snapshots plus exact history-reference lookups, and For You is not masked by the Home catalog bootstrap spinner. `PlaylistRepository.historyForPlaylist` and `HistoryDao.recentByPlaylist` must remain playlist-scoped.
+- **For You recommendations:** the Home rail keeps the For You category; its middle pane contains All, Movies, Series, and Continue Watching filters—no Live TV shelf or filter. Movies and Series expose ten generic top tabs: Trending, Top 10, Popular, New & Airing, Action, Comedy, Drama, Thriller, Sci-Fi, and Horror. TMDB popular/top-rated/trending/now-airing/discover endpoints can create cards even when a title is absent from the active provider. Every poster carries a green or red provider-availability dot; red-dot cards open an online detail/info dialog and never enter the provider route. A full active-playlist VOD snapshot backs exact TMDB-id/title matching, while local provider shelves fill offline/API-failure cases. History remains playlist-scoped and series episode history resolves to the parent series; preserve focus restoration, PIN flow, and the refresh timeout/error handling.
 - **ArtworkTitle (Batch 6):** `withoutLanguage` strips bare `(19|20)xx` after `clean()`. `variants()` must not re-add `raw` when `quality` still matches (`1080p`, `HEVC`, …).
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
@@ -164,7 +167,7 @@ Home: first OK on a live row starts preview; second OK on **that same** channel 
 |---|---|
 | `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
 | `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching, and persisted per-catalog sort |
-| `ui/home/RecommendationsViewModel.kt` | Active-playlist history, episode-parent resolution, TMDB-assisted ranking/artwork, and local fallback shelves |
+| `ui/home/RecommendationsViewModel.kt` | Active-playlist history, complete provider availability index, ten TMDB category feeds per kind, external cards, and local fallback shelves |
 | `data/local/dao/Daos.kt` / `data/playlist/PlaylistRepository.kt` | Playlist-scoped recommendation history query and fake repository fixture support |
 | `data/local/SettingsRepository.kt` / `domain/model/AppSettings.kt` | Durable app preferences, including independent Movie/Series/Live sort choices |
 | `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload. Per-player OkHttp factory — no shared header map. |
