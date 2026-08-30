@@ -161,7 +161,7 @@ Headers: `Api-Key`, `User-Agent: Vesper v1.0.0`, `Accept: application/json`.
 
 **Key policy (OpenSubtitles will ban per-user consumer keys):**
 
-1. One app key in the **real** `C:\Users\raja_\Documents\GitHub\NovaIptv\local.properties`: `openSubtitlesApiKey=...`
+1. One app key in the **real** `C:\Users\Raja\Documents\GitHub\NovaIptv\local.properties`: `openSubtitlesApiKey=...`
 2. Gradle bakes it into `BuildConfig.OPENSUBTITLES_API_KEY`
 3. Settings `openSubtitlesKey` is an optional override if the build key is empty
 4. Optional username/password for quota only — **never** hardcode the developer password
