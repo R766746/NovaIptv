@@ -52,7 +52,7 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `22ec711` *Redesign For You with TMDB catalog categories* |
+| Branch tip | `b8740ea` *Tighten TMDB provider title matching* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
 | Last user request | Redesign For You as Movies/Series-only TMDB-inclusive browsing with ten generic category tabs and visible provider availability dots. |
 | Last known compile | **Not verified:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. Windows validation is still required from `C:\Users\Raja\Documents\GitHub\NovaIptv`. |
@@ -60,6 +60,8 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 Recent commits (newest first):
 
 ```
+b8740ea Tighten TMDB provider title matching
+b775d82 docs: record For You catalog redesign
 22ec711 Redesign For You with TMDB catalog categories
 720279e docs: require JDK 21 for the current Gradle build
 ed49371 docs: record For You assembly bottleneck
