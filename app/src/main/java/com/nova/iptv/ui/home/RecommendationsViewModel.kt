@@ -386,7 +386,7 @@ class RecommendationsViewModel @Inject constructor(
         val titleMatches = index.byTitle[trend.kind to titleKey(trend.title)].orEmpty()
         return titleMatches.firstOrNull { candidate ->
             trend.year == 0 || candidate.year == 0 || abs(candidate.year - trend.year) <= 1
-        } ?: titleMatches.firstOrNull()
+        }
     }
 
     private fun providerIndex(providerVod: List<VodItem>): ProviderIndex {
