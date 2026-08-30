@@ -36,7 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 private const val RECOMMENDATIONS_TAG = "RecommendationsVM"
-private const val RECOMMENDATION_CATALOG_LIMIT = 600
+private const val RECOMMENDATION_CATALOG_LIMIT = 240
 private const val RECOMMENDATION_CHANNEL_LIMIT = 600
 private const val RECOMMENDATION_LOAD_TIMEOUT_MS = 20_000L
 
@@ -229,7 +229,9 @@ class RecommendationsViewModel @Inject constructor(
         // Only provider rows enter the result. TMDB contributes artwork and
         // ranking metadata to those playable rows; it can never create a card
         // without the provider's streamUrl and playlist ownership.
+        debug("assembling recommendations playlist=$playlistId")
         val allVod = applyOnlineArtwork(providerVod, onlineTrending)
+        debug("artwork/ranking metadata applied playlist=$playlistId")
         val vodById = allVod.associateBy { it.id }
         val episodeById = historyEpisodes.associateBy { it.id }
         val resolvedVodHistory = resolveVodHistory(vodHistory, vodById, episodeById)
@@ -265,6 +267,7 @@ class RecommendationsViewModel @Inject constructor(
                     items = items,
                 )
             }
+        debug("live shelves assembled playlist=$playlistId")
 
         buildKindRecommendation(
             kind = VodKind.MOVIE,
@@ -278,8 +281,10 @@ class RecommendationsViewModel @Inject constructor(
             watchedIds = resolvedVodHistory.mapTo(mutableSetOf()) { it.vod.id },
             online = onlineTrending,
         )?.let { sections += it }
+        debug("movie/series shelves assembled playlist=$playlistId")
 
         sections += buildGenreRecommendations(resolvedVodHistory, allVod, onlineTrending)
+        debug("genre shelves assembled playlist=$playlistId count=${sections.size}")
 
         buildTrendingFromProvider(allVod, onlineTrending)
             .takeIf { it.isNotEmpty() }
@@ -295,6 +300,7 @@ class RecommendationsViewModel @Inject constructor(
                 )
             }
 
+        debug("all recommendation shelves assembled playlist=$playlistId count=${sections.size}")
         return sections
     }
 
@@ -586,10 +592,12 @@ class RecommendationsViewModel @Inject constructor(
         online: List<OnlineTrend>,
     ): List<VodItem> {
         if (online.isEmpty()) return providerVod
+        // Index TMDB rows once. Scanning all trends for every provider row made
+        // the post-query assembly disproportionately expensive on lower-power
+        // Android TV devices.
+        val trendsByTitle = online.associateBy { it.kind to titleKey(it.title) }
         return providerVod.map { vod ->
-            val trend = online.firstOrNull { candidate ->
-                candidate.kind == vod.kind && titleKey(candidate.title) == titleKey(vod.title)
-            }
+            val trend = trendsByTitle[vod.kind to titleKey(vod.title)]
             if (trend == null) {
                 vod
             } else {
