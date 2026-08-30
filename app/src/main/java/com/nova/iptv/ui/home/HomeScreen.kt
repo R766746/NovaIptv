@@ -223,16 +223,13 @@ fun HomeRoute(
     val recState by recVm.state.collectAsStateWithLifecycle()
     val syncProgress by bridge.importer.syncProgress.collectAsStateWithLifecycle()
     val artworkStatus by bridge.artworkEnrichment.status.collectAsStateWithLifecycle()
-    // (Re)generate recommendations whenever the For You tab is opened.
-    var lastRecCategory by rememberSaveable { mutableStateOf<HomeCategory?>(null) }
-    LaunchedEffect(state.category) {
-        if (state.category == HomeCategory.RECOMMENDATIONS && lastRecCategory != HomeCategory.RECOMMENDATIONS) {
-            recVm.refresh(state.playlistId)
-        }
-        lastRecCategory = state.category
-    }
-    LaunchedEffect(state.playlistId, state.history, state.settings, state.category) {
-        if (state.category == HomeCategory.RECOMMENDATIONS && state.playlistId.isNotBlank()) {
+    // Use one debounced trigger rather than separate "opened" and "history"
+    // effects. The old pair could cancel the first load several times while
+    // Home restored settings and the playlist list, leaving the pane on its
+    // initial loading state. Include playlists so a catalog that finishes
+    // loading after Home starts also gets a recommendation refresh.
+    LaunchedEffect(state.playlistId, state.playlists, state.history, state.settings, state.category) {
+        if (state.category == HomeCategory.RECOMMENDATIONS) {
             // History is written while the player is open. Debouncing keeps the
             // shelves current without rebuilding them for every progress tick.
             delay(650)
