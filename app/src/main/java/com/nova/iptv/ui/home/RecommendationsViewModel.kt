@@ -35,6 +35,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
+private const val RECOMMENDATION_CATALOG_LIMIT = 600
+private const val RECOMMENDATION_CHANNEL_LIMIT = 600
+private const val RECOMMENDATION_LOAD_TIMEOUT_MS = 20_000L
+
 @Immutable
 data class RecommendationsUiState(
     val sections: List<RecommendationSection> = emptyList(),
@@ -91,11 +95,24 @@ class RecommendationsViewModel @Inject constructor(
                 error = null,
             )
             try {
-                val sections = withContext(Dispatchers.IO) {
-                    generateRecommendations(activePlaylistId)
+                // A provider can contain a very large catalog. Keep the work
+                // bounded so a slow Room query or offline network cannot leave
+                // the pane displaying its initial spinner forever.
+                val sections = withTimeoutOrNull(RECOMMENDATION_LOAD_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        generateRecommendations(activePlaylistId)
+                    }
                 }
-                loadedPlaylistId = requestedPlaylistId ?: loadedPlaylistId
-                _state.value = RecommendationsUiState(sections = sections, isLoading = false)
+                if (sections == null) {
+                    _state.value = RecommendationsUiState(
+                        sections = emptyList(),
+                        isLoading = false,
+                        error = "This playlist is taking too long to load. Try again.",
+                    )
+                } else {
+                    loadedPlaylistId = requestedPlaylistId ?: loadedPlaylistId
+                    _state.value = RecommendationsUiState(sections = sections, isLoading = false)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -134,32 +151,63 @@ class RecommendationsViewModel @Inject constructor(
         val liveHistory = history.filter { it.kind == WatchKind.LIVE }
         val vodHistory = history.filter { it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES }
 
-        // These are still provider-backed so every displayed VOD recommendation
-        // is playable. Read the two catalog kinds concurrently, then use the
-        // snapshot maps below to avoid one database lookup per history item.
-        val providerVod = coroutineScope {
-            val movies = async { playlists.vod(playlistId, VodKind.MOVIE.name).first() }
-            val series = async { playlists.vod(playlistId, VodKind.SERIES.name).first() }
-            (movies.await() + series.await()).filter {
-                // Xtream series rows are parent containers and intentionally
-                // have no streamUrl; their episode routes make the card
-                // playable. Movies and M3U rows need a direct stream.
-                it.kind == VodKind.SERIES || it.streamUrl.isNotBlank()
+        // A history row for a series points at an episode, while the playable
+        // recommendation card must point at its parent series. Resolve those
+        // references before reading the bounded provider snapshots so a watched
+        // title is not lost just because it is far down a large catalog.
+        val historyEpisodeIds = vodHistory
+            .asSequence()
+            .filter { it.kind == WatchKind.SERIES }
+            .map { it.refId }
+            .distinct()
+            .toList()
+        val historyEpisodes = playlists.episodesByIds(playlistId, historyEpisodeIds)
+        val historyVodIds = buildSet {
+            vodHistory.forEach { add(it.refId) }
+            historyEpisodes.forEach { add(it.seriesId) }
+        }.toList()
+
+        // Never materialize an entire IPTV catalog just to build a home shelf.
+        // The bounded cold-start snapshots keep first render responsive; the
+        // exact history references are added separately so personalization and
+        // Continue Watching still work for items outside that window.
+        val (providerVod, allChannels, onlineTrending) = coroutineScope {
+            val movies = async {
+                playlists.snapshotVodLimited(playlistId, VodKind.MOVIE.name, RECOMMENDATION_CATALOG_LIMIT)
             }
+            val series = async {
+                playlists.snapshotVodLimited(playlistId, VodKind.SERIES.name, RECOMMENDATION_CATALOG_LIMIT)
+            }
+            val watchedVod = async { playlists.snapshotVodByIds(playlistId, historyVodIds) }
+            val channels = async {
+                val coldStart = playlists.snapshotChannelsLimited(playlistId, RECOMMENDATION_CHANNEL_LIMIT)
+                val recent = playlists.snapshotChannelsByIds(
+                    playlistId,
+                    liveHistory.map { it.refId }.distinct(),
+                )
+                (coldStart + recent).distinctBy { it.id }
+            }
+            val online = async {
+                loadOnlineTrending(saved.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY })
+            }
+            val catalog = (movies.await() + series.await() + watchedVod.await())
+                .filter {
+                    // Xtream series rows are parent containers and intentionally
+                    // have no streamUrl; their episode routes make the card
+                    // playable. Movies and M3U rows need a direct stream.
+                    it.kind == VodKind.SERIES || it.streamUrl.isNotBlank()
+                }
+                .distinctBy { it.id }
+            Triple(catalog, channels.await(), online.await())
         }
-        val onlineTrending = loadOnlineTrending(
-            saved.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY },
-        )
         // Only provider rows enter the result. TMDB contributes artwork and
         // ranking metadata to those playable rows; it can never create a card
         // without the provider's streamUrl and playlist ownership.
         val allVod = applyOnlineArtwork(providerVod, onlineTrending)
         val vodById = allVod.associateBy { it.id }
-        val resolvedVodHistory = resolveVodHistory(vodHistory, vodById)
+        val episodeById = historyEpisodes.associateBy { it.id }
+        val resolvedVodHistory = resolveVodHistory(vodHistory, vodById, episodeById)
 
-        // Fetch the provider live catalog even for a brand-new profile so the
-        // Live TV shelf has a useful cold-start fallback.
-        val allChannels = playlists.snapshotChannels(playlistId)
         val channelsById = allChannels.associateBy { it.id }
 
         val sections = mutableListOf<RecommendationSection>()
@@ -224,11 +272,11 @@ class RecommendationsViewModel @Inject constructor(
         return sections
     }
 
-    private suspend fun resolveVodHistory(
+    private fun resolveVodHistory(
         history: List<WatchHistory>,
         vodById: Map<String, VodItem>,
+        episodesById: Map<String, Episode>,
     ): List<ResolvedVodHistory> {
-        val episodeCache = mutableMapOf<String, Episode?>()
         val resolved = mutableListOf<ResolvedVodHistory>()
         for (watched in history) {
             val direct = vodById[watched.refId]
@@ -238,11 +286,7 @@ class RecommendationsViewModel @Inject constructor(
             }
             if (watched.kind != WatchKind.SERIES) continue
 
-            val episode = if (episodeCache.containsKey(watched.refId)) {
-                episodeCache[watched.refId]
-            } else {
-                playlists.getEpisode(watched.refId).also { episodeCache[watched.refId] = it }
-            }
+            val episode = episodesById[watched.refId]
             val series = episode?.let { vodById[it.seriesId] }
             if (series != null) resolved += ResolvedVodHistory(watched, series, episode)
         }

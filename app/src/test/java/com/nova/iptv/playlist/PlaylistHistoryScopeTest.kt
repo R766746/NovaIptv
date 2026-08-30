@@ -54,6 +54,36 @@ class PlaylistHistoryScopeTest {
     }
 
     @Test
+    fun boundedRecommendationSnapshotsStayWithinTheActivePlaylist() = runBlocking {
+        val first = "playlist-one"
+        val second = "playlist-two"
+        val repo = FakePlaylistRepository()
+        repo.seed(
+            playlistRows = listOf(
+                Playlist(first, "One", PlaylistType.M3U),
+                Playlist(second, "Two", PlaylistType.M3U),
+            ),
+            channels = listOf(
+                channel("channel-one", first, at = 1),
+                channel("channel-two", second, at = 2),
+            ),
+            vod = listOf(
+                vod("movie-one", first, VodKind.MOVIE),
+                vod("movie-two", second, VodKind.MOVIE),
+                vod("series-one", first, VodKind.SERIES),
+            ),
+            episodes = listOf(
+                Episode("episode-one", "series-one", 1, 1, "Episode one"),
+            ),
+        )
+
+        assertEquals(listOf("channel-one"), repo.snapshotChannelsByIds(first, listOf("channel-one", "channel-two")).map { it.id })
+        assertEquals(listOf("movie-one", "series-one"), repo.snapshotVodByIds(first, listOf("movie-one", "movie-two", "series-one")).map { it.id })
+        assertEquals(listOf("episode-one"), repo.episodesByIds(first, listOf("episode-one")).map { it.id })
+        assertTrue(repo.snapshotVodLimited(first, VodKind.MOVIE.name, 1).all { it.playlistId == first })
+    }
+
+    @Test
     fun historyLimitAndOrderingAreStable() = runBlocking {
         val playlist = "playlist-one"
         val repo = FakePlaylistRepository()

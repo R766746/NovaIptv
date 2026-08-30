@@ -141,7 +141,20 @@ class FakePlaylistRepository : PlaylistRepository {
     }
 
     override suspend fun snapshotChannels(playlistId: String) = channelList.value.filter { it.playlistId == playlistId }
-    override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int) = snapshotChannels(playlistId).take(limit)
+    override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int) =
+        if (limit <= 0) emptyList() else snapshotChannels(playlistId).take(limit)
+    override suspend fun snapshotChannelsByIds(playlistId: String, ids: List<String>) =
+        channelList.value.filter { it.playlistId == playlistId && it.id in ids }
+    override suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int) =
+        if (limit <= 0) emptyList() else vodList.value
+            .filter { it.playlistId == playlistId && it.kind.name == kind }
+            .take(limit)
+    override suspend fun snapshotVodByIds(playlistId: String, ids: List<String>) =
+        vodList.value.filter { it.playlistId == playlistId && it.id in ids }
+    override suspend fun episodesByIds(playlistId: String, ids: List<String>) =
+        episodeList.value.filter { episode ->
+            episode.id in ids && vodList.value.any { it.playlistId == playlistId && it.id == episode.seriesId }
+        }
     override suspend fun getPlaylist(id: String) = playlists.value.firstOrNull { it.id == id }
     override suspend fun getChannel(id: String) = channelList.value.firstOrNull { it.id == id }
     override suspend fun getVod(id: String) = vodList.value.firstOrNull { it.id == id }

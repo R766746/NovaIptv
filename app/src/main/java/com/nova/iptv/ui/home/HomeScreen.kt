@@ -786,7 +786,14 @@ fun HomeScreen(
                         .focusRequester(contentFocus)
                         .focusProperties { left = FocusRequester.Cancel },
                 ) {
-                    if (state.isLoading && state.groups.isEmpty()) {
+                    // For You owns its loading/error state. Do not let the
+                    // live/movie catalog bootstrap mask recommendation shelves
+                    // (the recommendation filter rail is intentionally present
+                    // even while those catalog groups are still empty).
+                    if (state.category != HomeCategory.RECOMMENDATIONS &&
+                        state.isLoading &&
+                        state.groups.isEmpty()
+                    ) {
                         CenteredProgressIndicator()
                     } else {
                         when (state.category) {

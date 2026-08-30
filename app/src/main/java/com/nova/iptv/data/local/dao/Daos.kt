@@ -58,6 +58,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name LIMIT :limit")
     suspend fun byPlaylistLimited(playlistId: String, limit: Int): List<ChannelEntity>
 
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND id IN (:ids)")
+    suspend fun byIds(playlistId: String, ids: List<String>): List<ChannelEntity>
+
     @Query("SELECT groupName AS name, COUNT(*) AS count FROM channels WHERE playlistId = :playlistId AND hidden = 0 AND groupName != '' GROUP BY groupName ORDER BY MIN(pk)")
     fun observeGroupCounts(playlistId: String): Flow<List<GroupCount>>
 
@@ -256,6 +259,12 @@ interface VodDao {
     @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind ORDER BY pk")
     suspend fun byKind(playlistId: String, kind: String): List<VodEntity>
 
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind ORDER BY pk LIMIT :limit")
+    suspend fun byKindLimited(playlistId: String, kind: String, limit: Int): List<VodEntity>
+
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND id IN (:ids)")
+    suspend fun byIds(playlistId: String, ids: List<String>): List<VodEntity>
+
     @Query("SELECT * FROM vod WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): VodEntity?
 
@@ -349,6 +358,15 @@ interface EpisodeDao {
 
     @Query("SELECT * FROM episodes WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): EpisodeEntity?
+
+    @Query(
+        """
+        SELECT e.* FROM episodes e
+        INNER JOIN vod v ON v.id = e.seriesId
+        WHERE v.playlistId = :playlistId AND e.id IN (:ids)
+        """,
+    )
+    suspend fun byIds(playlistId: String, ids: List<String>): List<EpisodeEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<EpisodeEntity>)

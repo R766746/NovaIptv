@@ -81,6 +81,10 @@ interface PlaylistRepository {
 
     suspend fun snapshotChannels(playlistId: String): List<Channel>
     suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
+    suspend fun snapshotChannelsByIds(playlistId: String, ids: List<String>): List<Channel>
+    suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int): List<VodItem>
+    suspend fun snapshotVodByIds(playlistId: String, ids: List<String>): List<VodItem>
+    suspend fun episodesByIds(playlistId: String, ids: List<String>): List<Episode>
     suspend fun getPlaylist(id: String): Playlist?
     suspend fun getChannel(id: String): Channel?
     suspend fun getVod(id: String): VodItem?
@@ -409,8 +413,36 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel> {
+        if (playlistId.isBlank() || limit <= 0) return emptyList()
         val creds = loadCreds(playlistId)
         return db.channels().byPlaylistLimited(playlistId, limit).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
+
+    override suspend fun snapshotChannelsByIds(playlistId: String, ids: List<String>): List<Channel> {
+        if (playlistId.isBlank() || ids.isEmpty()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return db.channels().byIds(playlistId, ids.distinct()).map { XtreamUrls.playable(it.toModel(), creds) }
+    }
+
+    override suspend fun snapshotVodLimited(playlistId: String, kind: String, limit: Int): List<VodItem> {
+        if (playlistId.isBlank() || limit <= 0) return emptyList()
+        val creds = loadCreds(playlistId)
+        return db.vod().byKindLimited(playlistId, kind, limit)
+            .map { XtreamUrls.playable(it.toModel(), creds) }
+    }
+
+    override suspend fun snapshotVodByIds(playlistId: String, ids: List<String>): List<VodItem> {
+        if (playlistId.isBlank() || ids.isEmpty()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return db.vod().byIds(playlistId, ids.distinct())
+            .map { XtreamUrls.playable(it.toModel(), creds) }
+    }
+
+    override suspend fun episodesByIds(playlistId: String, ids: List<String>): List<Episode> {
+        if (playlistId.isBlank() || ids.isEmpty()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return db.episodes().byIds(playlistId, ids.distinct())
+            .map { XtreamUrls.playable(it.toModel(), creds) }
     }
 
     override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.toModel()
