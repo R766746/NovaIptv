@@ -8,6 +8,7 @@
     <string name="cat_live">Live TV</string>
     <string name="cat_movies">Movies</string>
     <string name="cat_series">Series</string>
+    <string name="cat_recommendations">For You</string>
     <string name="cat_guide">TV Guide</string>
     <string name="cat_recordings">Recordings</string>
     <string name="cat_multiview">Multi-view</string>

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ViewModule
 import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.StarRate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -513,6 +514,7 @@ fun CategoryIcon(cat: HomeCategory): ImageVector = when (cat) {
     HomeCategory.LIVE -> Icons.Outlined.LiveTv
     HomeCategory.MOVIES -> Icons.Outlined.Movie
     HomeCategory.SERIES -> Icons.Outlined.VideoLibrary
+    HomeCategory.RECOMMENDATIONS -> Icons.Outlined.StarRate
     HomeCategory.GUIDE -> Icons.Outlined.Tv
     HomeCategory.RECORDINGS -> Icons.Outlined.FiberManualRecord
     HomeCategory.MULTIVIEW -> Icons.Outlined.ViewModule
@@ -954,6 +956,7 @@ fun categoryLabel(cat: HomeCategory): Int = when (cat) {
     HomeCategory.LIVE -> R.string.cat_live
     HomeCategory.MOVIES -> R.string.cat_movies
     HomeCategory.SERIES -> R.string.cat_series
+    HomeCategory.RECOMMENDATIONS -> R.string.cat_recommendations
     HomeCategory.GUIDE -> R.string.cat_guide
     HomeCategory.RECORDINGS -> R.string.cat_recordings
     HomeCategory.MULTIVIEW -> R.string.cat_multiview

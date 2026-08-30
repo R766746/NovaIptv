@@ -34,7 +34,7 @@ enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
 
 enum class EpgRowHeight { COMPACT, NORMAL, TALL }
 
-enum class HomeCategory { LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
+enum class HomeCategory { LIVE, MOVIES, SERIES, RECOMMENDATIONS, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
 
 @Immutable
 data class Playlist(
