@@ -39,6 +39,7 @@ import javax.inject.Inject
 import kotlin.math.abs
 
 private const val RECOMMENDATIONS_TAG = "RecommendationsVM"
+private const val RECOMMENDATION_CATALOG_LIMIT = 240
 private const val RECOMMENDATION_LOAD_TIMEOUT_MS = 20_000L
 private const val ONLINE_CATALOG_CACHE_MS = 15 * 60_000L
 
@@ -77,6 +78,11 @@ private data class ShelfSpec(
 private data class ProviderIndex(
     val byTmdbId: Map<Pair<VodKind, String>, List<VodItem>>,
     val byTitle: Map<Pair<VodKind, String>, List<VodItem>>,
+)
+
+private data class RecommendationSnapshot(
+    val providerVod: List<VodItem>,
+    val onlineCatalog: Map<RecommendationCollection, List<OnlineTrend>>,
 )
 
 /**
@@ -138,14 +144,31 @@ class RecommendationsViewModel @Inject constructor(
             )
             try {
                 val sections = withTimeoutOrNull(RECOMMENDATION_LOAD_TIMEOUT_MS) {
-                    withContext(Dispatchers.IO) { generateRecommendations(activePlaylistId) }
+                    withContext(Dispatchers.IO) {
+                        generateRecommendations(activePlaylistId) { fallback ->
+                            // Publish the quick local shelves before the complete
+                            // availability index or TMDB calls finish. A slow
+                            // provider must never turn a usable For You pane into
+                            // the timeout error screen.
+                            if (fallback.isNotEmpty()) {
+                                _state.value = RecommendationsUiState(
+                                    sections = fallback,
+                                    isLoading = true,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (sections == null) {
                     debug("refresh timed out playlist=${requestedPlaylistId ?: "<fallback>"}")
-                    _state.value = RecommendationsUiState(
-                        isLoading = false,
-                        error = "This catalog is taking too long to load. Try again.",
-                    )
+                    if (_state.value.sections.isNotEmpty()) {
+                        _state.value = _state.value.copy(isLoading = false, error = null)
+                    } else {
+                        _state.value = RecommendationsUiState(
+                            isLoading = false,
+                            error = "This catalog is taking too long to load. Try again.",
+                        )
+                    }
                 } else {
                     loadedPlaylistId = requestedPlaylistId ?: loadedPlaylistId
                     debug(
@@ -169,7 +192,10 @@ class RecommendationsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun generateRecommendations(activePlaylistId: String?): List<RecommendationSection> {
+    private suspend fun generateRecommendations(
+        activePlaylistId: String?,
+        onFallbackReady: (List<RecommendationSection>) -> Unit,
+    ): List<RecommendationSection> {
         // HomeViewModel passes the playlist it is actually rendering. Settings
         // and the first playlist remain fallbacks for first-run callers.
         val saved = settings.settings.value
@@ -198,34 +224,89 @@ class RecommendationsViewModel @Inject constructor(
         }.toList()
         debug("history loaded playlist=$playlistId rows=${history.size} episodeRefs=${historyEpisodes.size}")
 
-        // Load the complete VOD catalog for availability matching. This is
-        // separate from the bounded card shelves: a title beyond the first
-        // page must still receive the correct green dot.
-        val (providerVod, onlineCatalog) = coroutineScope {
-            val movies = async {
-                playlists.snapshotVod(playlistId, VodKind.MOVIE.name)
+        // Start the complete provider snapshot in parallel, but do not make
+        // the first render wait for it. The quick snapshot provides immediate
+        // provider-only fallback shelves; the complete snapshot later makes
+        // every TMDB availability dot accurate, including titles beyond page 1.
+        val snapshot = coroutineScope {
+            val quickMovies = async {
+                playlists.snapshotVodLimited(playlistId, VodKind.MOVIE.name, RECOMMENDATION_CATALOG_LIMIT)
             }
-            val series = async {
-                playlists.snapshotVod(playlistId, VodKind.SERIES.name)
+            val quickSeries = async {
+                playlists.snapshotVodLimited(playlistId, VodKind.SERIES.name, RECOMMENDATION_CATALOG_LIMIT)
             }
+            // Keep the first two queries uncontended. The complete provider
+            // index starts only after the quick fallback has been published.
             val watchedVod = async { playlists.snapshotVodByIds(playlistId, historyVodIds) }
             val online = async {
                 loadOnlineCatalog(saved.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY })
             }
-            val catalog = (movies.await() + series.await() + watchedVod.await())
+
+            fun playableCatalog(items: List<VodItem>): List<VodItem> = items
                 .filter {
                     // Series are playable through their episode route; movies
                     // and M3U rows need a direct stream URL.
                     it.kind == VodKind.SERIES || it.streamUrl.isNotBlank()
                 }
                 .distinctBy { it.id }
-            catalog to online.await()
+
+            val watchedCatalog = watchedVod.await()
+            val quickCatalog = playableCatalog(quickMovies.await() + quickSeries.await() + watchedCatalog)
+            val quickFallback = buildSectionsForCatalog(
+                quickCatalog,
+                historyEpisodes,
+                vodHistory,
+                emptyMap(),
+            )
+            onFallbackReady(quickFallback)
+            debug("quick fallback assembled playlist=$playlistId vod=${quickCatalog.size} sections=${quickFallback.size}")
+
+            val completeMovies = async {
+                playlists.snapshotVod(playlistId, VodKind.MOVIE.name)
+            }
+            val completeSeries = async {
+                playlists.snapshotVod(playlistId, VodKind.SERIES.name)
+            }
+
+            // If TMDB wins the race before the full provider snapshot, publish
+            // the online cards immediately. The final pass below corrects any
+            // provisional red dots using the complete active-provider index.
+            val onlineCatalog = online.await()
+            if (onlineCatalog.isNotEmpty()) {
+                val onlineQuick = buildSectionsForCatalog(
+                    quickCatalog,
+                    historyEpisodes,
+                    vodHistory,
+                    onlineCatalog,
+                )
+                onFallbackReady(onlineQuick)
+            }
+
+            val completeCatalog = playableCatalog(
+                completeMovies.await() + completeSeries.await() + watchedCatalog,
+            )
+            RecommendationSnapshot(completeCatalog, onlineCatalog)
         }
         debug(
-            "snapshots loaded playlist=$playlistId vod=${providerVod.size} " +
-                "onlineShelves=${onlineCatalog.size}",
+            "snapshots loaded playlist=$playlistId vod=${snapshot.providerVod.size} " +
+                "onlineShelves=${snapshot.onlineCatalog.size}",
         )
+        val sections = buildSectionsForCatalog(
+            snapshot.providerVod,
+            historyEpisodes,
+            vodHistory,
+            snapshot.onlineCatalog,
+        )
+        debug("movie/series shelves assembled playlist=$playlistId count=${sections.size}")
+        return sections
+    }
 
+    private fun buildSectionsForCatalog(
+        providerVod: List<VodItem>,
+        historyEpisodes: List<Episode>,
+        vodHistory: List<WatchHistory>,
+        onlineCatalog: Map<RecommendationCollection, List<OnlineTrend>>,
+    ): List<RecommendationSection> {
         val providerIndex = providerIndex(providerVod)
         val vodById = providerVod.associateBy { it.id }
         val episodeById = historyEpisodes.associateBy { it.id }
@@ -248,7 +329,6 @@ class RecommendationsViewModel @Inject constructor(
         VodKind.values().forEach { kind ->
             sections += buildGenericSections(kind, providerVod, providerIndex, onlineCatalog, watchedIds)
         }
-        debug("movie/series shelves assembled playlist=$playlistId count=${sections.size}")
         return sections
     }
 
