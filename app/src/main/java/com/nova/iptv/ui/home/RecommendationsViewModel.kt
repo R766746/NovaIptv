@@ -81,7 +81,6 @@ class RecommendationsViewModel @Inject constructor(
 
     private var refreshJob: Job? = null
     private var runningPlaylistId: String? = null
-    private var refreshPending = false
     private var loadedPlaylistId: String? = null
     private var trendingCacheKey = ""
     private var trendingCacheAt = 0L
@@ -97,14 +96,8 @@ class RecommendationsViewModel @Inject constructor(
         // Compose can deliver the same refresh request more than once while
         // Home restores settings and playlist rows. Do not cancel the only
         // in-flight load in response to an equivalent request; doing so leaves
-        // the UI permanently observing the initial loading state. Queue one
-        // follow-up so a history/settings update that arrived during the load
-        // is still reflected after it completes.
-        if (refreshJob?.isActive == true && requestedPlaylistId == runningPlaylistId) {
-            refreshPending = true
-            return
-        }
-        refreshPending = false
+        // the UI permanently observing the initial loading state.
+        if (refreshJob?.isActive == true && requestedPlaylistId == runningPlaylistId) return
         refreshJob?.cancel()
         runningPlaylistId = requestedPlaylistId
         val playlistChanged = requestedPlaylistId != null && requestedPlaylistId != loadedPlaylistId
@@ -149,18 +142,7 @@ class RecommendationsViewModel @Inject constructor(
                     error = "Recommendations are temporarily unavailable.",
                 )
             } finally {
-                if (runningPlaylistId == requestedPlaylistId) {
-                    val rerun = refreshPending
-                    refreshPending = false
-                    runningPlaylistId = null
-                    if (rerun) {
-                        // Clear the completed job reference before starting the
-                        // coalesced request; otherwise its own isActive check
-                        // would mistake this finishing coroutine for a live load.
-                        refreshJob = null
-                        refresh(requestedPlaylistId)
-                    }
-                }
+                if (runningPlaylistId == requestedPlaylistId) runningPlaylistId = null
             }
         }
     }
