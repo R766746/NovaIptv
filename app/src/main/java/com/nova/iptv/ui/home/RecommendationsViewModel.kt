@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.home
 
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,12 +30,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
+private const val RECOMMENDATIONS_TAG = "RecommendationsVM"
 private const val RECOMMENDATION_CATALOG_LIMIT = 600
 private const val RECOMMENDATION_CHANNEL_LIMIT = 600
 private const val RECOMMENDATION_LOAD_TIMEOUT_MS = 20_000L
@@ -79,16 +80,36 @@ class RecommendationsViewModel @Inject constructor(
     val state: StateFlow<RecommendationsUiState> = _state
 
     private var refreshJob: Job? = null
+    private var runningPlaylistId: String? = null
+    private var refreshPending = false
     private var loadedPlaylistId: String? = null
     private var trendingCacheKey = ""
     private var trendingCacheAt = 0L
     private var trendingCache: List<OnlineTrend> = emptyList()
 
+    private fun debug(message: String) {
+        if (BuildConfig.DEBUG) Log.d(RECOMMENDATIONS_TAG, message)
+    }
+
     fun refresh(activePlaylistId: String? = null) {
-        refreshJob?.cancel()
         val requestedPlaylistId = activePlaylistId?.trim().orEmpty().ifBlank { null }
+        debug("refresh requested playlist=${requestedPlaylistId ?: "<fallback>"}")
+        // Compose can deliver the same refresh request more than once while
+        // Home restores settings and playlist rows. Do not cancel the only
+        // in-flight load in response to an equivalent request; doing so leaves
+        // the UI permanently observing the initial loading state. Queue one
+        // follow-up so a history/settings update that arrived during the load
+        // is still reflected after it completes.
+        if (refreshJob?.isActive == true && requestedPlaylistId == runningPlaylistId) {
+            refreshPending = true
+            return
+        }
+        refreshPending = false
+        refreshJob?.cancel()
+        runningPlaylistId = requestedPlaylistId
         val playlistChanged = requestedPlaylistId != null && requestedPlaylistId != loadedPlaylistId
         refreshJob = viewModelScope.launch {
+            debug("refresh started playlist=${requestedPlaylistId ?: "<fallback>"} changed=$playlistChanged")
             _state.value = _state.value.copy(
                 sections = if (playlistChanged) emptyList() else _state.value.sections,
                 isLoading = true,
@@ -104,6 +125,7 @@ class RecommendationsViewModel @Inject constructor(
                     }
                 }
                 if (sections == null) {
+                    debug("refresh timed out playlist=${requestedPlaylistId ?: "<fallback>"}")
                     _state.value = RecommendationsUiState(
                         sections = emptyList(),
                         isLoading = false,
@@ -111,11 +133,14 @@ class RecommendationsViewModel @Inject constructor(
                     )
                 } else {
                     loadedPlaylistId = requestedPlaylistId ?: loadedPlaylistId
+                    debug("refresh completed playlist=${requestedPlaylistId ?: "<fallback>"} sections=${sections.size} items=${sections.sumOf { it.items.size }}")
                     _state.value = RecommendationsUiState(sections = sections, isLoading = false)
                 }
             } catch (cancelled: CancellationException) {
+                debug("refresh cancelled playlist=${requestedPlaylistId ?: "<fallback>"}")
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.e(RECOMMENDATIONS_TAG, "refresh failed playlist=${requestedPlaylistId ?: "<fallback>"}", error)
                 _state.value = RecommendationsUiState(
                     // Do not present an apparently current shelf after its
                     // provider query failed; the pane can show a focused retry.
@@ -123,31 +148,46 @@ class RecommendationsViewModel @Inject constructor(
                     isLoading = false,
                     error = "Recommendations are temporarily unavailable.",
                 )
+            } finally {
+                if (runningPlaylistId == requestedPlaylistId) {
+                    val rerun = refreshPending
+                    refreshPending = false
+                    runningPlaylistId = null
+                    if (rerun) {
+                        // Clear the completed job reference before starting the
+                        // coalesced request; otherwise its own isActive check
+                        // would mistake this finishing coroutine for a live load.
+                        refreshJob = null
+                        refresh(requestedPlaylistId)
+                    }
+                }
             }
         }
     }
 
     private suspend fun generateRecommendations(activePlaylistId: String?): List<RecommendationSection> {
-        val availablePlaylists = playlists.playlists().first()
-        if (availablePlaylists.isEmpty()) return emptyList()
-
-        // Prefer the playlist currently rendered by HomeViewModel. The settings
-        // value is the startup fallback only; using it unconditionally could
-        // show history from a different playlist after an in-app switch.
-        val saved = settings.loadedSettings.filterNotNull().first()
+        // HomeViewModel passes the playlist it is actually rendering. Read the
+        // non-null settings StateFlow as a fallback instead of waiting on the
+        // nullable DataStore bootstrap flow; a slow/corrupt settings read must
+        // not hold the For You pane on its initial spinner.
+        val saved = settings.settings.value
         val requestedPlaylistId = activePlaylistId?.trim().orEmpty()
-        val playlistId = if (requestedPlaylistId.isNotBlank()) {
-            // A non-empty active id is authoritative. Never fall back to a
-            // different playlist during a transient switch/delete operation.
-            requestedPlaylistId.takeIf { id -> availablePlaylists.any { it.id == id } }
-                ?: return emptyList()
-        } else {
-            saved.lastPlaylistId
-                .takeIf { id -> availablePlaylists.any { it.id == id } }
-                ?: availablePlaylists.first().id
+        val playlistId = requestedPlaylistId
+            .ifBlank { saved.lastPlaylistId.trim() }
+            .ifBlank {
+                // This path is only for first-run callers that have not yet
+                // selected a playlist. An explicitly supplied stale id remains
+                // authoritative and is never replaced by another playlist.
+                playlists.playlists().first().firstOrNull()?.id.orEmpty()
+            }
+        if (playlistId.isBlank()) {
+            debug("no active playlist; returning empty recommendations")
+            return emptyList()
         }
+        debug("loading playlist=$playlistId")
 
         val history = playlists.historyForPlaylist(playlistId, 200)
+        debug("history loaded playlist=$playlistId rows=${history.size}")
         val liveHistory = history.filter { it.kind == WatchKind.LIVE }
         val vodHistory = history.filter { it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES }
 
@@ -162,6 +202,7 @@ class RecommendationsViewModel @Inject constructor(
             .distinct()
             .toList()
         val historyEpisodes = playlists.episodesByIds(playlistId, historyEpisodeIds)
+        debug("history references resolved playlist=$playlistId episodes=${historyEpisodes.size}")
         val historyVodIds = buildSet {
             vodHistory.forEach { add(it.refId) }
             historyEpisodes.forEach { add(it.seriesId) }
@@ -198,7 +239,10 @@ class RecommendationsViewModel @Inject constructor(
                     it.kind == VodKind.SERIES || it.streamUrl.isNotBlank()
                 }
                 .distinctBy { it.id }
-            Triple(catalog, channels.await(), online.await())
+            val resolvedChannels = channels.await()
+            val trends = online.await()
+            debug("snapshots loaded playlist=$playlistId vod=${catalog.size} channels=${resolvedChannels.size} trends=${trends.size}")
+            Triple(catalog, resolvedChannels, trends)
         }
         // Only provider rows enter the result. TMDB contributes artwork and
         // ranking metadata to those playable rows; it can never create a card
