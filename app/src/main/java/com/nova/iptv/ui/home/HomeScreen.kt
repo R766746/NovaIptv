@@ -2529,6 +2529,7 @@ private fun RecommendationsPane(
 ) {
     val colors = LocalNovaPalette.current
     val sections = recState.sections
+    val error = recState.error
     val filteredSections = sections.mapNotNull { section ->
         val matching = section.items.filter { recommendationMatches(it, filter) }
         section.takeIf { matching.isNotEmpty() }?.copy(items = matching)
@@ -2539,7 +2540,7 @@ private fun RecommendationsPane(
         return
     }
 
-    if (recState.error != null && sections.isEmpty()) {
+    if (error != null && sections.isEmpty()) {
         Column(
             modifier.fillMaxSize().padding(28.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
@@ -2553,7 +2554,7 @@ private fun RecommendationsPane(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                recState.error,
+                error,
                 color = colors.muted,
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
