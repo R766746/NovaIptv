@@ -52,14 +52,18 @@ Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Comp
 
 | Field | Value |
 |---|---|
-| Branch tip | `df8856a` *Build playlist-scoped For You recommendations* |
+| Branch tip | `ce6d827` *Fix For You shelves stuck loading* |
 | Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | Build the playlist-scoped For You recommendations surface with filters and full-width shelves. |
+| Last user request | Fix the Windows checkout where For You filters render but the recommendation shelves remain stuck loading. |
 | Last known compile | **Not verified for this change:** Arena has no JDK/Android SDK. `./gradlew` is not executable here; `bash ./gradlew :app:testDebugUnitTest --no-daemon` stops with `JAVA_HOME is not set and no 'java' command could be found`. The earlier Windows result was before the AGP/Kotlin/JDK toolchain upgrade; validate on Windows. |
 
 Recent commits (newest first):
 
 ```
+ce6d827 Fix For You shelves stuck loading
+3d469f0 docs: correct Windows checkout path
+3b36e39 Harden For You error rendering
+34a21f0 docs: record For You validation status
 df8856a Build playlist-scoped For You recommendations
 5a00750 Fix catalog sort persistence
 476dfaf docs: record fast-forward ANR fix
@@ -87,8 +91,8 @@ This branch is ahead of `main` `2fe4e28`.
 
 ## 5. Open items / likely next user reports
 
-1. **For You Windows validation:** run `bash gradlew :app:testDebugUnitTest` or `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
-2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves.
+1. **For You Windows validation after the loading fix:** pull `ce6d827` (or the branch tip), then run `gradlew.bat :app:testDebugUnitTest` and `:app:assembleDebug` from `C:\Users\Raja\Documents\GitHub\NovaIptv`. The Arena sandbox has no JDK/Android SDK, so Kotlin, Room/KSP, TV focus, and D-pad behavior remain unverified here.
+2. **For You device QA:** verify active-playlist switching, series episode resume to parent, locked live channel PIN, filter navigation, shelf left-edge focus, and playback of recommendation cards. TMDB is optional; without it local provider ranking must still fill Movies/Series/Live shelves. The fix bounds recommendation catalog reads, loads history references separately, and prevents Home catalog bootstrap loading from masking the For You pane.
 3. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
 4. **Letter jump** in Movies/Series — next catalog win. Not started.
 5. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
@@ -122,7 +126,7 @@ User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching 
 - **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. `creds(type, user, pass, portal="")` — portal is required by `PlaylistRepository.loadCreds`. `playable()` injects into the stored host first; rebuilds from portal only when the stored URL is relative/blank. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again. `saveVodDetails` must write **storedEpisodes**, not the original list.
 - **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`. Do **not** set `overlay = true` in `setScrubFraction` / `beginScrub` (0-width seek bar crash). `seekTo`/`seekBy` must ignore `STATE_IDLE` and use `runCatching`.
 - **Continue Watching:** folder in Movies/Series groups stays. Do **not** put a Continue Watching row on top of All. `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
-- **For You recommendations:** the Home rail keeps the For You category; its middle pane contains All, Live TV, Movies, Series, and Continue Watching filters. Shelves are provider-playable horizontal rows. History is scoped by active playlist, series episode history resolves to the parent series, TMDB weekly trends can rank/enrich matching provider rows, and local provider ranking is the offline fallback. `RecommendationsViewModel` refreshes after active playlist/history/settings changes and clears stale shelves across playlist switches. `PlaylistRepository.historyForPlaylist` and `HistoryDao.recentByPlaylist` must remain playlist-scoped.
+- **For You recommendations:** the Home rail keeps the For You category; its middle pane contains All, Live TV, Movies, Series, and Continue Watching filters. Shelves are provider-playable horizontal rows. History is scoped by active playlist, series episode history resolves to the parent series, TMDB weekly trends can rank/enrich matching provider rows, and local provider ranking is the offline fallback. `RecommendationsViewModel` refreshes after active playlist/history/settings changes and clears stale shelves across playlist switches. Recommendation reads use bounded catalog/channel snapshots plus exact history-reference lookups, and For You is not masked by the Home catalog bootstrap spinner. `PlaylistRepository.historyForPlaylist` and `HistoryDao.recentByPlaylist` must remain playlist-scoped.
 - **ArtworkTitle (Batch 6):** `withoutLanguage` strips bare `(19|20)xx` after `clean()`. `variants()` must not re-add `raw` when `quality` still matches (`1080p`, `HEVC`, …).
 - **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
 - **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
