@@ -1,222 +1,359 @@
-# AGENT_HANDOFF — NovaIptv
+# Vesper project handoff
 
-**Read this first in a new chat.** It is the live memory for Arena AI agents.
-Update it at the end of every session (or after a batch of user-facing fixes)
-and commit + push with the code. Chat history and tokens do **not** survive.
+Read this file first in a new AI session. It is the current, non-secret source
+of truth for the Android app, public website, and release process. Verify git
+and GitHub state before relying on mutable details, then update this document
+after material changes.
 
-Today’s date: **2026-08-28**. Identity: helpful agent on Arena.ai.
+Last updated: **30 August 2026**
 
----
+## 1. Current state
 
-## 1. How to start a new session
+The Android app and website are both on `main`, pushed to GitHub, and clean in
+their normal local checkouts at the time of this update.
 
-Paste this as the first user message (or tell the agent to read this file):
+| Project | Local path | GitHub | Current `main` |
+|---|---|---|---|
+| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; v1.0.2 source is `54c5ebd9516fb7d7d125764cfb580710da3e17a8` |
+| Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `1ac83960c6c1e9895d1e5bf5f66aad58e47e9f0f` |
 
-> Read `AGENT_HANDOFF.md` at the repo root. Continue from the Current tip and
-> Open items. Work only on branch `arena/01a043a2-novaiptv`. Do not switch
-> branches. After code changes, commit and `git push origin arena/01a043a2-novaiptv`.
-> Then update this file.
+Do not resume the obsolete instruction to work only on
+`arena/01a043a2-novaiptv`. That branch contains useful history, but `main` is
+now the approved and published source branch.
 
-Also tell the user:
+Useful first checks:
 
+```powershell
+git -C C:\Users\Raja\Documents\GitHub\NovaIptv status --short --branch
+git -C C:\Users\Raja\Documents\GitHub\NovaIptv fetch origin main
+git -C C:\Users\Raja\Documents\GitHub\NovaIptv rev-list --left-right --count main...origin/main
+
+git -C C:\Users\Raja\Documents\GitHub\vesper-website status --short --branch
+git -C C:\Users\Raja\Documents\GitHub\vesper-website fetch origin main
+git -C C:\Users\Raja\Documents\GitHub\vesper-website rev-list --left-right --count main...origin/main
 ```
-git checkout arena/01a043a2-novaiptv
-git pull origin arena/01a043a2-novaiptv
-```
 
-Studio path: `C:\Users\raja_\Documents\GitHub\NovaIptv`
+Expected sync count for each clean synchronized repository: `0  0`.
 
-Player architecture (do not re-plan): `PLAYER_IMPL_PLAN.md`.
+## 2. Published release
 
----
+Current public release: **Vesper v1.0.2**
 
-## 2. Repo / session rules (do not violate)
+- Release page: `https://github.com/R766746/vesper-website/releases/tag/v1.0.2`
+- Website: `https://r766746.github.io/vesper-website/`
+- Direct APK: `https://github.com/R766746/vesper-website/releases/latest/download/app-release.apk`
+- Package: `com.nova.iptv`
+- Version name: `1.0.2`
+- Version code: `2`
+- Minimum SDK: `26` (Android 8.0)
+- Target/compile SDK: `35`
+- Android source commit: `54c5ebd`
+- Website changelog commit: `892510d`
+- Website release-workflow fix: `1ac8396`
+
+Release integrity:
 
 | Item | Value |
 |---|---|
-| GitHub | `R766746/NovaIptv` |
-| Package | `com.nova.iptv` |
-| **Session branch** | `arena/01a043a2-novaiptv` — **never** switch, create, or push any other branch |
-| `main` | still `2fe4e28` “project copy” — user must **not** checkout `main` for these fixes |
-| Sandbox | `/home/user/NovaIptv` — **no JDK / Android SDK**. Static review + git push only. Cannot run Gradle here. |
-| Compile | happens on the user’s Windows Android Studio |
-| Push | `git push origin arena/01a043a2-novaiptv` after every user-facing fix |
-| Do not commit | `gradlew` mode-only changes, `local.properties`, API keys, `image-search/` |
-| Sandbox git gotcha | working tree can silently reset to `30f33bf`. Recover with `git fetch origin arena/01a043a2-novaiptv && git reset --hard FETCH_HEAD` then implement only the new delta |
+| APK file | `app-release.apk` |
+| APK size | `6,840,445` bytes |
+| APK SHA-256 | `15a0e7d2da034ccacf5be63bc7fb2ff088e377cf320136bb77d20f7b95b9fb93` |
+| AAB file | `app-release.aab` |
+| AAB size | `11,886,838` bytes |
+| AAB SHA-256 | `855f661eb591e6f47e011d8e9af6fd63ed78950a5e57045a5322fc98b6c73239` |
+| Signing certificate SHA-256 | `1f7ab4e6797220a05facc0d5551a49647bdabc8e5445c9c9ec7a612f34be2162` |
 
-Stack: Compose + `androidx.tv` + Media3 **1.5.1** + Hilt + Room + Paging 3. Compose BOM `2024.12.01`. AGP 8.7.3 / Kotlin 2.0.21.
+Only these two assets are attached to the public GitHub release:
 
----
+- `app-release.apk`
+- `SHA256SUMS.txt`
 
-## 3. Current tip (update this every push)
+The signed AAB is intentionally local because it is for Play Console upload,
+not direct installation. Signing credentials and the keystore are also local
+only and must never be committed, uploaded, printed, or pasted into logs.
 
-| Field | Value |
-|---|---|
-| Branch tip | `5a00750` *Fix catalog sort persistence* |
-| Pushed? | yes, to `origin/arena/01a043a2-novaiptv` |
-| Last user request | Persist the selected sort after closing and reopening the app. |
-| Last known compile | **Verified on Windows:** `compileDebugKotlin`, `testDebugUnitTest`, and `assembleDebug` passed; APK installed and launched on the Stream TV. `assembleDebugAndroidTest` is currently blocked by the pre-existing stale `FakePlayerManager` missing the newer `vault` constructor argument. |
+## 3. Local release artifacts
 
-Recent commits (newest first):
+Final verified files:
 
-```
-5a00750 Fix catalog sort persistence
-476dfaf docs: record fast-forward ANR fix
-fcc9a80 Fix fast-forward playback ANR
-0f411a6 docs: record movie seek crash fix
-3cc49b3 fix: ignore seek input while movie loads
-0cc421f docs: update live playback handoff
-8af166f fix: recover stalled live streams
-df02bd9 fix: protect pending Home focus restore
-d938685 docs: update focus fix handoff
-eeb368c fix: retain Home category and return focus
-ac87f0e fix: keep Search reachable with Up after content is focused
-2fe4e28 project copy
+```text
+C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\app-release.apk
+C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\app-release.aab
+C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\SHA256SUMS.txt
 ```
 
-This branch is ahead of `main` `2fe4e28`.
+The prior v1.0.0 local artifacts were preserved under:
 
----
-
-## 4. Product (one paragraph)
-
-**Vesper** (listing/launcher). Package still `com.nova.iptv`. Android TV IPTV **player** (not a content provider). Three-pane Home: categories, folders, content. Live / Movies / Series, Xtream + M3U, EPG, recordings, multi-view, parental PIN, TMDB artwork, in-app trailers, OpenSubtitles for VOD. Dusk theme + champagne gold `#C9A36A`.
-
----
-
-## 5. Open items / likely next user reports
-
-1. **Batch 7:** Listing/launcher is **Vesper** (package still `com.nova.iptv`). Gold dusk theme. User **must** have `tmdbApiKey=` in real `local.properties`. Host `docs/privacy.html` (GitHub Pages `/docs`). Upload `store/` graphics. Console leftovers: Data Safety, FGS video, legal M3U. Existing installs keep old blue accent until they pick gold in Appearance or Reset settings. Never commit keys.
-2. **Letter jump** in Movies/Series — next catalog win. Not started.
-3. **EPG empty on some channels** — only if the provider has no listings. Do not re-do short-EPG unless it regressed after `a7756da`.
-4. **Hold-Down ANR** — posters got `00715b5`. User then ANR'd **scrolling Live**. Cause: live `onFocus` wrote `returnChannelId` via `var by` every D-pad move, recomposing HomeScreen + PreviewPane SurfaceView, restarting restore LaunchedEffect, and decoding logos/EPG. New fix: `onLiveFocus` only writes `focusedContentIndex.intValue`, logos/EPG gated like posters, live list `dpadRepeatMs=120`. Retest hold-Down on All Channels (preview on and off). If it still ANRs, paste ActivityManager ANR + traces.
-5. **Skip intro / skip sponsors** — user said leave it.
-6. **Continue Watching top row** on Movies/Series All was removed by request. The **Continue Watching folder** stays.
-
-Do **not** re-implement already-shipped items unless the user says they are still broken.
-
-User confirmed working: overlay Left/Right focus (`332dc4d`), Continue Watching + live EPG (`a7756da`), trailers (“it works good. someyime it buffer but it works”).
-
----
-
-## 6. Shipped behavior (do not regress)
-
-- **160-poster freeze:** `PagedVodPane` must use `items[idx]` (get), never `peek()`. `pageSize=160`, `initialLoadSize=320`, `prefetchDistance=160`, `maxSize=UNBOUNDED`.
-- **Search Back:** non-blank query keeps the field; hide IME; refocus posters. Clear (X) closes field.
-- **Chrome 3-stage:** `chrome` saveable `"main"` | `"folders"` | `"content"`. MAIN = full category labels. FOLDERS = 72.dp icon rail + groups. CONTENT = both left panes hidden.
-- **Poster-only top bar:** `showBrand=false` when `chrome=="content"`. Headline `"${folder}  ·  $pos / $total"` lives in `FolderPosHeadline` via `NovaTopBar.headlineContent` so D-pad does not recompose HomeScreen. Clock hidden on content chrome (`showClock = chrome != "content"`). Folder name hidden when focus is on category/folder list.
-- **Live hold-Down ANR:** do **not** write `returnChannelId` / `returnChannelIndex` in live `onFocus`. Only on OK (`onWatch`). Use remembered `onLiveFocus` → `focusedContentIndex.intValue` + `focusChannel`. `PagedChannelPane` keys are `"ch-$idx"` only. Gate logos/EPG with the same AtomicBoolean as posters. `TvLazyColumn` now has `dpadRepeatMs` (live list 120L; category/group keep 48L).
-- **Poster hold-Down ANR:** do **not** write the folder position with `var focusedContentIndex by rememberSaveable`. Use `val focusedContentIndex = rememberSaveable { mutableIntStateOf(-1) }` and `focusedContentIndex.intValue = …`. Live `onFocus` must assign `.intValue` or it will not compile. Do **not** restore Coil prefetch-on-hold. Do **not** restore `GridCells.Adaptive` on the paged poster grid (`Fixed` 7/6/5, keys `"vod-$idx"` only, `dpadRepeatMs = 120L`). Do **not** pause Coil with snapshot `loadImages` / `repeatCount > 0` — Fire TV hold is often `repeatCount=0`, and unmounting AsyncImage ANRs worse. Use an `AtomicBoolean` gate closed in `onPreviewKeyEvent` on every directional KeyDown; `PosterCard` latches `showImage` so already-decoded posters stay mounted. Resume after ~250ms idle via `resumeImagesTick`. `FocusKit.limitDpadRepeatRate` must throttle **all** directional KeyDowns, not only `repeatCount != 0`.
-- **Sharp / square focus:** `focusHighlight` default `cornerRadius = 0.dp`.
-- **Trailers:** TMDB YouTube keys (up to 3) in a short-lived IFrame WebView. Error **152-4** = embed blocked; **do not extract YouTube** (no Invidious/Piped/yt-dlp). Fall through to official iTunes `previewUrl`, then the official YouTube watch page (or a `{title} official trailer` search if there is no video id). `AndroidView.onRelease` owns destroy; DisposableEffect only drops refs (`93b0713`). `releasePreview()` before opening.
-- **Online subtitles:** Official `https://api.opensubtitles.com/api/v1` only. Player sheet lists **all** ranked hits (up to 6) and scrolls so every row is focusable — do not `take(4)` again. **Do not scrape unofficial sites.** One app consumer key from real `local.properties` `openSubtitlesApiKey=` → `BuildConfig.OPENSUBTITLES_API_KEY`. Settings `openSubtitlesKey` is an optional override. Optional username/password raises download quota (~5/day anonymous, ~20/day free login). Cache SRT under `cacheDir/subs/{fileId}.srt`. Search movies by `tmdb_id`; series by `parent_tmdb_id` + season/episode. Sideload via `PlayerManager.setSideloadedSubtitle`. User-Agent `Vesper v1.0.0`.
-- **Artwork fill:** no 500 cap. `ArtworkEnrichWorker` must **not** `setForeground`. In-app top-bar chip only.
-- **Update now:** blocking Dialog while `ImportProgress.active`; `KindCountRow` must exist in `SettingsScreen.kt`.
-- **Exact folders:** `pagedVod` uses `genresCsv = ?` not LIKE.
-- **Compose BOM:** `LazyVerticalGrid` has **no** `beyondBoundsItemCount`. Import `kotlinx.coroutines.flow.distinctUntilChanged` if using `snapshotFlow { }.distinctUntilChanged()`.
-- **TV icon:** banner `android:banner="@drawable/tv_banner"` (PNG). **Same resource name cannot be XML and PNG** — do not restore `drawable/tv_banner.xml` or `drawable/ic_launcher_foreground.xml`.
-- **Stream HTTP headers:** each ExoPlayer has its own `OkHttpDataSource.Factory`. Never share `setDefaultRequestProperties` across preview / multi-view / main. Retry uses last headers, not `emptyMap()`. Recording copies UA/Referer onto every request.
-- **Xtream URLs:** Room stores credential-free paths (`/live/$id.ts`, `xmltv.php`). Inject user/pass from the vault at play/EPG time via `XtreamUrls`. `creds(type, user, pass, portal="")` — portal is required by `PlaylistRepository.loadCreds`. `playable()` injects into the stored host first; rebuilds from portal only when the stored URL is relative/blank. OpenSubtitles password is vault-only, not DataStore. Do not persist `$root/live/$user/$pass/...` again. `saveVodDetails` must write **storedEpisodes**, not the original list.
-- **Seek / live-VOD profiles / next-episode / tunneling / external VOD:** see `PLAYER_IMPL_PLAN.md`. Summary landmines: do **not** `clearVideoSurface()` on promote; do **not** `stopMain()` on live Back; never call `mainPlayer()` from the position ticker or PlayerView factory — use `attachablePlayer()`. `returnLiveToPreview()` must `budget.adoptPreviewFromFullscreen()`. Media3 1.5: `player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)` after `build()`, **not** `Builder.setPreloadConfiguration`. `setTunnelingEnabled` is on `DefaultTrackSelector.Parameters.Builder`, **not** `TrackSelectionParameters.Builder`. Do **not** set `overlay = true` in `setScrubFraction` / `beginScrub` (0-width seek bar crash). `seekTo`/`seekBy` must ignore `STATE_IDLE` and use `runCatching`.
-- **Continue Watching:** folder in Movies/Series groups stays. Do **not** put a Continue Watching row on top of All. `recordWatch` must merge and keep position when the new row has `positionMs == 0`. Do not write a zero-progress VOD row from `PlayerViewModel.bind()`. Moshi must include `XtreamFlexibleStringAdapter`.
-- **ArtworkTitle (Batch 6):** `withoutLanguage` strips bare `(19|20)xx` after `clean()`. `variants()` must not re-add `raw` when `quality` still matches (`1080p`, `HEVC`, …).
-- **Catalog dates:** Settings playlists show `lastUpdate`. Movie/series posters show `ReleaseDates.label(releaseMs, year)` as a badge + caption (`Upcoming · d MMM yyyy` when the date is in the future). Series detail shows the next future `airMs` and per-episode dates. Room **v4**: `vod.releaseMs`, `episodes.airMs`. Keep `MIGRATION_3_4`.
-- **Recording (Batch 5):** `reconcileOrphans()` on app start. Overlapping schedule returns `busy`. Service must **not** `cancelAndJoin` a second live record and must **not** `job.cancel()` on Stop — only cancel the HTTP call so the writer can flush and write COMPLETED (`updateIfPresent` uses `NonCancellable`). Encrypted HLS (`#EXT-X-KEY`) fails and deletes the empty file. `hasSpace` uses the SAF volume when `recTreeUri` is set. No Room v5.
-- **Live/poster restore:** `restoreHere = pendingFocusIndex == idx` only — never `|| id == restoreFocusId`. Do not set `returnChannelId` on preview-only OK (only second OK / fullscreen). Restore LaunchedEffect keys are `restoreFocusId, restoreFocusIndex, screenResumeTick` — **not** paging `itemCount`. Pass restore IDs only when `return*ListKey` matches `"${category}:${groupId}"`. `remember(listKey)` for pending index, lastFocused, grid/list state. PagedChannelPane logo gate local is `resumeTick`; the Home resume parameter is `screenResumeTick` (name clash). Preview `PlayerView` must be `FOCUS_BLOCK_DESCENDANTS`. Toolbar Search `canFocus` only when content has focus (or search/sort is open). **Never** wrap `PagedChannelPane` in a local `@Composable` lambda — a new lambda identity remounts the list on every Home recompose (preview/EPG) and snaps hold-Down back to the start. Use `HomeLiveChannels` + `key(listKey)`. Register `outfit_variable` **once** in `NovaFontFamily` (duplicate Normal+Medium crashed splash on some TVs).
-- **Home category/return focus:** CategoryPane attaches the shared category requester to the selected row and reclaims the clicked row before changing category state; GroupPane and the shared `dpadClickable` also promote pointer clicks to focus. Do not clear a live/VOD return ID from the outgoing focus callback; consume it only after Home resumes so Detail/Player navigation cannot lose the target. Locked-channel PIN playback carries the original Paging index.
-- **Live stream recovery:** PlayerManager uses a per-player OkHttp factory, Medium live buffering by default, and bounded reconnect backoff for live playback errors or `STATE_ENDED` (including Home preview). Cancel retries when changing/releasing players; do not retry VOD/decoder errors forever.
-- **Catalog sort persistence:** Movie, Series, and Live have independent `CatalogSort` values in `AppSettings`/DataStore. Home must initialize each toolbar from `state.settings` and `HomeViewModel` must restore from `loadedSettings.filterNotNull().first()`, not the temporary default emitted by `settings`. Keep `rememberSaveable` keyed by the corresponding saved sort so the real DataStore value replaces the startup placeholder. Changing a sort persists it through `updateMovieBrowser`, `updateSeriesBrowser`, or `updateLiveBrowser`. Fix `5a00750` compiled, passed debug unit tests, and was installed on the Stream TV.
-- **Fast-forward playback ANR (confirmed fixed):** The exit was an input-dispatch ANR, not a seek exception. Five captured ANR traces had the main thread materializing the full Xtream VOD catalog in `PlaylistRepositoryImpl.vod` (`XtreamUrls.playable/fileExt`) while playback was open. `DetailViewModel.load` must use the bounded `similarVod` Room query; never restore `repo.vod(...).first()` for related titles. Keep `.flowOn(Dispatchers.Default)` on the full VOD transformation. Also keep the seek-on-load guard: PlayerScreen consumes seek keys until duration is known, controls stay disabled during preparation, and PlayerViewModel resets duration/cancels scrub on bind. Fix `fcc9a80` compiled, passed all debug unit tests, was installed on the affected Stream TV, and the user confirmed hold-Right now works.
-- **TV PIN:** `PinDialog` is a D-pad number pad (focus digit 1, not Cancel). Do not restore the 1.dp hidden `BasicTextField`. `setPin` hashes with UUID salt and sets `parentalEnabled = true`. Enable PIN with blank hash opens Set PIN.
-- **HomeScreen.kt** after edits: check `{`/`}` counts. AssignEpgDialog historically grows trailing junk — truncate at first complete `FocusButton(...cancelFocus)` ending. PlayerViewModel same risk — truncate at first complete class end. `key { }` is **not** ColumnScope — never `Modifier.weight` inside `key`. Use `fillMaxSize()` or wrap `key` in a `Box(Modifier.weight(1f))`.
-
----
-
-## 7. Live preview / player (fragile — read `PLAYER_IMPL_PLAN.md` before touching)
-
-Preview and fullscreen used to be **two ExoPlayers**. Promote now **reuses the preview decoder**.
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| Preview muted | `volume = 0f` | volume 1, audio focus on |
-| Fullscreen: sound, black video | `clearVideoSurface()` during promote | never clear surface on promote |
-| Back kills preview | `stopMain()` + `releaseMain()` on dispose | `returnLiveToPreview()`; skip release if preview exists |
-
-Home: first OK on a live row starts preview; second OK on **that same** channel expands.
-
----
-
-## 8. Map of files that matter
-
-| File | Why |
-|---|---|
-| `ui/home/HomeScreen.kt` | Chrome, poster grid, live list, PreviewPane. ~1973 lines. Brace-check after edits. |
-| `ui/home/HomeViewModel.kt` | Category/group, paging, short-EPG, continue-watching, and persisted per-catalog sort |
-| `data/local/SettingsRepository.kt` / `domain/model/AppSettings.kt` | Durable app preferences, including independent Movie/Series/Live sort choices |
-| `data/player/PlayerManager.kt` | Preview handoff, profiles, sideload, tunneling, preload. Per-player OkHttp factory — no shared header map. |
-| `data/player/StreamHeaders.kt` | Immutable UA/Referer snapshots |
-| `ui/player/PlayerScreen.kt` | Fullscreen; Back must demote live |
-| `ui/player/PlayerViewModel.kt` | Bind, seek, next-episode, OpenSubtitles |
-| `ui/player/SeekController.kt` / `PlayerSeekUi.kt` | Hold-to-scrub math + bar |
-| `data/player/OpenSubtitles.kt` + `data/remote/OpenSubtitlesApi.kt` | Official OS search/download/login |
-| `ui/vod/TrailerOverlay.kt` / `TrailerEmbed.kt` / `data/player/TrailerSource.kt` | In-app trailers |
-| `ui/settings/SettingsScrayer/TrailerSource.kt` | In-app trailers |
-| `ui/settings/SettingsScreen.kt` | `KindCountRow` must exist. Player + OS rows |
-| `app/build.gradle.kts` | `tmdbApiKey` / `openSubtitlesApiKey` from **real** `local.properties` |
-| `local.properties.example` | Template only. Gradle ignores it. Do not replace `local.properties` with it. |
-| `data/playlist/PlaylistImporter.kt` / `PlaylistRepository.kt` | Import counts + paging. Xtream URLs redacted in Room. Full VOD mapping stays off-main; related titles use bounded `similarVod`. |
-| `data/local/dao/Daos.kt` | `VodDao.similar` is the bounded related-title query used by Detail; do not replace it with a full catalog flow. |
-| `data/playlist/XtreamUrls.kt` | Persist `/live/$id.ts`; inject vault password at play/EPG |
-| `PRE_RELEASE_REVIEW.md` / `RELEASE_PLAN.md` | Final Play report + sequenced batches |
-| `STORE_NAMES.md` | Play title collision check |
-| `data/remote/ArtworkEnrichWorker.kt` | **no** `setForeground` |
-| `nav/FocusKit.kt` | `focusHighlight` radius 0. No `beyondBoundsItemCount` |
-| `PLAYER_IMPL_PLAN.md` | Player architecture + remaining player work |
-
-User Studio compile errors that already happened (and the fix):
-
-```
-FocusKit.kt: No parameter with name 'beyondBoundsItemCount'
-HomeScreen.kt: Unresolved reference 'distinctUntilChanged'
-HomeScreen.kt: live onFocus must use focusedContentIndex.intValue = index
-  (val MutableIntState — assignment without .intValue does not compile)
-Components.kt: LiveGuideChannelRow must take canLoadImage if ChannelRow passes it
-SettingsScreen.kt: Unresolved reference 'KindCountRow'
-PlayerManager.kt: Unresolved reference 'setPreloadConfiguration'
-  → player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
-Pull abort: local changes to local.properties.example
-  → git checkout -- local.properties.example && git pull
+```text
+C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\archive\v1.0.0\
 ```
 
----
+APK, AAB, checksum output, `keystore.properties`, and keystore files are
+ignored. They will not appear in GitHub source history. This is intentional.
 
-## 9. User environment
+## 4. Release signing configuration
 
-- Windows, Android Studio, path above
-- They build `:app:assembleDebug` locally
-- They often paste the full Gradle failure — jump to the `e:` Kotlin lines
-- They say “ask me if you have any question”
-- They want git updated after every fix
-- If they paste a consumer key, **never commit it**
+`app/build.gradle.kts` reads release signing from either the ignored root file
+`keystore.properties` or `VESPER_*` environment variables. It enables Android
+APK signing schemes v1, v2, v3, and v4.
 
----
+Local property names:
 
-## 10. How to keep this file useful (next agent)
-
-After **each** batch of work, before you stop:
-
-1. Set **Current tip** to the new hash + subject.
-2. Move finished work into **Shipped**; leave only real unknowns in **Open items**.
-3. If you learned a compile/API landmine, add it to section 6 or 8. Player landmines also go in `PLAYER_IMPL_PLAN.md`.
-4. Commit the markdown **with** the code (or immediately after) and push.
-
-Keep this file under ~400 lines. Do not dump stack traces. Do not duplicate `ANALYSIS.md` / `PERFORMANCE.md`. Older plans describe `main` at `2fe4e28`. Trust **this file + `PLAYER_IMPL_PLAN.md` + git log on this branch**.
-
----
-
-## 11. Optional: start every Arena chat with a stub
-
+```properties
+storeFile=C:/path/to/vesper-release.jks
+storePassword=REDACTED
+keyAlias=REDACTED
+keyPassword=REDACTED
 ```
-Read AGENT_HANDOFF.md. Fix: <one sentence>.
-Pull/push branch arena/01a043a2-novaiptv only.
+
+Environment alternatives:
+
+```text
+VESPER_KEYSTORE_PATH
+VESPER_KEYSTORE_PASSWORD
+VESPER_KEY_ALIAS
+VESPER_KEY_PASSWORD
 ```
+
+Use `keystore.properties.example` as the safe template. Commit the example,
+never the real file. Commit `54c5ebd` made quoted Windows paths and ordinary
+backslash paths work correctly. This fixed the signed release build error.
+
+The established production certificate fingerprint above must remain stable.
+If a new APK has a different certificate, stop: existing users would not be
+able to install it as an update.
+
+## 5. Repeatable Android build and verification
+
+Known working local tools:
+
+```text
+JDK 21: C:\Users\Raja\.jdks\jdk-21.0.12.1+1
+Android SDK: C:\Users\Raja\AppData\Local\Android\Sdk
+Build tools used for verification: 36.0.0
+Project Gradle cache: C:\Users\Raja\Documents\GitHub\NovaIptv\.gradle
+```
+
+Build from a clean, pushed `main` commit:
+
+```powershell
+$env:JAVA_HOME='C:\Users\Raja\.jdks\jdk-21.0.12.1+1'
+$env:Path="$env:JAVA_HOME\bin;$env:Path"
+$env:GRADLE_USER_HOME='C:\Users\Raja\Documents\GitHub\NovaIptv\.gradle'
+.\gradlew.bat clean :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease
+```
+
+If Windows locks `app/build/intermediates/lint-cache`, run
+`.\gradlew.bat --stop` and retry. Do not broadly delete repositories or user
+directories.
+
+Generated files:
+
+```text
+app\build\outputs\apk\release\app-release.apk
+app\build\outputs\bundle\release\app-release.aab
+```
+
+Verify the APK:
+
+```powershell
+.\scripts\verify-release.ps1 `
+  -ApkPath .\app\build\outputs\apk\release\app-release.apk
+```
+
+The script verifies package, version name/code, APK signature, production
+certificate fingerprint, and SHA-256, then writes `SHA256SUMS.txt` beside the
+APK. Do not publish if any check fails.
+
+For the AAB, use `jarsigner -verify` for archive signature integrity and
+`keytool -printcert -jarfile` for the exact certificate fingerprint.
+`jarsigner -strict` reports the normal self-signed Android upload certificate
+as an untrusted PKIX chain; that trust warning is not an integrity failure.
+Fingerprint mismatch is a real failure.
+
+The final v1.0.2 clean build passed:
+
+- `testDebugUnitTest`
+- release compilation and R8 shrinking
+- release lint vital analysis
+- `assembleRelease`
+- `bundleRelease`
+- APK package/version/signature verification
+- AAB signature integrity and fingerprint verification
+
+## 6. Public website architecture
+
+The site is deliberately a small static GitHub Pages project: semantic HTML,
+one CSS file, one JavaScript file, and no runtime framework or dependency
+bundle. Keep this architecture unless the user explicitly requests a larger
+application.
+
+Important files in `vesper-website`:
+
+```text
+index.html                 landing page and download state
+privacy.html               privacy policy
+terms.html                 terms
+changelog.html             release history
+404.html                   error page
+assets/style.css           complete visual system and responsive layout
+assets/site.js             navigation and verified-release discovery
+.github/workflows/pages.yml
+.github/workflows/lighthouse.yml
+.htmlvalidate.json
+lhci.config.js
+RELEASE_CHECKLIST.md
+```
+
+`assets/site.js` checks `latest-release.json` and the public GitHub Releases
+API. It requires a stable release with an asset named exactly
+`app-release.apk`. Withdrawn tags `v1.0.0` and `v1.0.1` are explicitly blocked,
+so the site fails safely instead of offering an obsolete APK. It also exposes
+the checksum asset when available.
+
+The Pages workflow generates `latest-release.json` from GitHub Releases during
+deployment. GitHub's `github-pages` environment permits deployments from
+`main`, not release tag refs. Commit `1ac8396` therefore makes release events
+dispatch `pages.yml` on `main`, while ordinary `main` pushes deploy directly.
+
+Historical caveat: v1.0.2 was tagged before `1ac8396`, so re-editing that old
+release uses the workflow frozen at tag commit `892510d` and leaves a red
+release-event run in Actions. This does not affect the live site. The `main`
+Pages run and Lighthouse run both passed, and future tags created from current
+`main` inherit the corrected dispatcher. Do not move the published v1.0.2 tag
+just to erase historical Actions output.
+
+## 7. Website validation and live checks
+
+Before pushing website changes:
+
+```powershell
+npx.cmd --yes `
+  --cache C:\Users\Raja\Documents\GitHub\NovaIptv\.gradle\site-npm-cache `
+  html-validate@9.7.1 `
+  index.html privacy.html terms.html changelog.html 404.html
+```
+
+GitHub Actions must show both of these green for a website `main` push:
+
+- `Deploy site to GitHub Pages`
+- `Lighthouse CI`
+
+After a release, verify all of the following:
+
+1. `/releases/latest` reports the intended stable tag.
+2. It contains exactly `app-release.apk` and `SHA256SUMS.txt`.
+3. `https://r766746.github.io/vesper-website/latest-release.json` reports the
+   intended tag and assets.
+4. The live changelog contains the version.
+5. Download the public APK and compare its SHA-256 with the local verified APK.
+
+These checks passed for v1.0.2. A fresh download was `6,840,445` bytes and
+matched SHA-256
+`15a0e7d2da034ccacf5be63bc7fb2ff088e377cf320136bb77d20f7b95b9fb93`.
+
+## 8. Safe GitHub release procedure
+
+`gh` was not installed during the v1.0.2 release. GitHub's REST API was used
+with the existing Git credential manager. Never display the credential output
+or authorization header.
+
+Safe publication sequence:
+
+1. Confirm Android and website `main` are clean and synchronized.
+2. Increment `versionCode` and make `versionName` match the planned tag.
+3. Clean-build APK and AAB from the exact pushed Android commit.
+4. Run all APK/AAB verification and create the checksum.
+5. Preserve previous local artifacts, then copy final files to `app/release`.
+6. Update and validate the website changelog; push website `main`.
+7. Check that the release tag does not already exist.
+8. Create the GitHub release as a **draft**.
+9. Upload only `app-release.apk` and `SHA256SUMS.txt`.
+10. Query the draft and verify exact asset names, sizes, and uploaded state.
+11. Publish only after both assets pass those checks.
+12. Wait for Pages and Lighthouse, then download and hash the live APK.
+
+If upload verification fails, leave the release as a draft. Never publish an
+empty release, a debug APK, an unsigned APK, or an APK with a different signer.
+The AAB stays local for Play Console unless the user explicitly requests a
+different secure delivery method.
+
+## 9. Product and implementation map
+
+Vesper is an Android TV IPTV **player**, not a content provider. It ships no
+channels or sample streams. The package remains `com.nova.iptv` even though the
+product branding is Vesper.
+
+Stack: single-activity Kotlin/Compose, `androidx.tv`, Media3 ExoPlayer, Hilt,
+Room, Paging 3, DataStore, OkHttp, and WorkManager.
+
+```text
+app/src/main/java/com/nova/iptv/ui/       TV screens and focus behavior
+app/src/main/java/com/nova/iptv/domain/   models and use cases
+app/src/main/java/com/nova/iptv/data/     playlist, EPG, DB, player, recording
+app/src/main/java/com/nova/iptv/di/       dependency injection
+app/src/main/java/com/nova/iptv/nav/      navigation and focus helpers
+app/schemas/                              committed Room schemas (current DB v4)
+```
+
+Read these before modifying their areas:
+
+- `PLAYER_IMPL_PLAN.md`: fragile preview/fullscreen decoder handoff and seek
+  behavior.
+- `PERFORMANCE.md`: decoder and low-memory limits.
+- `MANUAL_QA.md`: TV/D-pad verification.
+- `PRE_RELEASE_REVIEW.md` and `RELEASE_PLAN.md`: older audit/release context;
+  prefer this handoff when facts conflict.
+- `PROJECT_AUDIT_TODO.md`, `TODOS.md`, and `TEST_TODO.md`: remaining work;
+  confirm each item still applies before implementing it.
+
+Important non-regression rules retained from earlier work:
+
+- Never write Xtream credentials into Room URLs; inject vault credentials at
+  playback/EPG time.
+- Never share mutable HTTP default request properties between preview,
+  fullscreen, or multiview players.
+- Do not clear the video surface while promoting preview to fullscreen.
+- Do not stop the live player on Back; demote it to preview when appropriate.
+- Avoid persistent state writes on every D-pad focus movement; this previously
+  caused Home recomposition and input ANRs.
+- Keep paged poster access through `items[index]`, not `peek()`, so Paging can
+  load beyond the initial window.
+- Preserve Room migration `3 -> 4` and schema file `4.json`.
+- Official OpenSubtitles API only; do not scrape subtitle sites.
+- Never embed TMDB/OpenSubtitles/signing secrets in committed source.
+- Android Auto Backup remains disabled for the database containing user data.
+
+## 10. What is cloud vs local
+
+Cloud/public:
+
+- Android and website source on GitHub `main`.
+- Static website on GitHub Pages.
+- v1.0.2 release page, verified APK, and checksum.
+- Website changelog, legal pages, and release automation.
+
+Local only by design:
+
+- Production keystore.
+- `keystore.properties` and signing passwords.
+- Signed AAB for Play Console.
+- Local copy of the signed APK/checksum.
+- Archived old local release artifacts.
+- `local.properties` and API keys.
+
+## 11. Updating this memory
+
+After material work:
+
+1. Replace current commit/version/checksum facts; do not merely append a
+   conflicting note.
+2. Record validation actually performed, not intended validation.
+3. Keep secrets and private credential paths out of this file.
+4. Update the cloud-vs-local distinction if publication behavior changes.
+5. Commit and push this file with, or immediately after, the related changes.
+
+For a new AI session, the user can say:
+
+> Read `AGENT_HANDOFF.md` completely, verify both repositories, and continue
+> from the current state. Do not expose or commit any signing/API credentials.

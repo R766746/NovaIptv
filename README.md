@@ -52,6 +52,7 @@ di/  nav/  core/util  core/perf
 
 - Unit: M3U parser, XMLTV, EPG matcher, catch-up URLs — `app/src/test`
 - Compose: Home panes, settings rail — `app/src/androidTest`
+- AI/project memory: [AGENT_HANDOFF.md](AGENT_HANDOFF.md) — current repositories, release state, signing, website, and repeatable publishing procedure
 - Manual script: [MANUAL_QA.md](MANUAL_QA.md)
 - Play listing draft: [PLAY_LISTING.md](PLAY_LISTING.md)
 - Leftover work: [TODOS.md](TODOS.md)
