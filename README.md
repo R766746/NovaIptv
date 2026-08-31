@@ -1,6 +1,9 @@
 # Vesper
 
-A 10-foot IPTV **player** for Android TV. It does not provide channels, movies, or series.
+A 10-foot IPTV **player** built for Android TV. It also exposes a landscape
+phone/tablet launcher for compatibility testing, but remains TV-first rather
+than a touch-first mobile redesign. It does not provide channels, movies, or
+series.
 
 ```
 applicationId  com.nova.iptv

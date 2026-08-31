@@ -5,7 +5,7 @@ of truth for the Android app, public website, and release process. Verify git
 and GitHub state before relying on mutable details, then update this document
 after material changes.
 
-Last updated: **30 August 2026**
+Last updated: **31 August 2026**
 
 ## 1. Current state
 
@@ -35,7 +35,27 @@ git -C C:\Users\Raja\Documents\GitHub\vesper-website rev-list --left-right --cou
 
 Expected sync count for each clean synchronized repository: `0  0`.
 
-## 2. Published release
+## 2. Current and pending releases
+
+### Pending v1.0.3 phone-launcher compatibility fix
+
+Android `main` is prepared for v1.0.3/version code 3. The manifest now exposes
+separate standard `LAUNCHER` and TV `LEANBACK_LAUNCHER` entry points, and
+`android.software.leanback` is optional. This fixes phones accepting a
+sideloaded APK but hiding it from the app drawer. The release verifier now
+rejects APKs missing either launcher or requiring Leanback hardware.
+
+The production-signed candidate passed unit tests, release build/lint,
+signature/version verification, and real-device tests on a Motorola Razr 2025
+and Mi TV. Both devices resolved their correct launcher category, installed
+v1.0.3 (3), launched `MainActivity`, and kept Vesper as the foreground app.
+
+**v1.0.3 is not public yet.** Before publication, clean-build again from the
+exact pushed Android commit, re-run verification, then follow the website and
+GitHub draft-release procedure below. Do not replace the v1.0.2 assets in
+place or publish two different APKs with the same version identity.
+
+### Published v1.0.2
 
 Current public release: **Vesper v1.0.2**
 

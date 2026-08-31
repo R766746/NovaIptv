@@ -6,8 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $expectedPackage = 'com.nova.iptv'
-$expectedVersionCode = '2'
-$expectedVersionName = '1.0.2'
+$expectedVersionCode = '3'
+$expectedVersionName = '1.0.3'
 $expectedCertificateSha256 = '1f7ab4e6797220a05facc0d5551a49647bdabc8e5445c9c9ec7a612f34be2162'
 
 $resolvedApk = (Resolve-Path -LiteralPath $ApkPath).Path
@@ -67,6 +67,27 @@ if ($packageLine -notmatch "versionCode='$expectedVersionCode'") {
 }
 if ($packageLine -notmatch "versionName='$([regex]::Escape($expectedVersionName))'") {
     throw "Expected versionName $expectedVersionName. Metadata: $packageLine"
+}
+
+$phoneLauncherLine = $badging |
+    Where-Object { $_ -match "^launchable-activity:\s+name='$([regex]::Escape("$expectedPackage.MainActivity"))'" } |
+    Select-Object -First 1
+if (-not $phoneLauncherLine) {
+    throw 'The APK is missing the standard phone/tablet launcher activity.'
+}
+
+$tvLauncherLine = $badging |
+    Where-Object { $_ -match "^leanback-launchable-activity:\s+name='$([regex]::Escape("$expectedPackage.MainActivity"))'" } |
+    Select-Object -First 1
+if (-not $tvLauncherLine) {
+    throw 'The APK is missing the Android TV launcher activity.'
+}
+
+$leanbackFeatureLine = $badging |
+    Where-Object { $_ -match "^\s*uses-feature-not-required:\s+name='android\.software\.leanback'" } |
+    Select-Object -First 1
+if (-not $leanbackFeatureLine) {
+    throw 'Leanback must be optional so phones and tablets remain compatible.'
 }
 
 $hash = (Get-FileHash -LiteralPath $resolvedApk -Algorithm SHA256).Hash.ToLowerInvariant()
