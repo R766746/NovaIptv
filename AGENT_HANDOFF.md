@@ -181,6 +181,17 @@ The final v1.0.2 clean build passed:
 - APK package/version/signature verification
 - AAB signature integrity and fingerprint verification
 
+Device installation smoke test on 30 August 2026:
+
+- Installed the verified release APK with `adb install -r --no-streaming` on a
+  Mi TV and a Stream TV Soundbar; update installation succeeded on both and
+  preserved existing app data.
+- Both devices reported package `com.nova.iptv`, version `1.0.2`, version code
+  `2`, and launcher activity `com.nova.iptv/.MainActivity`.
+- Vesper launched successfully on both devices, remained running, and was
+  confirmed as the resumed/visible foreground activity. Device serial numbers
+  are intentionally not stored in source control.
+
 ## 6. Public website architecture
 
 The site is deliberately a small static GitHub Pages project: semantic HTML,
