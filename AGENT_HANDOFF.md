@@ -14,8 +14,8 @@ their normal local checkouts at the time of this update.
 
 | Project | Local path | GitHub | Current `main` |
 |---|---|---|---|
-| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; v1.0.2 source is `54c5ebd9516fb7d7d125764cfb580710da3e17a8` |
-| Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `1ac83960c6c1e9895d1e5bf5f66aad58e47e9f0f` |
+| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; v1.0.3 source is `b6ceb6c61bb71c1eb96b703adb39a0e690579ce4` |
+| Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `5208aadbefeda44789a07a7139427c4283b565b2` |
 
 Do not resume the obsolete instruction to work only on
 `arena/01a043a2-novaiptv`. That branch contains useful history, but `main` is
@@ -35,11 +35,13 @@ git -C C:\Users\Raja\Documents\GitHub\vesper-website rev-list --left-right --cou
 
 Expected sync count for each clean synchronized repository: `0  0`.
 
-## 2. Current and pending releases
+## 2. Current and previous releases
 
-### Pending v1.0.3 phone-launcher compatibility fix
+### Published v1.0.3
 
-Android `main` is prepared for v1.0.3/version code 3. The manifest now exposes
+Current public release: **Vesper v1.0.3**
+
+The manifest exposes
 separate standard `LAUNCHER` and TV `LEANBACK_LAUNCHER` entry points, and
 `android.software.leanback` is optional. This fixes phones accepting a
 sideloaded APK but hiding it from the app drawer. The release verifier now
@@ -50,25 +52,16 @@ signature/version verification, and real-device tests on a Motorola Razr 2025
 and Mi TV. Both devices resolved their correct launcher category, installed
 v1.0.3 (3), launched `MainActivity`, and kept Vesper as the foreground app.
 
-**v1.0.3 is not public yet.** Before publication, clean-build again from the
-exact pushed Android commit, re-run verification, then follow the website and
-GitHub draft-release procedure below. Do not replace the v1.0.2 assets in
-place or publish two different APKs with the same version identity.
-
-### Published v1.0.2
-
-Current public release: **Vesper v1.0.2**
-
-- Release page: `https://github.com/R766746/vesper-website/releases/tag/v1.0.2`
+- Release page: `https://github.com/R766746/vesper-website/releases/tag/v1.0.3`
 - Website: `https://r766746.github.io/vesper-website/`
 - Direct APK: `https://github.com/R766746/vesper-website/releases/latest/download/app-release.apk`
 - Package: `com.nova.iptv`
-- Version name: `1.0.2`
-- Version code: `2`
+- Version name: `1.0.3`
+- Version code: `3`
 - Minimum SDK: `26` (Android 8.0)
 - Target/compile SDK: `35`
-- Android source commit: `54c5ebd`
-- Website changelog commit: `892510d`
+- Android source commit: `b6ceb6c`
+- Website changelog commit: `5208aad`
 - Website release-workflow fix: `1ac8396`
 
 Release integrity:
@@ -76,11 +69,11 @@ Release integrity:
 | Item | Value |
 |---|---|
 | APK file | `app-release.apk` |
-| APK size | `6,840,445` bytes |
-| APK SHA-256 | `15a0e7d2da034ccacf5be63bc7fb2ff088e377cf320136bb77d20f7b95b9fb93` |
+| APK size | `6,840,460` bytes |
+| APK SHA-256 | `cc31ce545264fba294d82c0bb56605b47c8a4d211350d5d028801ffabfdf9619` |
 | AAB file | `app-release.aab` |
-| AAB size | `11,886,838` bytes |
-| AAB SHA-256 | `855f661eb591e6f47e011d8e9af6fd63ed78950a5e57045a5322fc98b6c73239` |
+| AAB size | `11,886,883` bytes |
+| AAB SHA-256 | `ad54dc18b9a0d03029fa9a9a44b77b1436fff586756c16f34ba5580599fd76fe` |
 | Signing certificate SHA-256 | `1f7ab4e6797220a05facc0d5551a49647bdabc8e5445c9c9ec7a612f34be2162` |
 
 Only these two assets are attached to the public GitHub release:
@@ -92,6 +85,9 @@ The signed AAB is intentionally local because it is for Play Console upload,
 not direct installation. Signing credentials and the keystore are also local
 only and must never be committed, uploaded, printed, or pasted into logs.
 
+Previous stable release v1.0.2 remains in GitHub release history and its local
+APK/AAB/checksum are archived under `app/release/archive/v1.0.2`.
+
 ## 3. Local release artifacts
 
 Final verified files:
@@ -102,10 +98,11 @@ C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\app-release.aab
 C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\SHA256SUMS.txt
 ```
 
-The prior v1.0.0 local artifacts were preserved under:
+Prior local artifacts are preserved under:
 
 ```text
 C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\archive\v1.0.0\
+C:\Users\Raja\Documents\GitHub\NovaIptv\app\release\archive\v1.0.2\
 ```
 
 APK, AAB, checksum output, `keystore.properties`, and keystore files are
@@ -191,7 +188,7 @@ For the AAB, use `jarsigner -verify` for archive signature integrity and
 as an untrusted PKIX chain; that trust warning is not an integrity failure.
 Fingerprint mismatch is a real failure.
 
-The final v1.0.2 clean build passed:
+The final v1.0.3 clean build passed:
 
 - `testDebugUnitTest`
 - release compilation and R8 shrinking
@@ -201,7 +198,7 @@ The final v1.0.2 clean build passed:
 - APK package/version/signature verification
 - AAB signature integrity and fingerprint verification
 
-Device installation smoke test on 30 August 2026:
+v1.0.2 device installation smoke test on 30 August 2026:
 
 - Installed the verified release APK with `adb install -r --no-streaming` on a
   Mi TV and a Stream TV Soundbar; update installation succeeded on both and
@@ -211,6 +208,13 @@ Device installation smoke test on 30 August 2026:
 - Vesper launched successfully on both devices, remained running, and was
   confirmed as the resumed/visible foreground activity. Device serial numbers
   are intentionally not stored in source control.
+
+v1.0.3 compatibility smoke test on 31 August 2026:
+
+- A Motorola Razr 2025 resolved the standard `LAUNCHER` activity, installed
+  version `1.0.3` (3), launched successfully, and remained foreground.
+- A Mi TV resolved `LEANBACK_LAUNCHER`, installed the same production-signed
+  APK, launched successfully, and remained foreground.
 
 ## 6. Public website architecture
 
@@ -279,13 +283,13 @@ After a release, verify all of the following:
 4. The live changelog contains the version.
 5. Download the public APK and compare its SHA-256 with the local verified APK.
 
-These checks passed for v1.0.2. A fresh download was `6,840,445` bytes and
+These checks passed for v1.0.3. A fresh download was `6,840,460` bytes and
 matched SHA-256
-`15a0e7d2da034ccacf5be63bc7fb2ff088e377cf320136bb77d20f7b95b9fb93`.
+`cc31ce545264fba294d82c0bb56605b47c8a4d211350d5d028801ffabfdf9619`.
 
 ## 8. Safe GitHub release procedure
 
-`gh` was not installed during the v1.0.2 release. GitHub's REST API was used
+`gh` was not installed during the v1.0.2/v1.0.3 releases. GitHub's REST API was used
 with the existing Git credential manager. Never display the credential output
 or authorization header.
 
@@ -361,7 +365,7 @@ Cloud/public:
 
 - Android and website source on GitHub `main`.
 - Static website on GitHub Pages.
-- v1.0.2 release page, verified APK, and checksum.
+- v1.0.3 release page, verified APK, and checksum.
 - Website changelog, legal pages, and release automation.
 
 Local only by design:
