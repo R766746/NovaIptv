@@ -1,19 +1,18 @@
 package com.nova.iptv.data.recordings
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
-import android.content.pm.ServiceInfo
+import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import androidx.hilt.work.HiltWorker
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -31,13 +30,11 @@ import com.nova.iptv.domain.model.RecordingStatus
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -51,10 +48,9 @@ class RecordingRepository @Inject constructor(
 ) {
     private val scheduleMutex = Mutex()
     private val workManager by lazy { WorkManager.getInstance(context) }
+    private val alarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
 
     fun observe(): Flow<List<Recording>> = db.recordings().observeAll().map { it.map { e -> e.toModel() } }
-
-    fun observe(id: String): Flow<Recording?> = db.recordings().observeById(id).map { it?.toModel() }
 
     suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
 
@@ -84,8 +80,18 @@ class RecordingRepository @Inject constructor(
             status = RecordingStatus.SCHEDULED,
         )
         db.recordings().upsert(RecordingEntity.from(rec))
-        enqueue(rec)
+        scheduleTrigger(rec)
         Result.success(rec)
+    }
+
+    fun hasExactAlarmAccess(): Boolean =
+        Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+
+    fun exactAlarmPermissionIntent(): Intent? = if (Build.VERSION.SDK_INT >= 31 && !hasExactAlarmAccess()) {
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    } else {
+        null
     }
 
     suspend fun update(rec: Recording) = db.recordings().upsert(RecordingEntity.from(rec))
@@ -96,7 +102,7 @@ class RecordingRepository @Inject constructor(
 
     suspend fun stop(id: String) {
         val recording = get(id) ?: return
-        workManager.cancelAllWorkByTag("rec-$id")
+        cancelScheduledTrigger(id)
         if (recording.status == RecordingStatus.RECORDING) {
             // Service catch/finally marks COMPLETED after the writer flushes.
             runCatching { context.startService(RecordingService.stopIntent(context, id)) }
@@ -110,7 +116,7 @@ class RecordingRepository @Inject constructor(
     suspend fun reconcileOrphans() {
         val stale = db.recordings().byStatus(RecordingStatus.RECORDING.name)
         stale.forEach { rec ->
-            workManager.cancelAllWorkByTag(workName(rec.id))
+            cancelScheduledTrigger(rec.id)
             val keep = rec.bytes > 0L && fileExists(rec.fileUri)
             updateProgress(
                 rec.id,
@@ -122,13 +128,17 @@ class RecordingRepository @Inject constructor(
 
         val nowMs = System.currentTimeMillis()
         db.recordings().byStatus(RecordingStatus.SCHEDULED.name).forEach { entity ->
-            val hasActiveWork = workManager
-                .getWorkInfosForUniqueWorkFlow(workName(entity.id))
-                .first()
-                .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
-            when (RecordingRecoveryPolicy.scheduledAction(entity.endMs, nowMs, hasActiveWork)) {
+            val hasActiveTrigger = if (hasExactAlarmAccess()) {
+                hasExactAlarm(entity.id)
+            } else {
+                workManager
+                    .getWorkInfosForUniqueWorkFlow(workName(entity.id))
+                    .first()
+                    .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
+            }
+            when (RecordingRecoveryPolicy.scheduledAction(entity.endMs, nowMs, hasActiveTrigger)) {
                 ScheduledRecovery.KEEP -> Unit
-                ScheduledRecovery.REENQUEUE -> enqueue(entity.toModel())
+                ScheduledRecovery.REENQUEUE -> scheduleTrigger(entity.toModel())
                 ScheduledRecovery.FAIL -> db.recordings().markFailedIfActive(entity.id)
             }
         }
@@ -156,10 +166,34 @@ class RecordingRepository @Inject constructor(
             }
         }
         db.recordings().delete(id)
-        workManager.cancelAllWorkByTag("rec-$id")
+        cancelScheduledTrigger(id)
     }
 
-    private fun enqueue(rec: Recording) {
+    private fun scheduleTrigger(rec: Recording) {
+        if (scheduleExact(rec)) {
+            workManager.cancelUniqueWork(workName(rec.id))
+        } else {
+            cancelExactAlarm(rec.id)
+            enqueueFallback(rec)
+        }
+    }
+
+    private fun scheduleExact(rec: Recording): Boolean {
+        if (!hasExactAlarmAccess()) return false
+        return runCatching {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                rec.startMs.coerceAtLeast(System.currentTimeMillis()),
+                recordingAlarm(rec.id, create = true) ?: error("Unable to create recording alarm"),
+            )
+            true
+        }.getOrElse { error ->
+            Timber.w(error, "Exact recording alarm unavailable; using fallback id=%s", rec.id)
+            false
+        }
+    }
+
+    private fun enqueueFallback(rec: Recording) {
         val delay = (rec.startMs - System.currentTimeMillis()).coerceAtLeast(0)
         val req = OneTimeWorkRequestBuilder<RecordingWorker>()
             .setInputData(workDataOf("id" to rec.id))
@@ -168,6 +202,31 @@ class RecordingRepository @Inject constructor(
             .addTag(workName(rec.id))
             .build()
         workManager.enqueueUniqueWork(workName(rec.id), ExistingWorkPolicy.REPLACE, req)
+    }
+
+    fun cancelScheduledTrigger(id: String) {
+        workManager.cancelAllWorkByTag(workName(id))
+        cancelExactAlarm(id)
+    }
+
+    private fun cancelExactAlarm(id: String) {
+        recordingAlarm(id, create = false)?.let { pendingIntent ->
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
+    }
+
+    private fun hasExactAlarm(id: String): Boolean = recordingAlarm(id, create = false) != null
+
+    private fun recordingAlarm(id: String, create: Boolean): PendingIntent? {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or
+            if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
+        return PendingIntent.getForegroundService(
+            context,
+            id.hashCode(),
+            RecordingService.startIntent(context, id),
+            flags,
+        )
     }
 
     private fun workName(id: String): String = "rec-$id"
@@ -227,72 +286,18 @@ class RecordingWorker @AssistedInject constructor(
         val rec = repo.get(id) ?: return Result.failure()
         if (rec.status == RecordingStatus.COMPLETED) return Result.success()
         if (rec.status == RecordingStatus.FAILED) return Result.failure()
+        if (rec.status == RecordingStatus.RECORDING) return Result.success()
         return try {
-            setForeground(recordingForegroundInfo(rec.title))
             ContextCompat.startForegroundService(
                 applicationContext,
                 RecordingService.startIntent(applicationContext, id),
             )
-            val timeoutAt = rec.endMs + COMPLETION_GRACE_MS
-            val terminal = withTimeoutOrNull(
-                (timeoutAt - System.currentTimeMillis()).coerceAtLeast(1L),
-            ) {
-                repo.observe(id).first { current ->
-                    current == null || current.status == RecordingStatus.COMPLETED || current.status == RecordingStatus.FAILED
-                }
-            }
-            when (terminal?.status) {
-                null -> {
-                    when (repo.get(id)?.status) {
-                        null, RecordingStatus.COMPLETED -> Result.success()
-                        RecordingStatus.FAILED -> Result.failure()
-                        RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> {
-                            applicationContext.startService(RecordingService.stopIntent(applicationContext, id))
-                            repo.markFailedIfActive(id)
-                            Result.failure()
-                        }
-                    }
-                }
-                RecordingStatus.COMPLETED -> Result.success()
-                RecordingStatus.FAILED -> Result.failure()
-                RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> Result.failure()
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+            Result.success()
         } catch (error: Exception) {
             Timber.e(error, "scheduled recording failed to start id=%s", id)
             repo.markFailedIfActive(id)
             Result.failure()
         }
-    }
-
-    private fun recordingForegroundInfo(title: String): ForegroundInfo {
-        val channel = "nova_rec"
-        if (Build.VERSION.SDK_INT >= 26) {
-            applicationContext.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channel, "Recordings", NotificationManager.IMPORTANCE_LOW),
-            )
-        }
-        val notification = NotificationCompat.Builder(applicationContext, channel)
-            .setContentTitle(applicationContext.getString(com.nova.iptv.R.string.app_name))
-            .setContentText(title)
-            .setSmallIcon(android.R.drawable.ic_menu_save)
-            .setOngoing(true)
-            .build()
-        return if (Build.VERSION.SDK_INT >= 29) {
-            ForegroundInfo(
-                WORKER_NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            ForegroundInfo(WORKER_NOTIFICATION_ID, notification)
-        }
-    }
-
-    companion object {
-        private const val WORKER_NOTIFICATION_ID = 100
-        private const val COMPLETION_GRACE_MS = 120_000L
     }
 }
 

@@ -18,7 +18,7 @@ import com.nova.iptv.data.remote.ArtworkEnrichWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistUpdateWorker
-import com.nova.iptv.data.recordings.RecordingRepository
+import com.nova.iptv.data.recordings.RecordingReconcileWorker
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +39,6 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var passwordVault: PasswordVault
     @Inject lateinit var playlists: PlaylistRepository
-    @Inject lateinit var recordings: RecordingRepository
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -67,7 +66,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 .onFailure { Timber.e(it, "Legacy credential repair failed") }
             // Remove the legacy showcase catalog from existing installations.
             runCatching { playlists.deletePlaylist("demo") }
-            runCatching { recordings.reconcileOrphans() }
+            RecordingReconcileWorker.enqueue(this@NovaApplication)
             val s = settings.loadedSettings.filterNotNull().first()
             if (s.lastPlaylistId == "demo") {
                 settings.update { it.copy(lastPlaylistId = "", lastChannelId = "", firstRunDone = false) }

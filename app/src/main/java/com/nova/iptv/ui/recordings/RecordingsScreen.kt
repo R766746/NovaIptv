@@ -1,5 +1,7 @@
 package com.nova.iptv.ui.recordings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,6 +48,8 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -56,8 +61,16 @@ class RecordingsViewModel @Inject constructor(
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val clock24h = settings.settings
+    private val _exactAlarmAccess = MutableStateFlow(repo.hasExactAlarmAccess())
+    val exactAlarmAccess = _exactAlarmAccess.asStateFlow()
+
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
+    fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
+    fun refreshExactAlarmAccess() {
+        _exactAlarmAccess.value = repo.hasExactAlarmAccess()
+        if (_exactAlarmAccess.value) viewModelScope.launch { repo.reconcileOrphans() }
+    }
 }
 
 @Composable
@@ -68,11 +81,17 @@ fun RecordingsRoute(
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
+    val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
     var pendingStop by remember { mutableStateOf<Recording?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val exactAlarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        vm.refreshExactAlarmAccess()
+    }
     LaunchedEffect(Unit) {
+        vm.refreshExactAlarmAccess()
         while (true) {
             delay(30_000L)
             nowMs = System.currentTimeMillis()
@@ -82,6 +101,35 @@ fun RecordingsRoute(
         NovaTopBar(settings.clock24h)
         Text(stringResource(R.string.cat_recordings), color = colors.onBackground, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
         Text(stringResource(R.string.rec_quality_note), color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 28.dp))
+        if (!exactAlarmAccess) {
+            Text(
+                stringResource(R.string.rec_exact_alarm_required),
+                color = colors.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+            )
+            FocusButton(
+                stringResource(R.string.rec_enable_exact_alarm),
+                onClick = {
+                    vm.exactAlarmPermissionIntent()?.let { intent ->
+                        runCatching { exactAlarmLauncher.launch(intent) }
+                            .onFailure {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.rec_exact_alarm_settings_unavailable),
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                    }
+                },
+            )
+        }
+        Text(
+            stringResource(R.string.rec_android_background_limit),
+            color = colors.muted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
+        )
         if (items.isEmpty()) {
             EmptyState(stringResource(R.string.empty_recordings), "")
         } else {

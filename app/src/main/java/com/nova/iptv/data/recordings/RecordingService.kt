@@ -131,6 +131,11 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Timber.w("Recording foreground-service time limit reached id=%s type=%d", activeId, fgsType)
+        activeId?.let(::stopAndKeepRecording) ?: stopSelf(startId)
+    }
+
     private fun shouldStop(id: String): Boolean =
         cancelledIds.contains(id) || stoppedIds.contains(id)
 
@@ -422,6 +427,7 @@ class RecordingService : Service() {
         private const val CH = "nova_rec"
         internal const val NOTIFICATION_ID = 99
         private const val EXTRA_ID = "id"
+        private const val ACTION_START = "com.nova.iptv.action.START_RECORDING"
         private const val ACTION_CANCEL = "com.nova.iptv.action.CANCEL_RECORDING"
         private const val ACTION_STOP = "com.nova.iptv.action.STOP_RECORDING"
         private const val PROGRESS_BYTES = 2L * 1024L * 1024L
@@ -429,7 +435,10 @@ class RecordingService : Service() {
         private const val DIRECT_RECONNECT_MS = 1_000L
 
         fun startIntent(context: Context, id: String): Intent =
-            Intent(context, RecordingService::class.java).putExtra(EXTRA_ID, id)
+            Intent(context, RecordingService::class.java)
+                .setAction(ACTION_START)
+                .setData(Uri.parse("nova://recording/$id"))
+                .putExtra(EXTRA_ID, id)
 
         fun cancelIntent(context: Context, id: String): Intent =
             Intent(context, RecordingService::class.java)

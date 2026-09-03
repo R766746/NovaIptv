@@ -1,7 +1,6 @@
 package com.nova.iptv.data.local
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -31,6 +30,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,12 +45,15 @@ class SettingsRepository @Inject constructor(
 ) {
     private val store = context.settingsStore
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val pinAttemptLock = Any()
-    private var failedPinAttempts = 0
-    private var pinBlockedUntilMs = 0L
+    private val pinAttemptLock = Mutex()
+    private var pinGuardInitialized = false
+    private var pinGuard = PinGuardState()
 
     val loadedSettings: StateFlow<AppSettings?> = store.data
-        .map<Preferences, AppSettings?> { it.toSettings() }
+        .map<Preferences, AppSettings?> { preferences ->
+            initializePinGuard(preferences)
+            preferences.toSettings()
+        }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     val settings: StateFlow<AppSettings> = loadedSettings
@@ -139,33 +143,54 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun setPin(pin: String) {
+        resetPinGuard()
         val salt = UUID.randomUUID().toString()
         update { it.copy(parentalPinHash = hashPin(pin, salt), parentalPinSalt = salt, parentalEnabled = true) }
     }
 
-    fun verifyPin(pin: String): Boolean {
+    suspend fun verifyPin(pin: String): Boolean {
         val s = loadedSettings.value ?: return false
         if (s.parentalPinHash.isEmpty()) return true
-        return synchronized(pinAttemptLock) {
-            val now = SystemClock.elapsedRealtime()
-            if (now < pinBlockedUntilMs) return@synchronized false
+        return pinAttemptLock.withLock {
             val valid = hashPin(pin, s.parentalPinSalt) == s.parentalPinHash
-            if (valid) {
-                failedPinAttempts = 0
-                pinBlockedUntilMs = 0L
-            } else {
-                failedPinAttempts++
-                if (failedPinAttempts >= MAX_PIN_ATTEMPTS) {
-                    failedPinAttempts = 0
-                    pinBlockedUntilMs = now + PIN_RETRY_DELAY_MS
-                }
+            val result = PinGuardPolicy.evaluate(pinGuard, System.currentTimeMillis(), valid)
+            if (result.next != pinGuard) {
+                pinGuard = result.next
+                persistPinGuard(result.next)
             }
-            valid
+            result.accepted
         }
     }
 
     suspend fun reset() {
         store.edit { it.clear() }
+        resetPinGuard()
+    }
+
+    private suspend fun initializePinGuard(preferences: Preferences) {
+        pinAttemptLock.withLock {
+            if (pinGuardInitialized) return
+            pinGuard = PinGuardState(
+                failedAttempts = preferences[Keys.pinFailedAttempts] ?: 0,
+                blockedUntilEpochMs = preferences[Keys.pinBlockedUntilEpochMs] ?: 0L,
+            )
+            pinGuardInitialized = true
+        }
+    }
+
+    private suspend fun resetPinGuard() {
+        pinAttemptLock.withLock {
+            pinGuard = PinGuardState()
+            pinGuardInitialized = true
+            persistPinGuard(pinGuard)
+        }
+    }
+
+    private suspend fun persistPinGuard(state: PinGuardState) {
+        store.edit { preferences ->
+            preferences[Keys.pinFailedAttempts] = state.failedAttempts
+            preferences[Keys.pinBlockedUntilEpochMs] = state.blockedUntilEpochMs
+        }
     }
 
     private fun Preferences.toSettings(): AppSettings {
@@ -311,6 +336,8 @@ class SettingsRepository @Inject constructor(
         val parental = booleanPreferencesKey("parental")
         val pinHash = stringPreferencesKey("pinHash")
         val pinSalt = stringPreferencesKey("pinSalt")
+        val pinFailedAttempts = intPreferencesKey("pinFailedAttempts")
+        val pinBlockedUntilEpochMs = longPreferencesKey("pinBlockedUntilEpochMs")
         val lockedGroups = stringPreferencesKey("lockedGroups")
         val lockSettings = booleanPreferencesKey("lockSettings")
         val recPadding = intPreferencesKey("recPadding")
@@ -330,8 +357,31 @@ class SettingsRepository @Inject constructor(
         val debugEpg = booleanPreferencesKey("debugEpg")
     }
 
-    private companion object {
-        const val MAX_PIN_ATTEMPTS = 5
-        const val PIN_RETRY_DELAY_MS = 30_000L
+}
+
+internal data class PinGuardState(
+    val failedAttempts: Int = 0,
+    val blockedUntilEpochMs: Long = 0L,
+)
+
+internal data class PinGuardResult(
+    val accepted: Boolean,
+    val next: PinGuardState,
+)
+
+internal object PinGuardPolicy {
+    private const val MAX_PIN_ATTEMPTS = 5
+    private const val PIN_RETRY_DELAY_MS = 30_000L
+
+    fun evaluate(current: PinGuardState, nowEpochMs: Long, validPin: Boolean): PinGuardResult {
+        if (nowEpochMs < current.blockedUntilEpochMs) return PinGuardResult(false, current)
+        if (validPin) return PinGuardResult(true, PinGuardState())
+        val failedAttempts = current.failedAttempts + 1
+        val next = if (failedAttempts >= MAX_PIN_ATTEMPTS) {
+            PinGuardState(blockedUntilEpochMs = nowEpochMs + PIN_RETRY_DELAY_MS)
+        } else {
+            PinGuardState(failedAttempts = failedAttempts)
+        }
+        return PinGuardResult(false, next)
     }
 }

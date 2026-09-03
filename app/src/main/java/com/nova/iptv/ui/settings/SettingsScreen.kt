@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -312,7 +313,17 @@ fun SettingsRoute(
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
-    val settings = loadedSettings ?: return
+    val settings = loadedSettings
+    if (settings == null) {
+        val colors = LocalNovaPalette.current
+        Box(
+            Modifier.fillMaxSize().background(colors.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.settings_loading), color = colors.muted, fontSize = 16.sp)
+        }
+        return
+    }
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgSources by vm.epgSources.collectAsStateWithLifecycle()
@@ -379,7 +390,7 @@ fun SettingsScreen(
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
     onPin: (String) -> Unit,
-    verifyPin: (String) -> Boolean,
+    verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
     onRestore: (Uri) -> Unit,
     onEpgNow: (Context) -> Unit,
@@ -394,6 +405,7 @@ fun SettingsScreen(
 ) {
     val colors = LocalNovaPalette.current
     val ctx = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
@@ -916,12 +928,14 @@ fun SettingsScreen(
         PinDialog(
             title = stringResource(R.string.parental_enter_pin),
             error = pinError,
-            onSubmit = {
-                if (verifyPin(it)) {
-                    pinGate = false
-                    pinError = false
-                    section = SettingsSection.PARENTAL
-                } else pinError = true
+            onSubmit = { pin ->
+                coroutineScope.launch {
+                    if (verifyPin(pin)) {
+                        pinGate = false
+                        pinError = false
+                        section = SettingsSection.PARENTAL
+                    } else pinError = true
+                }
             },
             onDismiss = { pinGate = false },
         )

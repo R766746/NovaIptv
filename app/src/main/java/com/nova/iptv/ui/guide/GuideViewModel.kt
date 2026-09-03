@@ -303,7 +303,16 @@ class GuideViewModel @Inject constructor(
         val program = selected.value ?: return@launch
         val channel = selectedCh.value ?: return@launch
         recordings.schedule(program, channel.id, program.title)
-            .onSuccess { dismiss() }
+            .onSuccess {
+                dismiss()
+                if (!recordings.hasExactAlarmAccess()) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(com.nova.iptv.R.string.rec_schedule_best_effort),
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
             .onFailure { error ->
                 val message = when (error.message) {
                     "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
