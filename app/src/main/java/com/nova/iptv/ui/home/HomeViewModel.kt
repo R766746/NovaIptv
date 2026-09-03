@@ -398,16 +398,26 @@ class HomeViewModel @Inject constructor(
     fun recordProgram(channel: Channel, program: Program) = viewModelScope.launch {
         val active = recordings.activeFor(channel.id, program.id)
         if (active != null) return@launch
-        recordings.schedule(program, channel.id, program.title).onFailure { err ->
-            val text = when (err.message) {
-                "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
-                "no_space" -> context.getString(com.nova.iptv.R.string.rec_no_space)
-                else -> context.getString(com.nova.iptv.R.string.rec_failed)
+        recordings.schedule(program, channel.id, program.title)
+            .onSuccess {
+                if (!recordings.hasExactAlarmAccess()) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(com.nova.iptv.R.string.rec_schedule_best_effort),
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
-            withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+            .onFailure { err ->
+                val text = when (err.message) {
+                    "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
+                    "no_space" -> context.getString(com.nova.iptv.R.string.rec_no_space)
+                    else -> context.getString(com.nova.iptv.R.string.rec_failed)
+                }
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
-        }
     }
 
     fun stopRecording(channel: Channel, program: Program) = viewModelScope.launch {

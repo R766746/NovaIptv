@@ -87,11 +87,17 @@ Use the Xtream fixture in `CatchupUrlBuilderTest`:
 
 | Step | Expected |
 | --- | --- |
-| Guide → programme → Record | Row appears as Scheduled. WorkManager OneTime at start − padding. |
-| Fake clock / short programme | Status → Recording → Completed. File under SAF tree or app movies dir. |
+| Guide → programme → Record with Alarms & reminders allowed | Row appears as Scheduled. An exact alarm starts the recording at start − padding. |
+| Deny Alarms & reminders | A best-effort warning is shown and the Recordings page offers an enable button. |
+| Background the app on Android 12+ | Exact-alarm recording changes Scheduled → Recording → Completed. |
+| Reboot before start time | The pending exact alarm is restored and the recording completes. |
+| Short programme | Status → Recording → Completed. File under SAF tree or app movies dir. |
 | Free space &lt; 1.5× estimate | Schedule refused. |
 | Play completed | Progressive playback in Player. |
 | UI note | “Recording quality equals the live stream…” |
+
+Do not use Android's **Force stop** button as a success case: the platform deliberately suppresses
+the app's alarms and background work until the user launches it again.
 
 Reminders: if Record is not set, ReminderWorker can fire 2 minutes before.
 

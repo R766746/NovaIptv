@@ -1,12 +1,12 @@
 package com.nova.iptv.data.playlist
 
 import android.content.Context
-import androidx.work.WorkManager
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.recordings.RecordingRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.local.entity.ChannelEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
@@ -122,6 +122,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val db: NovaDatabase,
     private val vault: PasswordVault,
     private val settings: SettingsRepository,
+    private val recordingRepository: RecordingRepository,
 ) : PlaylistRepository {
 
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
@@ -487,7 +488,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlaylist(id: String) {
-        val recordings = db.recordings().byPlaylist(id)
+        val scheduledRecordings = db.recordings().byPlaylist(id)
         val sources = db.epgSources().byPlaylist(id)
         val playlist = db.playlists().byId(id)
         db.withTransaction {
@@ -507,9 +508,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.playlists().delete(id)
         }
         vault.deletePassword(id)
-        recordings.forEach { rec ->
-            WorkManager.getInstance(context).cancelAllWorkByTag("rec-${rec.id}")
-        }
+        scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
         val remaining = db.playlists().all().firstOrNull()?.id.orEmpty()
         settings.update { s ->
             s.copy(

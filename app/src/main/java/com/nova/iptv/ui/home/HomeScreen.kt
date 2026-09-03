@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -129,6 +130,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 private enum class VodSort(val label: String) {
@@ -242,11 +244,12 @@ fun HomeScreen(
     onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
     onAddPlaylist: () -> Unit,
     playerManager: PlayerManager,
-    verifyPin: (String) -> Boolean,
+    verifyPin: suspend (String) -> Boolean,
     syncProgress: ImportProgress?,
     artworkStatus: com.nova.iptv.data.remote.ArtworkEnrichStatus = com.nova.iptv.data.remote.ArtworkEnrichStatus(),
 ) {
     val colors = LocalNovaPalette.current
+    val coroutineScope = rememberCoroutineScope()
     val catFocus = rememberFocusRestorer()
     val groupFocus = rememberFocusRestorer()
     val contentFocus = rememberFocusRestorer()
@@ -774,15 +777,17 @@ fun HomeScreen(
                 title = stringResource(R.string.parental_enter_pin),
                 error = pinError,
                 onSubmit = { pin ->
-                    if (verifyPin(pin)) {
-                        pinError = false
-                        val target = pinFor
-                        pinFor = null
-                        if (target != null) {
-                            rememberChannelReturn(target.first, target.second)
-                            onWatch(target.first)
-                        }
-                    } else pinError = true
+                    coroutineScope.launch {
+                        if (verifyPin(pin)) {
+                            pinError = false
+                            val target = pinFor
+                            pinFor = null
+                            if (target != null) {
+                                rememberChannelReturn(target.first, target.second)
+                                onWatch(target.first)
+                            }
+                        } else pinError = true
+                    }
                 },
                 onDismiss = { pinFor = null },
             )

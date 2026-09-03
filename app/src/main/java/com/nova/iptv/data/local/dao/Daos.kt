@@ -431,9 +431,6 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): RecordingEntity?
 
-    @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
-    fun observeById(id: String): Flow<RecordingEntity?>
-
     @Query("SELECT * FROM recordings WHERE channelId = :channelId AND programId = :programId AND status IN ('SCHEDULED', 'RECORDING') LIMIT 1")
     suspend fun activeForProgram(channelId: String, programId: String): RecordingEntity?
 

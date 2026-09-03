@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.player
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -29,6 +30,7 @@ import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +81,7 @@ data class PlayerUiState(
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     val playerManager: PlayerManager,
     private val playlists: PlaylistRepository,
     private val epg: EpgRepository,
@@ -871,7 +874,13 @@ class PlayerViewModel @Inject constructor(
                 recordings.schedule(program, channel.id, program.title)
                     .onSuccess { recording ->
                         _state.value = _state.value.copy(activeRecordingId = recording.id)
-                        showTemporaryMessage("Recording scheduled")
+                        showTemporaryMessage(
+                            if (recordings.hasExactAlarmAccess()) {
+                                "Recording scheduled"
+                            } else {
+                                context.getString(com.nova.iptv.R.string.rec_schedule_best_effort)
+                            },
+                        )
                     }
                     .onFailure {
                         showTemporaryMessage(
