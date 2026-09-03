@@ -104,8 +104,8 @@ android {
         applicationId = "com.nova.iptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.3"
+        versionCode = 4
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "com.nova.iptv.NovaTestRunner"
         vectorDrawables.useSupportLibrary = true
@@ -195,6 +195,8 @@ android {
         unitTests.isIncludeAndroidResources = false
         animationsDisabled = true
     }
+
+    sourceSets.getByName("androidTest").assets.srcDir(file("schemas"))
 }
 
 composeCompiler {
@@ -293,5 +295,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.hilt.testing)
+    androidTestImplementation(libs.room.testing)
     kspAndroidTest(libs.hilt.compiler)
 }

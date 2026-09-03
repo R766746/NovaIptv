@@ -1,5 +1,7 @@
 package com.nova.iptv.data.epg
 
+import android.content.Context
+import android.net.Uri
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
@@ -11,15 +13,19 @@ import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.Program
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
@@ -29,6 +35,13 @@ import javax.inject.Singleton
 interface EpgRepository {
     suspend fun nowAndNext(channelId: String, nowMs: Long = System.currentTimeMillis()): NowNext
     suspend fun programsFor(channelId: String, fromMs: Long, toMs: Long): List<Program>
+    fun observeGuideWindow(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>>
     suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program>
     suspend fun ingestUrl(playlistId: String, url: String, timeShiftHours: Int, sourceName: String = ""): Result<Int>
     suspend fun ingestPrograms(programs: List<Program>): Int
@@ -40,18 +53,25 @@ interface EpgRepository {
     suspend fun deleteSource(id: String)
     suspend fun prune(pastDays: Int): Int
     suspend fun lastIngestDurationMs(): Long
+    suspend fun lastIngestAtMs(): Long
     suspend fun programById(id: String): Program?
     suspend fun clearCache()
 }
 
 @Singleton
 class EpgRepositoryImpl @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val db: NovaDatabase,
     private val client: OkHttpClient,
     private val matcher: EpgMatcher,
     private val settings: SettingsRepository,
 ) : EpgRepository {
     private val ingestMutex = Mutex()
+
+    private sealed interface IngestBatch {
+        data class Channels(val rows: List<XmltvChannel>) : IngestBatch
+        data class Programmes(val rows: List<RawProgramme>) : IngestBatch
+    }
 
     override suspend fun nowAndNext(channelId: String, nowMs: Long): NowNext {
         val now = db.programs().now(channelId, nowMs)?.toModel()
@@ -61,6 +81,16 @@ class EpgRepositoryImpl @Inject constructor(
 
     override suspend fun programsFor(channelId: String, fromMs: Long, toMs: Long): List<Program> =
         db.programs().overlapping(channelId, fromMs, toMs).map { it.toModel() }
+
+    override fun observeGuideWindow(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>> = db.programs()
+        .observeGuideWindow(playlistId, group, favoritesOnly, fromMs, toMs)
+        .map { rows -> rows.map { it.toModel() } }
 
     override suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program> {
         val q = query.trim().replace("\"", "") + "*"
@@ -76,76 +106,112 @@ class EpgRepositoryImpl @Inject constructor(
         ingestMutex.withLock {
             val started = System.currentTimeMillis()
             runCatching {
-            val req = Request.Builder().url(url).header("User-Agent", Playlist.DEFAULT_UA).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("EPG HTTP ${resp.code}")
-                val body = resp.body ?: error("empty EPG body")
                 // A display-name rename must not create a second logical feed.
-                val sourceId = "$playlistId\u0000$url".hashCode().toString()
+                val sourceId = sourceStorageId(playlistId, url)
                 val syncToken = newId()
                 val channels = db.channels().byPlaylist(playlistId)
                 val idMap = HashMap<String, String>()
                 channels.forEach { ch ->
                     if (ch.epgId.isNotBlank()) idMap[ch.epgId.lowercase()] = ch.id
                 }
-                var inserted = 0
-                XmltvParser.parse(
-                    input = body.byteStream(),
-                    timeShiftHours = timeShiftHours,
-                    urlHint = url,
-                    collectProgrammes = false,
-                    onChannelsReady = { xml ->
-                        runBlocking {
-                            db.xmltvChannels().deleteBySource(sourceId)
-                            xml.chunked(500).forEach { chunk ->
-                                db.xmltvChannels().upsertAll(
-                                    chunk.flatMap { xc ->
-                                        xc.displayNames.ifEmpty { listOf(xc.id) }.map { name ->
-                                            XmltvChannelEntity(
-                                                xmltvId = xc.id,
-                                                displayName = name,
-                                                iconUrl = xc.icon,
-                                                sourceId = sourceId,
-                                            )
+                val parseAndStore: suspend (java.io.InputStream) -> Int = { input ->
+                    var inserted = 0
+                    coroutineScope {
+                        // SAX callbacks cannot suspend. A small bounded channel gives
+                        // the parser backpressure while a separate IO coroutine writes
+                        // Room batches, without nesting runBlocking inside callbacks.
+                        val batches = Channel<IngestBatch>(capacity = 4)
+                        val writer = async(Dispatchers.IO) {
+                            for (batch in batches) when (batch) {
+                                is IngestBatch.Channels -> {
+                                    val xml = batch.rows
+                                    db.xmltvChannels().deleteBySource(sourceId)
+                                    xml.chunked(500).forEach { chunk ->
+                                        db.xmltvChannels().upsertAll(
+                                            chunk.flatMap { xc ->
+                                                xc.displayNames.ifEmpty { listOf(xc.id) }.map { name ->
+                                                    XmltvChannelEntity(
+                                                        xmltvId = xc.id,
+                                                        displayName = name,
+                                                        iconUrl = xc.icon,
+                                                        sourceId = sourceId,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                    val matches = matcher.match(
+                                        channels.map { it.toModel() },
+                                        xml,
+                                        settings.settings.value.nameStripTokens,
+                                    )
+                                    matches.forEach { match ->
+                                        idMap[match.xmltvId.lowercase()] = match.channelId
+                                        if (match.method != MatchResult.Method.EXACT_ID) {
+                                            db.channels().setEpgId(match.channelId, match.xmltvId)
                                         }
-                                    },
-                                )
-                            }
-                            val matches = matcher.match(
-                                channels.map { it.toModel() },
-                                xml,
-                                settings.settings.value.nameStripTokens,
-                            )
-                            matches.forEach { match ->
-                                idMap[match.xmltvId.lowercase()] = match.channelId
-                                if (match.method != MatchResult.Method.EXACT_ID) {
-                                    db.channels().setEpgId(match.channelId, match.xmltvId)
+                                    }
+                                }
+                                is IngestBatch.Programmes -> {
+                                    val rows = batch.rows.mapNotNull { programme ->
+                                        val channelId = idMap[programme.channelId.lowercase()] ?: return@mapNotNull null
+                                        ProgramEntity(
+                                            id = "xmltv:$sourceId:${programme.channelId}:${programme.startMs}",
+                                            channelId = channelId,
+                                            title = programme.title,
+                                            description = programme.description,
+                                            category = programme.category,
+                                            startMs = programme.startMs,
+                                            endMs = programme.endMs,
+                                            catchup = false,
+                                            sourceId = sourceId,
+                                            syncToken = syncToken,
+                                            subTitle = programme.subTitle,
+                                            episode = programme.episode,
+                                            rating = programme.rating,
+                                            categoriesCsv = programme.categories.joinToString("\u001F").ifBlank { programme.category },
+                                        )
+                                    }
+                                    if (rows.isNotEmpty()) db.programs().upsertAll(rows)
+                                    inserted += rows.size
                                 }
                             }
                         }
-                    },
-                    onProgrammeBatch = { batch ->
-                        runBlocking {
-                            val rows = batch.mapNotNull { programme ->
-                                val channelId = idMap[programme.channelId.lowercase()] ?: return@mapNotNull null
-                                ProgramEntity(
-                                    id = "xmltv:$sourceId:${programme.channelId}:${programme.startMs}",
-                                    channelId = channelId,
-                                    title = programme.title,
-                                    description = programme.description,
-                                    category = programme.category,
-                                    startMs = programme.startMs,
-                                    endMs = programme.endMs,
-                                    catchup = programme.endMs < System.currentTimeMillis(),
-                                    sourceId = sourceId,
-                                    syncToken = syncToken,
-                                )
-                            }
-                            if (rows.isNotEmpty()) db.programs().upsertAll(rows)
-                            inserted += rows.size
+                        writer.invokeOnCompletion { error -> if (error != null) batches.close(error) }
+                        try {
+                            XmltvParser.parse(
+                                input = input,
+                                timeShiftHours = timeShiftHours,
+                                urlHint = url,
+                                collectProgrammes = false,
+                                onChannelsReady = { xml -> batches.trySendBlocking(IngestBatch.Channels(xml)).getOrThrow() },
+                                onProgrammeBatch = { batch -> batches.trySendBlocking(IngestBatch.Programmes(batch)).getOrThrow() },
+                            )
+                        } finally {
+                            batches.close()
                         }
-                    },
-                )
+                        writer.await()
+                    }
+                    inserted
+                }
+
+                val uri = Uri.parse(url)
+                val inserted = when (uri.scheme?.lowercase()) {
+                    "content" -> context.contentResolver.openInputStream(uri)?.let { input ->
+                        input.use { parseAndStore(it) }
+                    } ?: error("Cannot open the selected XMLTV file")
+                    "file" -> java.io.FileInputStream(uri.path ?: error("Invalid XMLTV file path")).use {
+                        parseAndStore(it)
+                    }
+                    else -> {
+                        val req = Request.Builder().url(url).header("User-Agent", Playlist.DEFAULT_UA).build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) error("EPG HTTP ${resp.code}")
+                            val body = resp.body ?: error("empty EPG body")
+                            parseAndStore(body.byteStream())
+                        }
+                    }
+                }
                 // Only a fully parsed feed may retire its previous future rows.
                 // Failed imports never reach this point, preserving the last cache.
                 db.programs().deleteStaleFutureForSource(
@@ -163,7 +229,6 @@ class EpgRepositoryImpl @Inject constructor(
                     ),
                 )
                 inserted
-            }
             }.onFailure { Timber.e(it, "EPG ingest failed for %s", com.nova.iptv.data.playlist.XtreamUrls.logSafe(url)) }
         }
     }
@@ -211,7 +276,14 @@ class EpgRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun deleteSource(id: String) = db.epgSources().delete(id)
+    override suspend fun deleteSource(id: String) = withContext(Dispatchers.IO) {
+        db.epgSources().byId(id)?.let { source ->
+            val sourceId = sourceStorageId(source.playlistId, source.url)
+            db.programs().deleteBySource(sourceId)
+            db.xmltvChannels().deleteBySource(sourceId)
+        }
+        db.epgSources().delete(id)
+    }
 
     override suspend fun prune(pastDays: Int): Int {
         val cutoff = System.currentTimeMillis() - pastDays * 24L * 3600_000L
@@ -223,12 +295,17 @@ class EpgRepositoryImpl @Inject constructor(
 
     override suspend fun lastIngestDurationMs(): Long = db.diagnostics().get()?.lastEpgDurationMs ?: 0L
 
+    override suspend fun lastIngestAtMs(): Long = db.diagnostics().get()?.lastEpgAt ?: 0L
+
     override suspend fun programById(id: String): Program? = db.programs().byId(id)?.toModel()
 
     override suspend fun clearCache() {
         db.programs().deleteAll()
         db.xmltvChannels().deleteAll()
     }
+
+    private fun sourceStorageId(playlistId: String, url: String): String =
+        "$playlistId\u0000$url".hashCode().toString()
 }
 
 class FakeEpgRepository : EpgRepository {
@@ -241,6 +318,16 @@ class FakeEpgRepository : EpgRepository {
 
     override suspend fun programsFor(channelId: String, fromMs: Long, toMs: Long) =
         programs.value.filter { it.channelId == channelId && it.startMs < toMs && it.endMs > fromMs }
+
+    override fun observeGuideWindow(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>> = programs.map { list ->
+        list.filter { it.startMs < toMs && it.endMs > fromMs }
+    }
 
     override suspend fun searchTitles(query: String, fromMs: Long, toMs: Long) =
         programs.value.filter { it.title.contains(query, true) }
@@ -264,6 +351,7 @@ class FakeEpgRepository : EpgRepository {
     }
     override suspend fun prune(pastDays: Int) = 0
     override suspend fun lastIngestDurationMs() = 0L
+    override suspend fun lastIngestAtMs() = 0L
     override suspend fun programById(id: String) = programs.value.firstOrNull { it.id == id }
     override suspend fun clearCache() { programs.value = emptyList() }
 }

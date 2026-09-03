@@ -93,6 +93,10 @@ data class Program(
     val startMs: Long,
     val endMs: Long,
     val catchup: Boolean = false,
+    val subTitle: String = "",
+    val episode: String = "",
+    val rating: String = "",
+    val categories: List<String> = emptyList(),
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
     fun progress(now: Long): Float {

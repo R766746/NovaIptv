@@ -33,6 +33,7 @@ import androidx.navigation.navArgument
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.ui.components.ExitConfirm
@@ -71,7 +72,11 @@ class RootViewModel @Inject constructor(
 }
 
 @Composable
-fun NovaNav(vm: RootViewModel = hiltViewModel()) {
+fun NovaNav(
+    reminderLaunch: ReminderLaunch? = null,
+    onReminderConsumed: () -> Unit = {},
+    vm: RootViewModel = hiltViewModel(),
+) {
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
     val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
@@ -84,6 +89,18 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
 
         fun go(dest: String) {
             if (route != dest) nav.navigate(dest) { launchSingleTop = true }
+        }
+
+        LaunchedEffect(reminderLaunch, loadedSettings, playlists, route) {
+            val reminder = reminderLaunch ?: return@LaunchedEffect
+            if (loadedSettings == null || playlists == null || route == Routes.Splash) return@LaunchedEffect
+            val destination = if (reminder.playNow) {
+                Routes.player(PlayTarget.live(reminder.channelId))
+            } else {
+                reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
+            }
+            nav.navigate(destination) { launchSingleTop = true }
+            onReminderConsumed()
         }
 
         BackHandler(enabled = true) {
@@ -131,7 +148,7 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
             ) {
                 composable(Routes.Splash) {
                     SplashScreen()
-                    LaunchedEffect(loadedSettings, playlists) {
+                    LaunchedEffect(loadedSettings, playlists, reminderLaunch) {
                         val readySettings = loadedSettings ?: return@LaunchedEffect
                         val readyPlaylists = playlists ?: return@LaunchedEffect
                         // Give the startup mark a minimum moment on screen; the
@@ -144,7 +161,10 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
                             }
                             return@LaunchedEffect
                         }
-                        val dest = when (readySettings.startupMode) {
+                        val dest = reminderLaunch?.let { reminder ->
+                            if (reminder.playNow) Routes.player(PlayTarget.live(reminder.channelId))
+                            else reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
+                        } ?: when (readySettings.startupMode) {
                             StartupMode.HOME -> Routes.Home
                             StartupMode.FAVORITES -> Routes.HomeFavorites
                             StartupMode.GUIDE -> Routes.Guide
@@ -153,6 +173,7 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
                             StartupMode.LAST_CHANNEL -> Routes.Home
                         }
                         nav.navigate(dest) { popUpTo(Routes.Splash) { inclusive = true } }
+                        if (reminderLaunch != null) onReminderConsumed()
                     }
                 }
                 composable(Routes.Home) {
@@ -174,6 +195,16 @@ fun NovaNav(vm: RootViewModel = hiltViewModel()) {
                     GuideRoute(
                         onPlay = { nav.navigate(Routes.player(it)) },
                         onBack = { nav.popBackStack() },
+                    )
+                }
+                composable(
+                    Routes.GuideProgram,
+                    arguments = listOf(navArgument("programId") { type = NavType.StringType }),
+                ) { reminderEntry ->
+                    GuideRoute(
+                        onPlay = { nav.navigate(Routes.player(it)) },
+                        onBack = { nav.popBackStack() },
+                        initialProgramId = reminderEntry.arguments?.getString("programId"),
                     )
                 }
                 composable(

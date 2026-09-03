@@ -23,6 +23,7 @@ import com.nova.iptv.ui.splash.SplashScreen
 import com.nova.iptv.ui.theme.NovaTheme
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertTrue
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -78,8 +79,17 @@ class HomeAndNavTest {
             }
         }
         rule.onNodeWithText("Live TV").assertIsDisplayed()
+        rule.onNodeWithText("Movies").assertIsDisplayed()
+        rule.onNodeWithText("Series").assertIsDisplayed()
+        rule.onNodeWithText("TV Guide").assertIsDisplayed()
         rule.onNodeWithText("All Channels").assertIsDisplayed()
         rule.onNodeWithText("World News 24").assertIsDisplayed()
+
+        val liveTop = rule.onNodeWithText("Live TV").fetchSemanticsNode().boundsInRoot.top
+        val moviesTop = rule.onNodeWithText("Movies").fetchSemanticsNode().boundsInRoot.top
+        val seriesTop = rule.onNodeWithText("Series").fetchSemanticsNode().boundsInRoot.top
+        val guideTop = rule.onNodeWithText("TV Guide").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Expected Live TV, Movies, Series, TV Guide order", liveTop < moviesTop && moviesTop < seriesTop && seriesTop < guideTop)
     }
 
     @Test

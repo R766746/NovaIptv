@@ -1,5 +1,7 @@
 package com.nova.iptv.data.epg
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
@@ -37,6 +39,15 @@ class EpgRefreshWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        applicationContext
+            .getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL,
+                    "EPG updates",
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
+            )
         setForeground(notification("Refreshing EPG"))
         val s = settings.settings.value
         var attempted = 0
@@ -74,7 +85,7 @@ class EpgRefreshWorker @AssistedInject constructor(
                         imported += count
                     }.onFailure {
                         failed++
-                        Timber.e(it, "epg ingest %s", src.url)
+                        Timber.e(it, "EPG ingest failed for %s", XtreamUrls.logSafe(src.url))
                     }
                 }
             }

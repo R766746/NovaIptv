@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.player.PlayerManager
 import okhttp3.OkHttpClient
 
@@ -14,7 +15,7 @@ fun FakePlayerManager(): PlayerManager {
     val ctx = ApplicationProvider.getApplicationContext<Context>()
     return PlayerManager(
         context = ctx,
-        settings = SettingsRepository(ctx),
+        settings = SettingsRepository(ctx, PasswordVault(ctx)),
         budget = PlayerBudget(),
         okHttp = OkHttpClient(),
     )

@@ -57,6 +57,10 @@ data class RawProgramme(
     val category: String,
     val startMs: Long,
     val endMs: Long,
+    val subTitle: String = "",
+    val episode: String = "",
+    val rating: String = "",
+    val categories: List<String> = emptyList(),
 )
 
 /**
@@ -101,7 +105,11 @@ object XmltvParser {
             var stop = 0L
             var title = ""
             var description = ""
-            var category = ""
+            var subTitle = ""
+            var episode = ""
+            var episodeSystem = ""
+            var rating = ""
+            var categories = ArrayList<String>()
             val text = StringBuilder()
             var count = 0
             var channelsDelivered = false
@@ -134,8 +142,9 @@ object XmltvParser {
                         programmeChannel = attributes.getValue("channel").orEmpty()
                         start = TimeFmt.xmltvToEpoch(attributes.getValue("start").orEmpty()) + shift
                         stop = TimeFmt.xmltvToEpoch(attributes.getValue("stop") ?: attributes.getValue("end").orEmpty()) + shift
-                        title = ""; description = ""; category = ""
+                        title = ""; description = ""; subTitle = ""; episode = ""; episodeSystem = ""; rating = ""; categories = ArrayList()
                     }
+                    "episode-num" -> episodeSystem = attributes.getValue("system").orEmpty()
                 }
             }
 
@@ -149,12 +158,26 @@ object XmltvParser {
                 when (qName) {
                     "display-name" -> if (value.isNotEmpty()) names += value
                     "title" -> title = value
+                    "sub-title" -> subTitle = value
                     "desc" -> description = value
-                    "category" -> if (category.isEmpty()) category = value
+                    "category" -> if (value.isNotEmpty() && value !in categories) categories += value
+                    "episode-num" -> episode = episodeLabel(value, episodeSystem)
+                    "value" -> if (value.isNotEmpty() && rating.isEmpty()) rating = value
                     "channel" -> channels += XmltvChannel(channelId, names.toList(), icon)
                     "programme" -> {
                         if (programmeChannel.isNotBlank() && start > 0 && stop > start) {
-                            val programme = RawProgramme(programmeChannel, title.ifBlank { "Programme" }, description, category, start, stop)
+                            val programme = RawProgramme(
+                                channelId = programmeChannel,
+                                title = title.ifBlank { "Programme" },
+                                description = description,
+                                category = categories.firstOrNull().orEmpty(),
+                                startMs = start,
+                                endMs = stop,
+                                subTitle = subTitle,
+                                episode = episode,
+                                rating = rating,
+                                categories = categories.toList(),
+                            )
                             if (collectProgrammes) programmes += programme
                             programmeBatch += programme
                         }
@@ -207,9 +230,29 @@ object XmltvParser {
                 category = r.category,
                 startMs = r.startMs,
                 endMs = r.endMs,
-                catchup = r.endMs < System.currentTimeMillis(),
+                // Catch-up is provider/channel capability plus retention, not a
+                // permanent attribute of an imported programme.
+                catchup = false,
+                subTitle = r.subTitle,
+                episode = r.episode,
+                rating = r.rating,
+                categories = r.categories,
             )
         }
         return out
+    }
+
+    internal fun episodeLabel(value: String, system: String): String {
+        val raw = value.trim()
+        if (raw.isEmpty()) return ""
+        if (!system.equals("xmltv_ns", ignoreCase = true)) return raw
+        val parts = raw.split('.')
+        val season = parts.getOrNull(0)?.toIntOrNull()?.plus(1)
+        val episode = parts.getOrNull(1)?.toIntOrNull()?.plus(1)
+        return when {
+            season != null && episode != null -> "S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
+            episode != null -> "E${episode.toString().padStart(2, '0')}"
+            else -> raw
+        }
     }
 }

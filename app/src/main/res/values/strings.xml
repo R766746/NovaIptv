@@ -192,6 +192,19 @@
     <string name="epg_match_tools">Channel matching</string>
     <string name="epg_prefer_logo">Prefer logos from</string>
     <string name="epg_refresh_now">Refresh EPG now</string>
+    <string name="epg_source_playlist">Sources for: %1$s</string>
+    <string name="epg_source_no_playlist">No playlist selected</string>
+    <string name="epg_source_hint">Add an XMLTV URL or choose an XML/XML.GZ file. Sources replace the provider default for this playlist and refresh automatically.</string>
+    <string name="epg_source_url">XMLTV source URL</string>
+    <string name="epg_source_add_url">Add and download</string>
+    <string name="epg_source_choose_file">Choose XML file</string>
+    <string name="epg_source_picker_unavailable">No file browser is installed on this TV. Install a document-provider/file-manager app, or use the XMLTV URL above.</string>
+    <string name="epg_source_none">No custom sources. The playlist provider source is used when available.</string>
+    <string name="epg_source_local">Local XMLTV file</string>
+    <string name="epg_source_default_name">XMLTV source</string>
+    <string name="epg_source_enable">Enable</string>
+    <string name="epg_source_disable">Disable</string>
+    <string name="epg_source_delete">Delete</string>
 
     <string name="theme_midnight">Midnight</string>
     <string name="theme_dark">Dark</string>
@@ -215,6 +228,26 @@
     <string name="guide_grid_lines">Grid lines</string>
     <string name="guide_preview">Mini preview</string>
     <string name="guide_autoplay">Autoplay preview</string>
+    <string name="guide_loading">Loading TV Guide…</string>
+    <string name="guide_no_channels">No channels in this guide</string>
+    <string name="guide_no_channels_hint">Choose All Channels or another group. Locked channels stay hidden while parental controls are enabled.</string>
+    <string name="guide_previous_day">− Day</string>
+    <string name="guide_earlier">− Hour</string>
+    <string name="guide_now">Now</string>
+    <string name="guide_later">+ Hour</string>
+    <string name="guide_next_day">+ Day</string>
+    <string name="guide_search">Search</string>
+    <string name="guide_never_refreshed">never</string>
+    <string name="guide_health">EPG in this window: %1$d/%2$d channels (%3$d%%) · Last refresh: %4$s</string>
+    <string name="guide_no_information">No programme information</string>
+    <string name="player_open_guide_for_epg">Open TV Guide to refresh or assign EPG.</string>
+    <string name="guide_hold_assign">Hold OK or press MENU to assign EPG</string>
+    <string name="guide_preview_paused">Preview paused</string>
+    <string name="guide_catchup_until">Catch-up available until %1$s</string>
+    <string name="guide_no_description">No description available.</string>
+    <string name="guide_search_title">Search the TV Guide</string>
+    <string name="guide_search_empty">No programmes match this search.</string>
+    <string name="guide_recording_scheduled">✓ Recording scheduled</string>
 
     <string name="player_overlay_timeout">Overlay timeout (sec)</string>
     <string name="player_buffer">Buffer size</string>
@@ -372,4 +405,5 @@
 
     <string name="reminder_title">Starting soon</string>
     <string name="reminder_body">%1$s begins in 2 minutes on %2$s.</string>
+    <string name="reminder_watch_now">Watch now</string>
 </resources>

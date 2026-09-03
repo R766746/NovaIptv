@@ -67,6 +67,31 @@ class XmltvParserTest {
         }
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun preservesProgrammeMetadataAndAllCategories() {
+        val xml = """
+            <tv>
+              <channel id="demo"><display-name>Demo</display-name></channel>
+              <programme channel="demo" start="20260902120000 +0000" stop="20260902130000 +0000">
+                <title>Example Show</title>
+                <sub-title>The Beginning</sub-title>
+                <episode-num system="xmltv_ns">1.4.</episode-num>
+                <category>Drama</category>
+                <category>Mystery</category>
+                <rating><value>TV-14</value></rating>
+              </programme>
+            </tv>
+        """.trimIndent()
+
+        val programme = XmltvParser.parse(ByteArrayInputStream(xml.toByteArray())).programmes.single()
+
+        assertEquals("The Beginning", programme.subTitle)
+        assertEquals("S02E05", programme.episode)
+        assertEquals("TV-14", programme.rating)
+        assertEquals(listOf("Drama", "Mystery"), programme.categories)
+        assertEquals("Drama", programme.category)
+    }
 }
 
 class EpgMatcherTest {

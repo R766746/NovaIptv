@@ -17,7 +17,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 ## What you get
 
 - TiviMate-style three-pane Home (categories · groups · channels / posters)
-- Full-screen EPG grid, catch-up, timeshift, local PVR
+- Full-screen EPG grid with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, local PVR
 - M3U URL / local file / Xtream Codes import (streaming parse)
 - Movies, series, detail, continue watching
 - 2 / 4 / 9 multi-view with a hard decoder budget

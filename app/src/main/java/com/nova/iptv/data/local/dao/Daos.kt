@@ -168,6 +168,32 @@ interface ProgramDao {
     )
     fun observeOverlapping(channelId: String, fromMs: Long, toMs: Long): Flow<List<ProgramEntity>>
 
+    /**
+     * One observable query for the complete visible guide window. Joining the
+     * channel table keeps filtering in SQLite and avoids one query per row.
+     * Empty [group] means every group; [favoritesOnly] selects the Favorites rail.
+     */
+    @Query(
+        """
+        SELECT p.* FROM programs p
+        INNER JOIN channels c ON c.id = p.channelId
+        WHERE c.playlistId = :playlistId
+          AND c.hidden = 0
+          AND (:group = '' OR c.groupName = :group)
+          AND (:favoritesOnly = 0 OR c.favorite = 1)
+          AND p.startMs < :toMs
+          AND p.endMs > :fromMs
+        ORDER BY c.userOrder, c.number, c.name, p.startMs
+        """,
+    )
+    fun observeGuideWindow(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<ProgramEntity>>
+
     @Query(
         """
         SELECT * FROM programs
@@ -206,6 +232,9 @@ interface ProgramDao {
         """,
     )
     suspend fun deleteStaleFutureForSource(sourceId: String, syncToken: String, fromMs: Long): Int
+
+    @Query("DELETE FROM programs WHERE sourceId = :sourceId")
+    suspend fun deleteBySource(sourceId: String)
 
     @Query("DELETE FROM programs WHERE channelId = :channelId")
     suspend fun deleteForChannel(channelId: String)
@@ -445,6 +474,9 @@ interface EpgSourceDao {
 
     @Query("SELECT * FROM epg_sources WHERE playlistId = :playlistId")
     suspend fun byPlaylist(playlistId: String): List<EpgSourceEntity>
+
+    @Query("SELECT * FROM epg_sources WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): EpgSourceEntity?
 
     @Query("SELECT * FROM epg_sources WHERE enabled = 1")
     suspend fun enabled(): List<EpgSourceEntity>

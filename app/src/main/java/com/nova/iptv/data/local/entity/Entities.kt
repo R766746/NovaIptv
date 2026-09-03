@@ -166,8 +166,27 @@ data class ProgramEntity(
     val catchup: Boolean,
     val sourceId: String = "",
     val syncToken: String = "",
+    val subTitle: String = "",
+    val episode: String = "",
+    val rating: String = "",
+    val categoriesCsv: String = "",
 ) {
-    fun toModel() = Program(id, channelId, title, description, category, startMs, endMs, catchup)
+    fun toModel() = Program(
+        id = id,
+        channelId = channelId,
+        title = title,
+        description = description,
+        category = category,
+        startMs = startMs,
+        endMs = endMs,
+        catchup = catchup,
+        subTitle = subTitle,
+        episode = episode,
+        rating = rating,
+        categories = categoriesCsv.split(CATEGORY_SEPARATOR).filter(String::isNotBlank).ifEmpty {
+            category.takeIf(String::isNotBlank)?.let(::listOf).orEmpty()
+        },
+    )
 
     companion object {
         fun from(m: Program) = ProgramEntity(
@@ -179,7 +198,13 @@ data class ProgramEntity(
             startMs = m.startMs,
             endMs = m.endMs,
             catchup = m.catchup,
+            subTitle = m.subTitle,
+            episode = m.episode,
+            rating = m.rating,
+            categoriesCsv = m.categories.joinToString(CATEGORY_SEPARATOR).ifBlank { m.category },
         )
+
+        private const val CATEGORY_SEPARATOR = "\u001F"
     }
 }
 

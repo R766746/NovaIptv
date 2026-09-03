@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,6 +73,7 @@ import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.formatBytes
+import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
@@ -88,6 +90,7 @@ import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.domain.model.DiagnosticsSnapshot
+import com.nova.iptv.domain.model.EpgSource
 import kotlinx.coroutines.flow.first
 import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.ListStyle
@@ -111,8 +114,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -147,6 +153,13 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
+        lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
+    val epgSources = activePlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val epgSourceMessage = MutableStateFlow("")
     val groups = settings.settings.flatMapLatest {
         playlists.groups(it.lastPlaylistId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -200,6 +213,53 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshEpg(ctx: Context) = EpgRefreshWorker.enqueueNow(ctx)
 
+    fun addEpgSource(rawUrl: String, sourceName: String = "") {
+        val url = rawUrl.trim()
+        val scheme = Uri.parse(url).scheme?.lowercase()
+        if (scheme !in setOf("http", "https", "content")) {
+            epgSourceMessage.value = "Enter an HTTP(S) XMLTV URL or choose a local XML file."
+            return
+        }
+        viewModelScope.launch {
+            val playlistId = activePlaylistId.value
+            if (playlistId.isBlank()) {
+                epgSourceMessage.value = "Add or select a playlist first."
+                return@launch
+            }
+            val existing = epg.sources(playlistId).first().firstOrNull { it.url == url }
+            val parsed = Uri.parse(url)
+            val label = sourceName.trim().ifBlank {
+                parsed.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                    ?: parsed.host?.takeIf { it.isNotBlank() }
+                    ?: "XMLTV source"
+            }
+            epg.upsertSource(
+                EpgSource(
+                    id = existing?.id ?: newId(),
+                    playlistId = playlistId,
+                    url = url,
+                    enabled = true,
+                    timeShiftHours = existing?.timeShiftHours ?: settings.settings.value.epgTimeShiftHours,
+                    name = label,
+                ),
+            )
+            epgSourceMessage.value = "$label added. Refresh queued."
+            EpgRefreshWorker.enqueueNow(appContext)
+        }
+    }
+
+    fun toggleEpgSource(source: EpgSource) = viewModelScope.launch {
+        val enabled = !source.enabled
+        epg.upsertSource(source.copy(enabled = enabled))
+        epgSourceMessage.value = "${source.name.ifBlank { "XMLTV source" }} ${if (enabled) "enabled" else "disabled"}."
+        if (enabled) EpgRefreshWorker.enqueueNow(appContext)
+    }
+
+    fun deleteEpgSource(source: EpgSource) = viewModelScope.launch {
+        epg.deleteSource(source.id)
+        epgSourceMessage.value = "${source.name.ifBlank { "XMLTV source" }} removed."
+    }
+
     @OptIn(ExperimentalCoilApi::class)
     fun clearCaches() = viewModelScope.launch {
         imageLoader.memoryCache?.clear()
@@ -250,6 +310,8 @@ fun SettingsRoute(
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
+    val epgSources by vm.epgSources.collectAsStateWithLifecycle()
+    val epgSourceMessage by vm.epgSourceMessage.collectAsStateWithLifecycle()
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
@@ -257,6 +319,8 @@ fun SettingsRoute(
         settings = settings,
         playlists = lists,
         groups = groups,
+        epgSources = epgSources,
+        epgSourceMessage = epgSourceMessage,
         epgRefresh = epgRefresh,
         enrich = enrich,
         playlistSync = playlistSync,
@@ -270,6 +334,9 @@ fun SettingsRoute(
         onExport = vm::export,
         onRestore = vm::restore,
         onEpgNow = vm::refreshEpg,
+        onAddEpgSource = vm::addEpgSource,
+        onToggleEpgSource = vm::toggleEpgSource,
+        onDeleteEpgSource = vm::deleteEpgSource,
         onClearCaches = vm::clearCaches,
         onDiagnostics = onDiagnostics,
         onReset = { vm.update { AppSettings() } },
@@ -294,6 +361,8 @@ fun SettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist>,
     groups: List<String>,
+    epgSources: List<EpgSource> = emptyList(),
+    epgSourceMessage: String = "",
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
     enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
     playlistSync: ImportProgress? = null,
@@ -307,6 +376,9 @@ fun SettingsScreen(
     onExport: (Uri, Boolean) -> Unit,
     onRestore: (Uri) -> Unit,
     onEpgNow: (Context) -> Unit,
+    onAddEpgSource: (String, String) -> Unit = { _, _ -> },
+    onToggleEpgSource: (EpgSource) -> Unit = {},
+    onDeleteEpgSource: (EpgSource) -> Unit = {},
     onClearCaches: () -> Unit,
     onDiagnostics: () -> Unit,
     onReset: () -> Unit,
@@ -317,11 +389,26 @@ fun SettingsScreen(
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
+    var epgUrl by remember { mutableStateOf("") }
+    var epgPickerUnavailable by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let { onExport(it, true) }
     }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onRestore(it) }
+    }
+    val openEpgDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val displayName = runCatching {
+                ctx.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull().orEmpty().ifBlank { "Local XMLTV file" }
+            onAddEpgSource(it.toString(), displayName)
+        }
     }
     val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let {
@@ -333,6 +420,16 @@ fun SettingsScreen(
         ctx.packageManager
             .queryIntentActivities(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PackageManager.MATCH_DEFAULT_ONLY)
             .any { it.activityInfo.packageName != "com.android.tv.frameworkpackagestubs" }
+    }
+    fun hasEpgFilePicker(): Boolean {
+        return listOf("text/xml", "application/xml", "*/*").any { mimeType ->
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+            }
+            ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .any { it.activityInfo.packageName != "com.android.tv.frameworkpackagestubs" }
+        }
     }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -409,6 +506,67 @@ fun SettingsScreen(
                     when (section) {
                         SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, playlistSync, settings.clock24h, onAdd, onRefresh, onDelete, onUpdate)
                         SettingsSection.EPG -> {
+                            val activePlaylist = playlists.firstOrNull { it.id == settings.lastPlaylistId }
+                                ?: playlists.firstOrNull()
+                            Text(
+                                stringResource(
+                                    R.string.epg_source_playlist,
+                                    activePlaylist?.name ?: stringResource(R.string.epg_source_no_playlist),
+                                ),
+                                color = colors.onBackground,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(stringResource(R.string.epg_source_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(10.dp))
+                            KeyRow(
+                                label = stringResource(R.string.epg_source_url),
+                                value = epgUrl,
+                                onChange = { epgUrl = it },
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FocusButton(
+                                    label = stringResource(R.string.epg_source_add_url),
+                                    onClick = {
+                                        onAddEpgSource(epgUrl, "")
+                                        if (epgUrl.startsWith("http://") || epgUrl.startsWith("https://")) epgUrl = ""
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                FocusButton(
+                                    label = stringResource(R.string.epg_source_choose_file),
+                                    onClick = {
+                                        if (hasEpgFilePicker()) {
+                                            epgPickerUnavailable = false
+                                            openEpgDocument.launch(
+                                                arrayOf("application/xml", "text/xml", "application/gzip", "application/x-gzip", "*/*"),
+                                            )
+                                        } else {
+                                            epgPickerUnavailable = true
+                                        }
+                                    },
+                                )
+                            }
+                            if (epgPickerUnavailable) {
+                                Text(stringResource(R.string.epg_source_picker_unavailable), color = colors.danger, fontSize = 12.sp)
+                            }
+                            if (epgSourceMessage.isNotBlank()) {
+                                Text(epgSourceMessage, color = colors.accent, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(stringResource(R.string.epg_sources), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            if (epgSources.isEmpty()) {
+                                Text(stringResource(R.string.epg_source_none), color = colors.muted, fontSize = 12.sp)
+                            } else {
+                                epgSources.forEach { source ->
+                                    EpgSourceRow(
+                                        source = source,
+                                        onToggle = { onToggleEpgSource(source) },
+                                        onDelete = { onDeleteEpgSource(source) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
                             ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
                             ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
                             CycleRow(stringResource(R.string.guide_hours), listOf(2, 4, 6, 12), settings.epgHours) { onUpdate { s -> s.copy(epgHours = it) } }
@@ -790,6 +948,57 @@ private fun KindCountRow(label: String, done: Int, total: Int) {
 }
 
 @Composable
+private fun EpgSourceRow(
+    source: EpgSource,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    val uri = remember(source.url) { Uri.parse(source.url) }
+    val location = if (uri.scheme.equals("content", ignoreCase = true)) {
+        stringResource(R.string.epg_source_local)
+    } else {
+        buildString {
+            append(uri.host.orEmpty())
+            uri.path?.takeIf { it.isNotBlank() && it != "/" }?.let(::append)
+        }.ifBlank { source.url.substringBefore('?') }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface2.copy(alpha = 0.30f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                source.name.ifBlank { stringResource(R.string.epg_source_default_name) },
+                color = colors.onBackground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "$location  ·  ${stringResource(if (source.enabled) R.string.state_on else R.string.state_off)}",
+                color = colors.muted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        FocusButton(
+            label = stringResource(if (source.enabled) R.string.epg_source_disable else R.string.epg_source_enable),
+            onClick = onToggle,
+        )
+        Spacer(Modifier.width(8.dp))
+        FocusButton(label = stringResource(R.string.epg_source_delete), onClick = onDelete)
+    }
+}
+
+@Composable
 private fun PlaylistsPane(
     playlists: List<Playlist>,
     playlistSync: ImportProgress?,
@@ -948,9 +1157,11 @@ private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
     val colors = LocalNovaPalette.current
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember { mutableStateOf(false) }
+    var fieldWasFocused by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(editing) {
         if (editing) {
+            fieldWasFocused = false
             withFrameNanos { }
             runCatching { fieldFocus.requestFocus() }
             keyboard?.show()
@@ -1007,8 +1218,11 @@ private fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
                     .width(320.dp)
                     .focusRequester(fieldFocus)
                     .onFocusChanged { state ->
-                        if (!state.isFocused) {
+                        if (state.isFocused) {
+                            fieldWasFocused = true
+                        } else if (fieldWasFocused) {
                             editing = false
+                            fieldWasFocused = false
                             keyboard?.hide()
                         }
                     }

@@ -4,6 +4,8 @@ package com.nova.iptv.ui.guide
 
 import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,30 +14,40 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -46,20 +58,20 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
-import com.nova.iptv.data.player.CatchupUrlBuilder
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.domain.model.Channel
-import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
+import com.nova.iptv.nav.TvLazyRow
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
@@ -68,34 +80,58 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.components.NovaTopBar
+import com.nova.iptv.ui.home.AssignEpgDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.rowHeight
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val ChannelColumnWidth = 230.dp
 
 @Composable
 fun GuideRoute(
     onPlay: (PlayTarget) -> Unit,
     onBack: () -> Unit,
+    initialProgramId: String? = null,
     vm: GuideViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(initialProgramId) {
+        initialProgramId?.takeIf(String::isNotBlank)?.let(vm::openProgram)
+    }
     GuideScreen(
         state = state,
         playerManager = vm.playerManager,
         onSelect = vm::select,
         onDismiss = vm::dismiss,
-        onWatchLive = { ch ->
+        onFocusChannel = vm::focusChannel,
+        onFocusProgram = vm::focusProgram,
+        onWatchLive = { channel ->
             vm.dismiss()
-            onPlay(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+            vm.playerManager.beginPreviewHandoff()
+            onPlay(PlayTarget.live(channel.id, channel.name, channel.number, channel.streamUrl, channel.groupName))
         },
-        onCatchup = { ch, p ->
+        onCatchup = { channel, program ->
             vm.dismiss()
-            onPlay(PlayTarget.catchup(ch.id, p.id, p.startMs, p.endMs, p.title, null))
+            onPlay(PlayTarget.catchup(channel.id, program.id, program.startMs, program.endMs, program.title, null))
         },
         onRecord = vm::recordSelected,
-        onRemind = { ch, p -> vm.remind(ch, p) },
-        onFav = vm::toggleFavorite,
+        onRemind = vm::remind,
+        onFavorite = vm::toggleFavorite,
         onShift = vm::shiftWindow,
+        onShiftDay = vm::shiftDay,
+        onNow = vm::jumpToNow,
+        onGroup = vm::chooseGroup,
+        onRefresh = vm::refreshEpg,
+        onSearchEpg = vm::searchEpgNames,
+        onAssignEpg = vm::assignEpg,
+        onSearchPrograms = vm::searchPrograms,
+        onProgramResult = vm::openProgramResult,
         onBack = onBack,
     )
 }
@@ -106,112 +142,292 @@ fun GuideScreen(
     playerManager: PlayerManager,
     onSelect: (Channel, Program?) -> Unit,
     onDismiss: () -> Unit,
+    onFocusChannel: (Channel) -> Unit,
+    onFocusProgram: (Channel, Program) -> Unit,
     onWatchLive: (Channel) -> Unit,
     onCatchup: (Channel, Program) -> Unit,
     onRecord: () -> Unit,
     onRemind: (Channel, Program) -> Unit,
-    onFav: () -> Unit,
+    onFavorite: () -> Unit,
     onShift: (Int) -> Unit,
+    onShiftDay: (Int) -> Unit,
+    onNow: () -> Unit,
+    onGroup: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
+    onAssignEpg: (String, String) -> Unit,
+    onSearchPrograms: (String, (List<Program>) -> Unit) -> Unit,
+    onProgramResult: (Program) -> Unit,
     onBack: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
-    val rowH = rowHeight(state.settings)
-    val pxPerHour = 220.dp
-    val windowPx = pxPerHour * state.hours
-    val nowOffset = ((state.now - state.windowStart).toFloat() / (state.hours * 3600_000f)).coerceIn(0f, 1f)
+    val rowHeight = rowHeight(state.settings)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val initialFocus = remember { FocusRequester() }
+    val programReturnFocus = remember { FocusRequester() }
+    var initialFocusApplied by remember { mutableStateOf(false) }
+    val rowFocusRequesters = remember(state.rows.map { it.channel.id }) {
+        state.rows.associate { it.channel.id to FocusRequester() }
+    }
+    var assignFor by remember { mutableStateOf<Channel?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    val windowEnd = state.windowStart + state.hours * 3_600_000L
+    val nowFraction = guideNowFraction(state.now, state.windowStart, windowEnd)
+
+    fun stepChannel(delta: Int) {
+        if (state.rows.isEmpty()) return
+        val current = state.rows.indexOfFirst { it.channel.id == state.focusedChannel?.id }.coerceAtLeast(0)
+        val target = (current + delta).coerceIn(0, state.rows.lastIndex)
+        onFocusChannel(state.rows[target].channel)
+        scope.launch {
+            listState.animateScrollToItem(target)
+            withFrameNanos { }
+            runCatching { rowFocusRequesters[state.rows[target].channel.id]?.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.loading, state.rows, state.focusedProgramId) {
+        if (state.loading || initialFocusApplied) return@LaunchedEffect
+        initialFocusApplied = true
+        val focusedProgramId = state.focusedProgramId
+        val rowIndex = focusedProgramId?.let { id ->
+            state.rows.indexOfFirst { row -> row.programs.any { it.id == id } }
+        } ?: -1
+        if (rowIndex >= 0) {
+            listState.scrollToItem(rowIndex)
+            withFrameNanos { }
+            runCatching { programReturnFocus.requestFocus() }
+                .onFailure { runCatching { initialFocus.requestFocus() } }
+        } else {
+            withFrameNanos { }
+            runCatching { initialFocus.requestFocus() }
+        }
+    }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(colors.background)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_CHANNEL_UP -> { onShift(-1); true }
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> { onShift(1); true }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_CHANNEL_UP -> { stepChannel(-1); true }
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> { stepChannel(1); true }
                     else -> false
                 }
             },
     ) {
         NovaTopBar(clock24h = state.settings.clock24h)
-        TimeHeader(state.windowStart, state.hours, state.settings.clock24h, pxPerHour)
-        if (state.loading) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Loading guide…", color = colors.muted, fontSize = 14.sp)
+        GuideToolbar(
+            state = state,
+            playerManager = playerManager,
+            onGroup = onGroup,
+            onShift = onShift,
+            onShiftDay = onShiftDay,
+            onNow = onNow,
+            onRefresh = onRefresh,
+            onSearch = { searchOpen = true },
+            initialFocus = initialFocus,
+        )
+        TimeHeader(state.windowStart, state.hours, state.settings.clock24h)
+        when {
+            state.loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.guide_loading), color = colors.muted, fontSize = 14.sp)
             }
-        } else if (state.rows.isEmpty()) {
-            EmptyState("No Live TV channels", stringResource(R.string.empty_channels_hint), Modifier.weight(1f))
-        } else {
-            Box(Modifier.weight(1f)) {
-                TvLazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(state.rows, key = { _, r -> r.channel.id }, contentType = { _, _ -> "guide-row" }) { _, row ->
+            state.rows.isEmpty() -> EmptyState(
+                stringResource(R.string.guide_no_channels),
+                stringResource(R.string.guide_no_channels_hint),
+                Modifier.weight(1f),
+            )
+            else -> Box(Modifier.weight(1f)) {
+                TvLazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(state.rows, key = { _, row -> row.channel.id }, contentType = { _, _ -> "guide-row" }) { _, row ->
                         GuideRowView(
                             row = row,
                             windowStart = state.windowStart,
                             hours = state.hours,
                             now = state.now,
-                            rowHeight = rowH,
+                            rowHeight = rowHeight,
                             grid = state.settings.epgGridLines,
                             clock24h = state.settings.clock24h,
+                            channelFocusRequester = rowFocusRequesters[row.channel.id],
+                            returnFocusProgramId = state.focusedProgramId,
+                            programReturnFocus = programReturnFocus,
+                            onFocused = { onFocusChannel(row.channel) },
+                            onProgramFocused = { program -> onFocusProgram(row.channel, program) },
                             onProgram = { onSelect(row.channel, it) },
+                            onWatch = { onWatchLive(row.channel) },
+                            onAssign = { assignFor = row.channel },
                         )
                     }
                 }
-                // now line
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .width(2.dp)
-                        .offset(x = 230.dp + windowPx * nowOffset)
-                        .background(colors.live),
-                )
-                if (state.settings.preview) {
-                    val previewChannel = state.selectedChannel
-                        ?: state.rows.firstOrNull { it.now != null }?.channel
-                        ?: state.rows.firstOrNull()?.channel
-                    GuidePreview(
-                        channel = previewChannel,
-                        playerManager = playerManager,
-                        modifier = Modifier.align(Alignment.TopEnd).width(300.dp).height(170.dp).padding(8.dp),
-                    )
-                }
+                nowFraction?.let { GuideNowLine(it) }
             }
         }
     }
 
     state.selected?.let { program ->
-        val ch = state.selectedChannel
+        val channel = state.selectedChannel
         ProgramInfoDialog(
             program = program,
-            channel = ch,
+            channel = channel,
             now = state.now,
             clock24h = state.settings.clock24h,
             debug = state.settings.debugEpgTimes,
-            onWatch = { ch?.let(onWatchLive) },
-            onCatchup = { if (ch != null) onCatchup(ch, program) },
+            recordingScheduled = program.id in state.activeRecordingProgramIds,
+            onWatch = { channel?.let(onWatchLive) },
+            onCatchup = { if (channel != null) onCatchup(channel, program) },
             onRecord = onRecord,
-            onRemind = { if (ch != null) onRemind(ch, program) },
-            onFav = onFav,
+            onRemind = { if (channel != null) onRemind(channel, program) },
+            onFavorite = onFavorite,
+            onAssign = { if (channel != null) { onDismiss(); assignFor = channel } },
             onDismiss = onDismiss,
+        )
+    }
+
+    assignFor?.let { channel ->
+        AssignEpgDialog(
+            channel = channel,
+            onSearch = onSearchEpg,
+            onPick = { xmltvId -> onAssignEpg(channel.id, xmltvId); assignFor = null },
+            onDismiss = { assignFor = null },
+        )
+    }
+
+    if (searchOpen) {
+        GuideSearchDialog(
+            onSearch = onSearchPrograms,
+            onPick = { result -> searchOpen = false; onProgramResult(result) },
+            onDismiss = { searchOpen = false },
         )
     }
 }
 
 @Composable
-private fun TimeHeader(start: Long, hours: Int, clock24h: Boolean, pxPerHour: Dp) {
+private fun GuideToolbar(
+    state: GuideUiState,
+    playerManager: PlayerManager,
+    onGroup: (String) -> Unit,
+    onShift: (Int) -> Unit,
+    onShiftDay: (Int) -> Unit,
+    onNow: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: () -> Unit,
+    initialFocus: FocusRequester,
+) {
     val colors = LocalNovaPalette.current
-    val step = 30 * 60_000L
-    Row(Modifier.fillMaxWidth().padding(start = 230.dp, bottom = 6.dp)) {
-        var t = start
-        val end = start + hours * 3600_000L
-        while (t < end) {
+    Row(Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TvLazyRow(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                item {
+                    GuideFilterChip(
+                        stringResource(R.string.group_all_channels),
+                        state.selectedGroup == GUIDE_GROUP_ALL,
+                        Modifier.focusRequester(initialFocus),
+                    ) { onGroup(GUIDE_GROUP_ALL) }
+                }
+                item { GuideFilterChip(stringResource(R.string.group_favorites), state.selectedGroup == GUIDE_GROUP_FAVORITES) { onGroup(GUIDE_GROUP_FAVORITES) } }
+                items(state.groups, key = { it }) { group ->
+                    GuideFilterChip(group, state.selectedGroup == group) { onGroup(group) }
+                }
+            }
+            TvLazyRow(
+                Modifier.fillMaxWidth().height(42.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                item { FocusButton(stringResource(R.string.guide_previous_day), { onShiftDay(-1) }) }
+                item { FocusButton(stringResource(R.string.guide_earlier), { onShift(-1) }) }
+                item { FocusButton(stringResource(R.string.guide_now), onNow) }
+                item { FocusButton(stringResource(R.string.guide_later), { onShift(1) }) }
+                item { FocusButton(stringResource(R.string.guide_next_day), { onShiftDay(1) }) }
+                item { FocusButton(stringResource(R.string.guide_search), onSearch) }
+                item { FocusButton(stringResource(R.string.epg_refresh_now), onRefresh) }
+            }
+            val total = state.rows.size
+            val percent = if (total == 0) {
+                0
+            } else {
+                (state.matchedChannels * 100f / total).roundToInt()
+            }
+            val refreshed = if (state.lastEpgAtMs > 0) formatDateTime(state.lastEpgAtMs) else stringResource(R.string.guide_never_refreshed)
             Text(
-                TimeFmt.clock(t, clock24h),
-                color = colors.muted,
+                stringResource(R.string.guide_health, state.matchedChannels, total, percent, refreshed) +
+                    state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
+                color = if (state.refreshing) colors.accent else colors.muted,
                 fontSize = 11.sp,
-                modifier = Modifier.width(pxPerHour / 2),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            t += step
+        }
+        if (state.settings.preview) {
+            Spacer(Modifier.width(10.dp))
+            GuidePreview(
+                channel = state.focusedChannel ?: state.rows.firstOrNull()?.channel,
+                playerManager = playerManager,
+                autoPlay = state.settings.autoplayPreview,
+                modifier = Modifier.width(210.dp).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideFilterChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Box(
+        modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) colors.accentDim else colors.surface2)
+            .glowBorderOnFocus(radius = 7.dp)
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = colors.onBackground, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TimeHeader(start: Long, hours: Int, clock24h: Boolean) {
+    val colors = LocalNovaPalette.current
+    Row(Modifier.fillMaxWidth().height(34.dp).padding(bottom = 5.dp)) {
+        Text(
+            formatDay(start),
+            color = colors.onBackground,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(ChannelColumnWidth).padding(start = 16.dp, top = 4.dp),
+        )
+        Row(Modifier.weight(1f).fillMaxHeight()) {
+            var time = start
+            repeat(hours * 2) {
+                Text(
+                    TimeFmt.clock(time, clock24h),
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f).padding(start = 3.dp, top = 4.dp),
+                )
+                time += 30 * 60_000L
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideNowLine(fraction: Float) {
+    val colors = LocalNovaPalette.current
+    Row(Modifier.fillMaxSize()) {
+        Spacer(Modifier.width(ChannelColumnWidth))
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight()) {
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(2.dp).background(colors.live))
+            }
         }
     }
 }
@@ -225,12 +441,27 @@ private fun GuideRowView(
     rowHeight: Dp,
     grid: Boolean,
     clock24h: Boolean,
+    channelFocusRequester: FocusRequester?,
+    returnFocusProgramId: String?,
+    programReturnFocus: FocusRequester,
+    onFocused: () -> Unit,
+    onProgramFocused: (Program) -> Unit,
     onProgram: (Program) -> Unit,
+    onWatch: () -> Unit,
+    onAssign: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
     Row(Modifier.fillMaxWidth().height(rowHeight).padding(vertical = 2.dp)) {
         Row(
-            Modifier.width(230.dp).fillMaxHeight().padding(end = 8.dp),
+            Modifier
+                .width(ChannelColumnWidth)
+                .fillMaxHeight()
+                .padding(end = 8.dp)
+                .then(channelFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                .onFocusChanged { if (it.isFocused) onFocused() }
+                .glowBorderOnFocus(radius = 0.dp)
+                .dpadClickable(onLongPress = onAssign, onClick = onWatch)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LogoTile(row.channel.name, row.channel.logoUrl, row.channel.logoText, row.channel.logoColor, 36.dp)
@@ -242,31 +473,70 @@ private fun GuideRowView(
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             if (grid) {
-                val n = hours * 2
                 Row(Modifier.fillMaxSize()) {
-                    repeat(n) {
-                        Box(Modifier.weight(1f).fillMaxHeight().background(if (it % 2 == 0) Color.Transparent else colors.surface.copy(0.35f)))
+                    repeat(hours * 2) { index ->
+                        Box(Modifier.weight(1f).fillMaxHeight().background(if (index % 2 == 0) Color.Transparent else colors.surface.copy(0.35f)))
                     }
                 }
             }
-            ProgramTimeline(
-                programs = row.programs,
-                windowStart = windowStart,
-                windowEnd = windowStart + hours * 3600_000L,
-                modifier = Modifier.fillMaxSize(),
-            ) { p ->
-                val past = p.isPast(now)
-                ProgramCell(
-                    program = p,
-                    past = past,
-                    now = now,
-                    clock24h = clock24h,
-                    catchup = row.channel.catchup && past,
-                    modifier = Modifier.fillMaxHeight().padding(end = 3.dp),
-                    onClick = { onProgram(p) },
+            if (row.programs.isEmpty()) {
+                NoInformationCell(
+                    modifier = Modifier.fillMaxSize(),
+                    onFocused = onFocused,
+                    onWatch = onWatch,
+                    onAssign = onAssign,
                 )
+            } else {
+                ProgramTimeline(
+                    programs = row.programs,
+                    windowStart = windowStart,
+                    windowEnd = windowStart + hours * 3_600_000L,
+                    modifier = Modifier.fillMaxSize(),
+                ) { program ->
+                    ProgramCell(
+                        program = program,
+                        now = now,
+                        clock24h = clock24h,
+                        catchup = isCatchupAvailable(row.channel, program, now),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(end = 3.dp)
+                            .then(
+                                if (program.id == returnFocusProgramId) {
+                                    Modifier.focusRequester(programReturnFocus)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        onFocused = { onProgramFocused(program) },
+                        onClick = { onProgram(program) },
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun NoInformationCell(
+    modifier: Modifier,
+    onFocused: () -> Unit,
+    onWatch: () -> Unit,
+    onAssign: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Row(
+        modifier
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .glowBorderOnFocus(radius = 0.dp)
+            .background(colors.surface2.copy(alpha = 0.7f))
+            .dpadClickable(onLongPress = onAssign, onClick = onWatch)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp)
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp)
     }
 }
 
@@ -278,9 +548,7 @@ private fun ProgramTimeline(
     modifier: Modifier = Modifier,
     content: @Composable (Program) -> Unit,
 ) {
-    Layout(modifier = modifier, content = {
-        for (program in programs) content(program)
-    }) { measurables, constraints ->
+    Layout(modifier = modifier, content = { programs.forEach { content(it) } }) { measurables, constraints ->
         val duration = (windowEnd - windowStart).coerceAtLeast(1L)
         val width = constraints.maxWidth
         val height = constraints.maxHeight
@@ -290,60 +558,70 @@ private fun ProgramTimeline(
             val clippedEnd = program.endMs.coerceIn(windowStart, windowEnd)
             val x = (((clippedStart - windowStart).toDouble() / duration) * width).roundToInt()
             val right = (((clippedEnd - windowStart).toDouble() / duration) * width).roundToInt()
-            val cellWidth = (right - x).coerceAtLeast(1)
-            x to measurable.measure(
-                androidx.compose.ui.unit.Constraints.fixed(cellWidth, height),
-            )
+            x to measurable.measure(androidx.compose.ui.unit.Constraints.fixed((right - x).coerceAtLeast(1), height))
         }
-        layout(width, height) {
-            placements.forEach { (x, placeable) -> placeable.placeRelative(x, 0) }
-        }
+        layout(width, height) { placements.forEach { (x, placeable) -> placeable.placeRelative(x, 0) } }
     }
 }
 
 @Composable
-private fun GuidePreview(channel: Channel?, playerManager: PlayerManager, modifier: Modifier = Modifier) {
-    val preview = remember(channel?.id) {
-        channel?.let {
-            playerManager.previewPlayer(it.streamUrl, headersFor(it.userAgent, it.referrer))
+private fun GuidePreview(
+    channel: Channel?,
+    playerManager: PlayerManager,
+    autoPlay: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var preview by remember { mutableStateOf<ExoPlayer?>(null) }
+    LaunchedEffect(channel?.id, autoPlay) {
+        if (channel == null) {
+            playerManager.releasePreview()
+            preview = null
+        } else {
+            delay(350)
+            preview = playerManager.previewPlayer(
+                channel.streamUrl,
+                headersFor(channel.userAgent, channel.referrer),
+                autoPlay = autoPlay,
+            )
         }
     }
-    DisposableEffect(preview) {
-        onDispose { playerManager.releasePreview() }
-    }
+    DisposableEffect(Unit) { onDispose { playerManager.releasePreview() } }
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
         AndroidView(
-            factory = { context ->
-                PlayerView(context).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    player = preview
-                }
-            },
-            update = { view -> view.player = preview },
+            factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; player = preview } },
+            update = { it.player = preview },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!autoPlay) {
+            Text(
+                stringResource(R.string.guide_preview_paused),
+                color = Color.White,
+                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(5.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun ProgramCell(
     program: Program,
-    past: Boolean,
     now: Long,
     clock24h: Boolean,
     catchup: Boolean,
     modifier: Modifier,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
+    val past = program.isPast(now)
     Box(
         modifier
+            .onFocusChanged { if (it.isFocused) onFocused() }
             .scaleOnFocus(1.02f)
             .glowBorderOnFocus(radius = 0.dp)
-            .clip(RoundedCornerShape(0.dp))
             .background(if (program.isNow(now)) colors.accentDim else colors.surface2)
-            .alpha(if (past) 0.55f else 1f)
+            .alpha(if (past && !catchup) 0.55f else 1f)
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
@@ -352,21 +630,10 @@ private fun ProgramCell(
             Text(TimeFmt.range(program.startMs, program.endMs, clock24h), color = colors.muted, fontSize = 11.sp, maxLines = 1)
         }
         if (program.isNow(now)) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(program.progress(now))
-                    .height(2.dp)
-                    .background(colors.accent),
-            )
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(program.progress(now)).height(2.dp).background(colors.accent))
         }
         if (catchup) {
-            Text(
-                "CATCH-UP",
-                color = colors.accent,
-                fontSize = 9.sp,
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
+            Text(stringResource(R.string.catchup_badge), color = colors.accent, fontSize = 9.sp, modifier = Modifier.align(Alignment.TopEnd))
         }
     }
 }
@@ -378,52 +645,130 @@ private fun ProgramInfoDialog(
     now: Long,
     clock24h: Boolean,
     debug: Boolean,
+    recordingScheduled: Boolean,
     onWatch: () -> Unit,
     onCatchup: () -> Unit,
     onRecord: () -> Unit,
     onRemind: () -> Unit,
-    onFav: () -> Unit,
+    onFavorite: () -> Unit,
+    onAssign: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
     val watchFocus = remember { FocusRequester() }
+    val catchupAvailable = channel?.let { isCatchupAvailable(it, program, now) } == true
+    val expiresAt = channel?.let { catchupExpiresAt(it, program) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            runCatching { watchFocus.requestFocus() }
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f)), contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.width(720.dp)) {
-            Column(Modifier.padding(24.dp)) {
-                Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "${channel?.name.orEmpty()}  ·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
-                    color = colors.muted,
-                    fontSize = 13.sp,
-                )
-                if (debug) {
-                    Text("raw ${program.startMs} → ${program.endMs}", color = colors.muted, fontSize = 11.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(program.description.ifBlank { "No description." }, color = colors.onBackground, fontSize = 14.sp)
-                Spacer(Modifier.height(16.dp))
-                Row {
-                    FocusButton(label = stringResource(R.string.watch_live), onClick = onWatch, modifier = Modifier.focusRequester(watchFocus))
-                    Spacer(Modifier.width(8.dp))
-                    if (program.isPast(now) && channel?.catchup == true) {
-                        FocusButton(label = stringResource(R.string.play_catchup), onClick = onCatchup)
-                        Spacer(Modifier.width(8.dp))
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { watchFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(760.dp).height(430.dp)) {
+                Column(Modifier.padding(24.dp)) {
+                    Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${channel?.name.orEmpty()}  ·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                    )
+                    val categoryLabel = program.categories
+                        .ifEmpty { program.category.takeIf(String::isNotBlank)?.let(::listOf).orEmpty() }
+                        .distinct()
+                        .joinToString(" · ")
+                    if (categoryLabel.isNotBlank()) {
+                        Text(categoryLabel, color = colors.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                     }
-                    FocusButton(label = stringResource(R.string.action_record), onClick = onRecord)
-                    Spacer(Modifier.width(8.dp))
-                    FocusButton(label = stringResource(R.string.remind), onClick = onRemind)
-                    Spacer(Modifier.width(8.dp))
-                    FocusButton(label = stringResource(R.string.action_favorite_add), onClick = onFav)
-                    Spacer(Modifier.width(8.dp))
-                    FocusButton(label = stringResource(R.string.action_cancel), onClick = onDismiss)
+                    val metadata = listOf(program.episode, program.subTitle, program.rating).filter(String::isNotBlank)
+                    if (metadata.isNotEmpty()) {
+                        Text(metadata.joinToString("  ·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if (catchupAvailable && expiresAt != null && expiresAt != Long.MAX_VALUE) {
+                        Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accent, fontSize = 11.sp)
+                    }
+                    if (debug) Text("raw ${program.startMs} → ${program.endMs}", color = colors.muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        program.description.ifBlank { stringResource(R.string.guide_no_description) },
+                        color = colors.onBackground,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FocusButton(stringResource(R.string.watch_live), onWatch, Modifier.focusRequester(watchFocus))
+                        if (catchupAvailable) FocusButton(stringResource(R.string.play_catchup), onCatchup)
+                        if (recordingScheduled) {
+                            Text(
+                                stringResource(R.string.guide_recording_scheduled),
+                                color = colors.accent,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        } else if (program.endMs > now) {
+                            FocusButton(stringResource(R.string.action_record), onRecord)
+                        }
+                        if (program.startMs > now) FocusButton(stringResource(R.string.remind), onRemind)
+                        FocusButton(
+                            stringResource(if (channel?.favorite == true) R.string.action_favorite_remove else R.string.action_favorite_add),
+                            onFavorite,
+                        )
+                        FocusButton(stringResource(R.string.action_assign_epg), onAssign)
+                        FocusButton(stringResource(R.string.action_cancel), onDismiss)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun GuideSearchDialog(
+    onSearch: (String, (List<Program>) -> Unit) -> Unit,
+    onPick: (Program) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(emptyList<Program>()) }
+    val fieldFocus = remember { FocusRequester() }
+    LaunchedEffect(query) {
+        delay(250)
+        onSearch(query) { results = it }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { fieldFocus.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(620.dp).height(440.dp)) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(stringResource(R.string.guide_search_title), color = colors.onBackground, fontSize = 19.sp)
+                    Spacer(Modifier.height(8.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.onBackground, fontSize = 15.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus).background(colors.surface2, RoundedCornerShape(7.dp)).padding(12.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (query.isNotBlank() && results.isEmpty()) {
+                        Text(stringResource(R.string.guide_search_empty), color = colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    } else {
+                        TvLazyColumn(Modifier.weight(1f)) {
+                            items(results, key = { it.id }, contentType = { "program-result" }) { program ->
+                                FocusButton(
+                                    "${program.title}  ·  ${formatDateTime(program.startMs)}",
+                                    { onPick(program) },
+                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                    FocusButton(stringResource(R.string.action_cancel), onDismiss)
+                }
+            }
+        }
     }
 }
+
+private fun formatDay(epochMs: Long): String = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(epochMs))
+
+private fun formatDateTime(epochMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))

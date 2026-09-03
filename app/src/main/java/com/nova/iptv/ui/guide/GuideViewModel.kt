@@ -1,40 +1,84 @@
 package com.nova.iptv.ui.guide
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderWorker
-import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.domain.model.AppSettings
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
+import com.nova.iptv.domain.model.RecordingStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+const val GUIDE_GROUP_ALL = "all"
+const val GUIDE_GROUP_FAVORITES = "favorites"
 
 data class GuideUiState(
     val now: Long = System.currentTimeMillis(),
     val windowStart: Long = TimeFmt.floorToHalfHour(System.currentTimeMillis()) - 30 * 60_000L,
     val hours: Int = 4,
     val rows: List<GuideRow> = emptyList(),
+    val groups: List<String> = emptyList(),
+    val selectedGroup: String = GUIDE_GROUP_ALL,
+    val focusedChannel: Channel? = null,
+    val focusedProgramId: String? = null,
     val settings: AppSettings = AppSettings(),
     val selected: Program? = null,
     val selectedChannel: Channel? = null,
+    val matchedChannels: Int = 0,
+    val lastEpgAtMs: Long = 0L,
+    val refreshMessage: String = "",
+    val refreshing: Boolean = false,
+    val activeRecordingProgramIds: Set<String> = emptySet(),
     val loading: Boolean = true,
+)
+
+private data class GuideQuery(
+    val playlistId: String,
+    val group: String,
+    val fromMs: Long,
+    val toMs: Long,
+)
+
+private data class GuideSelection(
+    val program: Program?,
+    val channel: Channel?,
+    val focusedChannel: Channel?,
+    val focusedProgramId: String?,
+    val activeRecordingProgramIds: Set<String>,
+)
+
+private data class GuideHealth(
+    val matchedChannels: Int,
+    val lastEpgAtMs: Long,
 )
 
 @HiltViewModel
@@ -48,84 +92,296 @@ class GuideViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val now = MutableStateFlow(System.currentTimeMillis())
-    private val windowStart = MutableStateFlow(TimeFmt.floorToHalfHour(System.currentTimeMillis()) - 30 * 60_000L)
+    private val windowStart = MutableStateFlow(initialWindowStart())
+    private val selectedGroup = MutableStateFlow(GUIDE_GROUP_ALL)
     private val selected = MutableStateFlow<Program?>(null)
     private val selectedCh = MutableStateFlow<Channel?>(null)
-    private val rows = MutableStateFlow<List<GuideRow>>(emptyList())
-    private val loading = MutableStateFlow(true)
+    private val focusedCh = MutableStateFlow<Channel?>(null)
+    private val focusedProgramId = MutableStateFlow<String?>(null)
+    private val lastEpgAt = MutableStateFlow(0L)
+
+    private val activePlaylistId = combine(settingsRepo.settings, playlists.playlists()) { settings, list ->
+        list.firstOrNull { it.id == settings.lastPlaylistId }?.id ?: list.firstOrNull()?.id.orEmpty()
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    private val groups = activePlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) flowOf(emptyList()) else playlists.groups(playlistId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val visibleChannels: Flow<List<Channel>> = combine(activePlaylistId, selectedGroup) { playlistId, group ->
+        playlistId to group
+    }.distinctUntilChanged().flatMapLatest { (playlistId, group) ->
+        when {
+            playlistId.isBlank() -> flowOf(emptyList())
+            group == GUIDE_GROUP_FAVORITES -> playlists.favorites(playlistId)
+            group == GUIDE_GROUP_ALL -> playlists.channels(playlistId)
+            else -> playlists.channelsByGroup(playlistId, group)
+        }
+    }.combine(settingsRepo.settings) { channels, settings ->
+        if (!settings.parentalEnabled) channels else channels.filterNot {
+            it.locked || it.groupName in settings.lockedGroups
+        }
+    }
+
+    private val guideQuery = combine(
+        activePlaylistId,
+        selectedGroup,
+        windowStart,
+        settingsRepo.settings.map { it.epgHours }.distinctUntilChanged(),
+    ) { playlistId, group, from, hours ->
+        GuideQuery(playlistId, group, from, from + hours * HOUR_MS)
+    }.distinctUntilChanged()
+
+    private val programsByChannel = guideQuery.flatMapLatest { query ->
+        if (query.playlistId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            epg.observeGuideWindow(
+                playlistId = query.playlistId,
+                group = query.group.takeUnless { it == GUIDE_GROUP_ALL || it == GUIDE_GROUP_FAVORITES }.orEmpty(),
+                favoritesOnly = query.group == GUIDE_GROUP_FAVORITES,
+                fromMs = query.fromMs,
+                toMs = query.toMs,
+            )
+        }
+    }.map { programs -> programs.groupBy(Program::channelId) }
+
+    private val rows: StateFlow<List<GuideRow>?> = combine(visibleChannels, programsByChannel, now) { channels, byChannel, clock ->
+        channels.map { channel ->
+            val programs = byChannel[channel.id].orEmpty()
+            GuideRow(channel, programs, programs.firstOrNull { it.isNow(clock) })
+        }
+    }.map<List<GuideRow>, List<GuideRow>?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val activeRecordingProgramIds = recordings.observe().map { recordings ->
+        recordings.filter { it.status == RecordingStatus.SCHEDULED || it.status == RecordingStatus.RECORDING }
+            .mapTo(mutableSetOf()) { it.programId }
+    }
+
+    private val selection = combine(
+        selected,
+        selectedCh,
+        focusedCh,
+        focusedProgramId,
+        activeRecordingProgramIds,
+        ::GuideSelection,
+    )
+
+    private val health = combine(rows, lastEpgAt) { currentRows, refreshedAt ->
+        GuideHealth(
+            matchedChannels = currentRows?.count { it.programs.isNotEmpty() } ?: 0,
+            lastEpgAtMs = refreshedAt,
+        )
+    }
+
+    private val refresh = EpgRefreshWorker.observeNow(context).onEach { work ->
+        if (work?.state == WorkInfo.State.SUCCEEDED) lastEpgAt.value = epg.lastIngestAtMs()
+    }.map { work ->
+        val message = when (work?.state) {
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "EPG refresh queued"
+            WorkInfo.State.RUNNING -> work.progress.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "Refreshing EPG"
+            WorkInfo.State.SUCCEEDED -> work.outputData.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "EPG refresh complete"
+            WorkInfo.State.FAILED -> "EPG refresh failed"
+            WorkInfo.State.CANCELLED -> "EPG refresh cancelled"
+            null -> ""
+        }
+        message to (work?.state == WorkInfo.State.ENQUEUED || work?.state == WorkInfo.State.BLOCKED || work?.state == WorkInfo.State.RUNNING)
+    }
 
     val state: StateFlow<GuideUiState> = combine(
-        combine(now, windowStart, settingsRepo.settings) { n, w, s -> Triple(n, w, s) },
-        combine(selected, selectedCh, rows, loading) { sel, ch, r, busy -> listOf(sel, ch, r, busy) },
-    ) { a, b ->
+        combine(now, windowStart, settingsRepo.settings) { clock, from, settings -> Triple(clock, from, settings) },
+        combine(rows, groups, selectedGroup) { guideRows, names, group -> Triple(guideRows, names, group) },
+        selection,
+        health,
+        refresh,
+    ) { base, data, choice, epgHealth, refreshState ->
         GuideUiState(
-            now = a.first,
-            windowStart = a.second,
-            hours = a.third.epgHours,
-            rows = b[2] as List<GuideRow>,
-            settings = a.third,
-            selected = b[0] as Program?,
-            selectedChannel = b[1] as Channel?,
-            loading = b[3] as Boolean,
+            now = base.first,
+            windowStart = base.second,
+            hours = base.third.epgHours,
+            rows = data.first.orEmpty(),
+            groups = data.second,
+            selectedGroup = data.third,
+            focusedChannel = choice.focusedChannel,
+            focusedProgramId = choice.focusedProgramId,
+            settings = base.third,
+            selected = choice.program,
+            selectedChannel = choice.channel,
+            matchedChannels = epgHealth.matchedChannels,
+            lastEpgAtMs = epgHealth.lastEpgAtMs,
+            refreshMessage = refreshState.first,
+            refreshing = refreshState.second,
+            activeRecordingProgramIds = choice.activeRecordingProgramIds,
+            loading = data.first == null,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GuideUiState())
 
     init {
+        viewModelScope.launch { lastEpgAt.value = epg.lastIngestAtMs() }
+        viewModelScope.launch {
+            state
+                .filter { guide ->
+                    !guide.loading && guide.rows.isNotEmpty() && guide.matchedChannels == 0
+                }
+                .first()
+            EpgRefreshWorker.enqueueNow(context)
+        }
         viewModelScope.launch {
             while (true) {
-                reload()
-                delay(30_000)
                 now.value = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+        viewModelScope.launch {
+            settingsRepo.loadedSettings.collect { settings ->
+                val remembered = settings?.lastGroup.orEmpty()
+                if (selectedGroup.value == GUIDE_GROUP_ALL && remembered.isNotBlank()) {
+                    selectedGroup.value = remembered
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(groups, visibleChannels) { names, channels -> names to channels }.collect { (names, channels) ->
+                val group = selectedGroup.value
+                if (group != GUIDE_GROUP_ALL && group != GUIDE_GROUP_FAVORITES && group !in names) {
+                    selectedGroup.value = GUIDE_GROUP_ALL
+                }
+                if (focusedCh.value?.id !in channels.mapTo(HashSet(channels.size)) { it.id }) {
+                    focusedCh.value = channels.firstOrNull()
+                }
             }
         }
     }
 
-    private suspend fun reload() {
-        loading.value = true
-        val s = settingsRepo.settings.value
-        val pid = s.lastPlaylistId.takeIf { playlists.getPlaylist(it) != null }
-            ?: playlists.playlists().first().firstOrNull()?.id.orEmpty()
-        // Keep the legacy all-channel guide bounded. Category-level now/next on
-        // Live TV remains the primary guide and loads only focused rows.
-        val channels = playlists.snapshotChannelsLimited(pid, 160).filter { !it.hidden }
-        val from = windowStart.value
-        val to = from + s.epgHours * 3600_000L
-        val out = ArrayList<GuideRow>(channels.size)
-        // Only bind what we need; VM still computes all rows but UI virtualizes.
-        channels.forEach { ch ->
-            val programs = epg.programsFor(ch.id, from, to)
-            out += GuideRow(ch, programs, programs.firstOrNull { it.isNow(now.value) })
-        }
-        rows.value = out
-        loading.value = false
+    fun shiftWindow(deltaHours: Int) {
+        windowStart.value += deltaHours * HOUR_MS
     }
 
-    fun shiftWindow(deltaHours: Int) {
-        windowStart.value += deltaHours * 3600_000L
-        viewModelScope.launch { reload() }
+    fun shiftDay(deltaDays: Int) {
+        windowStart.value += deltaDays * DAY_MS
+    }
+
+    fun jumpToNow() {
+        now.value = System.currentTimeMillis()
+        windowStart.value = initialWindowStart()
+    }
+
+    fun chooseGroup(group: String) {
+        if (selectedGroup.value == group) return
+        selectedGroup.value = group
+        selected.value = null
+        selectedCh.value = null
+        focusedCh.value = null
+        focusedProgramId.value = null
+        viewModelScope.launch { settingsRepo.update { it.copy(lastGroup = group) } }
+    }
+
+    fun focusChannel(channel: Channel) {
+        if (focusedCh.value?.id != channel.id) focusedCh.value = channel
+        focusedProgramId.value = null
+    }
+
+    fun focusProgram(channel: Channel, program: Program) {
+        if (focusedCh.value?.id != channel.id) focusedCh.value = channel
+        if (focusedProgramId.value != program.id) focusedProgramId.value = program.id
     }
 
     fun select(channel: Channel, program: Program?) {
         selectedCh.value = channel
         selected.value = program
+        focusedCh.value = channel
+        focusedProgramId.value = program?.id
     }
 
     fun dismiss() {
         selected.value = null
+        selectedCh.value = null
     }
 
     fun recordSelected() = viewModelScope.launch {
-        val p = selected.value ?: return@launch
-        val ch = selectedCh.value ?: return@launch
-        recordings.schedule(p, ch.id, p.title)
-        dismiss()
+        val program = selected.value ?: return@launch
+        val channel = selectedCh.value ?: return@launch
+        recordings.schedule(program, channel.id, program.title)
+            .onSuccess { dismiss() }
+            .onFailure { error ->
+                val message = when (error.message) {
+                    "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
+                    "no_space" -> context.getString(com.nova.iptv.R.string.rec_no_space)
+                    else -> context.getString(com.nova.iptv.R.string.rec_failed)
+                }
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
     }
 
     fun toggleFavorite() = viewModelScope.launch {
         selectedCh.value?.let { playlists.toggleFavorite(it.id) }
+        dismiss()
     }
 
     fun remind(channel: Channel, program: Program) {
-        ReminderWorker.schedule(context, program.startMs, program.title, channel.name)
+        ReminderWorker.schedule(
+            context = context,
+            programStartMs = program.startMs,
+            title = program.title,
+            channel = channel.name,
+            channelId = channel.id,
+            programId = program.id,
+        )
+    }
+
+    fun refreshEpg() = EpgRefreshWorker.enqueueNow(context)
+
+    fun searchEpgNames(query: String, onResult: (List<Pair<String, String>>) -> Unit) {
+        viewModelScope.launch { onResult(epg.searchXmltvNames(query)) }
+    }
+
+    fun searchPrograms(query: String, onResult: (List<Program>) -> Unit) {
+        viewModelScope.launch {
+            val clock = System.currentTimeMillis()
+            onResult(
+                if (query.isBlank()) emptyList()
+                else runCatching {
+                    epg.searchTitles(query, clock - 7 * DAY_MS, clock + 7 * DAY_MS)
+                }.getOrDefault(emptyList()),
+            )
+        }
+    }
+
+    fun openProgramResult(program: Program) = viewModelScope.launch {
+        val channel = playlists.getChannel(program.channelId) ?: return@launch
+        selectedGroup.value = GUIDE_GROUP_ALL
+        windowStart.value = TimeFmt.floorToHalfHour(program.startMs) - 30 * 60_000L
+        focusedCh.value = channel
+        focusedProgramId.value = program.id
+        selectedCh.value = channel
+        selected.value = program
+    }
+
+    fun openProgram(programId: String) = viewModelScope.launch {
+        epg.programById(programId)?.let { program ->
+            val channel = playlists.getChannel(program.channelId) ?: return@launch
+            selectedGroup.value = GUIDE_GROUP_ALL
+            windowStart.value = TimeFmt.floorToHalfHour(program.startMs) - 30 * 60_000L
+            focusedCh.value = channel
+            focusedProgramId.value = program.id
+            selectedCh.value = channel
+            selected.value = program
+        }
+    }
+
+    fun assignEpg(channelId: String, xmltvId: String) = viewModelScope.launch {
+        epg.assignEpg(channelId, xmltvId)
+        EpgRefreshWorker.enqueueNow(context)
+    }
+
+    companion object {
+        private const val HOUR_MS = 3_600_000L
+        private const val DAY_MS = 24 * HOUR_MS
+
+        private fun initialWindowStart(now: Long = System.currentTimeMillis()): Long =
+            TimeFmt.floorToHalfHour(now) - 30 * 60_000L
     }
 }

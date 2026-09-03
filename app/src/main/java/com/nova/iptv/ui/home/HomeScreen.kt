@@ -463,6 +463,11 @@ fun HomeScreen(
                     }
                 } else null,
                 trailing = {
+                    FocusButton(
+                        label = stringResource(R.string.cat_guide),
+                        onClick = { onCategory(HomeCategory.GUIDE) },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                     if (syncActive) {
                         Row(
                             Modifier.padding(end = 12.dp),
@@ -717,7 +722,10 @@ fun HomeScreen(
                     onWatch(ch)
                 },
                 onFavorite = { onToggleFav(ch.id); actionsFor = null },
-                onGuide = { actionsFor = null },
+                onGuide = {
+                    actionsFor = null
+                    onCategory(HomeCategory.GUIDE)
+                },
                 onHide = { onHide(ch.id); actionsFor = null },
                 onAssign = { actionsFor = null; assignFor = ch },
                 onDismiss = { actionsFor = null },
@@ -793,7 +801,7 @@ private fun CategoryPane(
 ) {
     val colors = LocalNovaPalette.current
     val cats = listOf(
-        HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES,
+        HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES, HomeCategory.GUIDE,
         HomeCategory.RECORDINGS, HomeCategory.MULTIVIEW,
         HomeCategory.SETTINGS,
     )

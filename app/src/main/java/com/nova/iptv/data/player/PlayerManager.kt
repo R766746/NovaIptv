@@ -467,7 +467,7 @@ class PlayerManager @Inject constructor(
         if (previewHandoff) return preview
         val existing = preview
         if (existing != null) {
-            existing.volume = 1f
+            existing.volume = if (autoPlay) 1f else 0f
             rememberHeaders(headers)
             applyPlayerHeaders(existing, lastHeaders)
             if (previewUrl != url) {
@@ -486,14 +486,14 @@ class PlayerManager @Inject constructor(
                     existing.prepare()
                 }
             }
-            existing.playWhenReady = true
+            existing.playWhenReady = autoPlay
             _previewAlive.value = true
             return existing
         }
         if (!budget.acquirePreview()) return null
         val p = buildPlayer(preview = true).also { preview = it }
         attachPreviewListener(p)
-        p.volume = 1f
+        p.volume = if (autoPlay) 1f else 0f
         rememberHeaders(headers)
         applyPlayerHeaders(p, lastHeaders)
         p.runCatching {
@@ -510,7 +510,7 @@ class PlayerManager @Inject constructor(
             return null
         }
         previewUrl = url
-        p.playWhenReady = true
+        p.playWhenReady = autoPlay
         _previewAlive.value = true
         return p
     }

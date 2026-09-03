@@ -463,6 +463,13 @@ fun PlayerScreen(
                             Text(stringResource(R.string.player_recording_badge), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    if (state.isLive) {
+                        Spacer(Modifier.width(10.dp))
+                        FocusButton(
+                            label = stringResource(R.string.overlay_guide),
+                            onClick = onGuide,
+                        )
+                    }
                 }
 
                 Column(
@@ -484,6 +491,17 @@ fun PlayerScreen(
                                 Text(now.title, color = Color.White.copy(0.85f), fontSize = 14.sp)
                                 Text(
                                     "${TimeFmt.range(now.startMs, now.endMs, state.clock24h)}  ·  ${TimeFmt.remaining(now.endMs, System.currentTimeMillis())} left",
+                                    color = Color.White.copy(0.6f),
+                                    fontSize = 12.sp,
+                                )
+                            } else if (state.isLive) {
+                                Text(
+                                    text = stringResource(R.string.guide_no_information),
+                                    color = Color.White.copy(0.85f),
+                                    fontSize = 14.sp,
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_open_guide_for_epg),
                                     color = Color.White.copy(0.6f),
                                     fontSize = 12.sp,
                                 )

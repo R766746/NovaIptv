@@ -31,15 +31,32 @@ Import a large M3U (or concatenate the fixture).
 
 | Step | Expected |
 | --- | --- |
-| Showcase guide | Grid from −6 h to +16 h, now-line, current progress. |
+| Open guide with a large playlist | Every visible channel is available, including channels after row 160; scrolling remains responsive. |
+| Switch All / Favorites / provider groups | Rows update immediately; hidden and parentally locked content stays out. |
+| Move by earlier/later, previous/next day, then Now | Programme geometry stays aligned to the header and Now returns to the current window. |
+| Press Channel Up/Down | Selection moves one channel; the visible time window does not change. |
+| Focus several programme cells quickly | Preview follows the focused channel after a short debounce and does not block grid navigation. |
+| Disable Autoplay Preview | Preview does not start playback; re-enable it and verify playback resumes on focus. |
+| Channel without programme data | A No information cell is focusable; OK plays live and long OK/Menu opens Assign EPG. |
+| Search for a programme | Results cover past/future guide data and selecting one opens its channel, time, and details. |
+| Settings → EPG → add XMLTV URL (xml or xml.gz) | Source is tied to the active playlist, downloaded immediately, listed on screen, and guide coverage updates. |
+| Settings → EPG → choose local XML/XML.GZ file | A persistent document permission is retained, the file imports through the bounded streaming parser, and it remains refreshable after restart. |
+| TV without a real document provider | Choose XML file explains that a file-manager/document-provider app is required and recommends the URL path; no crash or dead system screen. |
+| Disable / enable a custom source | Disabled source is skipped; enabling it queues a refresh. Once any custom source exists it replaces the playlist provider default. |
+| Delete a custom source | Source metadata, its XMLTV channel index, and cached programmes are removed; deleting the last custom source restores provider-default refresh behavior. |
 | XMLTV URL (xml or xml.gz) | Streaming ingest, sources listed in Settings → EPG. |
 | Exact `tvg-id` | Matched automatically. |
 | `CNN HD` vs XMLTV `CNN` | Normalized-name fallback. |
 | Long-press channel → Assign EPG | Search display-names, persist `epgId`. |
+| Refresh EPG from the guide | Queued/running/success or failure state is visible; coverage and last refresh update. |
+| Interrupt or fail a feed update | Previously imported guide data remains available. |
 | Time shift +1 h | Programme start/end move; enable debug overlay if it looks wrong. |
+| Feed with subtitle, `xmltv_ns` episode, rating, multiple categories | Details display normalized episode and all supplied metadata. |
+| Expired catch-up programme | Catch-up action is absent after the channel retention window. |
+| Future programme → Remind | Notification content tap opens details; Watch now starts the channel from cold and warm app states. |
 | Update on start | Default **OFF**. Turning it ON schedules `EpgRefreshWorker` at launch. |
 
-Automated: `XmltvParserTest`, `EpgMatcherTest`, `NameNormalizerTest`.
+Automated: `XmltvParserTest`, `EpgMatcherTest`, `NameNormalizerTest`, `GuidePolicyTest`, `Migration4To5Test`.
 
 ## 4. Zap + memory
 

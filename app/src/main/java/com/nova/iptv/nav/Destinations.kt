@@ -11,6 +11,7 @@ object Routes {
     const val Home = "home"
     const val HomeFavorites = "home/favorites"
     const val Guide = "guide"
+    const val GuideProgram = "guide/program/{programId}"
     const val Player = "player/{targetJson}"
     const val Movies = "movies"
     const val Series = "series"
@@ -32,6 +33,8 @@ object Routes {
     }
 
     fun detail(kind: String, id: String): String = "detail/$kind/${Uri.encode(id)}"
+
+    fun guideProgram(programId: String): String = "guide/program/${Uri.encode(programId)}"
 }
 
 @JsonClass(generateAdapter = true)

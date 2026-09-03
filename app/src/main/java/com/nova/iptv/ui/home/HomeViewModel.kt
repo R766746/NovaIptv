@@ -415,7 +415,14 @@ class HomeViewModel @Inject constructor(
     }
 
     fun remindProgram(channel: Channel, program: Program) {
-        ReminderWorker.schedule(context, program.startMs, program.title, channel.name)
+        ReminderWorker.schedule(
+            context = context,
+            programStartMs = program.startMs,
+            title = program.title,
+            channel = channel.name,
+            channelId = channel.id,
+            programId = program.id,
+        )
     }
 
     private fun hasUsableEpg(id: String, now: Long = System.currentTimeMillis()): Boolean {
