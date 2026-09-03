@@ -44,7 +44,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -98,6 +98,58 @@ abstract class NovaDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE vod ADD COLUMN metadataGenresCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Removes the legacy password column after durably moving every value to
+         * secure storage. [storeLegacyPassword] must throw if it cannot secure a
+         * non-empty password so Room rolls the migration back without data loss.
+         */
+        fun migration6To7(
+            storeLegacyPassword: (playlistId: String, password: String) -> Unit,
+        ) = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.query("SELECT id, passwordEnc FROM playlists WHERE passwordEnc != ''").use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow("id")
+                    val passwordColumn = cursor.getColumnIndexOrThrow("passwordEnc")
+                    while (cursor.moveToNext()) {
+                        storeLegacyPassword(cursor.getString(idColumn), cursor.getString(passwordColumn))
+                    }
+                }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlists_new (
+                        pk INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        type TEXT NOT NULL,
+                        url TEXT NOT NULL,
+                        username TEXT NOT NULL,
+                        epgUrl TEXT NOT NULL,
+                        userAgent TEXT NOT NULL,
+                        referrer TEXT NOT NULL,
+                        lastUpdate INTEGER NOT NULL,
+                        autoUpdate INTEGER NOT NULL,
+                        updateIntervalHours INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO playlists_new (
+                        pk, id, name, type, url, username, epgUrl, userAgent,
+                        referrer, lastUpdate, autoUpdate, updateIntervalHours
+                    )
+                    SELECT
+                        pk, id, name, type, url, username, epgUrl, userAgent,
+                        referrer, lastUpdate, autoUpdate, updateIntervalHours
+                    FROM playlists
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE playlists")
+                db.execSQL("ALTER TABLE playlists_new RENAME TO playlists")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playlists_id ON playlists(id)")
             }
         }
     }

@@ -27,7 +27,6 @@ data class PlaylistEntity(
     val type: String,
     val url: String,
     val username: String,
-    val passwordEnc: String,
     val epgUrl: String,
     val userAgent: String,
     val referrer: String = "",
@@ -41,7 +40,7 @@ data class PlaylistEntity(
         type = runCatching { PlaylistType.valueOf(type) }.getOrDefault(PlaylistType.M3U),
         url = url,
         username = username,
-        passwordEnc = passwordEnc,
+        passwordEnc = "",
         epgUrl = epgUrl,
         userAgent = userAgent,
         referrer = referrer,
@@ -58,9 +57,6 @@ data class PlaylistEntity(
             type = m.type.name,
             url = m.url,
             username = m.username,
-            // Kept only to read and repair legacy schema rows. New writes must
-            // never put a credential in SQLite or its WAL.
-            passwordEnc = "",
             epgUrl = m.epgUrl,
             userAgent = m.userAgent,
             referrer = m.referrer,

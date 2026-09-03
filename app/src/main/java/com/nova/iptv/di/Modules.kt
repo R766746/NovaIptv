@@ -8,6 +8,7 @@ import com.nova.iptv.core.perf.CoilConfig
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.epg.EpgRepositoryImpl
 import com.nova.iptv.data.local.NovaDatabase
+import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistRepositoryImpl
 import com.nova.iptv.data.remote.ItunesApi
@@ -37,7 +38,10 @@ import javax.inject.Singleton
 object DatabaseModule {
     @Provides
     @Singleton
-    fun database(@ApplicationContext context: Context): NovaDatabase =
+    fun database(
+        @ApplicationContext context: Context,
+        passwordVault: PasswordVault,
+    ): NovaDatabase =
         Room.databaseBuilder(context, NovaDatabase::class.java, "nova.db")
             .addMigrations(
                 NovaDatabase.MIGRATION_1_2,
@@ -45,6 +49,13 @@ object DatabaseModule {
                 NovaDatabase.MIGRATION_3_4,
                 NovaDatabase.MIGRATION_4_5,
                 NovaDatabase.MIGRATION_5_6,
+                NovaDatabase.migration6To7 { playlistId, password ->
+                    check(
+                        passwordVault.getPassword(playlistId) == password ||
+                            (passwordVault.putPassword(playlistId, password) &&
+                                passwordVault.getPassword(playlistId) == password),
+                    ) { "Secure credential storage is unavailable" }
+                },
             )
             .build()
 }
