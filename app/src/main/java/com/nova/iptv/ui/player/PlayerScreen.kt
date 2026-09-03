@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
@@ -95,6 +97,12 @@ fun PlayerRoute(
     LaunchedEffect(state.leaveAfterExternal) {
         if (state.leaveAfterExternal) onBack()
     }
+    LaunchedEffect(state.openMultiView) {
+        if (state.openMultiView) {
+            vm.consumeMultiViewNavigation()
+            onMulti()
+        }
+    }
     DisposableEffect(vm.playerManager) {
         onDispose {
             vm.onLeavePlayer()
@@ -111,6 +119,7 @@ fun PlayerRoute(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        keepScreenOn = state.isPlaying || state.isBuffering
                         resizeMode = when (state.aspect) {
                             AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
@@ -122,6 +131,10 @@ fun PlayerRoute(
                     }
                 },
                 update = { view ->
+                    // Android TV enters Ambient Mode after inactivity unless the
+                    // foreground video surface explicitly keeps the screen on.
+                    // Clear this automatically whenever playback is paused.
+                    view.keepScreenOn = state.isPlaying || state.isBuffering
                     view.resizeMode = when (state.aspect) {
                         AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
@@ -231,7 +244,9 @@ fun PlayerRoute(
         },
         onFavorite = vm::toggleFavorite,
         onGuide = onGuide,
-        onMulti = onMulti,
+        onMulti = vm::addCurrentChannelToMultiView,
+        onReplaceMultiViewSlot = vm::replaceMultiViewSlot,
+        onDismissMultiViewReplacement = vm::dismissMultiViewReplacement,
         onRecord = vm::startRecording,
         onStopRecording = vm::stopRecording,
         onRetry = vm::retry,
@@ -271,6 +286,8 @@ fun PlayerScreen(
     onFavorite: () -> Unit,
     onGuide: () -> Unit,
     onMulti: () -> Unit,
+    onReplaceMultiViewSlot: (Int) -> Unit,
+    onDismissMultiViewReplacement: () -> Unit,
     onRecord: () -> Unit,
     onStopRecording: () -> Unit,
     onRetry: () -> Unit,
@@ -301,6 +318,7 @@ fun PlayerScreen(
     val playerSurfaceFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val sheetFocus = remember { FocusRequester() }
+    val replaceMultiViewFocus = remember { FocusRequester() }
     var controlFocusInitializing by remember { mutableStateOf(false) }
     var confirmStopRecording by remember { mutableStateOf(false) }
 
@@ -329,6 +347,14 @@ fun PlayerScreen(
         if (state.sheet) {
             kotlinx.coroutines.delay(30)
             runCatching { sheetFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.multiViewReplaceSlots) {
+        if (state.multiViewReplaceSlots.isNotEmpty()) {
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { replaceMultiViewFocus.requestFocus() }
         }
     }
 
@@ -843,6 +869,53 @@ fun PlayerScreen(
                 },
                 onDismiss = { confirmStopRecording = false },
             )
+        }
+
+        if (state.multiViewReplaceSlots.isNotEmpty()) {
+            Dialog(
+                onDismissRequest = onDismissMultiViewReplacement,
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassPanel(Modifier.width(520.dp)) {
+                        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.multiview_replace_title),
+                                color = colors.onBackground,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                stringResource(R.string.multiview_replace_body),
+                                color = colors.muted,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            state.multiViewReplaceSlots.forEachIndexed { index, channel ->
+                                FocusButton(
+                                    label = stringResource(
+                                        R.string.multiview_replace_slot,
+                                        index + 1,
+                                        channel?.name ?: stringResource(R.string.multiview_empty_tile),
+                                    ),
+                                    onClick = { onReplaceMultiViewSlot(index) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(if (index == 0) Modifier.focusRequester(replaceMultiViewFocus) else Modifier),
+                                )
+                            }
+                            FocusButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = onDismissMultiViewReplacement,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

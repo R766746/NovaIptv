@@ -543,7 +543,9 @@ class PlayerManager @Inject constructor(
         if (granted == 0) return emptyList()
         releaseMultiViewInternal(keepBudget = true)
         repeat(granted) {
-            multi += buildPlayer(preview = true)
+            // Tile players must not compete for Android audio focus. Requesting
+            // focus from each player pauses the previously prepared tile.
+            multi += buildPlayer(preview = true, handleAudioFocus = false)
         }
         return multi.toList()
     }
@@ -750,7 +752,11 @@ class PlayerManager @Inject constructor(
         }.getOrDefault(false)
     }
 
-    private fun buildPlayer(preview: Boolean, kind: EngineKind = EngineKind.VOD): ExoPlayer {
+    private fun buildPlayer(
+        preview: Boolean,
+        kind: EngineKind = EngineKind.VOD,
+        handleAudioFocus: Boolean = true,
+    ): ExoPlayer {
         val s = settings.settings.value
         val buffer = when {
             preview -> BufferSize.SMALL
@@ -779,7 +785,7 @@ class PlayerManager @Inject constructor(
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build(),
-                /* handleAudioFocus = */ true,
+                handleAudioFocus,
             )
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(s.seekStepSec * 1000L)

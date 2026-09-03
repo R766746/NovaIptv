@@ -12,12 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -69,7 +68,6 @@ import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.nav.PlayTarget
-import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.glowBorderOnFocus
@@ -187,11 +185,15 @@ private fun MultiViewTilePlayer(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        keepScreenOn = player.playWhenReady
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         this.player = player
                     }
                 },
-                update = { it.player = player },
+                update = {
+                    it.player = player
+                    it.keepScreenOn = player.playWhenReady && state != TilePlaybackState.ERROR
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -207,6 +209,51 @@ private fun MultiViewTilePlayer(
                 color = if (state == TilePlaybackState.ERROR) colors.danger else colors.muted,
                 fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.Center),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiViewTile(
+    channel: Channel?,
+    player: androidx.media3.exoplayer.ExoPlayer?,
+    onClick: () -> Unit,
+    onDecoderFailure: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .padding(6.dp)
+            .clip(RoundedCornerShape(0.dp))
+            .glowBorderOnFocus(radius = 0.dp)
+            .onFocusChanged {
+                focused = it.isFocused
+                player?.volume = if (it.isFocused) 1f else 0f
+            }
+            .dpadClickable(onLongPress = {}, onClick = onClick),
+    ) {
+        MultiViewTilePlayer(
+            player = player.takeIf { channel != null },
+            modifier = Modifier.fillMaxSize(),
+            onDecoderFailure = onDecoderFailure,
+        )
+        Text(
+            channel?.name.orEmpty(),
+            color = colors.onBackground,
+            fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+        )
+        if (focused) {
+            Text(
+                stringResource(R.string.multiview_audio_active),
+                color = colors.accent,
+                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                    .background(colors.background.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
             )
         }
     }
@@ -422,58 +469,28 @@ fun MultiViewRoute(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
         }
-        TvLazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-        ) {
-            items(layout) { idx ->
-                val ch = channels.getOrNull(idx)
-                var focused by remember { mutableStateOf(false) }
-                Box(
-                    Modifier
-                        .padding(6.dp)
-                        .aspectRatio(if (layout == 4) 1.92f else 16f / 9f)
-                        .clip(RoundedCornerShape(0.dp))
-                        .glowBorderOnFocus(radius = 0.dp)
-                        .onFocusChanged {
-                            focused = it.isFocused
-                            players.getOrNull(idx)?.volume = if (it.isFocused) 1f else 0f
-                        }
-                        .dpadClickable(
-                            onLongPress = { },
+        // Four bounded cells share the remaining viewport height. A lazy,
+        // aspect-ratio grid measured its rows from width and made the second
+        // row taller than the TV viewport, which caused unwanted scrolling.
+        Column(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+            repeat(layout / 2) { row ->
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    repeat(2) { column ->
+                        val index = row * 2 + column
+                        val channel = channels.getOrNull(index)
+                        MultiViewTile(
+                            channel = channel,
+                            player = players.getOrNull(index),
                             onClick = {
-                                if (ch == null) {
-                                    pickerFor = idx
-                                } else {
-                                    actionsFor = idx
+                                if (channel == null) pickerFor = index else actionsFor = index
+                            },
+                            onDecoderFailure = {
+                                if (layout == 4) {
+                                    decoderFallback = true
+                                    vm.setLayout(2)
                                 }
                             },
-                        ),
-                ) {
-                    MultiViewTilePlayer(
-                        player = players.getOrNull(idx).takeIf { ch != null },
-                        modifier = Modifier.fillMaxSize(),
-                        onDecoderFailure = {
-                            if (layout == 4) {
-                                decoderFallback = true
-                                vm.setLayout(2)
-                            }
-                        },
-                    )
-                    Text(
-                        ch?.name.orEmpty(),
-                        color = colors.onBackground,
-                        fontSize = 12.sp,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                    )
-                    if (focused) {
-                        Text(
-                            stringResource(R.string.multiview_audio_active),
-                            color = colors.accent,
-                            fontSize = 10.sp,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                .background(colors.background.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }
                 }

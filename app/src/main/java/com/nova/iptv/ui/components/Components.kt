@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +67,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -117,11 +119,10 @@ fun NovaTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBrand) {
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(colors.accent),
+                Image(
+                    painter = painterResource(R.drawable.ic_nova_mark),
+                    contentDescription = stringResource(R.string.cd_app_mark),
+                    modifier = Modifier.size(24.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(

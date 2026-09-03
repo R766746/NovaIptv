@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
+import com.nova.iptv.core.util.GenreSimilarity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -132,10 +133,18 @@ class DetailViewModel @Inject constructor(
             enrichFromXtream(vod)
             enrichArtwork(item ?: vod)
             val enriched = item ?: vod
-            // Query only the handful of related titles. Materializing and
-            // rewriting the full provider catalog here can keep running after
-            // playback starts and starve TV key dispatch long enough to ANR.
-            similar = repo.similarVod(enriched)
+            var recommendations = repo.similarVod(enriched)
+            if (
+                enriched.metadataGenres.isNotEmpty() &&
+                recommendations.none { GenreSimilarity.score(enriched, it) > 0 }
+            ) {
+                // Databases upgraded from v5 have an empty semantic-genre
+                // column. Hydrate it once from the provider's list endpoint so
+                // recommendations improve without requiring a manual refresh.
+                hydrateCatalogGenres(enriched)
+                recommendations = repo.similarVod(enriched)
+            }
+            similar = recommendations
         }
     }
 
@@ -155,8 +164,7 @@ class DetailViewModel @Inject constructor(
                     description = info.plot.orEmpty().ifBlank { vod.description },
                     cast = info.cast.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { vod.cast },
                     director = info.director.orEmpty().ifBlank { vod.director },
-                    // `genres` stores the provider category used by Home grouping.
-                    // Detail metadata must not replace it with Action/Thriller/etc.
+                    metadataGenres = GenreSimilarity.parse(info.genre).ifEmpty { vod.metadataGenres },
                     durationMin = durationMinutes(info.duration).takeIf { it > 0 } ?: vod.durationMin,
                     posterUrl = info.movie_image.orEmpty().ifBlank { vod.posterUrl },
                     backdropUrl = info.backdrop_path?.firstOrNull().orEmpty().ifBlank { vod.backdropUrl },
@@ -173,7 +181,7 @@ class DetailViewModel @Inject constructor(
                     description = info?.plot.orEmpty().ifBlank { vod.description },
                     cast = info?.cast.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { vod.cast },
                     director = info?.director.orEmpty().ifBlank { vod.director },
-                    // Keep the provider category stable; Xtream detail genres are metadata.
+                    metadataGenres = GenreSimilarity.parse(info?.genre).ifEmpty { vod.metadataGenres },
                     posterUrl = info?.cover.orEmpty().ifBlank { vod.posterUrl },
                     backdropUrl = info?.backdrop_path?.firstOrNull().orEmpty().ifBlank { vod.backdropUrl },
                     rating = info?.rating.orEmpty().ifBlank { vod.rating },
@@ -202,6 +210,31 @@ class DetailViewModel @Inject constructor(
                 episodes = fetchedEpisodes
             }
         }
+    }
+
+    private suspend fun hydrateCatalogGenres(vod: VodItem) {
+        if (vod.xtreamId.isBlank()) return
+        val playlist = repo.getPlaylist(vod.playlistId) ?: return
+        if (playlist.type != PlaylistType.XTREAM) return
+        val password = repo.resolvedPassword(playlist)
+        if (password.isBlank()) return
+        val api = "${playlist.url.trimEnd('/')}/player_api.php"
+        val genresById = runCatching {
+            if (vod.kind == VodKind.MOVIE) {
+                xtream.vodStreams(api, playlist.username, password).mapNotNull { entry ->
+                    val id = entry.streamId?.toString().orEmpty()
+                    val genres = GenreSimilarity.parse(entry.genre)
+                    id.takeIf(String::isNotBlank)?.let { it to genres }
+                }
+            } else {
+                xtream.series(api, playlist.username, password).mapNotNull { entry ->
+                    val id = entry.seriesId?.toString().orEmpty()
+                    val genres = GenreSimilarity.parse(entry.genre)
+                    id.takeIf(String::isNotBlank)?.let { it to genres }
+                }
+            }
+        }.getOrDefault(emptyList()).toMap()
+        repo.updateVodMetadataGenres(vod.playlistId, vod.kind.name, genresById)
     }
 
     private fun durationMinutes(raw: String?): Int {

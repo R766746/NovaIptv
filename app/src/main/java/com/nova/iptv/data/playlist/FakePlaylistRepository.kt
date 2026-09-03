@@ -1,6 +1,7 @@
 package com.nova.iptv.data.playlist
 
 import com.nova.iptv.core.util.CatalogFolder
+import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.CatalogSort
@@ -94,8 +95,9 @@ class FakePlaylistRepository : PlaylistRepository {
             candidate.id != item.id &&
                 candidate.playlistId == item.playlistId &&
                 candidate.kind == item.kind &&
-                candidate.genres.any { it in item.genres }
-        }.take(limit.coerceAtLeast(0))
+                GenreSimilarity.score(item, candidate) > 0
+        }.sortedByDescending { GenreSimilarity.score(item, it) }
+            .take(limit.coerceAtLeast(0))
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int) =
         vodList.value.filter { (playlistId.isBlank() || it.playlistId == playlistId) && it.posterUrl.isBlank() }.take(limit)
     override suspend fun countMissingPosters(playlistId: String) =
@@ -148,6 +150,10 @@ class FakePlaylistRepository : PlaylistRepository {
     override suspend fun toggleFavorite(channelId: String) {
         channelList.value = channelList.value.map { if (it.id == channelId) it.copy(favorite = !it.favorite) else it }
     }
+    override suspend fun clearFavorites() {
+        channelList.value = channelList.value.map { it.copy(favorite = false) }
+        vodList.value = vodList.value.map { it.copy(watchlist = false) }
+    }
     override suspend fun hideChannel(channelId: String) {
         channelList.value = channelList.value.map { if (it.id == channelId) it.copy(hidden = true) else it }
     }
@@ -166,10 +172,25 @@ class FakePlaylistRepository : PlaylistRepository {
             episodeList.value = episodeList.value.filterNot { it.seriesId == item.id } + episodes
         }
     }
+    override suspend fun updateVodMetadataGenres(
+        playlistId: String,
+        kind: String,
+        genresByXtreamId: Map<String, List<String>>,
+    ) {
+        vodList.value = vodList.value.map { item ->
+            val genres = genresByXtreamId[item.xtreamId].orEmpty()
+            if (item.playlistId == playlistId && item.kind.name == kind && genres.isNotEmpty()) {
+                item.copy(metadataGenres = genres)
+            } else item
+        }
+    }
     override suspend fun recordWatch(history: WatchHistory) {
         val existing = hist.value.firstOrNull { it.refId == history.refId }
         val merged = history.mergePreservingProgress(existing)
         hist.value = listOf(merged) + hist.value.filterNot { it.refId == merged.refId }
+    }
+    override suspend fun clearHistory() {
+        hist.value = emptyList()
     }
     override suspend fun genres(playlistId: String, kind: String) =
         vodList.value.filter { it.playlistId == playlistId && it.kind.name == kind }.flatMap { it.genres }.distinct()

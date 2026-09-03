@@ -3,6 +3,7 @@ package com.nova.iptv.data.playlist
 import android.content.Context
 import androidx.work.WorkManager
 import com.nova.iptv.core.util.newId
+import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
@@ -96,12 +97,19 @@ interface PlaylistRepository {
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)? = null,
     )
     suspend fun toggleFavorite(channelId: String)
+    suspend fun clearFavorites()
     suspend fun hideChannel(channelId: String)
     suspend fun setEpgId(channelId: String, epgId: String)
     suspend fun setWatchlist(id: String, flag: Boolean)
     suspend fun setRating(id: String, rating: Float)
     suspend fun saveVodDetails(item: VodItem, episodes: List<Episode> = emptyList())
+    suspend fun updateVodMetadataGenres(
+        playlistId: String,
+        kind: String,
+        genresByXtreamId: Map<String, List<String>>,
+    )
     suspend fun recordWatch(history: WatchHistory)
+    suspend fun clearHistory()
     suspend fun genres(playlistId: String, kind: String): List<String>
     suspend fun resolvedPassword(playlist: Playlist): String
 }
@@ -320,8 +328,31 @@ class PlaylistRepositoryImpl @Inject constructor(
         else db.vod().observeCount(playlistId, kind)
 
     override suspend fun similarVod(item: VodItem, limit: Int): List<VodItem> {
-        if (item.playlistId.isBlank() || item.genresCsv.isBlank() || limit <= 0) return emptyList()
+        if (item.playlistId.isBlank() || limit <= 0) return emptyList()
         val creds = loadCreds(item.playlistId)
+        val semanticGenres = item.metadataGenres
+        if (semanticGenres.isNotEmpty()) {
+            val candidateLimit = (limit * 6).coerceAtLeast(48)
+            val candidates = semanticGenres.take(6).flatMap { genre ->
+                db.vod().similarByMetadataGenre(
+                    playlistId = item.playlistId,
+                    kind = item.kind.name,
+                    genre = genre,
+                    excludedId = item.id,
+                    limit = candidateLimit,
+                )
+            }.distinctBy { it.id }.map(VodEntity::toModel)
+
+            if (candidates.isNotEmpty()) {
+                return candidates.sortedWith(
+                    compareByDescending<VodItem> { GenreSimilarity.score(item, it) }
+                        .thenByDescending { it.rating.toFloatOrNull() ?: 0f }
+                        .thenByDescending { it.year }
+                        .thenBy { it.title.lowercase() },
+                ).take(limit).map { XtreamUrls.playable(it, creds) }
+            }
+        }
+        if (item.genresCsv.isBlank()) return emptyList()
         return db.vod().similar(
             playlistId = item.playlistId,
             kind = item.kind.name,
@@ -531,6 +562,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
                 tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
                 description = v.description.ifBlank { p?.description.orEmpty() },
+                metadataGenresCsv = v.metadataGenresCsv.ifBlank { p?.metadataGenresCsv.orEmpty() },
             )
         }.distinctBy { it.id }
         val movies = mergedVod.filter { it.kind == "MOVIE" }
@@ -585,6 +617,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         db.channels().setFavorite(channelId, !ch.favorite)
     }
 
+    override suspend fun clearFavorites() = db.withTransaction {
+        db.channels().clearFavorites()
+        db.vod().clearWatchlist()
+    }
+
     override suspend fun hideChannel(channelId: String) {
         db.channels().hide(channelId)
     }
@@ -611,6 +648,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 VodEntity.from(storedItem).copy(
                     pk = existing?.pk ?: 0,
                     genresCsv = existing?.genresCsv ?: item.genresCsv,
+                    metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
                     watchlist = existing?.watchlist ?: item.watchlist,
                     localRating = existing?.localRating ?: item.localRating,
                     addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
@@ -624,12 +662,33 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun updateVodMetadataGenres(
+        playlistId: String,
+        kind: String,
+        genresByXtreamId: Map<String, List<String>>,
+    ) {
+        if (playlistId.isBlank() || genresByXtreamId.isEmpty()) return
+        db.withTransaction {
+            db.vod().byKind(playlistId, kind)
+                .mapNotNull { entity ->
+                    val genres = genresByXtreamId[entity.xtreamId].orEmpty()
+                    val csv = genres.joinToString(",")
+                    entity.takeIf { csv.isNotBlank() && csv != entity.metadataGenresCsv }
+                        ?.copy(metadataGenresCsv = csv)
+                }
+                .chunked(SAVE_BATCH)
+                .forEach { db.vod().upsertAll(it) }
+        }
+    }
+
     override suspend fun recordWatch(history: WatchHistory) {
         val existing = db.history().byRef(history.refId)
         val merged = history.mergePreservingProgress(existing?.toModel())
         val entity = WatchHistoryEntity.from(merged).copy(pk = existing?.pk ?: 0, id = existing?.id ?: merged.id)
         db.history().upsert(entity)
     }
+
+    override suspend fun clearHistory() = db.history().deleteAll()
 
     override suspend fun genres(playlistId: String, kind: String): List<String> {
         if (playlistId.isBlank()) return emptyList()

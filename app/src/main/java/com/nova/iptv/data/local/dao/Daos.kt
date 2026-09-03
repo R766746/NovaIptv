@@ -119,6 +119,9 @@ interface ChannelDao {
     @Query("UPDATE channels SET favorite = :fav WHERE id = :id")
     suspend fun setFavorite(id: String, fav: Boolean)
 
+    @Query("UPDATE channels SET favorite = 0 WHERE favorite = 1")
+    suspend fun clearFavorites()
+
     @Query("UPDATE channels SET hidden = 1 WHERE id = :id")
     suspend fun hide(id: String)
 
@@ -320,6 +323,28 @@ interface VodDao {
         limit: Int,
     ): List<VodEntity>
 
+    @Query(
+        """
+        SELECT * FROM vod
+        WHERE playlistId = :playlistId
+          AND kind = :kind
+          AND id != :excludedId
+          AND INSTR(
+              ',' || LOWER(REPLACE(metadataGenresCsv, ', ', ',')) || ',',
+              ',' || LOWER(:genre) || ','
+          ) > 0
+        ORDER BY pk
+        LIMIT :limit
+        """,
+    )
+    suspend fun similarByMetadataGenre(
+        playlistId: String,
+        kind: String,
+        genre: String,
+        excludedId: String,
+        limit: Int,
+    ): List<VodEntity>
+
     @Query("SELECT * FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = '' ORDER BY pk LIMIT :limit")
     suspend fun missingPosters(playlistId: String, limit: Int): List<VodEntity>
 
@@ -337,6 +362,9 @@ interface VodDao {
 
     @Query("UPDATE vod SET watchlist = :flag WHERE id = :id")
     suspend fun setWatchlist(id: String, flag: Boolean)
+
+    @Query("UPDATE vod SET watchlist = 0 WHERE watchlist = 1")
+    suspend fun clearWatchlist()
 
     @Query("UPDATE vod SET localRating = :rating WHERE id = :id")
     suspend fun setRating(id: String, rating: Float)
@@ -441,6 +469,9 @@ interface HistoryDao {
 
     @Query("DELETE FROM watch_history WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("DELETE FROM watch_history")
+    suspend fun deleteAll()
 
     @Query(
         """

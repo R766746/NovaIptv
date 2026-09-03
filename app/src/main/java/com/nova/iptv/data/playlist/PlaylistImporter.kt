@@ -3,6 +3,7 @@ package com.nova.iptv.data.playlist
 import android.content.Context
 import android.net.Uri
 import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
@@ -328,6 +329,7 @@ class PlaylistImporter @Inject constructor(
                     xtreamId = sid,
                     addedMs = ArtworkTitle.parseProviderTimestamp(v.added),
                     releaseMs = ReleaseDates.first(v.releasedate, v.releaseDate, v.year),
+                    metadataGenres = GenreSimilarity.parse(v.genre),
                 )
             } + series.sortedBy { seriesOrder[it.categoryId.orEmpty()] ?: seriesCats.size }.map { s ->
                 val sid = s.seriesId?.toString().orEmpty()
@@ -349,6 +351,7 @@ class PlaylistImporter @Inject constructor(
                         .takeIf { it > 0 }
                         ?: ArtworkTitle.parseProviderTimestamp(s.lastModified),
                     releaseMs = ReleaseDates.first(s.releasedate, s.releaseDate, s.year),
+                    metadataGenres = GenreSimilarity.parse(s.genre),
                 )
             }
             persist(

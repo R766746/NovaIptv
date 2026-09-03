@@ -267,6 +267,10 @@ class SettingsViewModel @Inject constructor(
         epg.clearCache()
     }
 
+    fun clearFavorites() = viewModelScope.launch { playlists.clearFavorites() }
+
+    fun clearHistory() = viewModelScope.launch { playlists.clearHistory() }
+
     @OptIn(ExperimentalCoilApi::class)
     suspend fun diagnostics(): DiagnosticsSnapshot {
         val rt = Runtime.getRuntime()
@@ -338,6 +342,8 @@ fun SettingsRoute(
         onToggleEpgSource = vm::toggleEpgSource,
         onDeleteEpgSource = vm::deleteEpgSource,
         onClearCaches = vm::clearCaches,
+        onClearFavorites = vm::clearFavorites,
+        onClearHistory = vm::clearHistory,
         onDiagnostics = onDiagnostics,
         onReset = { vm.update { AppSettings() } },
     )
@@ -380,6 +386,8 @@ fun SettingsScreen(
     onToggleEpgSource: (EpgSource) -> Unit = {},
     onDeleteEpgSource: (EpgSource) -> Unit = {},
     onClearCaches: () -> Unit,
+    onClearFavorites: () -> Unit = {},
+    onClearHistory: () -> Unit = {},
     onDiagnostics: () -> Unit,
     onReset: () -> Unit,
 ) {
@@ -391,6 +399,8 @@ fun SettingsScreen(
     var setPinOpen by remember { mutableStateOf(false) }
     var epgUrl by remember { mutableStateOf("") }
     var epgPickerUnavailable by remember { mutableStateOf(false) }
+    var confirmClearFavorites by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let { onExport(it, true) }
     }
@@ -815,6 +825,8 @@ fun SettingsScreen(
                             FocusButton(label = stringResource(R.string.backup_export), onClick = { createDoc.launch("nova-backup.json") })
                             FocusButton(label = stringResource(R.string.backup_import), onClick = { openDoc.launch(arrayOf("application/json", "*/*")) })
                             FocusButton(label = stringResource(R.string.clear_cache), onClick = onClearCaches)
+                            FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
+                            FocusButton(label = stringResource(R.string.clear_history), onClick = { confirmClearHistory = true })
                             FocusButton(label = stringResource(R.string.reset_settings), onClick = onReset)
                         }
                         SettingsSection.ABOUT -> {
@@ -837,6 +849,12 @@ fun SettingsScreen(
                             FocusButton(label = stringResource(R.string.about_terms), onClick = {
                                 runCatching {
                                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.terms_url))))
+                                }
+                            })
+                            Spacer(Modifier.height(8.dp))
+                            FocusButton(label = stringResource(R.string.about_feedback), onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.feedback_url))))
                                 }
                             })
                             Spacer(Modifier.height(8.dp))
@@ -916,6 +934,30 @@ fun SettingsScreen(
                 setPinOpen = false
             },
             onDismiss = { setPinOpen = false },
+        )
+    }
+    if (confirmClearFavorites) {
+        ConfirmDialog(
+            title = stringResource(R.string.clear_favorites_title),
+            body = stringResource(R.string.clear_favorites_body),
+            confirmLabel = stringResource(R.string.clear_action),
+            onConfirm = {
+                confirmClearFavorites = false
+                onClearFavorites()
+            },
+            onDismiss = { confirmClearFavorites = false },
+        )
+    }
+    if (confirmClearHistory) {
+        ConfirmDialog(
+            title = stringResource(R.string.clear_history_title),
+            body = stringResource(R.string.clear_history_body),
+            confirmLabel = stringResource(R.string.clear_action),
+            onConfirm = {
+                confirmClearHistory = false
+                onClearHistory()
+            },
+            onDismiss = { confirmClearHistory = false },
         )
     }
 }

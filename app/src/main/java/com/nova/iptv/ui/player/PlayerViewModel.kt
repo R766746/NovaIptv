@@ -19,6 +19,7 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.AspectMode
+import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Recording
@@ -72,6 +73,8 @@ data class PlayerUiState(
     val onlineSubtitleLang: String = "en",
     val onlineSubtitleStatus: String = "",
     val onlineSubtitleBusy: Boolean = false,
+    val multiViewReplaceSlots: List<Channel?> = emptyList(),
+    val openMultiView: Boolean = false,
 )
 
 @HiltViewModel
@@ -299,6 +302,63 @@ class PlayerViewModel @Inject constructor(
         val open = !_state.value.sheet
         _state.value = _state.value.copy(sheet = open, overlay = true)
         if (!open) bumpOverlay()
+    }
+
+    fun addCurrentChannelToMultiView() {
+        val channel = _state.value.channel ?: return
+        if (!_state.value.isLive) return
+        viewModelScope.launch {
+            val current = settings.settings.value
+            val ids = current.multiViewIds(channel.playlistId).toMutableList()
+            if (channel.id in ids) {
+                _state.value = _state.value.copy(sheet = false, openMultiView = true)
+                return@launch
+            }
+            val emptyIndex = ids.indexOfFirst(String::isBlank)
+            if (emptyIndex >= 0) {
+                ids[emptyIndex] = channel.id
+                persistMultiView(channel.playlistId, ids)
+                _state.value = _state.value.copy(sheet = false, openMultiView = true)
+            } else {
+                val slots = ids.map { id -> playlists.getChannel(id) }
+                _state.value = _state.value.copy(sheet = false, multiViewReplaceSlots = slots)
+            }
+        }
+    }
+
+    fun replaceMultiViewSlot(index: Int) {
+        val channel = _state.value.channel ?: return
+        if (index !in 0..3 || !_state.value.isLive) return
+        viewModelScope.launch {
+            val ids = settings.settings.value.multiViewIds(channel.playlistId).toMutableList()
+            ids[index] = channel.id
+            persistMultiView(channel.playlistId, ids)
+            _state.value = _state.value.copy(
+                multiViewReplaceSlots = emptyList(),
+                openMultiView = true,
+            )
+        }
+    }
+
+    fun dismissMultiViewReplacement() {
+        _state.value = _state.value.copy(multiViewReplaceSlots = emptyList())
+    }
+
+    fun consumeMultiViewNavigation() {
+        _state.value = _state.value.copy(openMultiView = false)
+    }
+
+    private suspend fun persistMultiView(playlistId: String, ids: List<String>) {
+        settings.update { current ->
+            current.copy(
+                multiViewPlaylistId = playlistId,
+                multiViewChannel1Id = ids.getOrElse(0) { "" },
+                multiViewChannel2Id = ids.getOrElse(1) { "" },
+                multiViewChannel3Id = ids.getOrElse(2) { "" },
+                multiViewChannel4Id = ids.getOrElse(3) { "" },
+                multiViewLayout = if (ids.count(String::isNotBlank) > 2) 4 else 2,
+            )
+        }
     }
 
     fun zap(delta: Int) {
@@ -860,4 +920,14 @@ class PlayerViewModel @Inject constructor(
             _state.value = current.copy(activeRecordingId = activeId)
         }
     }
+}
+
+private fun AppSettings.multiViewIds(playlistId: String): List<String> {
+    if (multiViewPlaylistId != playlistId) return List(4) { "" }
+    return listOf(
+        multiViewChannel1Id,
+        multiViewChannel2Id,
+        multiViewChannel3Id,
+        multiViewChannel4Id,
+    )
 }

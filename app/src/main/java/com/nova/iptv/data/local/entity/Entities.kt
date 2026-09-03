@@ -247,6 +247,7 @@ data class VodEntity(
     val xtreamId: String = "",
     val addedMs: Long = 0L,
     val releaseMs: Long = 0L,
+    val metadataGenresCsv: String = "",
 ) {
     fun toModel() = VodItem(
         id, playlistId,
@@ -256,6 +257,7 @@ data class VodEntity(
         posterUrl, backdropUrl, description,
         castCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
         director, streamUrl, tmdbId, watchlist, localRating, xtreamId, addedMs, releaseMs,
+        metadataGenresCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() },
     )
 
     companion object {
@@ -280,6 +282,7 @@ data class VodEntity(
             xtreamId = m.xtreamId,
             addedMs = m.addedMs,
             releaseMs = m.releaseMs,
+            metadataGenresCsv = m.metadataGenresCsv,
         )
     }
 }

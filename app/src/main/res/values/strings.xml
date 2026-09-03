@@ -322,6 +322,13 @@
     <string name="backup_import">Restore from file</string>
     <string name="backup_omit_passwords">Omit passwords</string>
     <string name="clear_cache">Clear image + EPG cache</string>
+    <string name="clear_favorites">Clear all favorites</string>
+    <string name="clear_history">Clear recent history</string>
+    <string name="clear_favorites_title">Clear all favorites?</string>
+    <string name="clear_favorites_body">This removes all favorite channels, movies, and series. Your playlists will stay.</string>
+    <string name="clear_history_title">Clear recent history?</string>
+    <string name="clear_history_body">This removes live TV recents and movie and series watch progress from this device.</string>
+    <string name="clear_action">Clear</string>
     <string name="parental_locked_groups">Locked groups</string>
     <string name="reset_settings">Reset settings</string>
 
@@ -333,8 +340,10 @@
     <string name="about_diagnostics">Diagnostics</string>
     <string name="about_privacy">Privacy policy</string>
     <string name="about_terms">Terms of use</string>
-    <string name="privacy_url">https://r766746.github.io/NovaIptv/privacy.html</string>
-    <string name="terms_url">https://r766746.github.io/NovaIptv/terms.html</string>
+    <string name="about_feedback">Send feedback</string>
+    <string name="privacy_url">https://r766746.github.io/vesper-website/privacy.html</string>
+    <string name="terms_url">https://r766746.github.io/vesper-website/terms.html</string>
+    <string name="feedback_url">https://r766746.github.io/vesper-website/feedback.html</string>
 
     <string name="diag_heap">Heap</string>
     <string name="diag_decoders">Decoder count</string>
@@ -362,6 +371,9 @@
     <string name="multiview_retry">Retry stream</string>
     <string name="multiview_swap">Swap with adjacent tile</string>
     <string name="multiview_remove">Remove from tile</string>
+    <string name="multiview_replace_title">Multi-view is full</string>
+    <string name="multiview_replace_body">Choose which channel to replace.</string>
+    <string name="multiview_replace_slot">Screen %1$d  ·  %2$s</string>
     <string name="layout_2">2-up</string>
     <string name="layout_4">4-up</string>
     <string name="layout_9">9-up</string>

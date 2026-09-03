@@ -136,8 +136,11 @@ data class VodItem(
     val addedMs: Long = 0L,
     /** Full calendar release / first-air date. 0 when only [year] is known. */
     val releaseMs: Long = 0L,
+    /** Semantic genres supplied by the provider (Action, Comedy, Horror, etc.). */
+    val metadataGenres: List<String> = emptyList(),
 ) {
     val genresCsv: String get() = genres.joinToString(",")
+    val metadataGenresCsv: String get() = metadataGenres.joinToString(",")
     val castCsv: String get() = cast.joinToString(",")
     fun dateLabel(nowMs: Long = System.currentTimeMillis()): String =
         com.nova.iptv.core.util.ReleaseDates.label(releaseMs, year, nowMs)
