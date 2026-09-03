@@ -5,7 +5,7 @@ of truth for the Android app, public website, and release process. Verify git
 and GitHub state before relying on mutable details, then update this document
 after material changes.
 
-Last updated: **2 September 2026**
+Last updated: **3 September 2026**
 
 ## 1. Current state
 
@@ -14,8 +14,8 @@ their normal local checkouts at the time of this update.
 
 | Project | Local path | GitHub | Current `main` |
 |---|---|---|---|
-| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; v1.0.4 source is `81bbe79b415bc90f5d9c976ee01008d133e4969c` |
-| Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `6343d46893f4721c8d1b8f2ea48c4eb190671fef` |
+| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; post-v1.0.4 development is `de8a8fd`; published v1.0.4 source remains `81bbe79` |
+| Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `8200166` |
 
 Do not resume the obsolete instruction to work only on
 `arena/01a043a2-novaiptv`. That branch contains useful history, but `main` is
@@ -34,6 +34,32 @@ git -C C:\Users\Raja\Documents\GitHub\vesper-website rev-list --left-right --cou
 ```
 
 Expected sync count for each clean synchronized repository: `0  0`.
+
+### Post-v1.0.4 development (not released)
+
+Commit `de8a8fd` contains the current unreleased app work:
+
+- Active fullscreen and multiview playback keeps Android TV awake, preventing
+  ambient mode from interrupting a live channel.
+- The top-bar placeholder square is replaced by the Vesper star-over-V mark.
+- Fullscreen live channels can fill persistent multiview slots, with an
+  explicit replacement picker once all four slots are occupied.
+- Multiview players no longer compete for audio focus, and the 2x2 layout is
+  constrained to one TV viewport without vertical scrolling.
+- Xtream semantic genres are stored separately from provider folders and are
+  used for title-specific recommendations. Upgraded libraries backfill genre
+  metadata automatically when a detail page needs it.
+- Settings can clear all favorites/watchlists and all recent/watch history.
+- The About page links to the website feedback form.
+
+Website commit `8200166` adds the feedback form, optional attachments, privacy
+disclosure, and confirmation page. FormSubmit may require a one-time activation
+from the support inbox before deliveries begin.
+
+Per the user's instruction, this work is source-only for now. Do not publish a
+new APK, replace the v1.0.4 release assets, or update the website release
+manifest until the remaining updates are complete and a new release is
+explicitly requested.
 
 ## 2. Current and previous releases
 
