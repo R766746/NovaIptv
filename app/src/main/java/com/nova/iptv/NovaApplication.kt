@@ -13,6 +13,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.remote.ArtworkEnrichWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -36,6 +37,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject lateinit var playerBudget: PlayerBudget
     @Inject lateinit var playerManager: PlayerManager
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var passwordVault: PasswordVault
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var recordings: RecordingRepository
 
@@ -57,6 +59,9 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             installStrictMode()
         }
         appScope.launch {
+            runCatching { passwordVault.migrateLegacySecrets() }
+                .onSuccess { count -> if (count > 0) Timber.i("Migrated %d legacy secret(s) into secure storage", count) }
+                .onFailure { Timber.e(it, "Legacy secret migration failed") }
             runCatching { playlists.repairLegacyPasswords() }
                 .onSuccess { count -> if (count > 0) Timber.i("Secured %d legacy playlist credential(s)", count) }
                 .onFailure { Timber.e(it, "Legacy credential repair failed") }

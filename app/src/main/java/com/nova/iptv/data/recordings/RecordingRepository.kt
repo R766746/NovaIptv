@@ -15,6 +15,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -30,11 +31,13 @@ import com.nova.iptv.domain.model.RecordingStatus
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -47,8 +50,11 @@ class RecordingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val scheduleMutex = Mutex()
+    private val workManager by lazy { WorkManager.getInstance(context) }
 
     fun observe(): Flow<List<Recording>> = db.recordings().observeAll().map { it.map { e -> e.toModel() } }
+
+    fun observe(id: String): Flow<Recording?> = db.recordings().observeById(id).map { it?.toModel() }
 
     suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
 
@@ -78,14 +84,7 @@ class RecordingRepository @Inject constructor(
             status = RecordingStatus.SCHEDULED,
         )
         db.recordings().upsert(RecordingEntity.from(rec))
-        val delay = (start - System.currentTimeMillis()).coerceAtLeast(0)
-        val req = OneTimeWorkRequestBuilder<RecordingWorker>()
-            .setInputData(workDataOf("id" to rec.id))
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
-            .addTag("rec-${rec.id}")
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork("rec-${rec.id}", ExistingWorkPolicy.REPLACE, req)
+        enqueue(rec)
         Result.success(rec)
     }
 
@@ -97,7 +96,7 @@ class RecordingRepository @Inject constructor(
 
     suspend fun stop(id: String) {
         val recording = get(id) ?: return
-        WorkManager.getInstance(context).cancelAllWorkByTag("rec-$id")
+        workManager.cancelAllWorkByTag("rec-$id")
         if (recording.status == RecordingStatus.RECORDING) {
             // Service catch/finally marks COMPLETED after the writer flushes.
             runCatching { context.startService(RecordingService.stopIntent(context, id)) }
@@ -107,11 +106,11 @@ class RecordingRepository @Inject constructor(
         }
     }
 
-    /** Force-stop leftover RECORDING rows so the UI never spins forever. */
+    /** Repair recording rows after process death without disturbing valid future schedules. */
     suspend fun reconcileOrphans() {
         val stale = db.recordings().byStatus(RecordingStatus.RECORDING.name)
         stale.forEach { rec ->
-            WorkManager.getInstance(context).cancelAllWorkByTag("rec-${rec.id}")
+            workManager.cancelAllWorkByTag(workName(rec.id))
             val keep = rec.bytes > 0L && fileExists(rec.fileUri)
             updateProgress(
                 rec.id,
@@ -120,6 +119,23 @@ class RecordingRepository @Inject constructor(
                 rec.bytes,
             )
         }
+
+        val nowMs = System.currentTimeMillis()
+        db.recordings().byStatus(RecordingStatus.SCHEDULED.name).forEach { entity ->
+            val hasActiveWork = workManager
+                .getWorkInfosForUniqueWorkFlow(workName(entity.id))
+                .first()
+                .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
+            when (RecordingRecoveryPolicy.scheduledAction(entity.endMs, nowMs, hasActiveWork)) {
+                ScheduledRecovery.KEEP -> Unit
+                ScheduledRecovery.REENQUEUE -> enqueue(entity.toModel())
+                ScheduledRecovery.FAIL -> db.recordings().markFailedIfActive(entity.id)
+            }
+        }
+    }
+
+    suspend fun markFailedIfActive(id: String) {
+        db.recordings().markFailedIfActive(id)
     }
 
     suspend fun delete(id: String) {
@@ -140,8 +156,21 @@ class RecordingRepository @Inject constructor(
             }
         }
         db.recordings().delete(id)
-        WorkManager.getInstance(context).cancelAllWorkByTag("rec-$id")
+        workManager.cancelAllWorkByTag("rec-$id")
     }
+
+    private fun enqueue(rec: Recording) {
+        val delay = (rec.startMs - System.currentTimeMillis()).coerceAtLeast(0)
+        val req = OneTimeWorkRequestBuilder<RecordingWorker>()
+            .setInputData(workDataOf("id" to rec.id))
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+            .addTag(workName(rec.id))
+            .build()
+        workManager.enqueueUniqueWork(workName(rec.id), ExistingWorkPolicy.REPLACE, req)
+    }
+
+    private fun workName(id: String): String = "rec-$id"
 
     private fun hasSpace(need: Long): Boolean {
         val free = freeBytes() ?: return true
@@ -196,27 +225,43 @@ class RecordingWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val id = inputData.getString("id") ?: return Result.failure()
         val rec = repo.get(id) ?: return Result.failure()
-        setForeground(recordingForegroundInfo(rec.title))
-        return runCatching {
+        if (rec.status == RecordingStatus.COMPLETED) return Result.success()
+        if (rec.status == RecordingStatus.FAILED) return Result.failure()
+        return try {
+            setForeground(recordingForegroundInfo(rec.title))
             ContextCompat.startForegroundService(
                 applicationContext,
                 RecordingService.startIntent(applicationContext, id),
             )
             val timeoutAt = rec.endMs + COMPLETION_GRACE_MS
-            while (!isStopped && System.currentTimeMillis() < timeoutAt) {
-                when (repo.get(id)?.status) {
-                    null, RecordingStatus.COMPLETED -> return Result.success()
-                    RecordingStatus.FAILED -> return Result.failure()
-                    RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> delay(STATUS_POLL_MS)
+            val terminal = withTimeoutOrNull(
+                (timeoutAt - System.currentTimeMillis()).coerceAtLeast(1L),
+            ) {
+                repo.observe(id).first { current ->
+                    current == null || current.status == RecordingStatus.COMPLETED || current.status == RecordingStatus.FAILED
                 }
             }
-            if (!isStopped) {
-                applicationContext.startService(RecordingService.stopIntent(applicationContext, id))
+            when (terminal?.status) {
+                null -> {
+                    when (repo.get(id)?.status) {
+                        null, RecordingStatus.COMPLETED -> Result.success()
+                        RecordingStatus.FAILED -> Result.failure()
+                        RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> {
+                            applicationContext.startService(RecordingService.stopIntent(applicationContext, id))
+                            repo.markFailedIfActive(id)
+                            Result.failure()
+                        }
+                    }
+                }
+                RecordingStatus.COMPLETED -> Result.success()
+                RecordingStatus.FAILED -> Result.failure()
+                RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> Result.failure()
             }
-            Result.failure()
-        }.getOrElse { error ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             Timber.e(error, "scheduled recording failed to start id=%s", id)
-            repo.update(rec.copy(status = RecordingStatus.FAILED))
+            repo.markFailedIfActive(id)
             Result.failure()
         }
     }
@@ -236,17 +281,27 @@ class RecordingWorker @AssistedInject constructor(
             .build()
         return if (Build.VERSION.SDK_INT >= 29) {
             ForegroundInfo(
-                RecordingService.NOTIFICATION_ID,
+                WORKER_NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } else {
-            ForegroundInfo(RecordingService.NOTIFICATION_ID, notification)
+            ForegroundInfo(WORKER_NOTIFICATION_ID, notification)
         }
     }
 
     companion object {
-        private const val STATUS_POLL_MS = 1_000L
+        private const val WORKER_NOTIFICATION_ID = 100
         private const val COMPLETION_GRACE_MS = 120_000L
+    }
+}
+
+internal enum class ScheduledRecovery { KEEP, REENQUEUE, FAIL }
+
+internal object RecordingRecoveryPolicy {
+    fun scheduledAction(endMs: Long, nowMs: Long, hasActiveWork: Boolean): ScheduledRecovery = when {
+        endMs <= nowMs -> ScheduledRecovery.FAIL
+        hasActiveWork -> ScheduledRecovery.KEEP
+        else -> ScheduledRecovery.REENQUEUE
     }
 }
