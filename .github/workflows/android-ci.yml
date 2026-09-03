@@ -22,5 +22,5 @@ jobs:
       - name: Install Android SDK 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test, lint, and assemble release
-        run: ./gradlew testDebugUnitTest lintDebug assembleRelease --stacktrace
+      - name: Test, lint, and assemble app variants
+        run: ./gradlew testDebugUnitTest lintDebug :app:assembleDebug :app:assembleBenchmark assembleRelease --stacktrace

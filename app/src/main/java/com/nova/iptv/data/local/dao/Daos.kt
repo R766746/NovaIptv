@@ -431,6 +431,9 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): RecordingEntity?
 
+    @Query("SELECT * FROM recordings WHERE id = :id LIMIT 1")
+    fun observeById(id: String): Flow<RecordingEntity?>
+
     @Query("SELECT * FROM recordings WHERE channelId = :channelId AND programId = :programId AND status IN ('SCHEDULED', 'RECORDING') LIMIT 1")
     suspend fun activeForProgram(channelId: String, programId: String): RecordingEntity?
 
@@ -451,6 +454,9 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes WHERE id = :id")
     suspend fun updateProgress(id: String, status: String, uri: String, bytes: Long)
+
+    @Query("UPDATE recordings SET status = 'FAILED' WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')")
+    suspend fun markFailedIfActive(id: String): Int
 }
 
 @Dao

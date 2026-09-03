@@ -54,13 +54,23 @@ class PasswordVault @Inject constructor(
     fun putSecret(key: String, value: String): Boolean =
         prefs?.edit()?.putString(key, value)?.commit() == true
 
-    fun getSecret(key: String): String {
-        prefs?.getString(key, "")?.takeIf(String::isNotBlank)?.let { return it }
-        val legacy = legacyFallback.getString(key, "").orEmpty()
-        if (legacy.isNotBlank() && prefs != null && putSecret(key, legacy)) {
-            legacyFallback.edit().remove(key).apply()
+    /** Read-only lookup. Legacy migration is performed explicitly from an IO startup task. */
+    fun getSecret(key: String): String =
+        prefs?.getString(key, "")?.takeIf(String::isNotBlank)
+            ?: legacyFallback.getString(key, "").orEmpty()
+
+    /** Durably moves secrets written by old versions out of plaintext preferences. */
+    fun migrateLegacySecrets(): Int {
+        val securePrefs = prefs ?: return 0
+        var migrated = 0
+        legacyFallback.all.forEach { (key, rawValue) ->
+            val value = rawValue as? String ?: return@forEach
+            if (value.isBlank()) return@forEach
+            val secured = securePrefs.getString(key, "").orEmpty().isNotBlank() ||
+                securePrefs.edit().putString(key, value).commit()
+            if (secured && legacyFallback.edit().remove(key).commit()) migrated++
         }
-        return legacy
+        return migrated
     }
 
     fun deleteSecret(key: String) {
