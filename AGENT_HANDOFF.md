@@ -9,12 +9,12 @@ Last updated: **3 September 2026**
 
 ## 1. Current state
 
-The Android app and website are both on `main`, pushed to GitHub, and clean in
-their normal local checkouts at the time of this update.
+Both projects are on `main`. The Android audit-hardening batch described below
+is source-only and has not been released as an APK.
 
 | Project | Local path | GitHub | Current `main` |
 |---|---|---|---|
-| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; post-v1.0.4 development is `de8a8fd`; published v1.0.4 source remains `81bbe79` |
+| Android app | `C:\Users\Raja\Documents\GitHub\NovaIptv` | `R766746/NovaIptv` | `main`; published v1.0.4 source remains `81bbe79` |
 | Public website | `C:\Users\Raja\Documents\GitHub\vesper-website` | `R766746/vesper-website` | `8200166` |
 
 Do not resume the obsolete instruction to work only on
@@ -56,6 +56,24 @@ Website commit `8200166` adds the feedback form, optional attachments, privacy
 disclosure, and confirmation page. FormSubmit may require a one-time activation
 from the support inbox before deliveries begin.
 
+The September 3 security/reliability audit batch adds:
+
+- Xtream credentials are secured before any database transaction; new Room
+  entity writes always blank the legacy password column, and startup repairs
+  older non-empty rows after a verified vault write.
+- Plain SharedPreferences are no longer accepted for new secret writes.
+- Scheduled recordings run under WorkManager foreground execution, the recording
+  service fulfills its foreground contract before all return paths, uses the
+  `dataSync` type, and cancels its owned coroutine scope.
+- Settings wait for DataStore before rendering protected sections; PIN checks
+  fail closed while loading and throttle repeated failures.
+- Fullscreen/multiview decoder ownership is enforced. Dead PiP and playback
+  service declarations/code were removed.
+- Phone and TV launcher support remains intentional; compile/target SDK is 36
+  with AGP 8.9.1. Android CI now runs tests, lint, and release assembly.
+- Local verification passed unit tests, debug assembly, debug lint, R8 release
+  assembly, and benchmark assembly.
+
 Per the user's instruction, this work is source-only for now. Do not publish a
 new APK, replace the v1.0.4 release assets, or update the website release
 manifest until the remaining updates are complete and a new release is
@@ -87,7 +105,7 @@ the installed release was not launched or tested afterward.
 - Version name: `1.0.4`
 - Version code: `4`
 - Minimum SDK: `26` (Android 8.0)
-- Target/compile SDK: `35`
+- Published APK target/compile SDK: `35` (unreleased source now uses `36`)
 - Android source commit: `81bbe79`
 - Website changelog commit: `6343d46`
 - Website release-workflow fix: `1ac8396`

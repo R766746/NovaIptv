@@ -1,6 +1,7 @@
 package com.nova.iptv.data.local
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -43,6 +44,9 @@ class SettingsRepository @Inject constructor(
 ) {
     private val store = context.settingsStore
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pinAttemptLock = Any()
+    private var failedPinAttempts = 0
+    private var pinBlockedUntilMs = 0L
 
     val loadedSettings: StateFlow<AppSettings?> = store.data
         .map<Preferences, AppSettings?> { it.toSettings() }
@@ -54,6 +58,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(settings.value)
+        if (next.openSubtitlesPassword.isBlank()) {
+            vault.deleteSecret(PasswordVault.OPENSUBTITLES)
+        } else {
+            check(
+                vault.getSecret(PasswordVault.OPENSUBTITLES) == next.openSubtitlesPassword ||
+                    vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword),
+            ) { "Secure credential storage is unavailable" }
+        }
         store.edit { p ->
             p[Keys.theme] = next.theme.name
             p[Keys.accent] = next.accentArgb
@@ -118,7 +130,6 @@ class SettingsRepository @Inject constructor(
             p[Keys.openSubtitles] = next.openSubtitlesKey
             p[Keys.openSubtitlesUser] = next.openSubtitlesUser
             p.remove(Keys.openSubtitlesPassword)
-            vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword)
             p[Keys.subtitleLanguage] = next.subtitleLanguage
             p[Keys.openSubtitlesAuto] = next.openSubtitlesAuto
             p[Keys.groupOrder] = next.groupOrderJson
@@ -133,9 +144,24 @@ class SettingsRepository @Inject constructor(
     }
 
     fun verifyPin(pin: String): Boolean {
-        val s = settings.value
+        val s = loadedSettings.value ?: return false
         if (s.parentalPinHash.isEmpty()) return true
-        return hashPin(pin, s.parentalPinSalt) == s.parentalPinHash
+        return synchronized(pinAttemptLock) {
+            val now = SystemClock.elapsedRealtime()
+            if (now < pinBlockedUntilMs) return@synchronized false
+            val valid = hashPin(pin, s.parentalPinSalt) == s.parentalPinHash
+            if (valid) {
+                failedPinAttempts = 0
+                pinBlockedUntilMs = 0L
+            } else {
+                failedPinAttempts++
+                if (failedPinAttempts >= MAX_PIN_ATTEMPTS) {
+                    failedPinAttempts = 0
+                    pinBlockedUntilMs = now + PIN_RETRY_DELAY_MS
+                }
+            }
+            valid
+        }
     }
 
     suspend fun reset() {
@@ -302,5 +328,10 @@ class SettingsRepository @Inject constructor(
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")
+    }
+
+    private companion object {
+        const val MAX_PIN_ATTEMPTS = 5
+        const val PIN_RETRY_DELAY_MS = 30_000L
     }
 }

@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +46,7 @@ class RecordingService : Service() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var client: OkHttpClient
 
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private val cancelledIds = Collections.synchronizedSet(mutableSetOf<String>())
     private val stoppedIds = Collections.synchronizedSet(mutableSetOf<String>())
@@ -55,17 +57,21 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground(if (intent?.action == ACTION_STOP) "Finishing recording…" else "Recording…")
         if (intent?.action == ACTION_STOP) {
             val id = intent.getStringExtra(EXTRA_ID)
-            if (id != null) stopAndKeepRecording(id)
+            if (id != null) stopAndKeepRecording(id) else stopSelf(startId)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CANCEL) {
             val id = intent.getStringExtra(EXTRA_ID)
-            if (id != null) cancelRecording(id)
+            if (id != null) cancelRecording(id) else stopSelf(startId)
             return START_NOT_STICKY
         }
-        val id = intent?.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
+        val id = intent?.getStringExtra(EXTRA_ID) ?: run {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val runningId = activeId
         val running = job
         if (running?.isActive == true && runningId == id) {
@@ -77,11 +83,6 @@ class RecordingService : Service() {
                 runCatching { repo.updateProgress(id, RecordingStatus.FAILED, "", 0L) }
             }
             return START_NOT_STICKY
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(99, notif("Recording…"), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(99, notif("Recording…"))
         }
         cancelledIds.remove(id)
         stoppedIds.remove(id)
@@ -119,9 +120,15 @@ class RecordingService : Service() {
                         )
                     }
                 }
+                stopSelf()
             }
-            stopSelf()
         }
+    }
+
+    override fun onDestroy() {
+        activeCall?.cancel()
+        scope.cancel()
+        super.onDestroy()
     }
 
     private fun shouldStop(id: String): Boolean =
@@ -399,8 +406,21 @@ class RecordingService : Service() {
             }
         }
 
+    private fun startAsForeground(text: String) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                NOTIFICATION_ID,
+                notif(text),
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notif(text))
+        }
+    }
+
     companion object {
         private const val CH = "nova_rec"
+        internal const val NOTIFICATION_ID = 99
         private const val EXTRA_ID = "id"
         private const val ACTION_CANCEL = "com.nova.iptv.action.CANCEL_RECORDING"
         private const val ACTION_STOP = "com.nova.iptv.action.STOP_RECORDING"

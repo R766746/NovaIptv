@@ -58,7 +58,9 @@ data class PlaylistEntity(
             type = m.type.name,
             url = m.url,
             username = m.username,
-            passwordEnc = m.passwordEnc,
+            // Kept only to read and repair legacy schema rows. New writes must
+            // never put a credential in SQLite or its WAL.
+            passwordEnc = "",
             epgUrl = m.epgUrl,
             userAgent = m.userAgent,
             referrer = m.referrer,

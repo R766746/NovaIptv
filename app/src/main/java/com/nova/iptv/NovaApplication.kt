@@ -57,6 +57,9 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             installStrictMode()
         }
         appScope.launch {
+            runCatching { playlists.repairLegacyPasswords() }
+                .onSuccess { count -> if (count > 0) Timber.i("Secured %d legacy playlist credential(s)", count) }
+                .onFailure { Timber.e(it, "Legacy credential repair failed") }
             // Remove the legacy showcase catalog from existing installations.
             runCatching { playlists.deletePlaylist("demo") }
             runCatching { recordings.reconcileOrphans() }

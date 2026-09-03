@@ -38,6 +38,7 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 private const val SAVE_BATCH = 500
 
@@ -87,6 +88,7 @@ interface PlaylistRepository {
     suspend fun getEpisode(id: String): Episode?
     suspend fun upsertPlaylist(playlist: Playlist)
     suspend fun deletePlaylist(id: String)
+    suspend fun repairLegacyPasswords(): Int
     suspend fun saveImported(
         playlist: Playlist,
         channels: List<Channel>,
@@ -458,7 +460,30 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun upsertPlaylist(playlist: Playlist) {
+        if (playlist.passwordEnc.isNotBlank()) {
+            check(
+                vault.getPassword(playlist.id) == playlist.passwordEnc ||
+                    (vault.putPassword(playlist.id, playlist.passwordEnc) &&
+                        vault.getPassword(playlist.id) == playlist.passwordEnc),
+            ) { "Secure credential storage is unavailable" }
+        }
         db.playlists().upsert(PlaylistEntity.from(playlist))
+    }
+
+    override suspend fun repairLegacyPasswords(): Int {
+        var repaired = 0
+        db.playlists().all().filter { it.passwordEnc.isNotBlank() }.forEach { row ->
+            val password = row.passwordEnc
+            val secured = vault.getPassword(row.id) == password ||
+                (vault.putPassword(row.id, password) && vault.getPassword(row.id) == password)
+            if (secured) {
+                db.playlists().clearLegacyPassword(row.id)
+                repaired++
+            } else {
+                Timber.e("Could not move legacy password for playlist %s into secure storage", row.id)
+            }
+        }
+        return repaired
     }
 
     override suspend fun deletePlaylist(id: String) {
@@ -510,6 +535,12 @@ class PlaylistRepositoryImpl @Inject constructor(
     ) {
         val existing = db.channels().byPlaylist(playlist.id)
         val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
+        if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM && pass.isNotBlank()) {
+            check(
+                vault.getPassword(playlist.id) == pass ||
+                    (vault.putPassword(playlist.id, pass) && vault.getPassword(playlist.id) == pass),
+            ) { "Secure credential storage is unavailable" }
+        }
         val storedChannels = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else channels
@@ -522,7 +553,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             playlist.copy(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
-                passwordEnc = pass,
+                passwordEnc = "",
             )
         } else playlist
         val byId = existing.associateBy { it.id }
@@ -601,14 +632,6 @@ class PlaylistRepositoryImpl @Inject constructor(
                     lastPlaylistSize = merged.size,
                 ),
             )
-        }
-        if (pass.isNotBlank()) {
-            vault.putPassword(playlist.id, pass)
-            if (vault.getPassword(playlist.id) == pass) {
-                db.playlists().upsert(
-                    PlaylistEntity.from(storedPlaylist.copy(passwordEnc = "", lastUpdate = System.currentTimeMillis())),
-                )
-            }
         }
     }
 

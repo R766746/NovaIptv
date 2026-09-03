@@ -395,7 +395,8 @@ class PlaylistImporter @Inject constructor(
         client.newCall(req).execute().use { resp ->
             if (resp.code == 401) error("401")
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val parsed = M3uParser.parse(resp.body!!.source(), id) { n ->
+            val body = resp.body ?: error("empty response")
+            val parsed = M3uParser.parse(body.source(), id) { n ->
                 onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n))
             }
             return persist(

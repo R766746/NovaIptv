@@ -311,7 +311,8 @@ fun SettingsRoute(
     onBack: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
-    val settings by vm.settings.settings.collectAsStateWithLifecycle()
+    val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
+    val settings = loadedSettings ?: return
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgSources by vm.epgSources.collectAsStateWithLifecycle()

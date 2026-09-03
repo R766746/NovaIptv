@@ -2,10 +2,10 @@
 
 **Date:** 2026-08-24  
 **Branch:** `arena/01a01aa3-novaiptv`  
-**Package:** `com.nova.iptv` · version `1 / 1.0.0` · minSdk 26 · **targetSdk 35** · compileSdk 35  
+**Package:** `com.nova.iptv` · minSdk 26 · **targetSdk 36** · compileSdk 36
 **This is not legal advice.** IP / DMCA / store policy is enforced case-by-case.
 
-Static review of this tree, merged from three independent audits and re-checked against the code. Sandbox cannot run Gradle. `ArtworkTitleTest` is red by inspection (see P0-F). `assembleRelease` is unconfirmed.
+Historical review retained for context. The current Windows toolchain runs Gradle; `ArtworkTitleTest` and the full unit suite are green. See `AGENT_HANDOFF.md` for current release state.
 
 The **how** lives in `RELEASE_PLAN.md`. This file is the **why**.
 
@@ -120,8 +120,8 @@ Misleading claims are a [Deceptive Behavior](https://support.google.com/googlepl
 ### 1.6 Target API and TV quality
 
 - `LEANBACK_LAUNCHER` **and** phone `LAUNCHER` + `leanback required=true` = dual form-factor.
-- After **31 Aug 2026**, new **phone** apps need API **36**. TV-only new apps may target API **34+**. Target 35 is fine **if TV-only**.
-- Drop phone `LAUNCHER` for v1.
+- After **31 Aug 2026**, new **phone** apps need API **36**. TV-only new apps may target API **34+**. The app deliberately supports both and now targets API 36.
+- Keep both phone `LAUNCHER` and TV `LEANBACK_LAUNCHER` unless product support changes.
 - Auto PiP on `onUserLeaveHint` (`MainActivity`) violates current TV quality: PiP must be an **explicit in-app action**. Remove auto-enter.
 - FGS types `mediaPlayback` + `dataSync` need Play Console declarations **and a demo video**.
 - Pre-launch report does **not** test Android TV. Manual TV devices are mandatory.
@@ -136,7 +136,7 @@ Verified in this tree.
 ### P0-A — Store identity (copy + package)
 
 1. Freeze v1 claims: player only, **2 / 4** multi-view, **catch-up** (not timeshift), no showcase, honest encryption language.  
-2. TV-only: remove phone `LAUNCHER`.  
+2. Dual form-factor: keep both launcher categories and target API 36.
 3. Privacy policy + terms live on HTTPS; link in About.  
 4. Store art at **exact** Console sizes: icon 512×512, feature graphic 1024×500 (missing), TV banner **1280×720** (`store/tv_banner.png` is 1376×768). 2–8 TV screenshots 1920×1080, no channel logos.  
 5. TMDB `include_adult` default **false**.  
@@ -175,7 +175,7 @@ Verified in this tree.
 
 ### P0-G — Release gate
 
-23. Fix `ArtworkTitleTest` (two assertions fail: `withoutLanguage("Vikram 2022 Tamil 4K")` still has the year; `variants()` re-adds the raw title with `1080p`).  
+23. [done] `ArtworkTitleTest` passes; year/quality cleanup was fixed.
 24. User confirms `:app:testDebugUnitTest` green and `:app:assembleRelease` + R8 on Windows. Room v4 migration from a v3 DB.  
 25. No store signingConfig in Gradle — document the upload-key process. Keep mapping files.
 
@@ -230,7 +230,7 @@ After a clean listing: auto-reconnect, AC-3 passthrough, audio delay, FTS5, lett
 
 ### Package
 
-- [ ] TV-only launcher. User CAs debug-only. HTTPS domain-config.  
+- [x] Dual phone/TV launcher; API 36. User CAs debug-only. HTTPS domain-config.
 - [ ] Backup excludes Room/DataStore.  
 - [ ] Signed AAB, R8, mapping uploaded.  
 - [ ] Icon 512×512, feature 1024×500, TV banner 1280×720, 1920×1080 screenshots.  
@@ -264,7 +264,7 @@ Keep Nova in the box: **a generic video player that speaks M3U/Xtream**. The thi
 | PIN SHA-256 = P0 | **Rejected as P0.** Household lock. Honest copy. |
 | 9-view / timeshift / showcase / encryption claims | **Accepted.** Copy freeze. |
 | `include_adult=true` | **Accepted as P0-A.** |
-| `ArtworkTitleTest` red | **Accepted as P0-G.** Year not stripped; raw variant keeps `1080p`. |
+| `ArtworkTitleTest` red | **Resolved.** Unit tests now pass; year and quality tokens are stripped. |
 | Name collision | **Accepted** as legal note, not a code P0. |
 | Full Room foreign keys before ship | **Rejected as P0.** Repository cascade first. |
 | QR pairing / sleep timer as launch-required | **Rejected.** Nice-to-have. |

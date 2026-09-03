@@ -1,12 +1,19 @@
 package com.nova.iptv.data.recordings
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import androidx.hilt.work.HiltWorker
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -25,6 +32,7 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
@@ -188,10 +196,57 @@ class RecordingWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val id = inputData.getString("id") ?: return Result.failure()
         val rec = repo.get(id) ?: return Result.failure()
-        repo.update(rec.copy(status = RecordingStatus.RECORDING))
-        // Actual muxing is handled by RecordingService; this worker is the scheduler.
-        val intent = RecordingService.startIntent(applicationContext, id)
-        applicationContext.startForegroundService(intent)
-        return Result.success()
+        setForeground(recordingForegroundInfo(rec.title))
+        return runCatching {
+            ContextCompat.startForegroundService(
+                applicationContext,
+                RecordingService.startIntent(applicationContext, id),
+            )
+            val timeoutAt = rec.endMs + COMPLETION_GRACE_MS
+            while (!isStopped && System.currentTimeMillis() < timeoutAt) {
+                when (repo.get(id)?.status) {
+                    null, RecordingStatus.COMPLETED -> return Result.success()
+                    RecordingStatus.FAILED -> return Result.failure()
+                    RecordingStatus.SCHEDULED, RecordingStatus.RECORDING -> delay(STATUS_POLL_MS)
+                }
+            }
+            if (!isStopped) {
+                applicationContext.startService(RecordingService.stopIntent(applicationContext, id))
+            }
+            Result.failure()
+        }.getOrElse { error ->
+            Timber.e(error, "scheduled recording failed to start id=%s", id)
+            repo.update(rec.copy(status = RecordingStatus.FAILED))
+            Result.failure()
+        }
+    }
+
+    private fun recordingForegroundInfo(title: String): ForegroundInfo {
+        val channel = "nova_rec"
+        if (Build.VERSION.SDK_INT >= 26) {
+            applicationContext.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(channel, "Recordings", NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+        val notification = NotificationCompat.Builder(applicationContext, channel)
+            .setContentTitle(applicationContext.getString(com.nova.iptv.R.string.app_name))
+            .setContentText(title)
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setOngoing(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(
+                RecordingService.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(RecordingService.NOTIFICATION_ID, notification)
+        }
+    }
+
+    companion object {
+        private const val STATUS_POLL_MS = 1_000L
+        private const val COMPLETION_GRACE_MS = 120_000L
     }
 }

@@ -80,19 +80,15 @@ class PlayerManager @Inject constructor(
     val completed: SharedFlow<PlayTarget> = _completed
     private var queuedTarget: PlayTarget? = null
 
-    @Volatile var pip: Boolean = false
-        private set
-
-    fun setPip(value: Boolean) {
-        pip = value
-    }
-
-    fun shouldEnterPip(): Boolean = main != null && (main?.isPlaying == true) && !pip
-
     fun mainPlayer(): ExoPlayer = mainPlayer(engineKind ?: EngineKind.VOD)
 
     private fun mainPlayer(kind: EngineKind): ExoPlayer {
-        budget.acquireFullscreen()
+        if (!budget.acquireFullscreen()) {
+            // A fullscreen transition owns the decoder budget. Release all tile
+            // decoders before allocating the fullscreen player.
+            releaseMultiView()
+            check(budget.acquireFullscreen()) { "Fullscreen decoder budget unavailable" }
+        }
         val existing = main
         if (existing != null && engineKind == kind) return existing
         if (existing != null) {
@@ -261,7 +257,7 @@ class PlayerManager @Inject constructor(
         previewHandoff = false
         _previewAlive.value = false
         budget.releasePreview()
-        budget.acquireFullscreen()
+        check(budget.acquireFullscreen()) { "Fullscreen decoder budget unavailable" }
         rememberHeaders(headers)
         applyPlayerHeaders(p, lastHeaders)
         applyAspect(p)
@@ -589,7 +585,7 @@ class PlayerManager @Inject constructor(
     fun onActivityStop(configChange: Boolean) {
         releasePreview()
         releaseMultiView()
-        if (!configChange && !pip) {
+        if (!configChange) {
             cancelLiveRetry(main)
             main?.playWhenReady = false
         }

@@ -86,6 +86,11 @@ class BackupManager @Inject constructor(
             ?: error("cannot read")
         val payload = adapter.fromJson(json) ?: error("bad backup")
         payload.playlists.forEach { bp ->
+            if (!bp.password.isNullOrBlank()) {
+                check(vault.putPassword(bp.id, bp.password)) {
+                    "Secure credential storage is unavailable"
+                }
+            }
             val pl = com.nova.iptv.domain.model.Playlist(
                 id = bp.id,
                 name = bp.name,
@@ -97,7 +102,6 @@ class BackupManager @Inject constructor(
                 userAgent = bp.userAgent,
             )
             playlists.upsertPlaylist(pl)
-            if (!bp.password.isNullOrBlank()) vault.putPassword(bp.id, bp.password)
             importer.refresh(pl).getOrThrow()
         }
         payload.favorites.forEach { id ->

@@ -71,4 +71,4 @@ Tracked after the 15-prompt implementation. Paths are from the repo root.
 - [x] Add a `:baselineprofile` module that records Home + Player and replaces the static profile.
 - [x] Instrumentation tests use a runner backed by `HiltTestApplication`.  
   `app/src/androidTest/`
-- [x] A Macrobenchmark measures frame timing while scrolling a benchmark-only 10k-channel demo catalog.
+- [ ] Add a deterministic benchmark-only 10k-channel catalog before relying on `ChannelScrollBenchmark` results.

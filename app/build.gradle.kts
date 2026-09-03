@@ -98,19 +98,18 @@ if (tmdbApiKey.isBlank()) {
 
 android {
     namespace = "com.nova.iptv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.nova.iptv"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 4
         versionName = "1.0.4"
 
         testInstrumentationRunner = "com.nova.iptv.NovaTestRunner"
         vectorDrawables.useSupportLibrary = true
 
-        buildConfigField("int", "QA_CHANNEL_COUNT", "0")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
     }
@@ -156,8 +155,8 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
+            isShrinkResources = false
             matchingFallbacks += listOf("release")
-            buildConfigField("int", "QA_CHANNEL_COUNT", "10000")
         }
     }
 
@@ -243,7 +242,6 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
     implementation(libs.media3.ui.leanback)
-    implementation(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.transformer)
     implementation(libs.androidx.media)
