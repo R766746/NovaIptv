@@ -21,6 +21,9 @@ The field-test status changed after the reviewed `387b6c9` baseline:
   will retain extra tile assignments without opening more simultaneous streams than the effective
   provider limit.
 - The stale README SDK and 2/4/9-layout claims are corrected to SDK 36 and the actual 2/4 layouts.
+- The first low-risk P1 slice is complete: Settings now lists hidden channels per playlist and can
+  restore one or all of them. It reuses the existing durable `hidden` column, whose value is already
+  carried across refresh, so this slice does not require schema v9.
 
 The next field check should use a real Xtream account to confirm its `max_connections` response and
 the provider-status screen. Recording/watch accounting across a one-connection account remains a

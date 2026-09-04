@@ -151,6 +151,11 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    private val _hiddenPlaylistId = MutableStateFlow("")
+    val hiddenPlaylistId: StateFlow<String> = _hiddenPlaylistId
+    val hiddenChannels = _hiddenPlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) flowOf(emptyList()) else playlists.hiddenChannels(playlistId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
@@ -202,6 +207,22 @@ class SettingsViewModel @Inject constructor(
     fun refresh(pl: Playlist) = viewModelScope.launch { importer.refresh(pl) }
 
     fun delete(id: String) = viewModelScope.launch { playlists.deletePlaylist(id) }
+
+    fun showHiddenChannels(playlist: Playlist) {
+        _hiddenPlaylistId.value = playlist.id
+    }
+
+    fun dismissHiddenChannels() {
+        _hiddenPlaylistId.value = ""
+    }
+
+    fun unhideChannel(channelId: String) = viewModelScope.launch {
+        playlists.unhideChannel(channelId)
+    }
+
+    fun unhideAllChannels(playlistId: String) = viewModelScope.launch {
+        playlists.unhideAllChannels(playlistId)
+    }
 
     fun checkProviderStatus(playlist: Playlist) {
         _providerStatus.value = ProviderStatusUi(playlist = playlist, loading = true)
@@ -356,6 +377,8 @@ fun SettingsRoute(
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
     val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
     val providerStatus by vm.providerStatus.collectAsStateWithLifecycle()
+    val hiddenPlaylistId by vm.hiddenPlaylistId.collectAsStateWithLifecycle()
+    val hiddenChannels by vm.hiddenChannels.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         playlists = lists,
@@ -372,6 +395,7 @@ fun SettingsRoute(
         onRefresh = vm::refresh,
         onDelete = vm::delete,
         onProviderStatus = vm::checkProviderStatus,
+        onHiddenChannels = vm::showHiddenChannels,
         onPin = vm::setPin,
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
@@ -394,6 +418,15 @@ fun SettingsRoute(
             onRetry = { vm.checkProviderStatus(playlist) },
             onSetManualLimit = { vm.setProviderConnectionLimit(playlist.id, it) },
             onDismiss = vm::dismissProviderStatus,
+        )
+    }
+    lists.firstOrNull { it.id == hiddenPlaylistId }?.let { playlist ->
+        HiddenChannelsDialog(
+            playlist = playlist,
+            channels = hiddenChannels,
+            onUnhide = vm::unhideChannel,
+            onUnhideAll = { vm.unhideAllChannels(playlist.id) },
+            onDismiss = vm::dismissHiddenChannels,
         )
     }
 }
@@ -428,6 +461,7 @@ fun SettingsScreen(
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit = {},
+    onHiddenChannels: (Playlist) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
@@ -575,6 +609,7 @@ fun SettingsScreen(
                             onRefresh = onRefresh,
                             onDelete = onDelete,
                             onProviderStatus = onProviderStatus,
+                            onHiddenChannels = onHiddenChannels,
                             onUpdate = onUpdate,
                         )
                         SettingsSection.EPG -> {

@@ -53,6 +53,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 1 ORDER BY userOrder, number, name")
+    fun observeHidden(playlistId: String): Flow<List<ChannelEntity>>
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     suspend fun byPlaylist(playlistId: String): List<ChannelEntity>
 
@@ -151,6 +154,12 @@ interface ChannelDao {
 
     @Query("UPDATE channels SET hidden = 1 WHERE id = :id")
     suspend fun hide(id: String)
+
+    @Query("UPDATE channels SET hidden = 0 WHERE id = :id")
+    suspend fun unhide(id: String)
+
+    @Query("UPDATE channels SET hidden = 0 WHERE playlistId = :playlistId AND hidden = 1")
+    suspend fun unhideAll(playlistId: String)
 
     @Query("UPDATE channels SET epgId = :epgId WHERE id = :id")
     suspend fun setEpgId(id: String, epgId: String)

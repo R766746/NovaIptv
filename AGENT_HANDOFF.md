@@ -86,6 +86,9 @@ The September 4 field-test and competitive-gap batch adds:
   manually overridden, and cap simultaneous multiview streams without
   deleting saved tile assignments.
 - The source README now reflects SDK 36 and the real 2/4 multiview layouts.
+- Settings now provides a per-playlist hidden-channel manager with individual
+  and restore-all actions. It uses the existing refresh-preserved `hidden`
+  field and therefore requires no Room migration.
 
 Per the user's instruction, this work is source-only for now. Do not publish a
 new APK, replace the v1.0.4 release assets, or update the website release

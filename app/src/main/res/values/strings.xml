@@ -204,6 +204,12 @@
     <string name="provider_status_retry">Check again</string>
     <string name="provider_status_close">Close</string>
     <string name="provider_limit_notice">Your provider allows %1$d simultaneous connection(s). Vesper will keep extra multiview tiles saved but will not play them at the same time.</string>
+    <string name="hidden_channels_action">Hidden channels</string>
+    <string name="hidden_channels_title">Hidden channels</string>
+    <string name="hidden_channels_subtitle">%1$s · %2$d hidden</string>
+    <string name="hidden_channels_empty">No channels are hidden in this playlist.</string>
+    <string name="hidden_channels_restore">Restore</string>
+    <string name="hidden_channels_restore_all">Restore all channels</string>
 
     <string name="epg_sources">Sources</string>
     <string name="epg_interval">Refresh interval</string>
