@@ -753,7 +753,13 @@ private fun GuideSearchDialog(
                         Text(stringResource(R.string.guide_search_empty), color = colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     } else {
                         TvLazyColumn(Modifier.weight(1f)) {
-                            items(results, key = { it.id }, contentType = { "program-result" }) { program ->
+                            itemsIndexed(
+                                results,
+                                key = { index, program ->
+                                    "${program.id}\u0000${program.channelId}\u0000${program.startMs}\u0000$index"
+                                },
+                                contentType = { _, _ -> "program-result" },
+                            ) { _, program ->
                                 FocusButton(
                                     "${program.title}  ·  ${formatDateTime(program.startMs)}",
                                     { onPick(program) },

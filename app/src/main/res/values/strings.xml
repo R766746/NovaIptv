@@ -424,4 +424,6 @@
     <string name="reminder_title">Starting soon</string>
     <string name="reminder_body">%1$s begins in 2 minutes on %2$s.</string>
     <string name="reminder_watch_now">Watch now</string>
+    <string name="reminder_scheduled">Reminder scheduled</string>
+    <string name="reminder_schedule_failed">Could not schedule reminder</string>
 </resources>

@@ -361,7 +361,7 @@ class PlaylistImporter @Inject constructor(
                     type = PlaylistType.XTREAM,
                     url = base,
                     username = username,
-                    passwordEnc = "",
+                    resolvedPassword = "",
                     // Xtream-compatible servers normally expose the complete
                     // guide in one request. Persisting it also lets WorkManager
                     // refresh EPG later without issuing a request per channel.

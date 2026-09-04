@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.OneTimeWorkRequestBuilder
@@ -55,17 +56,18 @@ class ReminderWorker @AssistedInject constructor(
     }
 
     private fun reminderIntent(channelId: String, programId: String, playNow: Boolean): PendingIntent {
+        val destination = if (playNow) "play" else "guide"
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             action = ACTION_REMINDER
+            data = Uri.parse("nova://reminder/${Uri.encode(programId.ifBlank { channelId })}/$destination")
             putExtra(EXTRA_CHANNEL_ID, channelId)
             putExtra(EXTRA_PROGRAM_ID, programId)
             putExtra(EXTRA_PLAY_NOW, playNow)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val requestCode = 31 * programId.hashCode() + if (playNow) 1 else 0
         return PendingIntent.getActivity(
             applicationContext,
-            requestCode,
+            0,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -86,7 +88,7 @@ class ReminderWorker @AssistedInject constructor(
             channel: String,
             channelId: String = "",
             programId: String = "",
-        ) {
+        ): kotlin.Result<Unit> = runCatching {
             val whenMs = (programStartMs - 2 * 60_000L - System.currentTimeMillis()).coerceAtLeast(0)
             val req = OneTimeWorkRequestBuilder<ReminderWorker>()
                 .setInitialDelay(whenMs, TimeUnit.MILLISECONDS)
@@ -104,6 +106,7 @@ class ReminderWorker @AssistedInject constructor(
                 ExistingWorkPolicy.REPLACE,
                 req,
             )
+            Unit
         }
     }
 }

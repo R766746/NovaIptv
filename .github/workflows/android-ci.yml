@@ -23,8 +23,8 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Assemble app variants
-        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace
+        run: ./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace
       - name: Run unit tests
-        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" testDebugUnitTest --stacktrace
+        run: ./gradlew testDebugUnitTest --stacktrace
       - name: Run Android lint
-        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" lintDebug --stacktrace
+        run: ./gradlew lintDebug --stacktrace

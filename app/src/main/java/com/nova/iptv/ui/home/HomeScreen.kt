@@ -1873,7 +1873,11 @@ fun AssignEpgDialog(
                         }
                     }
                     TvLazyColumn(Modifier.weight(1f)) {
-                        items(hits, key = { it.first + it.second }, contentType = { "epg-hit" }) { (id, name) ->
+                        itemsIndexed(
+                            hits,
+                            key = { index, hit -> epgSearchResultKey(index, hit) },
+                            contentType = { _, _ -> "epg-hit" },
+                        ) { _, (id, name) ->
                             FocusButton("$name  ($id)", { onPick(id) }, Modifier.fillMaxWidth().padding(vertical = 3.dp))
                         }
                     }

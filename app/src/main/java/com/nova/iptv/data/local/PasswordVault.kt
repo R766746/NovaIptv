@@ -46,6 +46,20 @@ class PasswordVault @Inject constructor(
 
     fun getPassword(playlistId: String): String = getSecret("pw_$playlistId")
 
+    /**
+     * Used only while removing the plaintext Room column in the v6 -> v7
+     * migration. If Android Keystore is temporarily unavailable, retaining the
+     * already-plaintext legacy value here prevents an unrecoverable startup
+     * loop. Normal secret writes remain disabled in fallback mode.
+     */
+    fun preserveLegacyPasswordForMigration(playlistId: String, password: String): Boolean {
+        val key = "pw_$playlistId"
+        if (getSecret(key) == password) return true
+        if (putSecret(key, password) && getSecret(key) == password) return true
+        if (!usingFallback) return false
+        return legacyFallback.edit().putString(key, password).commit() && getSecret(key) == password
+    }
+
     fun deletePassword(playlistId: String) {
         deleteSecret("pw_$playlistId")
     }
