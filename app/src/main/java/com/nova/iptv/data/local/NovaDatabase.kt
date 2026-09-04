@@ -12,6 +12,7 @@ import com.nova.iptv.data.local.dao.HistoryDao
 import com.nova.iptv.data.local.dao.PlaylistDao
 import com.nova.iptv.data.local.dao.ProgramDao
 import com.nova.iptv.data.local.dao.RecordingDao
+import com.nova.iptv.data.local.dao.ProgramReminderDao
 import com.nova.iptv.data.local.dao.VodDao
 import com.nova.iptv.data.local.dao.XmltvChannelDao
 import com.nova.iptv.data.local.entity.ChannelEntity
@@ -23,6 +24,7 @@ import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.ProgramFts
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.VodFts
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
@@ -39,12 +41,13 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         VodFts::class,
         EpisodeEntity::class,
         RecordingEntity::class,
+        ProgramReminderEntity::class,
         WatchHistoryEntity::class,
         EpgSourceEntity::class,
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -54,6 +57,7 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun vod(): VodDao
     abstract fun episodes(): EpisodeDao
     abstract fun recordings(): RecordingDao
+    abstract fun reminders(): ProgramReminderDao
     abstract fun history(): HistoryDao
     abstract fun epgSources(): EpgSourceDao
     abstract fun xmltvChannels(): XmltvChannelDao
@@ -150,6 +154,33 @@ abstract class NovaDatabase : RoomDatabase() {
                 db.execSQL("DROP TABLE playlists")
                 db.execSQL("ALTER TABLE playlists_new RENAME TO playlists")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playlists_id ON playlists(id)")
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS program_reminders (
+                        pk INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        id TEXT NOT NULL,
+                        channelId TEXT NOT NULL,
+                        programId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        startMs INTEGER NOT NULL,
+                        notifyAtMs INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_program_reminders_id " +
+                        "ON program_reminders(id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_program_reminders_notifyAtMs " +
+                        "ON program_reminders(notifyAtMs)",
+                )
             }
         }
     }

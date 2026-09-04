@@ -36,11 +36,12 @@ import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.recordings.RecordingRepository
+import com.nova.iptv.data.recordings.ReminderRepository
+import com.nova.iptv.domain.model.ProgramReminder
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
-import com.nova.iptv.ui.components.EmptyState
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.NovaTopBar
@@ -57,19 +58,25 @@ import javax.inject.Inject
 @HiltViewModel
 class RecordingsViewModel @Inject constructor(
     private val repo: RecordingRepository,
+    private val reminderRepo: ReminderRepository,
     settings: SettingsRepository,
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val reminders = reminderRepo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val clock24h = settings.settings
     private val _exactAlarmAccess = MutableStateFlow(repo.hasExactAlarmAccess())
     val exactAlarmAccess = _exactAlarmAccess.asStateFlow()
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
+    fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
     fun refreshExactAlarmAccess() {
         _exactAlarmAccess.value = repo.hasExactAlarmAccess()
-        if (_exactAlarmAccess.value) viewModelScope.launch { repo.reconcileOrphans() }
+        if (_exactAlarmAccess.value) viewModelScope.launch {
+            repo.reconcileOrphans()
+            reminderRepo.reconcile()
+        }
     }
 }
 
@@ -80,6 +87,7 @@ fun RecordingsRoute(
     vm: RecordingsViewModel = hiltViewModel(),
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -130,10 +138,50 @@ fun RecordingsRoute(
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
         )
-        if (items.isEmpty()) {
-            EmptyState(stringResource(R.string.empty_recordings), "")
-        } else {
-            TvLazyColumn(Modifier.fillMaxSize().padding(20.dp)) {
+        TvLazyColumn(Modifier.fillMaxSize().padding(20.dp)) {
+            item(key = "reminder-heading", contentType = "heading") {
+                Text(
+                    stringResource(R.string.upcoming_reminders),
+                    color = colors.onBackground,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            if (reminders.isEmpty()) {
+                item(key = "no-reminders", contentType = "empty") {
+                    Text(
+                        stringResource(R.string.empty_reminders),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
+                }
+            } else {
+                items(reminders, key = { "reminder:${it.id}" }, contentType = { "reminder" }) { reminder ->
+                    ReminderRow(
+                        reminder = reminder,
+                        clock24h = settings.clock24h,
+                        onCancel = { vm.cancelReminder(reminder.id) },
+                    )
+                }
+            }
+            item(key = "recording-heading", contentType = "heading") {
+                Text(
+                    stringResource(R.string.cat_recordings),
+                    color = colors.onBackground,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                )
+            }
+            if (items.isEmpty()) {
+                item(key = "no-recordings", contentType = "empty") {
+                    Text(
+                        stringResource(R.string.empty_recordings),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                    )
+                }
+            } else {
                 items(items, key = { it.id }, contentType = { "recording" }) { rec ->
                     RecordingRow(
                         rec = rec,
@@ -173,6 +221,30 @@ fun RecordingsRoute(
             },
             onDismiss = { pendingStop = null },
         )
+    }
+}
+
+@Composable
+private fun ReminderRow(
+    reminder: ProgramReminder,
+    clock24h: Boolean,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(reminder.title, color = colors.onBackground, fontSize = 15.sp)
+            Text(
+                stringResource(
+                    R.string.reminder_list_detail,
+                    reminder.channelName,
+                    TimeFmt.dateTime(reminder.startMs, clock24h),
+                ),
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+        }
+        FocusButton(stringResource(R.string.reminder_cancel), onCancel)
     }
 }
 

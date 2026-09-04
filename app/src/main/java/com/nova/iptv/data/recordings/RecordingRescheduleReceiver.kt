@@ -31,12 +31,14 @@ class RecordingReconcileWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val recordings: RecordingRepository,
+    private val reminders: ReminderRepository,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         recordings.reconcileOrphans()
+        reminders.reconcile()
         Result.success()
     } catch (error: Exception) {
-        Timber.e(error, "Unable to restore scheduled recording triggers")
+        Timber.e(error, "Unable to restore scheduled recording and reminder triggers")
         if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     }
 

@@ -16,6 +16,7 @@ import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
 import com.nova.iptv.data.local.entity.XmltvChannelEntity
@@ -477,6 +478,24 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET status = 'FAILED' WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')")
     suspend fun markFailedIfActive(id: String): Int
+}
+
+@Dao
+interface ProgramReminderDao {
+    @Query("SELECT * FROM program_reminders ORDER BY startMs")
+    fun observeAll(): Flow<List<ProgramReminderEntity>>
+
+    @Query("SELECT * FROM program_reminders WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): ProgramReminderEntity?
+
+    @Query("SELECT * FROM program_reminders ORDER BY startMs")
+    suspend fun all(): List<ProgramReminderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ProgramReminderEntity)
+
+    @Query("DELETE FROM program_reminders WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 @Dao

@@ -54,6 +54,7 @@ object DatabaseModule {
                         passwordVault.preserveLegacyPasswordForMigration(playlistId, password),
                     ) { "Credential migration storage is unavailable" }
                 },
+                NovaDatabase.MIGRATION_7_8,
             )
             .build()
 }

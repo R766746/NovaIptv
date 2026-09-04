@@ -1,39 +1,45 @@
 package com.nova.iptv
 
+import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.WorkManager
-import com.nova.iptv.data.recordings.ReminderWorker
-import java.util.concurrent.TimeUnit
+import com.nova.iptv.data.local.NovaDatabase
+import com.nova.iptv.data.recordings.ReminderNotifier
+import com.nova.iptv.data.recordings.ReminderRepository
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class ReminderWorkerScheduleTest {
     @Test
-    fun reminderCanBeScheduledWithoutCrashingTheApp() {
+    fun reminderIsPersistedBeforeItsTriggerIsScheduled() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, NovaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repository = ReminderRepository(database, ReminderNotifier(context), context)
         val programId = "instrumented-reminder-${System.currentTimeMillis()}"
-        val workName = "nova-program-reminder:$programId"
-        val workManager = WorkManager.getInstance(context)
 
         try {
-            val result = ReminderWorker.schedule(
-                context = context,
+            val result = repository.schedule(
                 programStartMs = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1),
                 title = "Test programme",
-                channel = "Test channel",
+                channelName = "Test channel",
                 channelId = "test-channel",
                 programId = programId,
             )
 
             assertTrue(result.isSuccess)
-            val work = workManager.getWorkInfosForUniqueWork(workName).get(10, TimeUnit.SECONDS)
-            assertEquals(1, work.size)
+            val stored = database.reminders().byId(programId)
+            assertEquals("Test programme", stored?.title)
+            assertEquals("Test channel", stored?.channelName)
         } finally {
-            workManager.cancelUniqueWork(workName).result.get(10, TimeUnit.SECONDS)
+            repository.cancel(programId)
+            database.close()
         }
     }
 }

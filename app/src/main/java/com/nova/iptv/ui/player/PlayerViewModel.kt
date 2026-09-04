@@ -874,13 +874,19 @@ class PlayerViewModel @Inject constructor(
                 recordings.schedule(program, channel.id, program.title)
                     .onSuccess { recording ->
                         _state.value = _state.value.copy(activeRecordingId = recording.id)
+                        val exactAccess = recordings.hasExactAlarmAccess()
                         showTemporaryMessage(
-                            if (recordings.hasExactAlarmAccess()) {
+                            if (exactAccess) {
                                 "Recording scheduled"
                             } else {
                                 context.getString(com.nova.iptv.R.string.rec_schedule_best_effort)
                             },
                         )
+                        if (!exactAccess) {
+                            recordings.exactAlarmPermissionIntent()?.let { intent ->
+                                runCatching { context.startActivity(intent) }
+                            }
+                        }
                     }
                     .onFailure {
                         showTemporaryMessage(

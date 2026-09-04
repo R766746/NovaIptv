@@ -14,7 +14,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.recordings.ReminderLaunch
-import com.nova.iptv.data.recordings.ReminderWorker
+import com.nova.iptv.data.recordings.ReminderNotifier
 import com.nova.iptv.nav.NovaNav
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -70,13 +70,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun Intent?.toReminderLaunch(): ReminderLaunch? {
-    if (this?.action != ReminderWorker.ACTION_REMINDER) return null
-    val channelId = getStringExtra(ReminderWorker.EXTRA_CHANNEL_ID).orEmpty()
+    if (this?.action != ReminderNotifier.ACTION_REMINDER) return null
+    val channelId = getStringExtra(ReminderNotifier.EXTRA_CHANNEL_ID).orEmpty()
     if (channelId.isBlank()) return null
     return ReminderLaunch(
         channelId = channelId,
-        programId = getStringExtra(ReminderWorker.EXTRA_PROGRAM_ID).orEmpty(),
-        playNow = getBooleanExtra(ReminderWorker.EXTRA_PLAY_NOW, false),
+        programId = getStringExtra(ReminderNotifier.EXTRA_PROGRAM_ID).orEmpty(),
+        playNow = getBooleanExtra(ReminderNotifier.EXTRA_PLAY_NOW, false),
     )
 }
 

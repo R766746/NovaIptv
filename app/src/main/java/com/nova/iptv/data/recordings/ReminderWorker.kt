@@ -1,24 +1,41 @@
 package com.nova.iptv.data.recordings
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import androidx.work.CoroutineWorker
-import com.nova.iptv.R
 import com.nova.iptv.MainActivity
+import com.nova.iptv.R
+import com.nova.iptv.data.local.NovaDatabase
+import com.nova.iptv.data.local.entity.ProgramReminderEntity
+import com.nova.iptv.domain.model.ProgramReminder
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import timber.log.Timber
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 
 data class ReminderLaunch(
     val channelId: String,
@@ -26,47 +43,163 @@ data class ReminderLaunch(
     val playNow: Boolean,
 )
 
-@HiltWorker
-class ReminderWorker @AssistedInject constructor(
-    @Assisted context: Context,
-    @Assisted params: WorkerParameters,
-) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val title = inputData.getString("title").orEmpty()
-        val channel = inputData.getString("channel").orEmpty()
-        val channelId = inputData.getString(KEY_CHANNEL_ID).orEmpty()
-        val programId = inputData.getString(KEY_PROGRAM_ID).orEmpty()
-        val channelManager = applicationContext.getSystemService(NotificationManager::class.java)
-        channelManager.createNotificationChannel(
-            NotificationChannel("nova_remind", "Reminders", NotificationManager.IMPORTANCE_DEFAULT),
+@Singleton
+class ReminderRepository @Inject constructor(
+    private val db: NovaDatabase,
+    private val notifier: ReminderNotifier,
+    @ApplicationContext private val context: Context,
+) {
+    private val alarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
+    private val workManager by lazy { WorkManager.getInstance(context) }
+
+    fun observe(): Flow<List<ProgramReminder>> =
+        db.reminders().observeAll().map { rows -> rows.map(ProgramReminderEntity::toModel) }
+
+    suspend fun schedule(
+        programStartMs: Long,
+        title: String,
+        channelName: String,
+        channelId: String,
+        programId: String,
+    ): Result<ProgramReminder> = runCatching {
+        require(programStartMs > System.currentTimeMillis()) { "Program has already started" }
+        val id = programId.ifBlank { "$channelId:$programStartMs" }
+        val reminder = ProgramReminder(
+            id = id,
+            channelId = channelId,
+            programId = programId,
+            title = title,
+            channelName = channelName,
+            startMs = programStartMs,
+            notifyAtMs = (programStartMs - REMINDER_LEAD_MS).coerceAtLeast(System.currentTimeMillis()),
         )
-        val openGuide = reminderIntent(channelId, programId, playNow = false)
-        val watchNow = reminderIntent(channelId, programId, playNow = true)
-        val n = NotificationCompat.Builder(applicationContext, "nova_remind")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(applicationContext.getString(R.string.reminder_title))
-            .setContentText(applicationContext.getString(R.string.reminder_body, title, channel))
-            .setContentIntent(openGuide)
-            .addAction(android.R.drawable.ic_media_play, applicationContext.getString(R.string.reminder_watch_now), watchNow)
-            .setAutoCancel(true)
-            .build()
-        val mgr = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        mgr.notify(title.hashCode(), n)
-        return Result.success()
+        db.reminders().upsert(ProgramReminderEntity.from(reminder))
+        scheduleTrigger(reminder)
+        reminder
     }
 
-    private fun reminderIntent(channelId: String, programId: String, playNow: Boolean): PendingIntent {
+    suspend fun cancel(id: String) {
+        db.reminders().delete(id)
+        cancelTrigger(id)
+    }
+
+    suspend fun fire(id: String) {
+        val reminder = db.reminders().byId(id)?.toModel() ?: return
+        notifier.show(reminder)
+        db.reminders().delete(id)
+    }
+
+    suspend fun reconcile() {
+        val now = System.currentTimeMillis()
+        db.reminders().all().forEach { entity ->
+            val reminder = entity.toModel()
+            when {
+                reminder.startMs <= now -> cancel(reminder.id)
+                reminder.notifyAtMs <= now -> fire(reminder.id)
+                else -> scheduleTrigger(reminder)
+            }
+        }
+    }
+
+    private fun scheduleTrigger(reminder: ProgramReminder) {
+        if (scheduleExact(reminder)) {
+            workManager.cancelUniqueWork(workName(reminder.id))
+        } else {
+            cancelExact(reminder.id)
+            val delay = (reminder.notifyAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(KEY_REMINDER_ID to reminder.id))
+                .build()
+            workManager.enqueueUniqueWork(workName(reminder.id), ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+
+    private fun scheduleExact(reminder: ProgramReminder): Boolean {
+        if (Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) return false
+        return runCatching {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                reminder.notifyAtMs,
+                alarmIntent(reminder.id, create = true) ?: error("Unable to create reminder alarm"),
+            )
+            true
+        }.getOrElse {
+            Timber.w(it, "Exact reminder alarm unavailable; using WorkManager")
+            false
+        }
+    }
+
+    private fun cancelTrigger(id: String) {
+        workManager.cancelUniqueWork(workName(id))
+        cancelExact(id)
+    }
+
+    private fun cancelExact(id: String) {
+        alarmIntent(id, create = false)?.let { pending ->
+            alarmManager.cancel(pending)
+            pending.cancel()
+        }
+    }
+
+    private fun alarmIntent(id: String, create: Boolean): PendingIntent? {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or
+            if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
+        return PendingIntent.getBroadcast(context, 0, ReminderReceiver.intent(context, id), flags)
+    }
+
+    private fun workName(id: String) = "nova-program-reminder:$id"
+
+    companion object {
+        internal const val KEY_REMINDER_ID = "reminderId"
+        private const val REMINDER_LEAD_MS = 2 * 60_000L
+    }
+}
+
+@Singleton
+class ReminderNotifier @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    fun show(reminder: ProgramReminder) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Program reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Alerts for TV programmes starting soon"
+                enableVibration(true)
+            },
+        )
+        val openGuide = reminderIntent(reminder, playNow = false)
+        val watchNow = reminderIntent(reminder, playNow = true)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(context.getString(R.string.reminder_title))
+            .setContentText(context.getString(R.string.reminder_body, reminder.title, reminder.channelName))
+            .setContentIntent(openGuide)
+            .addAction(
+                android.R.drawable.ic_media_play,
+                context.getString(R.string.reminder_watch_now),
+                watchNow,
+            )
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(reminder.id.hashCode(), notification)
+    }
+
+    private fun reminderIntent(reminder: ProgramReminder, playNow: Boolean): PendingIntent {
         val destination = if (playNow) "play" else "guide"
-        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+        val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_REMINDER
-            data = Uri.parse("nova://reminder/${Uri.encode(programId.ifBlank { channelId })}/$destination")
-            putExtra(EXTRA_CHANNEL_ID, channelId)
-            putExtra(EXTRA_PROGRAM_ID, programId)
+            data = Uri.parse("nova://reminder/${Uri.encode(reminder.id)}/$destination")
+            putExtra(EXTRA_CHANNEL_ID, reminder.channelId)
+            putExtra(EXTRA_PROGRAM_ID, reminder.programId)
             putExtra(EXTRA_PLAY_NOW, playNow)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         return PendingIntent.getActivity(
-            applicationContext,
+            context,
             0,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -78,35 +211,51 @@ class ReminderWorker @AssistedInject constructor(
         const val EXTRA_CHANNEL_ID = "reminder_channel_id"
         const val EXTRA_PROGRAM_ID = "reminder_program_id"
         const val EXTRA_PLAY_NOW = "reminder_play_now"
-        private const val KEY_CHANNEL_ID = "channelId"
-        private const val KEY_PROGRAM_ID = "programId"
+        private const val CHANNEL_ID = "nova_remind_v2"
+    }
+}
 
-        fun schedule(
-            context: Context,
-            programStartMs: Long,
-            title: String,
-            channel: String,
-            channelId: String = "",
-            programId: String = "",
-        ): kotlin.Result<Unit> = runCatching {
-            val whenMs = (programStartMs - 2 * 60_000L - System.currentTimeMillis()).coerceAtLeast(0)
-            val req = OneTimeWorkRequestBuilder<ReminderWorker>()
-                .setInitialDelay(whenMs, TimeUnit.MILLISECONDS)
-                .setInputData(
-                    workDataOf(
-                        "title" to title,
-                        "channel" to channel,
-                        KEY_CHANNEL_ID to channelId,
-                        KEY_PROGRAM_ID to programId,
-                    ),
-                )
-                .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                "nova-program-reminder:${programId.ifBlank { "$channelId:$programStartMs" }}",
-                ExistingWorkPolicy.REPLACE,
-                req,
-            )
-            Unit
+@AndroidEntryPoint
+class ReminderReceiver : BroadcastReceiver() {
+    @Inject lateinit var reminders: ReminderRepository
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val id = intent?.getStringExtra(ReminderRepository.KEY_REMINDER_ID).orEmpty()
+        if (id.isBlank()) return
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                reminders.fire(id)
+            } finally {
+                pending.finish()
+            }
         }
     }
+
+    companion object {
+        fun intent(context: Context, id: String): Intent =
+            Intent(context, ReminderReceiver::class.java)
+                .setAction("com.nova.iptv.action.FIRE_REMINDER")
+                .setData(Uri.parse("nova://reminder-alarm/${Uri.encode(id)}"))
+                .putExtra(ReminderRepository.KEY_REMINDER_ID, id)
+    }
+}
+
+@HiltWorker
+class ReminderWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val reminders: ReminderRepository,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = runCatching {
+        val id = inputData.getString(ReminderRepository.KEY_REMINDER_ID).orEmpty()
+        require(id.isNotBlank())
+        reminders.fire(id)
+    }.fold(
+        onSuccess = { Result.success() },
+        onFailure = {
+            Timber.e(it, "Unable to deliver program reminder")
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
+        },
+    )
 }
