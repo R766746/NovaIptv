@@ -156,6 +156,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
+            buildConfigField("int", "QA_CHANNEL_COUNT", "10000")
             matchingFallbacks += listOf("release")
         }
     }

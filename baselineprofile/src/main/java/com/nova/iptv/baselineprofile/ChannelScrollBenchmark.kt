@@ -17,21 +17,32 @@ class ChannelScrollBenchmark {
     val benchmarkRule = MacrobenchmarkRule()
 
     @Test
-    fun scrollLargeChannelCatalog() = benchmarkRule.measureRepeated(
-        packageName = PACKAGE_NAME,
-        metrics = listOf(FrameTimingMetric()),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = StartupMode.WARM,
-        iterations = 5,
-        setupBlock = {
-            pressHome()
-            startActivityAndWait()
+    fun scrollLargeChannelCatalog() {
+        benchmarkRule.measureRepeated(
+            packageName = PACKAGE_NAME,
+            metrics = listOf(FrameTimingMetric()),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = StartupMode.WARM,
+            iterations = 5,
+            setupBlock = {
+                val seedResult = device.executeShellCommand(
+                    "am broadcast --include-stopped-packages -a $SEED_ACTION " +
+                        "-n $PACKAGE_NAME/$SEED_RECEIVER",
+                )
+                check("result=-1" in seedResult) { "Benchmark catalog seed failed: $seedResult" }
+                pressHome()
+                startActivityAndWait()
+                device.waitForIdle()
+                repeat(2) { device.pressDPadRight() }
+                device.waitForIdle()
+            },
+        ) {
+            repeat(120) { device.pressDPadDown() }
+            repeat(120) { device.pressDPadUp() }
             device.waitForIdle()
-        },
-    ) {
-        // The benchmark build should be seeded/imported with the 10k-channel QA playlist.
-        repeat(120) { device.pressDPadDown() }
-        repeat(120) { device.pressDPadUp() }
-        device.waitForIdle()
+        }
     }
 }
+
+private const val SEED_ACTION = "com.nova.iptv.action.SEED_BENCHMARK_CATALOG"
+private const val SEED_RECEIVER = "com.nova.iptv.benchmark.BenchmarkCatalogReceiver"

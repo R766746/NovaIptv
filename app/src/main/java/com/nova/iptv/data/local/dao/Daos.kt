@@ -35,9 +35,6 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PlaylistEntity)
 
-    @Query("UPDATE playlists SET passwordEnc = '' WHERE id = :id")
-    suspend fun clearLegacyPassword(id: String)
-
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: String)
 

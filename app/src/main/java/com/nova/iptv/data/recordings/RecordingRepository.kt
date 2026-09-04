@@ -223,7 +223,9 @@ class RecordingRepository @Inject constructor(
             if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
         return PendingIntent.getForegroundService(
             context,
-            id.hashCode(),
+            // The recording ID in Intent.data is part of PendingIntent identity,
+            // so recordings remain distinct without a collision-prone hash.
+            0,
             RecordingService.startIntent(context, id),
             flags,
         )

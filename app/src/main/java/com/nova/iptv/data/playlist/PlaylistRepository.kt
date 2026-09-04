@@ -88,7 +88,6 @@ interface PlaylistRepository {
     suspend fun getEpisode(id: String): Episode?
     suspend fun upsertPlaylist(playlist: Playlist)
     suspend fun deletePlaylist(id: String)
-    suspend fun repairLegacyPasswords(): Int
     suspend fun saveImported(
         playlist: Playlist,
         channels: List<Channel>,
@@ -128,7 +127,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
         if (playlistId.isBlank()) return XtreamCreds.None
         val e = db.playlists().byId(playlistId) ?: return XtreamCreds.None
-        var pass = vault.getPassword(playlistId).ifBlank { e.passwordEnc }
+        var pass = vault.getPassword(playlistId)
         if (pass.isBlank() && e.username.isNotBlank()) {
             val sample = db.channels().byPlaylistLimited(playlistId, 8)
                 .map { it.streamUrl }
@@ -469,22 +468,6 @@ class PlaylistRepositoryImpl @Inject constructor(
             ) { "Secure credential storage is unavailable" }
         }
         db.playlists().upsert(PlaylistEntity.from(playlist))
-    }
-
-    override suspend fun repairLegacyPasswords(): Int {
-        var repaired = 0
-        db.playlists().all().filter { it.passwordEnc.isNotBlank() }.forEach { row ->
-            val password = row.passwordEnc
-            val secured = vault.getPassword(row.id) == password ||
-                (vault.putPassword(row.id, password) && vault.getPassword(row.id) == password)
-            if (secured) {
-                db.playlists().clearLegacyPassword(row.id)
-                repaired++
-            } else {
-                Timber.e("Could not move legacy password for playlist %s into secure storage", row.id)
-            }
-        }
-        return repaired
     }
 
     override suspend fun deletePlaylist(id: String) {

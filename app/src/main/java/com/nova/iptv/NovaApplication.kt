@@ -61,9 +61,6 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             runCatching { passwordVault.migrateLegacySecrets() }
                 .onSuccess { count -> if (count > 0) Timber.i("Migrated %d legacy secret(s) into secure storage", count) }
                 .onFailure { Timber.e(it, "Legacy secret migration failed") }
-            runCatching { playlists.repairLegacyPasswords() }
-                .onSuccess { count -> if (count > 0) Timber.i("Secured %d legacy playlist credential(s)", count) }
-                .onFailure { Timber.e(it, "Legacy credential repair failed") }
             // Remove the legacy showcase catalog from existing installations.
             runCatching { playlists.deletePlaylist("demo") }
             RecordingReconcileWorker.enqueue(this@NovaApplication)

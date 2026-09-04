@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Exists only in the benchmark APK. Macrobenchmark invokes this explicit
+             component before measurement so release/debug users never receive QA data. -->
+        <receiver
+            android:name=".benchmark.BenchmarkCatalogReceiver"
+            android:exported="true" />
+    </application>
+</manifest>
