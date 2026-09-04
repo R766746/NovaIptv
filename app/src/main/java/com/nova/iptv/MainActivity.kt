@@ -1,13 +1,18 @@
 package com.nova.iptv
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -15,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.data.recordings.ReminderNotifier
+import com.nova.iptv.data.recordings.ReminderRepository
 import com.nova.iptv.nav.NovaNav
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -25,7 +31,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var playerManager: PlayerManager
+    @Inject lateinit var reminderNotifier: ReminderNotifier
+    @Inject lateinit var reminderRepository: ReminderRepository
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) lifecycleScope.launch { reminderRepository.reconcile() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +56,8 @@ class MainActivity : ComponentActivity() {
             val reminder by reminderLaunch.collectAsState()
             NovaApp(reminderLaunch = reminder, onReminderConsumed = { reminderLaunch.value = null })
         }
+        reminderNotifier.ensureChannel()
+        requestNotificationPermissionIfNeeded()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,6 +81,23 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val preferences = getSharedPreferences(PERMISSION_PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false)) return
+        preferences.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true).apply()
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    companion object {
+        private const val PERMISSION_PREFERENCES = "runtime_permission_prompts"
+        private const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
     }
 }
 

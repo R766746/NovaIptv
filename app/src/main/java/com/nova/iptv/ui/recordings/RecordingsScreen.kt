@@ -66,15 +66,19 @@ class RecordingsViewModel @Inject constructor(
     val clock24h = settings.settings
     private val _exactAlarmAccess = MutableStateFlow(repo.hasExactAlarmAccess())
     val exactAlarmAccess = _exactAlarmAccess.asStateFlow()
+    private val _notificationsEnabled = MutableStateFlow(reminderRepo.notificationsEnabled())
+    val notificationsEnabled = _notificationsEnabled.asStateFlow()
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
     fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
+    fun notificationSettingsIntent() = reminderRepo.notificationSettingsIntent()
     fun refreshExactAlarmAccess() {
         _exactAlarmAccess.value = repo.hasExactAlarmAccess()
-        if (_exactAlarmAccess.value) viewModelScope.launch {
-            repo.reconcileOrphans()
+        _notificationsEnabled.value = reminderRepo.notificationsEnabled()
+        viewModelScope.launch {
+            if (_exactAlarmAccess.value) repo.reconcileOrphans()
             reminderRepo.reconcile()
         }
     }
@@ -90,12 +94,16 @@ fun RecordingsRoute(
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
+    val notificationsEnabled by vm.notificationsEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
     var pendingStop by remember { mutableStateOf<Recording?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val exactAlarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        vm.refreshExactAlarmAccess()
+    }
+    val notificationSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vm.refreshExactAlarmAccess()
     }
     LaunchedEffect(Unit) {
@@ -129,6 +137,27 @@ fun RecordingsRoute(
                                 ).show()
                             }
                     }
+                },
+            )
+        }
+        if (!notificationsEnabled) {
+            Text(
+                stringResource(R.string.reminder_notifications_required),
+                color = colors.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+            )
+            FocusButton(
+                stringResource(R.string.reminder_enable_notifications),
+                onClick = {
+                    runCatching { notificationSettingsLauncher.launch(vm.notificationSettingsIntent()) }
+                        .onFailure {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.reminder_notification_settings_unavailable),
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
                 },
             )
         }

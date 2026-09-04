@@ -20,6 +20,7 @@ import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.ListStyle
+import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,6 +60,15 @@ class SettingsRepository @Inject constructor(
     val settings: StateFlow<AppSettings> = loadedSettings
         .map { it ?: AppSettings() }
         .stateIn(scope, SharingStarted.Eagerly, AppSettings())
+
+    val providerConnectionLimits: StateFlow<ProviderConnectionLimits> = store.data
+        .map { preferences ->
+            ProviderConnectionLimits(
+                reported = decodeProviderLimits(preferences[Keys.providerReportedLimits]),
+                manual = decodeProviderLimits(preferences[Keys.providerManualLimits]),
+            )
+        }
+        .stateIn(scope, SharingStarted.Eagerly, ProviderConnectionLimits())
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(settings.value)
@@ -107,6 +117,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
             p[Keys.startup] = next.startupMode.name
             p[Keys.lastChannel] = next.lastChannelId
+            p[Keys.previousChannel] = next.previousChannelId
             p[Keys.lastPlaylist] = next.lastPlaylistId
             p[Keys.lastCategory] = next.lastCategory.name
             p[Keys.lastGroup] = next.lastGroup
@@ -119,6 +130,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.multiViewChannel2] = next.multiViewChannel2Id
             p[Keys.multiViewChannel3] = next.multiViewChannel3Id
             p[Keys.multiViewChannel4] = next.multiViewChannel4Id
+            p[Keys.sleepTimerEndAt] = next.sleepTimerEndAtMs
             p[Keys.parental] = next.parentalEnabled
             p[Keys.pinHash] = next.parentalPinHash
             p[Keys.pinSalt] = next.parentalPinSalt
@@ -159,6 +171,33 @@ class SettingsRepository @Inject constructor(
                 persistPinGuard(result.next)
             }
             result.accepted
+        }
+    }
+
+    suspend fun setReportedProviderConnectionLimit(playlistId: String, limit: Int?) {
+        updateProviderLimit(Keys.providerReportedLimits, playlistId, limit)
+    }
+
+    suspend fun setManualProviderConnectionLimit(playlistId: String, limit: Int?) {
+        updateProviderLimit(Keys.providerManualLimits, playlistId, limit)
+    }
+
+    suspend fun clearProviderConnectionLimits(playlistId: String) {
+        if (playlistId.isBlank()) return
+        store.edit { preferences ->
+            listOf(Keys.providerReportedLimits, Keys.providerManualLimits).forEach { key ->
+                val updated = decodeProviderLimits(preferences[key]) - playlistId
+                if (updated.isEmpty()) preferences.remove(key) else preferences[key] = encodeProviderLimits(updated)
+            }
+        }
+    }
+
+    private suspend fun updateProviderLimit(key: Preferences.Key<String>, playlistId: String, limit: Int?) {
+        if (playlistId.isBlank()) return
+        store.edit { preferences ->
+            val current = decodeProviderLimits(preferences[key]).toMutableMap()
+            if (limit != null && limit > 0) current[playlistId] = limit else current.remove(playlistId)
+            if (current.isEmpty()) preferences.remove(key) else preferences[key] = encodeProviderLimits(current)
         }
     }
 
@@ -236,6 +275,7 @@ class SettingsRepository @Inject constructor(
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
             startupMode = enumValueOfOr(this[Keys.startup], StartupMode.HOME),
             lastChannelId = getOr(Keys.lastChannel, ""),
+            previousChannelId = getOr(Keys.previousChannel, ""),
             lastPlaylistId = getOr(Keys.lastPlaylist, ""),
             lastCategory = enumValueOfOr(this[Keys.lastCategory], HomeCategory.LIVE),
             lastGroup = getOr(Keys.lastGroup, ""),
@@ -248,6 +288,7 @@ class SettingsRepository @Inject constructor(
             multiViewChannel2Id = getOr(Keys.multiViewChannel2, ""),
             multiViewChannel3Id = getOr(Keys.multiViewChannel3, ""),
             multiViewChannel4Id = getOr(Keys.multiViewChannel4, ""),
+            sleepTimerEndAtMs = getOr(Keys.sleepTimerEndAt, 0L),
             parentalEnabled = getOr(Keys.parental, false),
             parentalPinHash = getOr(Keys.pinHash, ""),
             parentalPinSalt = getOr(Keys.pinSalt, ""),
@@ -321,6 +362,7 @@ class SettingsRepository @Inject constructor(
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")
         val startup = stringPreferencesKey("startup")
         val lastChannel = stringPreferencesKey("lastChannel")
+        val previousChannel = stringPreferencesKey("previousChannel")
         val lastPlaylist = stringPreferencesKey("lastPlaylist")
         val lastCategory = stringPreferencesKey("lastCategory")
         val lastGroup = stringPreferencesKey("lastGroup")
@@ -333,6 +375,7 @@ class SettingsRepository @Inject constructor(
         val multiViewChannel2 = stringPreferencesKey("multiViewChannel2")
         val multiViewChannel3 = stringPreferencesKey("multiViewChannel3")
         val multiViewChannel4 = stringPreferencesKey("multiViewChannel4")
+        val sleepTimerEndAt = longPreferencesKey("sleepTimerEndAtMs")
         val parental = booleanPreferencesKey("parental")
         val pinHash = stringPreferencesKey("pinHash")
         val pinSalt = stringPreferencesKey("pinSalt")
@@ -355,9 +398,28 @@ class SettingsRepository @Inject constructor(
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")
+        val providerReportedLimits = stringPreferencesKey("providerReportedConnectionLimits")
+        val providerManualLimits = stringPreferencesKey("providerManualConnectionLimits")
     }
 
 }
+
+internal fun encodeProviderLimits(values: Map<String, Int>): String = values.entries
+    .asSequence()
+    .filter { (id, limit) -> id.isNotBlank() && '\t' !in id && '\n' !in id && limit > 0 }
+    .sortedBy { it.key }
+    .joinToString("\n") { (id, limit) -> "$id\t$limit" }
+
+internal fun decodeProviderLimits(raw: String?): Map<String, Int> = raw.orEmpty()
+    .lineSequence()
+    .mapNotNull { line ->
+        val separator = line.lastIndexOf('\t')
+        if (separator <= 0) return@mapNotNull null
+        val id = line.substring(0, separator)
+        val limit = line.substring(separator + 1).toIntOrNull()?.takeIf { it > 0 }
+        if (id.isBlank() || limit == null) null else id to limit
+    }
+    .toMap()
 
 internal data class PinGuardState(
     val failedAttempts: Int = 0,

@@ -69,6 +69,7 @@ import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.remote.ArtworkEnrichment
 import com.nova.iptv.data.remote.ArtworkEnrichStatus
+import com.nova.iptv.data.remote.ProviderAccountRepository
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
@@ -82,6 +83,8 @@ import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
+import com.nova.iptv.domain.model.ProviderAccountStatus
+import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.nav.TvLazyColumn
@@ -112,6 +115,13 @@ enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL
 
 data class EpgRefreshUi(val message: String = "Ready", val active: Boolean = false)
 
+data class ProviderStatusUi(
+    val playlist: Playlist? = null,
+    val loading: Boolean = false,
+    val status: ProviderAccountStatus? = null,
+    val error: String = "",
+)
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
@@ -124,9 +134,13 @@ class SettingsViewModel @Inject constructor(
     private val imageLoader: ImageLoader,
     private val artworkEnrichment: ArtworkEnrichment,
     private val vault: PasswordVault,
+    private val providerAccounts: ProviderAccountRepository,
 ) : ViewModel() {
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
     val playlistSync = importer.syncProgress
+    val providerConnectionLimits = settings.providerConnectionLimits
+    private val _providerStatus = MutableStateFlow(ProviderStatusUi())
+    val providerStatus: StateFlow<ProviderStatusUi> = _providerStatus
 
     fun fillMissingArtwork() {
         if (artworkEnrichment.isRunning) return
@@ -137,6 +151,11 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    private val _hiddenPlaylistId = MutableStateFlow("")
+    val hiddenPlaylistId: StateFlow<String> = _hiddenPlaylistId
+    val hiddenChannels = _hiddenPlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) flowOf(emptyList()) else playlists.hiddenChannels(playlistId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
@@ -188,6 +207,48 @@ class SettingsViewModel @Inject constructor(
     fun refresh(pl: Playlist) = viewModelScope.launch { importer.refresh(pl) }
 
     fun delete(id: String) = viewModelScope.launch { playlists.deletePlaylist(id) }
+
+    fun showHiddenChannels(playlist: Playlist) {
+        _hiddenPlaylistId.value = playlist.id
+    }
+
+    fun dismissHiddenChannels() {
+        _hiddenPlaylistId.value = ""
+    }
+
+    fun unhideChannel(channelId: String) = viewModelScope.launch {
+        playlists.unhideChannel(channelId)
+    }
+
+    fun unhideAllChannels(playlistId: String) = viewModelScope.launch {
+        playlists.unhideAllChannels(playlistId)
+    }
+
+    fun checkProviderStatus(playlist: Playlist) {
+        _providerStatus.value = ProviderStatusUi(playlist = playlist, loading = true)
+        viewModelScope.launch {
+            val password = playlists.resolvedPassword(playlist)
+            providerAccounts.check(playlist, password).fold(
+                onSuccess = { status ->
+                    _providerStatus.value = ProviderStatusUi(playlist = playlist, status = status)
+                },
+                onFailure = { error ->
+                    _providerStatus.value = ProviderStatusUi(
+                        playlist = playlist,
+                        error = error.message.orEmpty().ifBlank { "Could not contact the provider" },
+                    )
+                },
+            )
+        }
+    }
+
+    fun dismissProviderStatus() {
+        _providerStatus.value = ProviderStatusUi()
+    }
+
+    fun setProviderConnectionLimit(playlistId: String, limit: Int?) = viewModelScope.launch {
+        providerAccounts.setManualLimit(playlistId, limit)
+    }
 
     fun setPin(pin: String) = viewModelScope.launch { settings.setPin(pin) }
 
@@ -314,6 +375,10 @@ fun SettingsRoute(
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
+    val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
+    val providerStatus by vm.providerStatus.collectAsStateWithLifecycle()
+    val hiddenPlaylistId by vm.hiddenPlaylistId.collectAsStateWithLifecycle()
+    val hiddenChannels by vm.hiddenChannels.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         playlists = lists,
@@ -323,11 +388,14 @@ fun SettingsRoute(
         epgRefresh = epgRefresh,
         enrich = enrich,
         playlistSync = playlistSync,
+        providerConnectionLimits = providerConnectionLimits,
         onFillArtwork = vm::fillMissingArtwork,
         onUpdate = vm::update,
         onAdd = onAddPlaylist,
         onRefresh = vm::refresh,
         onDelete = vm::delete,
+        onProviderStatus = vm::checkProviderStatus,
+        onHiddenChannels = vm::showHiddenChannels,
         onPin = vm::setPin,
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
@@ -342,6 +410,25 @@ fun SettingsRoute(
         onDiagnostics = onDiagnostics,
         onReset = { vm.update { AppSettings() } },
     )
+    providerStatus.playlist?.let { playlist ->
+        ProviderStatusDialog(
+            ui = providerStatus,
+            limits = providerConnectionLimits,
+            clock24h = settings.clock24h,
+            onRetry = { vm.checkProviderStatus(playlist) },
+            onSetManualLimit = { vm.setProviderConnectionLimit(playlist.id, it) },
+            onDismiss = vm::dismissProviderStatus,
+        )
+    }
+    lists.firstOrNull { it.id == hiddenPlaylistId }?.let { playlist ->
+        HiddenChannelsDialog(
+            playlist = playlist,
+            channels = hiddenChannels,
+            onUnhide = vm::unhideChannel,
+            onUnhideAll = { vm.unhideAllChannels(playlist.id) },
+            onDismiss = vm::dismissHiddenChannels,
+        )
+    }
 }
 
 @Composable
@@ -367,11 +454,14 @@ fun SettingsScreen(
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
     enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
     playlistSync: ImportProgress? = null,
+    providerConnectionLimits: ProviderConnectionLimits = ProviderConnectionLimits(),
     onFillArtwork: () -> Unit = {},
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
+    onProviderStatus: (Playlist) -> Unit = {},
+    onHiddenChannels: (Playlist) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
@@ -510,7 +600,18 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     when (section) {
-                        SettingsSection.PLAYLISTS -> PlaylistsPane(playlists, playlistSync, settings.clock24h, onAdd, onRefresh, onDelete, onUpdate)
+                        SettingsSection.PLAYLISTS -> PlaylistsPane(
+                            playlists = playlists,
+                            playlistSync = playlistSync,
+                            clock24h = settings.clock24h,
+                            providerConnectionLimits = providerConnectionLimits,
+                            onAdd = onAdd,
+                            onRefresh = onRefresh,
+                            onDelete = onDelete,
+                            onProviderStatus = onProviderStatus,
+                            onHiddenChannels = onHiddenChannels,
+                            onUpdate = onUpdate,
+                        )
                         SettingsSection.EPG -> {
                             val activePlaylist = playlists.firstOrNull { it.id == settings.lastPlaylistId }
                                 ?: playlists.firstOrNull()

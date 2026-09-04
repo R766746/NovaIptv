@@ -116,6 +116,11 @@ data class XtreamUserInfo(
     val status: String? = null,
     val auth: Int? = null,
     @Json(name = "exp_date") val expDate: String? = null,
+    @Json(name = "max_connections") val maxConnections: String? = null,
+    @Json(name = "active_cons") val activeConnections: String? = null,
+    @Json(name = "is_trial") val isTrial: String? = null,
+    @Json(name = "created_at") val createdAt: String? = null,
+    @Json(name = "allowed_output_formats") val allowedOutputFormats: List<String>? = null,
     val message: String? = null,
 )
 
@@ -125,6 +130,9 @@ data class XtreamServerInfo(
     val port: String? = null,
     val https_port: String? = null,
     val server_protocol: String? = null,
+    val timezone: String? = null,
+    @Json(name = "timestamp_now") val timestampNow: String? = null,
+    @Json(name = "time_now") val timeNow: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -6,6 +6,37 @@
 the sandbox. Everything below is source verification plus the two documented Android API checks
 noted inline.
 
+## Implementation follow-up on current `main`
+
+The field-test status changed after the reviewed `387b6c9` baseline:
+
+- The user confirmed four-screen multiview works on the target TV after the optimized-feed change.
+- A scheduled recording started and continued while the app was closed.
+- Reminder delivery was repaired with an Android TV notification extension, permission recovery,
+  and retained blocked reminders; focused unit, lint, APK, and physical-TV instrumentation checks
+  passed in `ba26632`.
+- P2 provider awareness is now implemented without a Room migration. Xtream account status,
+  expiry, active/maximum connections, formats, timezone, and portal latency are visible under each
+  Xtream playlist. The reported limit is persisted, a manual override is available, and multiview
+  will retain extra tile assignments without opening more simultaneous streams than the effective
+  provider limit.
+- The stale README SDK and 2/4/9-layout claims are corrected to SDK 36 and the actual 2/4 layouts.
+- The first low-risk P1 slice is complete: Settings now lists hidden channels per playlist and can
+  restore one or all of them. It reuses the existing durable `hidden` column, whose value is already
+  carried across refresh, so this slice does not require schema v9.
+- The sleep-timer portion of P3 is implemented in fullscreen playback with 15/30/60/90-minute,
+  end-of-current-programme, and off choices. Its wall-clock deadline is persisted in DataStore so
+  channel changes and player recreation do not silently cancel it; expiration stops playback even
+  if clearing the stored deadline fails.
+- P3 previous-channel history is now a persisted two-channel toggle. Fullscreen Options exposes
+  `Last channel`, repeated use swaps between the two channels, and missing or hidden channels are
+  rejected safely.
+
+The next field check should use a real Xtream account to confirm its `max_connections` response and
+the provider-status screen. Recording/watch accounting across a one-connection account remains a
+separate follow-up; this change deliberately does not interrupt an active recording or fullscreen
+session based on a value that some providers may report incorrectly.
+
 ---
 
 ## Verdict

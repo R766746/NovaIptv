@@ -102,6 +102,9 @@ interface PlaylistRepository {
     suspend fun toggleFavorite(channelId: String)
     suspend fun clearFavorites()
     suspend fun hideChannel(channelId: String)
+    fun hiddenChannels(playlistId: String): Flow<List<Channel>>
+    suspend fun unhideChannel(channelId: String)
+    suspend fun unhideAllChannels(playlistId: String)
     suspend fun setEpgId(channelId: String, epgId: String)
     suspend fun setWatchlist(id: String, flag: Boolean)
     suspend fun setRating(id: String, rating: Float)
@@ -506,6 +509,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.playlists().delete(id)
         }
         vault.deletePassword(id)
+        settings.clearProviderConnectionLimits(id)
         scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
         val remaining = db.playlists().all().firstOrNull()?.id.orEmpty()
         settings.update { s ->
@@ -644,6 +648,17 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun hideChannel(channelId: String) {
         db.channels().hide(channelId)
+    }
+
+    override fun hiddenChannels(playlistId: String): Flow<List<Channel>> =
+        db.channels().observeHidden(playlistId).map { rows -> rows.map { it.toModel() } }
+
+    override suspend fun unhideChannel(channelId: String) {
+        db.channels().unhide(channelId)
+    }
+
+    override suspend fun unhideAllChannels(playlistId: String) {
+        db.channels().unhideAll(playlistId)
     }
 
     override suspend fun setEpgId(channelId: String, epgId: String) {
