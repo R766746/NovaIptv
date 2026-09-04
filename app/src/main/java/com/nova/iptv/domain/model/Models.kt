@@ -69,6 +69,19 @@ data class ProviderConnectionLimits(
     fun manualFor(playlistId: String): Int? = manual[playlistId]?.takeIf { it > 0 }
 
     fun effectiveFor(playlistId: String): Int? = manualFor(playlistId) ?: reportedFor(playlistId)
+
+    /**
+     * The only value allowed to cap simultaneous streams.
+     *
+     * A provider's self-reported `max_connections` is treated as advisory and is
+     * deliberately excluded here. Panels routinely report 1 while serving several
+     * streams to a single device — XtreamUI has a long-standing defect where the
+     * setting is ignored entirely — and where a limit is enforced the usual
+     * symptom is buffering, not refusal. Refusing to open a tile on the strength
+     * of that number makes Vesper worse than doing nothing, so only an explicit
+     * user override may reduce the tile count.
+     */
+    fun enforcedFor(playlistId: String): Int? = manualFor(playlistId)
 }
 
 @Immutable

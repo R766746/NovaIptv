@@ -206,10 +206,10 @@
     <string name="provider_limit_reported">Provider limit: %1$d simultaneous connection(s)</string>
     <string name="provider_limit_manual">Manual limit: %1$d simultaneous connection(s)</string>
     <string name="provider_limit_setting">Multiview connection limit</string>
-    <string name="provider_limit_automatic">Automatic</string>
+    <string name="provider_limit_automatic">Automatic — play all tiles</string>
     <string name="provider_status_retry">Check again</string>
     <string name="provider_status_close">Close</string>
-    <string name="provider_limit_notice">Your provider allows %1$d simultaneous connection(s). Vesper will keep extra multiview tiles saved but will not play them at the same time.</string>
+    <string name="provider_limit_notice">Provider reports %1$d connection(s); %2$d tiles are playing. Streams may buffer — set a manual limit under Settings → Playlists → Provider status if your provider disconnects you.</string>
     <string name="hidden_channels_action">Hidden channels</string>
     <string name="hidden_channels_title">Hidden channels</string>
     <string name="hidden_channels_subtitle">%1$s · %2$d hidden</string>
