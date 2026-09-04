@@ -506,6 +506,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.playlists().delete(id)
         }
         vault.deletePassword(id)
+        settings.clearProviderConnectionLimits(id)
         scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
         val remaining = db.playlists().all().firstOrNull()?.id.orEmpty()
         settings.update { s ->

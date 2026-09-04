@@ -60,6 +60,32 @@ data class Playlist(
 }
 
 @Immutable
+data class ProviderConnectionLimits(
+    val reported: Map<String, Int> = emptyMap(),
+    val manual: Map<String, Int> = emptyMap(),
+) {
+    fun reportedFor(playlistId: String): Int? = reported[playlistId]?.takeIf { it > 0 }
+
+    fun manualFor(playlistId: String): Int? = manual[playlistId]?.takeIf { it > 0 }
+
+    fun effectiveFor(playlistId: String): Int? = manualFor(playlistId) ?: reportedFor(playlistId)
+}
+
+@Immutable
+data class ProviderAccountStatus(
+    val playlistId: String,
+    val accountStatus: String,
+    val expiresAtMs: Long? = null,
+    val maxConnections: Int? = null,
+    val activeConnections: Int? = null,
+    val trial: Boolean? = null,
+    val allowedFormats: List<String> = emptyList(),
+    val serverTimezone: String = "",
+    val latencyMs: Long,
+    val checkedAtMs: Long,
+)
+
+@Immutable
 data class Channel(
     val id: String,
     val playlistId: String,

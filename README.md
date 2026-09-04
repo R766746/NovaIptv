@@ -8,8 +8,8 @@ series.
 ```
 applicationId  com.nova.iptv
 minSdk         26
-targetSdk      35
-compileSdk     35
+targetSdk      36
+compileSdk     36
 ```
 
 Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataStore.
@@ -20,15 +20,15 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - Full-screen EPG grid with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, local PVR
 - M3U URL / local file / Xtream Codes import (streaming parse)
 - Movies, series, detail, continue watching
-- 2 / 4 / 9 multi-view with a hard decoder budget
+- 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and provider connection-limit protection
 - Parental PIN, backup/restore, four themes, dusk `#08070C` + champagne gold `#C9A36A`
 - First launch is Add Playlist only — the app does not ship sample streams
 
 ## Open in Android Studio
 
-1. Android Studio Ladybug+ / AGP 8.7, JDK 17, SDK 35.
+1. Android Studio Ladybug+ / AGP 8.7, JDK 17, SDK 36.
 2. Open this folder. Let it generate `gradle/wrapper/gradle-wrapper.jar` if it is missing (`File → Sync` or `gradle wrapper --gradle-version 8.11.1`).
-3. Create an **Android TV** emulator (API 28–35, 1080p, leanback).
+3. Create an **Android TV** emulator (API 28–36, 1080p, leanback).
 4. Run `app`.
 
 ```

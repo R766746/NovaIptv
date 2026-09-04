@@ -12,6 +12,7 @@ import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.remote.XtreamApi
+import com.nova.iptv.data.remote.ProviderAccountRepository
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.ImportProgress
@@ -53,6 +54,7 @@ class PlaylistImporter @Inject constructor(
     private val repo: PlaylistRepository,
     private val epg: EpgRepository,
     private val settings: SettingsRepository,
+    private val providerAccounts: ProviderAccountRepository,
 ) {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _syncProgress = MutableStateFlow<ImportProgress?>(null)
@@ -374,6 +376,7 @@ class PlaylistImporter @Inject constructor(
                 password,
                 replaceVod = replaceVod,
             ).also {
+                providerAccounts.rememberReportedLimit(id, auth)
                 matching.drop(1).forEach { duplicate -> repo.deletePlaylist(duplicate.id) }
             }
         }.recoverCatching {

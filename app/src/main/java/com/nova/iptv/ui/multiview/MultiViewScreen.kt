@@ -79,6 +79,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -298,6 +299,9 @@ class MultiViewViewModel @Inject constructor(
     val tileChannels = _tileChannels
     private val _layout = MutableStateFlow(2)
     val layout = _layout
+    val providerConnectionLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
+        limits.effectiveFor(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
     val channelGroups = playlistId
         .flatMapLatest(playlists::channelGroups)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -326,6 +330,11 @@ class MultiViewViewModel @Inject constructor(
                 if (_tileChannels.value.all { it == null }) {
                     _tileChannels.value = List(4) { initial.getOrNull(it) }
                 }
+            }
+        }
+        viewModelScope.launch {
+            providerConnectionLimit.collect { limit ->
+                if (limit != null && limit < 4 && _layout.value == 4) setLayout(2)
             }
         }
     }
@@ -365,7 +374,8 @@ class MultiViewViewModel @Inject constructor(
     }
 
     fun setLayout(value: Int) {
-        _layout.value = if (value == 4) 4 else 2
+        val requested = if (value == 4) 4 else 2
+        _layout.value = if (requested == 4 && (providerConnectionLimit.value ?: 4) < 4) 2 else requested
         viewModelScope.launch {
             settings.update { it.copy(multiViewLayout = _layout.value) }
         }
@@ -399,6 +409,7 @@ fun MultiViewRoute(
     val pickerGroups by vm.channelGroups.collectAsStateWithLifecycle()
     val channels by vm.tileChannels.collectAsStateWithLifecycle()
     val layout by vm.layout.collectAsStateWithLifecycle()
+    val providerConnectionLimit by vm.providerConnectionLimit.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val colors = LocalNovaPalette.current
     var pickerFor by remember { mutableIntStateOf(-1) }
@@ -412,7 +423,10 @@ fun MultiViewRoute(
     }
     var lowerQualityFeeds by remember { mutableStateOf(List(4) { false }) }
 
-    val visibleChannels = channels.take(layout)
+    val maxActiveTiles = (providerConnectionLimit ?: layout).coerceIn(1, layout)
+    val visibleChannels = channels.take(layout).mapIndexed { index, channel ->
+        channel.takeIf { index < maxActiveTiles }
+    }
     val occupancyKey = visibleChannels.joinToString(separator = "") { if (it == null) "0" else "1" }
     DisposableEffect(layout, occupancyKey) {
         val activeCount = visibleChannels.count { it != null }
@@ -514,6 +528,14 @@ fun MultiViewRoute(
             Text(
                 stringResource(R.string.multiview_decoder_fallback),
                 color = colors.danger,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+        }
+        providerConnectionLimit?.takeIf { it < 4 }?.let { limit ->
+            Text(
+                stringResource(R.string.provider_limit_notice, limit),
+                color = colors.muted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )

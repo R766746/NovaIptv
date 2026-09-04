@@ -5,7 +5,7 @@ of truth for the Android app, public website, and release process. Verify git
 and GitHub state before relying on mutable details, then update this document
 after material changes.
 
-Last updated: **3 September 2026**
+Last updated: **4 September 2026**
 
 ## 1. Current state
 
@@ -73,6 +73,19 @@ The September 3 security/reliability audit batch adds:
   with AGP 8.9.1. Android CI now runs tests, lint, and release assembly.
 - Local verification passed unit tests, debug assembly, debug lint, R8 release
   assembly, and benchmark assembly.
+
+The September 4 field-test and competitive-gap batch adds:
+
+- Four-screen multiview and closed-app scheduled recording were confirmed by
+  the user on the target TV.
+- TV reminder notifications now use the Android TV extension and include a
+  permission-recovery path; the focused physical-TV notification test passed.
+- Xtream provider status now exposes expiry, active/maximum connections,
+  formats, timezone, and measured portal latency per playlist.
+- Reported provider connection limits are retained in DataStore, can be
+  manually overridden, and cap simultaneous multiview streams without
+  deleting saved tile assignments.
+- The source README now reflects SDK 36 and the real 2/4 multiview layouts.
 
 Per the user's instruction, this work is source-only for now. Do not publish a
 new APK, replace the v1.0.4 release assets, or update the website release
