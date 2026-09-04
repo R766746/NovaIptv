@@ -227,6 +227,7 @@ private fun MultiViewTile(
     onClick: () -> Unit,
     onDecoderFailure: () -> Unit,
     onPlaybackState: (TilePlaybackState) -> Unit,
+    lowerQualityFeed: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -254,6 +255,16 @@ private fun MultiViewTile(
             fontSize = 12.sp,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         )
+        if (lowerQualityFeed) {
+            Text(
+                stringResource(R.string.multiview_optimized_feed),
+                color = colors.accent,
+                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .background(colors.background.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+            )
+        }
         if (focused) {
             Text(
                 stringResource(R.string.multiview_audio_active),
@@ -327,6 +338,9 @@ class MultiViewViewModel @Inject constructor(
         pickerGroup.value = value
     }
 
+    suspend fun resolvePlaybackChannel(channel: Channel): Channel =
+        playlists.resolveMultiViewChannel(channel)
+
     fun selectTile(index: Int, channel: Channel) {
         if (index !in 0..3) return
         _tileChannels.value = _tileChannels.value.toMutableList().also { it[index] = channel }
@@ -396,6 +410,7 @@ fun MultiViewRoute(
     var tilePlaybackStates by remember {
         mutableStateOf(List(4) { TilePlaybackState.EMPTY })
     }
+    var lowerQualityFeeds by remember { mutableStateOf(List(4) { false }) }
 
     val visibleChannels = channels.take(layout)
     val occupancyKey = visibleChannels.joinToString(separator = "") { if (it == null) "0" else "1" }
@@ -414,6 +429,7 @@ fun MultiViewRoute(
         assignedPlayers.forEach { it?.volume = 0f }
         players = assignedPlayers
         boundChannelIds = List(4) { "" }
+        lowerQualityFeeds = List(4) { false }
         tilePlaybackStates = List(4) { index ->
             if (visibleChannels.getOrNull(index) == null) TilePlaybackState.EMPTY
             else TilePlaybackState.LOADING
@@ -434,12 +450,17 @@ fun MultiViewRoute(
                 // Avoid opening four network connections and hardware codecs
                 // on the same frame, which overwhelms smaller TV chipsets.
                 if (started > 0) delay(if (layout == 4) 350L else 150L)
+                val playbackChannel = runCatching { vm.resolvePlaybackChannel(channel) }
+                    .getOrDefault(channel)
+                val qualityFlags = lowerQualityFeeds.toMutableList()
+                qualityFlags[index] = playbackChannel.id != channel.id
+                lowerQualityFeeds = qualityFlags
                 runCatching {
                     vm.playerManager.playMultiView(
                         player = player,
-                        url = channel.streamUrl,
-                        title = channel.name,
-                        headers = headersFor(channel.userAgent, channel.referrer),
+                        url = playbackChannel.streamUrl,
+                        title = playbackChannel.name,
+                        headers = headersFor(playbackChannel.userAgent, playbackChannel.referrer),
                     )
                 }.onSuccess {
                     updated[index] = channel.id
@@ -525,6 +546,7 @@ fun MultiViewRoute(
                                     tilePlaybackStates = updated
                                 }
                             },
+                            lowerQualityFeed = lowerQualityFeeds.getOrElse(index) { false },
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }

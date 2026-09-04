@@ -16,6 +16,7 @@ class MultiViewPlaybackPolicyTest {
             MultiViewPlaybackPolicy.VideoSize(960, 540),
             MultiViewPlaybackPolicy.adaptiveVideoSize(4),
         )
+        assertEquals(3_500_000, MultiViewPlaybackPolicy.adaptiveMaxBitrate(4))
     }
 
     @Test
@@ -28,6 +29,7 @@ class MultiViewPlaybackPolicyTest {
             MultiViewPlaybackPolicy.VideoSize(1280, 720),
             MultiViewPlaybackPolicy.adaptiveVideoSize(2),
         )
+        assertEquals(6_000_000, MultiViewPlaybackPolicy.adaptiveMaxBitrate(2))
     }
 
     @Test

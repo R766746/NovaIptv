@@ -73,6 +73,32 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND groupName = :group AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByGroup(playlistId: String, group: String): Flow<List<ChannelEntity>>
 
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE playlistId = :playlistId AND hidden = 0
+          AND (
+            groupName = :group
+            OR (:epgId != '' AND epgId = :epgId)
+            OR (:nameToken != '' AND name LIKE '%' || :nameToken || '%' COLLATE NOCASE)
+          )
+        ORDER BY
+          CASE
+            WHEN :epgId != '' AND epgId = :epgId THEN 0
+            WHEN :nameToken != '' AND name LIKE '%' || :nameToken || '%' COLLATE NOCASE THEN 1
+            ELSE 2
+          END,
+          userOrder, number, name
+        LIMIT 300
+        """,
+    )
+    suspend fun qualityCandidates(
+        playlistId: String,
+        group: String,
+        epgId: String,
+        nameToken: String,
+    ): List<ChannelEntity>
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND favorite = 1 AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeFavorites(playlistId: String): Flow<List<ChannelEntity>>
 

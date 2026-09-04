@@ -21,6 +21,9 @@ object MultiViewPlaybackPolicy {
     fun adaptiveVideoSize(activePlayers: Int): VideoSize =
         if (activePlayers >= 3) VideoSize(960, 540) else VideoSize(1280, 720)
 
+    fun adaptiveMaxBitrate(activePlayers: Int): Int =
+        if (activePlayers >= 3) 3_500_000 else 6_000_000
+
     fun shouldFallbackToTwo(activePlayers: Int, loadingPlayers: Int): Boolean =
         activePlayers == 4 && loadingPlayers >= 3
 }

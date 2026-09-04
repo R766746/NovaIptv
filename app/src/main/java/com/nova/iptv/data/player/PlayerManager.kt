@@ -578,6 +578,7 @@ class PlayerManager @Inject constructor(
             val maxVideoSize = MultiViewPlaybackPolicy.adaptiveVideoSize(granted)
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(maxVideoSize.width, maxVideoSize.height)
+                .setMaxVideoBitrate(MultiViewPlaybackPolicy.adaptiveMaxBitrate(granted))
                 .build()
             multi += player
             attachMultiViewListener(player)

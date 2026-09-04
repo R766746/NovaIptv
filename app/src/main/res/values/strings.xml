@@ -369,6 +369,7 @@
     <string name="multiview_decoder_fallback">This TV could not sustain four streams. Switched safely to two-channel view; all four channel assignments are still saved.</string>
     <string name="multiview_empty_tile">Press OK to choose a channel</string>
     <string name="multiview_loading">Loading channel…</string>
+    <string name="multiview_optimized_feed">Optimized feed</string>
     <string name="multiview_stream_error">Channel unavailable · press OK for options</string>
     <string name="multiview_audio_active">AUDIO</string>
     <string name="multiview_tile_actions">TILE ACTIONS</string>
