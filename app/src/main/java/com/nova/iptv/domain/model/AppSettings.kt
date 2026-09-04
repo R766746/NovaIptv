@@ -54,6 +54,7 @@ data class AppSettings(
     val multiViewChannel2Id: String = "",
     val multiViewChannel3Id: String = "",
     val multiViewChannel4Id: String = "",
+    val sleepTimerEndAtMs: Long = 0L,
     val parentalEnabled: Boolean = false,
     val parentalPinHash: String = "",
     val parentalPinSalt: String = "",

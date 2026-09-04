@@ -24,6 +24,10 @@ The field-test status changed after the reviewed `387b6c9` baseline:
 - The first low-risk P1 slice is complete: Settings now lists hidden channels per playlist and can
   restore one or all of them. It reuses the existing durable `hidden` column, whose value is already
   carried across refresh, so this slice does not require schema v9.
+- The sleep-timer portion of P3 is implemented in fullscreen playback with 15/30/60/90-minute,
+  end-of-current-programme, and off choices. Its wall-clock deadline is persisted in DataStore so
+  channel changes and player recreation do not silently cancel it; expiration stops playback even
+  if clearing the stored deadline fails.
 
 The next field check should use a real Xtream account to confirm its `max_connections` response and
 the provider-status screen. Recording/watch accounting across a one-connection account remains a

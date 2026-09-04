@@ -103,6 +103,12 @@ fun PlayerRoute(
             onMulti()
         }
     }
+    LaunchedEffect(state.sleepTimerExpired) {
+        if (state.sleepTimerExpired) {
+            vm.consumeSleepTimerExpiration()
+            onBack()
+        }
+    }
     DisposableEffect(vm.playerManager) {
         onDispose {
             vm.onLeavePlayer()
@@ -266,6 +272,9 @@ fun PlayerRoute(
         onNext = vm::next,
         onHideOverlay = vm::hideOverlay,
         onCycleAspect = vm::cycleAspect,
+        onSetSleepTimer = vm::setSleepTimerMinutes,
+        onSleepAtProgramEnd = vm::setSleepTimerEndOfProgram,
+        onCancelSleepTimer = vm::cancelSleepTimer,
         onStartOver = { vm.startOver(noTimeshift) },
         onPlayNextNow = vm::playNextNow,
         onCancelAutoNext = vm::cancelAutoNext,
@@ -304,6 +313,9 @@ fun PlayerScreen(
     onNext: () -> Unit,
     onHideOverlay: () -> Unit,
     onCycleAspect: () -> Unit,
+    onSetSleepTimer: (Int) -> Unit,
+    onSleepAtProgramEnd: () -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onStartOver: () -> Unit,
     onPlayNextNow: () -> Unit,
     onCancelAutoNext: () -> Unit,
@@ -770,75 +782,123 @@ fun PlayerScreen(
                         FocusButton(label = stringResource(R.string.overlay_subtitles), onClick = { subMenu = "sub" }, modifier = Modifier.fillMaxWidth())
                         FocusButton(label = "Video quality", onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
                         FocusButton(label = "Aspect: ${state.aspect.name.replace('_', ':')}", onClick = onCycleAspect, modifier = Modifier.fillMaxWidth())
+                        val sleepMinutes = ((state.sleepTimerEndAtMs - System.currentTimeMillis() + 59_999L) / 60_000L)
+                            .coerceAtLeast(0L)
+                        FocusButton(
+                            label = if (sleepMinutes > 0L) {
+                                stringResource(R.string.player_sleep_timer_active, sleepMinutes)
+                            } else {
+                                stringResource(R.string.player_sleep_timer)
+                            },
+                            onClick = { subMenu = "sleep" },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
                         val isAudio = subMenu == "audio"
                         val isVideo = subMenu == "video"
-                        Text(when { isAudio -> "AUDIO"; isVideo -> "VIDEO QUALITY"; else -> "SUBTITLES" }, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                        val isSleep = subMenu == "sleep"
+                        Text(
+                            when {
+                                isAudio -> "AUDIO"
+                                isVideo -> "VIDEO QUALITY"
+                                isSleep -> stringResource(R.string.player_sleep_timer).uppercase()
+                                else -> "SUBTITLES"
+                            },
+                            color = colors.muted,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                        )
                         FocusButton(
                             label = stringResource(R.string.cd_back),
                             onClick = { subMenu = null },
                             modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth(),
                         )
                         
-                        val type = when { isAudio -> C.TRACK_TYPE_AUDIO; isVideo -> C.TRACK_TYPE_VIDEO; else -> C.TRACK_TYPE_TEXT }
-                        val groups = playerManager.currentTracks()?.groups ?: emptyList()
-                        
-                        if (isVideo) {
-                            FocusButton(
+                        if (isSleep) {
+                            if (state.sleepTimerEndAtMs > System.currentTimeMillis()) {
+                                FocusButton(
+                                    label = stringResource(R.string.player_sleep_timer_off),
+                                    onClick = {
+                                        onCancelSleepTimer()
+                                        onCloseSheet()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            listOf(15, 30, 60, 90).forEach { minutes ->
+                                FocusButton(
+                                    label = stringResource(R.string.player_sleep_timer_minutes, minutes),
+                                    onClick = { onSetSleepTimer(minutes) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (state.isLive && state.nowNext.now?.endMs?.let { it > System.currentTimeMillis() } == true) {
+                                FocusButton(
+                                    label = stringResource(R.string.player_sleep_timer_program_end),
+                                    onClick = onSleepAtProgramEnd,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else {
+                            val type = when { isAudio -> C.TRACK_TYPE_AUDIO; isVideo -> C.TRACK_TYPE_VIDEO; else -> C.TRACK_TYPE_TEXT }
+                            val groups = playerManager.currentTracks()?.groups ?: emptyList()
+
+                            if (isVideo) {
+                                FocusButton(
                                 label = "Auto",
                                 onClick = {
                                     playerManager.clearVideoOverride()
                                     onCloseSheet()
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else if (!isAudio) {
-                            FocusButton(
+                                )
+                            } else if (!isAudio) {
+                                FocusButton(
                                 label = "Off",
                                 onClick = {
                                     playerManager.clearSubtitle()
                                     onCloseSheet()
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            )
-                            if (!state.isLive && !state.isCatchup) {
-                                FocusButton(
+                                )
+                                if (!state.isLive && !state.isCatchup) {
+                                    FocusButton(
                                     label = "Online language: ${SubtitleLangs.label(state.onlineSubtitleLang)}",
                                     onClick = onCycleSubtitleLang,
                                     modifier = Modifier.fillMaxWidth(),
-                                )
-                                FocusButton(
+                                    )
+                                    FocusButton(
                                     label = if (state.onlineSubtitleBusy) "…" else stringResource(R.string.subs_download_online),
                                     onClick = onDownloadOnlineSubtitle,
                                     modifier = Modifier.fillMaxWidth(),
-                                )
-                                FocusButton(
+                                    )
+                                    FocusButton(
                                     label = stringResource(R.string.subs_search_online),
                                     onClick = onSearchOnlineSubtitles,
                                     modifier = Modifier.fillMaxWidth(),
-                                )
-                                if (state.onlineSubtitleStatus.isNotBlank()) {
-                                    Text(state.onlineSubtitleStatus, color = colors.muted, fontSize = 12.sp)
-                                }
-                                state.onlineSubtitles.forEach { hit ->
-                                    FocusButton(
+                                    )
+                                    if (state.onlineSubtitleStatus.isNotBlank()) {
+                                        Text(state.onlineSubtitleStatus, color = colors.muted, fontSize = 12.sp)
+                                    }
+                                    state.onlineSubtitles.forEach { hit ->
+                                        FocusButton(
                                         label = "${hit.label}  ·  ${hit.downloads}",
                                         onClick = { onPickOnlineSubtitle(hit) },
                                         modifier = Modifier.fillMaxWidth(),
-                                    )
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        groups.forEachIndexed { gIdx, group ->
-                            if (group.type == type) {
-                                for (tIdx in 0 until group.length) {
-                                    val format = group.getTrackFormat(tIdx)
-                                    val name = if (isVideo && format.height > 0) {
-                                        "${format.height}p${format.bitrate.takeIf { it > 0 }?.let { "  ${it / 1_000} kbps" }.orEmpty()}"
-                                    } else format.label ?: format.language ?: "Track ${tIdx + 1}"
-                                    val selected = group.isTrackSelected(tIdx)
-                                    FocusButton(
+                            groups.forEachIndexed { gIdx, group ->
+                                if (group.type == type) {
+                                    for (tIdx in 0 until group.length) {
+                                        val format = group.getTrackFormat(tIdx)
+                                        val name = if (isVideo && format.height > 0) {
+                                            "${format.height}p${format.bitrate.takeIf { it > 0 }?.let { "  ${it / 1_000} kbps" }.orEmpty()}"
+                                        } else format.label ?: format.language ?: "Track ${tIdx + 1}"
+                                        val selected = group.isTrackSelected(tIdx)
+                                        FocusButton(
                                         label = if (selected) "● $name" else name,
                                         onClick = {
                                             when {
@@ -849,7 +909,8 @@ fun PlayerScreen(
                                             onCloseSheet()
                                         },
                                         modifier = Modifier.fillMaxWidth()
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }

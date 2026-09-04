@@ -77,7 +77,18 @@ data class PlayerUiState(
     val onlineSubtitleBusy: Boolean = false,
     val multiViewReplaceSlots: List<Channel?> = emptyList(),
     val openMultiView: Boolean = false,
+    val sleepTimerEndAtMs: Long = 0L,
+    val sleepTimerExpired: Boolean = false,
 )
+
+internal object SleepTimerPolicy {
+    fun deadlineForMinutes(nowMs: Long, minutes: Int): Long? = minutes
+        .takeIf { it > 0 }
+        ?.let { runCatching { Math.addExact(nowMs, Math.multiplyExact(it.toLong(), 60_000L)) }.getOrNull() }
+
+    fun deadlineForProgram(nowMs: Long, programEndMs: Long?): Long? =
+        programEndMs?.takeIf { it > nowMs }
+}
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -110,6 +121,7 @@ class PlayerViewModel @Inject constructor(
     private var scrubJob: Job? = null
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
+    private var sleepTimerJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -254,6 +266,7 @@ class PlayerViewModel @Inject constructor(
                 onlineSubtitleStatus = "",
                 onlineSubtitleBusy = false,
             )
+            restoreSleepTimer(s.sleepTimerEndAtMs)
             if (url.isNullOrBlank()) {
                 _state.value = _state.value.copy(error = "No playable URL")
             } else {
@@ -399,6 +412,70 @@ class PlayerViewModel @Inject constructor(
         val player = playerManager.attachablePlayer() ?: return
         if (player.isPlaying) player.pause() else player.play()
         bumpOverlay()
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        val deadline = SleepTimerPolicy.deadlineForMinutes(System.currentTimeMillis(), minutes) ?: return
+        scheduleSleepTimer(deadline, persist = true)
+    }
+
+    fun setSleepTimerEndOfProgram() {
+        val deadline = SleepTimerPolicy.deadlineForProgram(
+            System.currentTimeMillis(),
+            _state.value.nowNext.now?.endMs,
+        ) ?: return
+        scheduleSleepTimer(deadline, persist = true)
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _state.value = _state.value.copy(sleepTimerEndAtMs = 0L, sleepTimerExpired = false)
+        viewModelScope.launch { settings.update { it.copy(sleepTimerEndAtMs = 0L) } }
+    }
+
+    fun consumeSleepTimerExpiration() {
+        _state.value = _state.value.copy(sleepTimerExpired = false)
+    }
+
+    private fun restoreSleepTimer(deadline: Long) {
+        if (deadline <= 0L) return
+        if (deadline <= System.currentTimeMillis()) {
+            viewModelScope.launch { settings.update { it.copy(sleepTimerEndAtMs = 0L) } }
+            return
+        }
+        scheduleSleepTimer(deadline, persist = false)
+    }
+
+    private fun scheduleSleepTimer(deadline: Long, persist: Boolean) {
+        sleepTimerJob?.cancel()
+        val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (remaining == 0L) return
+        _state.value = _state.value.copy(
+            sleepTimerEndAtMs = deadline,
+            sleepTimerExpired = false,
+            sheet = false,
+        )
+        if (persist) {
+            viewModelScope.launch { settings.update { it.copy(sleepTimerEndAtMs = deadline) } }
+        }
+        sleepTimerJob = viewModelScope.launch {
+            delay(remaining)
+            try {
+                settings.update { it.copy(sleepTimerEndAtMs = 0L) }
+            } finally {
+                // A slow or failed DataStore write must never leave playback
+                // running after the user-requested deadline.
+                persistWatchProgress()
+                playerManager.stopMain()
+                _state.value = _state.value.copy(
+                    sleepTimerEndAtMs = 0L,
+                    sleepTimerExpired = true,
+                    sheet = false,
+                    overlay = false,
+                )
+            }
+        }
     }
 
     fun seek(deltaMs: Long, revealControls: Boolean = false) {

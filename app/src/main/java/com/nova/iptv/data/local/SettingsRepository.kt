@@ -129,6 +129,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.multiViewChannel2] = next.multiViewChannel2Id
             p[Keys.multiViewChannel3] = next.multiViewChannel3Id
             p[Keys.multiViewChannel4] = next.multiViewChannel4Id
+            p[Keys.sleepTimerEndAt] = next.sleepTimerEndAtMs
             p[Keys.parental] = next.parentalEnabled
             p[Keys.pinHash] = next.parentalPinHash
             p[Keys.pinSalt] = next.parentalPinSalt
@@ -285,6 +286,7 @@ class SettingsRepository @Inject constructor(
             multiViewChannel2Id = getOr(Keys.multiViewChannel2, ""),
             multiViewChannel3Id = getOr(Keys.multiViewChannel3, ""),
             multiViewChannel4Id = getOr(Keys.multiViewChannel4, ""),
+            sleepTimerEndAtMs = getOr(Keys.sleepTimerEndAt, 0L),
             parentalEnabled = getOr(Keys.parental, false),
             parentalPinHash = getOr(Keys.pinHash, ""),
             parentalPinSalt = getOr(Keys.pinSalt, ""),
@@ -370,6 +372,7 @@ class SettingsRepository @Inject constructor(
         val multiViewChannel2 = stringPreferencesKey("multiViewChannel2")
         val multiViewChannel3 = stringPreferencesKey("multiViewChannel3")
         val multiViewChannel4 = stringPreferencesKey("multiViewChannel4")
+        val sleepTimerEndAt = longPreferencesKey("sleepTimerEndAtMs")
         val parental = booleanPreferencesKey("parental")
         val pinHash = stringPreferencesKey("pinHash")
         val pinSalt = stringPreferencesKey("pinSalt")

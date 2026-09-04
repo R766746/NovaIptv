@@ -90,6 +90,11 @@
     <string name="player_error">Playback failed</string>
     <string name="player_no_timeshift">Provider does not support timeshift</string>
     <string name="player_start_over">Start over</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_active">Sleep timer · %1$d min left</string>
+    <string name="player_sleep_timer_minutes">Stop after %1$d minutes</string>
+    <string name="player_sleep_timer_program_end">Stop at end of this programme</string>
+    <string name="player_sleep_timer_off">Turn sleep timer off</string>
     <string name="overlay_favorite">Favorite</string>
     <string name="overlay_multiview">Multi-view</string>
     <string name="overlay_guide">TV Guide</string>
