@@ -67,6 +67,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -834,6 +835,7 @@ private fun CategoryPane(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .testTag("home_category_${cat.name.lowercase()}")
                     .focusRequester(categoryFocus)
                     .padding(vertical = 3.dp)
                     .onFocusChanged { focused = it.isFocused }

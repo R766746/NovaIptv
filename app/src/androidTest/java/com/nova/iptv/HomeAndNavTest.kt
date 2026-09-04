@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -78,17 +79,17 @@ class HomeAndNavTest {
                 )
             }
         }
-        rule.onNodeWithText("Live TV").assertIsDisplayed()
-        rule.onNodeWithText("Movies").assertIsDisplayed()
-        rule.onNodeWithText("Series").assertIsDisplayed()
-        rule.onNodeWithText("TV Guide").assertIsDisplayed()
+        rule.onNodeWithTag("home_category_live").assertIsDisplayed()
+        rule.onNodeWithTag("home_category_movies").assertIsDisplayed()
+        rule.onNodeWithTag("home_category_series").assertIsDisplayed()
+        rule.onNodeWithTag("home_category_guide").assertIsDisplayed()
         rule.onNodeWithText("All Channels").assertIsDisplayed()
         rule.onNodeWithText("World News 24").assertIsDisplayed()
 
-        val liveTop = rule.onNodeWithText("Live TV").fetchSemanticsNode().boundsInRoot.top
-        val moviesTop = rule.onNodeWithText("Movies").fetchSemanticsNode().boundsInRoot.top
-        val seriesTop = rule.onNodeWithText("Series").fetchSemanticsNode().boundsInRoot.top
-        val guideTop = rule.onNodeWithText("TV Guide").fetchSemanticsNode().boundsInRoot.top
+        val liveTop = rule.onNodeWithTag("home_category_live").fetchSemanticsNode().boundsInRoot.top
+        val moviesTop = rule.onNodeWithTag("home_category_movies").fetchSemanticsNode().boundsInRoot.top
+        val seriesTop = rule.onNodeWithTag("home_category_series").fetchSemanticsNode().boundsInRoot.top
+        val guideTop = rule.onNodeWithTag("home_category_guide").fetchSemanticsNode().boundsInRoot.top
         assertTrue("Expected Live TV, Movies, Series, TV Guide order", liveTop < moviesTop && moviesTop < seriesTop && seriesTop < guideTop)
     }
 
