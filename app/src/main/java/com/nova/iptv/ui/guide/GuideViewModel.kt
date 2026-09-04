@@ -331,7 +331,7 @@ class GuideViewModel @Inject constructor(
     }
 
     fun remind(channel: Channel, program: Program) {
-        ReminderWorker.schedule(
+        val result = ReminderWorker.schedule(
             context = context,
             programStartMs = program.startMs,
             title = program.title,
@@ -339,6 +339,12 @@ class GuideViewModel @Inject constructor(
             channelId = channel.id,
             programId = program.id,
         )
+        val message = if (result.isSuccess) {
+            context.getString(com.nova.iptv.R.string.reminder_scheduled)
+        } else {
+            context.getString(com.nova.iptv.R.string.reminder_schedule_failed)
+        }
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     fun refreshEpg() = EpgRefreshWorker.enqueueNow(context)

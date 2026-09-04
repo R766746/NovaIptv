@@ -31,7 +31,7 @@ class CatchupUrlBuilder @Inject constructor() {
         if (playlist?.type == PlaylistType.XTREAM) {
             val portal = playlist.url.trimEnd('/')
             val user = playlist.username
-            val pass = playlist.passwordEnc // vault-resolved by caller
+            val pass = playlist.resolvedPassword
             val stream = channel.xtreamStreamId.ifBlank { channel.streamUrl.substringAfterLast('/').substringBefore('.') }
             val php = "$portal/streaming/timeshift.php?username=$user&password=$pass&stream=$stream&start=$startToken&duration=$durationMin"
             val path = "$portal/timeshift/$user/$pass/$durationMin/$startToken/$stream.m3u8"

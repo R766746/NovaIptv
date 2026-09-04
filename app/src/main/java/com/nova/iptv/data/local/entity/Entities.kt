@@ -40,7 +40,7 @@ data class PlaylistEntity(
         type = runCatching { PlaylistType.valueOf(type) }.getOrDefault(PlaylistType.M3U),
         url = url,
         username = username,
-        passwordEnc = "",
+        resolvedPassword = "",
         epgUrl = epgUrl,
         userAgent = userAgent,
         referrer = referrer,

@@ -4,7 +4,6 @@ kotlin = "2.0.21"
 ksp = "2.0.21-1.0.28"
 composeBom = "2025.06.01"
 tvMaterial = "1.0.0"
-tvFoundation = "1.0.0-alpha10"
 media3 = "1.8.1"
 hilt = "2.53.1"
 hiltExt = "1.2.0"
@@ -28,7 +27,6 @@ leakcanary = "2.14"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
 espresso = "3.6.1"
-composeUiTest = "1.7.6"
 profileinstaller = "1.4.1"
 startup = "1.2.0"
 media = "1.7.0"
@@ -56,7 +54,6 @@ compose-material-icons = { group = "androidx.compose.material", name = "material
 compose-runtime = { group = "androidx.compose.runtime", name = "runtime" }
 
 tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "tvMaterial" }
-tv-foundation = { group = "androidx.tv", name = "tv-foundation", version.ref = "tvFoundation" }
 
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }

@@ -32,7 +32,7 @@ class CatchupUrlBuilderTest {
         )
         val pl = Playlist(
             id = "pl", name = "X", type = PlaylistType.XTREAM,
-            url = "http://portal.example:8080", username = "alice", passwordEnc = "s3cret",
+            url = "http://portal.example:8080", username = "alice", resolvedPassword = "s3cret",
         )
         val url = builder.build(ch, past, pl)
         assertNotNull(url)
@@ -51,7 +51,7 @@ class CatchupUrlBuilderTest {
         )
         val pl = Playlist(
             id = "pl", name = "X", type = PlaylistType.XTREAM,
-            url = "http://portal.example", username = "alice", passwordEnc = "s3cret",
+            url = "http://portal.example", username = "alice", resolvedPassword = "s3cret",
         )
         val url = builder.build(ch, past, pl)!!
         assertTrue(url.contains("timeshift.php"))

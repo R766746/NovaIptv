@@ -256,7 +256,9 @@ class EpgRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchXmltvNames(query: String): List<Pair<String, String>> =
-        db.xmltvChannels().search(query).map { it.xmltvId to it.displayName }
+        db.xmltvChannels().search(query)
+            .map { it.xmltvId to it.displayName }
+            .distinct()
 
     override fun sources(playlistId: String): Flow<List<EpgSource>> =
         db.epgSources().observe(playlistId).map { list ->

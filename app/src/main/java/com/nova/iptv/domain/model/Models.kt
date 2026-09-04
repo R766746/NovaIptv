@@ -43,7 +43,8 @@ data class Playlist(
     val type: PlaylistType,
     val url: String = "",
     val username: String = "",
-    val passwordEnc: String = "",
+    /** Runtime-only credential resolved from the password vault; never stored in Room. */
+    val resolvedPassword: String = "",
     val epgUrl: String = "",
     val userAgent: String = DEFAULT_UA,
     val referrer: String = "",

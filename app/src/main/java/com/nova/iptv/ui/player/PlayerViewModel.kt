@@ -196,7 +196,7 @@ class PlayerViewModel @Inject constructor(
             if (target.kind.equals("CATCHUP", true) && channel != null && target.startMs != null) {
                 val program = epg.programById(target.id)
                 val pl = playlists.getPlaylist(channel.playlistId)
-                val resolved = pl?.copy(passwordEnc = playlists.resolvedPassword(pl))
+                val resolved = pl?.copy(resolvedPassword = playlists.resolvedPassword(pl))
                 if (program != null) {
                     url = catchupBuilder.build(channel, program, resolved) ?: url
                 }
@@ -631,7 +631,7 @@ class PlayerViewModel @Inject constructor(
         val channel = _state.value.channel ?: return@launch showTemporaryMessage(unavailableMessage)
         val program = _state.value.nowNext.now ?: return@launch showTemporaryMessage(unavailableMessage)
         val playlist = playlists.getPlaylist(channel.playlistId)
-        val resolved = playlist?.copy(passwordEnc = playlists.resolvedPassword(playlist))
+        val resolved = playlist?.copy(resolvedPassword = playlists.resolvedPassword(playlist))
         val url = catchupBuilder.build(channel, program, resolved, allowInProgress = true)
             ?: return@launch showTemporaryMessage(unavailableMessage)
         bind(

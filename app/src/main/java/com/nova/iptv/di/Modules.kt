@@ -51,10 +51,8 @@ object DatabaseModule {
                 NovaDatabase.MIGRATION_5_6,
                 NovaDatabase.migration6To7 { playlistId, password ->
                     check(
-                        passwordVault.getPassword(playlistId) == password ||
-                            (passwordVault.putPassword(playlistId, password) &&
-                                passwordVault.getPassword(playlistId) == password),
-                    ) { "Secure credential storage is unavailable" }
+                        passwordVault.preserveLegacyPasswordForMigration(playlistId, password),
+                    ) { "Credential migration storage is unavailable" }
                 },
             )
             .build()

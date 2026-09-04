@@ -460,11 +460,11 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun upsertPlaylist(playlist: Playlist) {
-        if (playlist.passwordEnc.isNotBlank()) {
+        if (playlist.resolvedPassword.isNotBlank()) {
             check(
-                vault.getPassword(playlist.id) == playlist.passwordEnc ||
-                    (vault.putPassword(playlist.id, playlist.passwordEnc) &&
-                        vault.getPassword(playlist.id) == playlist.passwordEnc),
+                vault.getPassword(playlist.id) == playlist.resolvedPassword ||
+                    (vault.putPassword(playlist.id, playlist.resolvedPassword) &&
+                        vault.getPassword(playlist.id) == playlist.resolvedPassword),
             ) { "Secure credential storage is unavailable" }
         }
         db.playlists().upsert(PlaylistEntity.from(playlist))
@@ -535,7 +535,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             playlist.copy(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
-                passwordEnc = "",
+                resolvedPassword = "",
             )
         } else playlist
         val byId = existing.associateBy { it.id }
@@ -706,7 +706,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun resolvedPassword(playlist: Playlist): String =
-        vault.getPassword(playlist.id).ifBlank { playlist.passwordEnc }
+        vault.getPassword(playlist.id).ifBlank { playlist.resolvedPassword }
 
     private fun ftsQuery(raw: String): String {
         return Regex("[\\p{L}\\p{N}]+").findAll(raw.trim())
