@@ -366,7 +366,7 @@
     <string name="clear_search">Clear search</string>
     <string name="multiview_two_view">Two-channel view</string>
     <string name="multiview_four_view">Four-channel view</string>
-    <string name="multiview_decoder_fallback">This TV could not start four hardware decoders. Switched safely to two-channel view.</string>
+    <string name="multiview_decoder_fallback">This TV could not sustain four streams. Switched safely to two-channel view; all four channel assignments are still saved.</string>
     <string name="multiview_empty_tile">Press OK to choose a channel</string>
     <string name="multiview_loading">Loading channel…</string>
     <string name="multiview_stream_error">Channel unavailable · press OK for options</string>
