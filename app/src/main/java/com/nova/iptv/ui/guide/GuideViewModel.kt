@@ -341,7 +341,10 @@ class GuideViewModel @Inject constructor(
             programId = program.id,
         )
         val exactAccess = recordings.hasExactAlarmAccess()
-        val message = if (result.isSuccess && exactAccess) {
+        val notificationAccess = reminders.notificationsEnabled()
+        val message = if (result.isSuccess && !notificationAccess) {
+            context.getString(com.nova.iptv.R.string.reminder_scheduled_notifications_disabled)
+        } else if (result.isSuccess && exactAccess) {
             context.getString(com.nova.iptv.R.string.reminder_scheduled)
         } else if (result.isSuccess) {
             context.getString(com.nova.iptv.R.string.reminder_scheduled_best_effort)
@@ -349,7 +352,11 @@ class GuideViewModel @Inject constructor(
             context.getString(com.nova.iptv.R.string.reminder_schedule_failed)
         }
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-        if (result.isSuccess && !exactAccess) openExactAlarmSettings()
+        if (result.isSuccess && !notificationAccess) {
+            runCatching { context.startActivity(reminders.notificationSettingsIntent()) }
+        } else if (result.isSuccess && !exactAccess) {
+            openExactAlarmSettings()
+        }
     }
 
     private fun openExactAlarmSettings() {

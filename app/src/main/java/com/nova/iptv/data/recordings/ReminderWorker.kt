@@ -1,5 +1,6 @@
 package com.nova.iptv.data.recordings
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,9 +8,15 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -55,6 +62,10 @@ class ReminderRepository @Inject constructor(
     fun observe(): Flow<List<ProgramReminder>> =
         db.reminders().observeAll().map { rows -> rows.map(ProgramReminderEntity::toModel) }
 
+    fun notificationsEnabled(): Boolean = notifier.notificationsEnabled()
+
+    fun notificationSettingsIntent(): Intent = notifier.notificationSettingsIntent()
+
     suspend fun schedule(
         programStartMs: Long,
         title: String,
@@ -85,8 +96,13 @@ class ReminderRepository @Inject constructor(
 
     suspend fun fire(id: String) {
         val reminder = db.reminders().byId(id)?.toModel() ?: return
-        notifier.show(reminder)
-        db.reminders().delete(id)
+        if (notifier.show(reminder)) {
+            db.reminders().delete(id)
+        } else {
+            // Keep the row so it remains visible in the reminder list and can be
+            // delivered by reconcile() after notification access is restored.
+            Timber.w("Reminder notification was blocked; retaining reminder %s", id)
+        }
     }
 
     suspend fun reconcile() {
@@ -160,20 +176,52 @@ class ReminderRepository @Inject constructor(
 class ReminderNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    fun show(reminder: ProgramReminder) {
+    fun ensureChannel() {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Program reminders", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Alerts for TV programmes starting soon"
                 enableVibration(true)
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .build(),
+                )
             },
         )
+    }
+
+    fun notificationsEnabled(): Boolean {
+        ensureChannel()
+        val runtimePermissionGranted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!runtimePermissionGranted || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return false
+        }
+        val channel = context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(CHANNEL_ID)
+        return channel?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun notificationSettingsIntent(): Intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun show(reminder: ProgramReminder): Boolean {
+        if (!notificationsEnabled()) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
         val openGuide = reminderIntent(reminder, playNow = false)
         val watchNow = reminderIntent(reminder, playNow = true)
+        val body = context.getString(R.string.reminder_body, reminder.title, reminder.channelName)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(R.string.reminder_title))
-            .setContentText(context.getString(R.string.reminder_body, reminder.title, reminder.channelName))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(openGuide)
             .addAction(
                 android.R.drawable.ic_media_play,
@@ -184,8 +232,21 @@ class ReminderNotifier @Inject constructor(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .extend(
+                NotificationCompat.TvExtender()
+                    .setChannelId(CHANNEL_ID)
+                    .setContentIntent(openGuide)
+                    .setSuppressShowOverApps(false),
+            )
             .build()
-        manager.notify(reminder.id.hashCode(), notification)
+        return runCatching {
+            manager.notify(reminder.id.hashCode(), notification)
+            true
+        }.getOrElse { error ->
+            Timber.e(error, "Unable to post reminder notification")
+            false
+        }
     }
 
     private fun reminderIntent(reminder: ProgramReminder, playNow: Boolean): PendingIntent {

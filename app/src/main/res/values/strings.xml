@@ -427,7 +427,11 @@
     <string name="reminder_watch_now">Watch now</string>
     <string name="reminder_scheduled">Reminder scheduled</string>
     <string name="reminder_scheduled_best_effort">Reminder saved. Enable Alarms &amp; reminders on the next screen for reliable delivery.</string>
+    <string name="reminder_scheduled_notifications_disabled">Reminder saved. Enable notifications on the next screen so Vesper can alert you.</string>
     <string name="reminder_schedule_failed">Could not schedule reminder</string>
+    <string name="reminder_notifications_required">Reminder alerts are turned off. Enable notifications so reminders can appear even when Vesper is closed.</string>
+    <string name="reminder_enable_notifications">Enable reminder notifications</string>
+    <string name="reminder_notification_settings_unavailable">Notification settings are unavailable on this device.</string>
     <string name="upcoming_reminders">Upcoming reminders</string>
     <string name="empty_reminders">No upcoming reminders.</string>
     <string name="reminder_list_detail">%1$s · %2$s</string>
