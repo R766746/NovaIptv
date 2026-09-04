@@ -6,14 +6,9 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.Box
@@ -43,7 +38,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,22 +55,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -89,7 +77,6 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
@@ -113,19 +100,15 @@ import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.rememberFocusRestorer
-import com.nova.iptv.ui.components.CategoryIcon
 import com.nova.iptv.ui.components.CenteredProgressIndicator
 import com.nova.iptv.ui.components.ChannelRow
-import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.EmptyState
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.components.PosterCard
-import com.nova.iptv.ui.components.categoryLabel
 import com.nova.iptv.ui.theme.LocalNovaPalette
-import com.nova.iptv.ui.theme.PaneCategories
 import com.nova.iptv.ui.theme.PaneGroups
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -133,10 +116,6 @@ import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
-
-private enum class VodSort(val label: String) {
-    PROVIDER("Provider"), TITLE("A–Z"), NEWEST("Newest")
-}
 
 @HiltViewModel
 class HomePlayerBridge @Inject constructor(
@@ -793,491 +772,6 @@ fun HomeScreen(
                 onDismiss = { pinFor = null },
             )
         }
-    }
-}
-
-@Composable
-private fun CategoryPane(
-    selected: HomeCategory,
-    selectedFocusRequester: FocusRequester,
-    collapsed: Boolean,
-    recordingActive: Boolean,
-    onSelect: (HomeCategory) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalNovaPalette.current
-    val cats = listOf(
-        HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES, HomeCategory.GUIDE,
-        HomeCategory.RECORDINGS, HomeCategory.MULTIVIEW,
-        HomeCategory.SETTINGS,
-    )
-    TvLazyColumn(
-        modifier = modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-    ) {
-        items(cats, key = { it.name }, contentType = { "category" }) { cat ->
-            val active = cat == selected
-            var focused by remember { mutableStateOf(false) }
-            val rowFocus = remember { FocusRequester() }
-            val categoryFocus = if (active) selectedFocusRequester else rowFocus
-            // A pointer/touch click does not reliably move TV focus. More
-            // importantly, changing the category replaces the content pane and
-            // can leave the old content child as the platform's fallback target.
-            // Re-assert the selected rail item after that change so the category
-            // the user clicked remains focused instead of jumping into its list.
-            LaunchedEffect(active) {
-                if (active) {
-                    withFrameNanos { }
-                    runCatching { selectedFocusRequester.requestFocus() }
-                }
-            }
-            val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("home_category_${cat.name.lowercase()}")
-                    .focusRequester(categoryFocus)
-                    .padding(vertical = 3.dp)
-                    .onFocusChanged { focused = it.isFocused }
-                    .focusHighlight(
-                        focusedScale = 1.02f,
-                        cornerRadius = 0.dp,
-                        tint = colors.accent,
-                        unfocusedTint = if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
-                        showBorder = false,
-                    )
-                    .clip(RoundedCornerShape(0.dp))
-                    .dpadClickable {
-                        // Focus the clicked rail item before changing the content
-                        // branch. This prevents the outgoing content child from
-                        // becoming the platform fallback while the new list is
-                        // being composed.
-                        runCatching { categoryFocus.requestFocus() }
-                        onSelect(cat)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .width(3.dp)
-                        .height(20.dp)
-                        .background(if (active && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
-                )
-                Spacer(Modifier.width(9.dp))
-                Icon(CategoryIcon(cat), contentDescription = stringResource(categoryLabel(cat)), tint = if (focused) onTint else if (active) colors.accent else colors.muted, modifier = Modifier.size(19.dp))
-                if (!collapsed) {
-                    Spacer(Modifier.width(9.dp))
-                    Text(
-                        stringResource(categoryLabel(cat)),
-                        color = if (focused) onTint else colors.onBackground,
-                        fontSize = 14.sp,
-                        fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-                if (cat == HomeCategory.RECORDINGS && recordingActive) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .background(Color(0xFFFF3B30), CircleShape),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveProgramDialog(
-    channel: Channel,
-    program: Program,
-    recording: Boolean,
-    clock24h: Boolean,
-    onWatch: () -> Unit,
-    onCatchup: () -> Unit,
-    onRecord: () -> Unit,
-    onStopRecording: () -> Unit,
-    onRemind: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalNovaPalette.current
-    var confirmStopRecording by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(860.dp)) {
-                Column(Modifier.padding(24.dp)) {
-                    Text(channel.name, color = colors.accent, fontSize = 13.sp, maxLines = 1)
-                    Spacer(Modifier.height(5.dp))
-                    Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                    Text(TimeFmt.range(program.startMs, program.endMs, clock24h), color = colors.muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(program.description.ifBlank { "No programme description available." }, color = colors.onBackground, fontSize = 14.sp, maxLines = 5)
-                    Spacer(Modifier.height(18.dp))
-                    Row {
-                        FocusButton("Watch live", onWatch)
-                        if (program.isPast(System.currentTimeMillis()) && channel.catchup) {
-                            Spacer(Modifier.width(10.dp))
-                            FocusButton("Play catch-up", onCatchup)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        FocusButton(
-                            if (recording) "Stop recording" else "Record",
-                            if (recording) ({ confirmStopRecording = true }) else onRecord,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        FocusButton("Remind", onRemind)
-                        Spacer(Modifier.width(10.dp))
-                        FocusButton("Close", onDismiss)
-                    }
-                }
-            }
-        }
-        if (confirmStopRecording) {
-            ConfirmDialog(
-                title = stringResource(R.string.recording_stop_title),
-                body = stringResource(R.string.recording_stop_body, channel.name),
-                confirmLabel = stringResource(R.string.recording_stop_action),
-                onConfirm = {
-                    confirmStopRecording = false
-                    onStopRecording()
-                },
-                onDismiss = { confirmStopRecording = false },
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiveGuideHeader(clock24h: Boolean) {
-    val colors = LocalNovaPalette.current
-    val now by produceState(initialValue = System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
-    val halfHour = TimeFmt.floorToHalfHour(now)
-    val position = ((now - halfHour).toFloat() / (30 * 60_000f)).coerceIn(0.01f, 0.99f)
-    Row(
-        Modifier.fillMaxWidth().height(38.dp).padding(end = 16.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("CHANNEL", color = colors.muted, fontSize = 10.sp, letterSpacing = 1.1.sp, modifier = Modifier.weight(0.42f).padding(start = 18.dp))
-        Box(Modifier.weight(0.34f).fillMaxHeight()) {
-            Text(TimeFmt.clock(halfHour, clock24h), color = colors.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopStart))
-            Text(TimeFmt.clock(halfHour + 30 * 60_000L, clock24h), color = colors.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopEnd))
-            Row(Modifier.fillMaxSize().padding(top = 20.dp)) {
-                Spacer(Modifier.weight(position))
-                Box(Modifier.width(2.dp).fillMaxHeight().background(colors.live))
-                Spacer(Modifier.weight(1f - position))
-            }
-        }
-        Spacer(Modifier.width(3.dp))
-        Text(
-            TimeFmt.clock(halfHour + 60 * 60_000L, clock24h),
-            color = colors.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.weight(0.24f).padding(start = 8.dp),
-        )
-    }
-}
-
-@Composable
-private fun VodToolbar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    sort: VodSort,
-    onSort: (VodSort) -> Unit,
-    liveMode: Boolean = false,
-    contentHasFocus: Boolean = false,
-    resumeTick: Int = 0,
-    onExit: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalNovaPalette.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    var searchFocused by remember { mutableStateOf(false) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchEditing by rememberSaveable { mutableStateOf(false) }
-    var sortOpen by rememberSaveable { mutableStateOf(false) }
-    val searchFieldFocus = remember { FocusRequester() }
-    val searchIconFocus = remember { FocusRequester() }
-    val clearSearchFocus = remember { FocusRequester() }
-    val sortIconFocus = remember { FocusRequester() }
-    val firstSortFocus = remember { FocusRequester() }
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
-            withFrameNanos { }
-            runCatching { searchFieldFocus.requestFocus() }
-        }
-    }
-    LaunchedEffect(searchEditing) {
-        if (searchEditing) {
-            withFrameNanos { }
-            keyboard?.show()
-        }
-    }
-    var toolbarHasFocus by remember { mutableStateOf(false) }
-    // Latch so Search stays reachable after Up. Tying canFocus to
-    // contentHasFocus bounced immediately: Up made the grid lose hasFocus,
-    // which disabled Search, which kicked focus back to the row.
-    var toolbarUnlocked by remember { mutableStateOf(false) }
-    LaunchedEffect(resumeTick) { toolbarUnlocked = false }
-    LaunchedEffect(contentHasFocus, resumeTick) {
-        if (contentHasFocus) toolbarUnlocked = true
-    }
-    val toolbarFocusEnabled = toolbarUnlocked || toolbarHasFocus || searchOpen || sortOpen
-    // Back from the toolbar (nothing open) hands focus back to the content
-    // pane instead of triggering the app exit dialog.
-    BackHandler(enabled = sortOpen || searchOpen || toolbarHasFocus) {
-        when {
-            sortOpen -> {
-                sortOpen = false
-                runCatching { sortIconFocus.requestFocus() }
-            }
-            searchOpen -> {
-                searchEditing = false
-                keyboard?.hide()
-                if (query.isBlank()) searchOpen = false
-                onExit()
-            }
-            else -> onExit()
-        }
-    }
-    LaunchedEffect(sortOpen) {
-        if (sortOpen) {
-            // Wait for the popup content to attach before requesting focus,
-            // otherwise the menu opens with nothing selected.
-            withFrameNanos { }
-            delay(30)
-            runCatching { firstSortFocus.requestFocus() }
-        }
-    }
-    Box(
-        modifier
-            .padding(end = 16.dp)
-            .onFocusChanged { toolbarHasFocus = it.hasFocus }
-            .onPreviewKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
-                when {
-                    searchOpen && code == KeyEvent.KEYCODE_BACK -> {
-                        if (event.type == KeyEventType.KeyDown) {
-                            searchEditing = false
-                            keyboard?.hide()
-                            if (query.isBlank()) searchOpen = false
-                            onExit()
-                        }
-                        true
-                    }
-                    searchFocused && code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown -> {
-                        runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
-                        true
-                    }
-                    else -> false
-                }
-            },
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (searchOpen) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    readOnly = !searchEditing,
-                    singleLine = true,
-                    textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
-                    cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier
-                        .width(if (query.isNotEmpty()) 208.dp else 250.dp)
-                        .focusRequester(searchFieldFocus)
-                        .focusProperties {
-                            canFocus = toolbarFocusEnabled
-                            right = if (query.isNotEmpty()) clearSearchFocus else searchIconFocus
-                        }
-                        .onPreviewKeyEvent { event ->
-                            val code = event.nativeKeyEvent.keyCode
-                            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown) {
-                                runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
-                                return@onPreviewKeyEvent true
-                            }
-                            val activate = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                code == KeyEvent.KEYCODE_ENTER ||
-                                code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                            if (activate && event.type == KeyEventType.KeyUp) {
-                                searchEditing = true
-                                true
-                            } else false
-                        }
-                        .onFocusChanged { searchFocused = it.isFocused }
-                        .background(colors.surface2.copy(alpha = 0.94f), RoundedCornerShape(0.dp))
-                        .border(1.dp, if (searchFocused) colors.accent else colors.muted.copy(alpha = 0.4f), RoundedCornerShape(0.dp))
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    decorationBox = { inner ->
-                        Box {
-                            if (query.isEmpty()) Text(stringResource(R.string.search_posters_hint), color = colors.muted, fontSize = 14.sp)
-                            inner()
-                        }
-                    },
-                )
-                if (query.isNotEmpty()) {
-                    Spacer(Modifier.width(4.dp))
-                    ToolbarIconButton(
-                        icon = Icons.Default.Close,
-                        description = "Clear search",
-                        onClick = {
-                            onQueryChange("")
-                            searchOpen = false
-                            runCatching { searchIconFocus.requestFocus() }
-                        },
-                        focusEnabled = toolbarFocusEnabled,
-                        modifier = Modifier
-                            .focusRequester(clearSearchFocus)
-                            .focusProperties { left = searchFieldFocus; right = searchIconFocus },
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            ToolbarIconButton(
-                icon = Icons.Default.Search,
-                description = "Search",
-                active = searchOpen,
-                onClick = {
-                    if (searchOpen) {
-                        searchEditing = false
-                        keyboard?.hide()
-                        searchOpen = false
-                    } else {
-                        searchOpen = true
-                    }
-                    sortOpen = false
-                },
-                focusEnabled = toolbarFocusEnabled,
-                modifier = Modifier
-                    .focusRequester(searchIconFocus)
-                    .focusProperties {
-                        canFocus = toolbarFocusEnabled
-                        if (searchOpen) left = searchFieldFocus
-                        right = sortIconFocus
-                    },
-            )
-            Spacer(Modifier.width(8.dp))
-            ToolbarIconButton(
-                icon = Icons.Default.MoreVert,
-                description = stringResource(R.string.sort_posters, if (liveMode && sort == VodSort.NEWEST) "Channel number" else sort.label),
-                active = sortOpen,
-                onClick = { sortOpen = !sortOpen },
-                focusEnabled = toolbarFocusEnabled,
-                modifier = Modifier
-                    .focusRequester(sortIconFocus)
-                    .focusProperties {
-                        canFocus = toolbarFocusEnabled
-                        left = searchIconFocus
-                    }
-                    .onPreviewKeyEvent { event ->
-                        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && event.type == KeyEventType.KeyDown) {
-                            runCatching { searchIconFocus.requestFocus() }
-                            true
-                        } else false
-                    },
-            )
-        }
-        if (sortOpen) {
-            // A focusable Popup renders in its own window layer: the poster
-            // grid can never draw over it and the D-pad enters it directly.
-            Popup(
-                alignment = Alignment.BottomEnd,
-                offset = IntOffset(0, 10),
-                onDismissRequest = {
-                    sortOpen = false
-                    runCatching { sortIconFocus.requestFocus() }
-                },
-                properties = PopupProperties(focusable = true),
-            ) {
-                GlassPanel(Modifier.width(196.dp)) {
-                    Column(Modifier.padding(8.dp)) {
-                        VodSort.entries.forEachIndexed { index, option ->
-                            SortMenuItem(
-                                label = if (liveMode && option == VodSort.NEWEST) "Channel number" else option.label,
-                                selected = option == sort,
-                                onClick = {
-                                    onSort(option)
-                                    sortOpen = false
-                                    runCatching { sortIconFocus.requestFocus() }
-                                },
-                                modifier = if (index == 0) Modifier.focusRequester(firstSortFocus) else Modifier,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolbarIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    active: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    focusEnabled: Boolean = true,
-) {
-    val colors = LocalNovaPalette.current
-    var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
-    Box(
-        modifier
-            .size(42.dp)
-            .focusProperties { canFocus = focusEnabled }
-            .onFocusChanged { focused = it.isFocused }
-            .focusHighlight(
-                focusedScale = 1.05f,
-                cornerRadius = 0.dp,
-                tint = colors.accent,
-                unfocusedTint = if (active) colors.surface2.copy(alpha = 0.85f) else colors.surface2.copy(alpha = 0.45f),
-                showBorder = false,
-            )
-            .dpadClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (focused) onTint else colors.onBackground,
-            modifier = Modifier.size(22.dp),
-        )
-    }
-}
-
-@Composable
-private fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalNovaPalette.current
-    var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
-    Row(
-        modifier
-            .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .focusHighlight(
-                focusedScale = 1.0f,
-                cornerRadius = 0.dp,
-                tint = colors.accent,
-                unfocusedTint = if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
-                showBorder = false,
-            )
-            .clip(RoundedCornerShape(0.dp))
-            .dpadClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            if (selected) "✓  $label" else label,
-            color = if (focused) onTint else colors.onBackground,
-            fontSize = 13.sp,
-            fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,
-        )
     }
 }
 
