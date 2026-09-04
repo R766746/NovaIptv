@@ -92,6 +92,9 @@ The September 4 field-test and competitive-gap batch adds:
 - Fullscreen options now include a persistent sleep timer for 15, 30, 60, or
   90 minutes and, for live EPG programmes, end of programme. Expiration stops
   playback and returns from fullscreen.
+- Fullscreen Options includes a persisted Last channel action. It swaps the
+  current and previous live channel on repeated use and rejects removed or
+  hidden history targets.
 
 Per the user's instruction, this work is source-only for now. Do not publish a
 new APK, replace the v1.0.4 release assets, or update the website release

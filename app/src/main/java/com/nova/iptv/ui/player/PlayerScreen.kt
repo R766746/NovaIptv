@@ -251,6 +251,7 @@ fun PlayerRoute(
         onFavorite = vm::toggleFavorite,
         onGuide = onGuide,
         onMulti = vm::addCurrentChannelToMultiView,
+        onLastChannel = vm::playLastChannel,
         onReplaceMultiViewSlot = vm::replaceMultiViewSlot,
         onDismissMultiViewReplacement = vm::dismissMultiViewReplacement,
         onRecord = vm::startRecording,
@@ -295,6 +296,7 @@ fun PlayerScreen(
     onFavorite: () -> Unit,
     onGuide: () -> Unit,
     onMulti: () -> Unit,
+    onLastChannel: () -> Unit,
     onReplaceMultiViewSlot: (Int) -> Unit,
     onDismissMultiViewReplacement: () -> Unit,
     onRecord: () -> Unit,
@@ -761,6 +763,13 @@ fun PlayerScreen(
                         if (state.isLive) {
                             FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
                             FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
+                            if (state.previousChannelId.isNotBlank()) {
+                                FocusButton(
+                                    label = stringResource(R.string.player_last_channel),
+                                    onClick = onLastChannel,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                         if (state.isLive && state.nowNext.now != null) {
                             FocusButton(

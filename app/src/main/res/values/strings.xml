@@ -95,6 +95,7 @@
     <string name="player_sleep_timer_minutes">Stop after %1$d minutes</string>
     <string name="player_sleep_timer_program_end">Stop at end of this programme</string>
     <string name="player_sleep_timer_off">Turn sleep timer off</string>
+    <string name="player_last_channel">Last channel</string>
     <string name="overlay_favorite">Favorite</string>
     <string name="overlay_multiview">Multi-view</string>
     <string name="overlay_guide">TV Guide</string>

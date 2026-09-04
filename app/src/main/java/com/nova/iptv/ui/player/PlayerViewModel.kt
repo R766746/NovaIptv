@@ -79,6 +79,7 @@ data class PlayerUiState(
     val openMultiView: Boolean = false,
     val sleepTimerEndAtMs: Long = 0L,
     val sleepTimerExpired: Boolean = false,
+    val previousChannelId: String = "",
 )
 
 internal object SleepTimerPolicy {
@@ -88,6 +89,19 @@ internal object SleepTimerPolicy {
 
     fun deadlineForProgram(nowMs: Long, programEndMs: Long?): Long? =
         programEndMs?.takeIf { it > nowMs }
+}
+
+internal data class LastChannelHistory(val currentId: String = "", val previousId: String = "")
+
+internal object LastChannelPolicy {
+    fun previousFor(targetId: String, history: LastChannelHistory): String =
+        if (history.currentId.isNotBlank() && history.currentId != targetId) history.currentId
+        else history.previousId.takeIf { it != targetId }.orEmpty()
+
+    fun advance(history: LastChannelHistory, targetId: String): LastChannelHistory = when {
+        targetId.isBlank() || targetId == history.currentId -> history
+        else -> LastChannelHistory(currentId = targetId, previousId = history.currentId)
+    }
 }
 
 @HiltViewModel
@@ -239,6 +253,10 @@ class PlayerViewModel @Inject constructor(
                 channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
                 channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
             )
+            val lastChannelHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
+            val previousChannelId = if (play.kind.equals("LIVE", true) && channel != null) {
+                LastChannelPolicy.previousFor(channel.id, lastChannelHistory)
+            } else ""
             _state.value = _state.value.copy(
                 target = play,
                 channel = channel,
@@ -265,6 +283,7 @@ class PlayerViewModel @Inject constructor(
                 onlineSubtitleLang = s.subtitleLanguage.ifBlank { "en" },
                 onlineSubtitleStatus = "",
                 onlineSubtitleBusy = false,
+                previousChannelId = previousChannelId,
             )
             restoreSleepTimer(s.sleepTimerEndAtMs)
             if (url.isNullOrBlank()) {
@@ -282,7 +301,18 @@ class PlayerViewModel @Inject constructor(
                     downloadBestOnlineSubtitle()
                 }
             }
-            settings.update { it.copy(lastChannelId = channel?.id ?: it.lastChannelId) }
+            channel?.let { playedChannel ->
+                settings.update { current ->
+                    val history = LastChannelPolicy.advance(
+                        LastChannelHistory(current.lastChannelId, current.previousChannelId),
+                        playedChannel.id,
+                    )
+                    current.copy(
+                        lastChannelId = history.currentId,
+                        previousChannelId = history.previousId,
+                    )
+                }
+            }
             if (fromZap) scheduleQuickZapHide()
             else if (play.kind.equals("LIVE", true)) bumpOverlay()
             // Live/catch-up only. Writing a zero-progress VOD row here used to
@@ -475,6 +505,22 @@ class PlayerViewModel @Inject constructor(
                     overlay = false,
                 )
             }
+        }
+    }
+
+    fun playLastChannel() {
+        val previousId = _state.value.previousChannelId.takeIf(String::isNotBlank) ?: return
+        viewModelScope.launch {
+            val previous = playlists.getChannel(previousId)
+            if (previous == null || previous.hidden) {
+                showTemporaryMessage("Previous channel is no longer available")
+                return@launch
+            }
+            pendingZapDelta = 0
+            channelZapJob?.cancel()
+            zapCursorChannel = previous
+            _state.value = _state.value.copy(zapTransition = System.nanoTime(), sheet = false)
+            bind(PlayTarget.live(previous.id, previous.name, previous.number, previous.streamUrl), fromZap = true)
         }
     }
 

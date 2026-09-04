@@ -28,6 +28,9 @@ The field-test status changed after the reviewed `387b6c9` baseline:
   end-of-current-programme, and off choices. Its wall-clock deadline is persisted in DataStore so
   channel changes and player recreation do not silently cancel it; expiration stops playback even
   if clearing the stored deadline fails.
+- P3 previous-channel history is now a persisted two-channel toggle. Fullscreen Options exposes
+  `Last channel`, repeated use swaps between the two channels, and missing or hidden channels are
+  rejected safely.
 
 The next field check should use a real Xtream account to confirm its `max_connections` response and
 the provider-status screen. Recording/watch accounting across a one-connection account remains a

@@ -42,6 +42,7 @@ data class AppSettings(
     val externalPlayerVodOnly: Boolean = false,
     val startupMode: StartupMode = StartupMode.HOME,
     val lastChannelId: String = "",
+    val previousChannelId: String = "",
     val lastPlaylistId: String = "",
     val lastCategory: HomeCategory = HomeCategory.LIVE,
     val lastGroup: String = "",

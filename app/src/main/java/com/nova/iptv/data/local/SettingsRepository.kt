@@ -117,6 +117,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
             p[Keys.startup] = next.startupMode.name
             p[Keys.lastChannel] = next.lastChannelId
+            p[Keys.previousChannel] = next.previousChannelId
             p[Keys.lastPlaylist] = next.lastPlaylistId
             p[Keys.lastCategory] = next.lastCategory.name
             p[Keys.lastGroup] = next.lastGroup
@@ -274,6 +275,7 @@ class SettingsRepository @Inject constructor(
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
             startupMode = enumValueOfOr(this[Keys.startup], StartupMode.HOME),
             lastChannelId = getOr(Keys.lastChannel, ""),
+            previousChannelId = getOr(Keys.previousChannel, ""),
             lastPlaylistId = getOr(Keys.lastPlaylist, ""),
             lastCategory = enumValueOfOr(this[Keys.lastCategory], HomeCategory.LIVE),
             lastGroup = getOr(Keys.lastGroup, ""),
@@ -360,6 +362,7 @@ class SettingsRepository @Inject constructor(
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")
         val startup = stringPreferencesKey("startup")
         val lastChannel = stringPreferencesKey("lastChannel")
+        val previousChannel = stringPreferencesKey("previousChannel")
         val lastPlaylist = stringPreferencesKey("lastPlaylist")
         val lastCategory = stringPreferencesKey("lastCategory")
         val lastGroup = stringPreferencesKey("lastGroup")
