@@ -20,7 +20,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - Full-screen EPG grid with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, local PVR
 - M3U URL / local file / Xtream Codes import (streaming parse)
 - Movies, series, detail, continue watching
-- 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and provider connection-limit protection
+- 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and an optional provider connection limit
 - Parental PIN, backup/restore, four themes, dusk `#08070C` + champagne gold `#C9A36A`
 - First launch is Add Playlist only — the app does not ship sample streams
 
