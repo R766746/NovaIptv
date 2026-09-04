@@ -316,10 +316,10 @@
     <string name="recording_stop_action">Stop and save</string>
     <string name="rec_starts_in">Starts in %1$s</string>
     <string name="rec_elapsed">%1$s / %2$s</string>
-    <string name="rec_exact_alarm_required">Reliable background recording requires Alarms &amp; reminders access. Without it, Android may prevent a scheduled recording from starting.</string>
+    <string name="rec_exact_alarm_required">Reliable reminders and background recordings require Alarms &amp; reminders access. Without it, Android may delay reminders or prevent a scheduled recording from starting.</string>
     <string name="rec_enable_exact_alarm">Enable reliable scheduling</string>
     <string name="rec_exact_alarm_settings_unavailable">Alarms &amp; reminders settings are unavailable on this device.</string>
-    <string name="rec_schedule_best_effort">Recording scheduled with best-effort timing. Open Recordings and enable reliable scheduling.</string>
+    <string name="rec_schedule_best_effort">Recording saved. Enable Alarms &amp; reminders on the next screen so it can start after Vesper exits.</string>
     <string name="rec_android_background_limit">Android may limit very long background recordings. If the system stops one, Vesper keeps any content already written.</string>
     <string name="settings_loading">Loading settings…</string>
 
@@ -366,9 +366,10 @@
     <string name="clear_search">Clear search</string>
     <string name="multiview_two_view">Two-channel view</string>
     <string name="multiview_four_view">Four-channel view</string>
-    <string name="multiview_decoder_fallback">This TV could not start four hardware decoders. Switched safely to two-channel view.</string>
+    <string name="multiview_decoder_fallback">This TV could not sustain four streams. Switched safely to two-channel view; all four channel assignments are still saved.</string>
     <string name="multiview_empty_tile">Press OK to choose a channel</string>
     <string name="multiview_loading">Loading channel…</string>
+    <string name="multiview_optimized_feed">Optimized feed</string>
     <string name="multiview_stream_error">Channel unavailable · press OK for options</string>
     <string name="multiview_audio_active">AUDIO</string>
     <string name="multiview_tile_actions">TILE ACTIONS</string>
@@ -425,5 +426,10 @@
     <string name="reminder_body">%1$s begins in 2 minutes on %2$s.</string>
     <string name="reminder_watch_now">Watch now</string>
     <string name="reminder_scheduled">Reminder scheduled</string>
+    <string name="reminder_scheduled_best_effort">Reminder saved. Enable Alarms &amp; reminders on the next screen for reliable delivery.</string>
     <string name="reminder_schedule_failed">Could not schedule reminder</string>
+    <string name="upcoming_reminders">Upcoming reminders</string>
+    <string name="empty_reminders">No upcoming reminders.</string>
+    <string name="reminder_list_detail">%1$s · %2$s</string>
+    <string name="reminder_cancel">Remove</string>
 </resources>

@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.nova.iptv.core.perf.LowRam
+import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.domain.model.BufferSize
@@ -59,6 +60,7 @@ class PlayerManager @Inject constructor(
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private val multi = mutableListOf<ExoPlayer>()
+    private val multiListeners = IdentityHashMap<ExoPlayer, Player.Listener>()
     private val httpByPlayer = IdentityHashMap<ExoPlayer, OkHttpDataSource.Factory>()
     @Volatile private var lastHeaders: Map<String, String> = emptyMap()
     private val _previewAlive = MutableStateFlow(false)
@@ -103,7 +105,7 @@ class PlayerManager @Inject constructor(
             mainListener = null
         }
         engineKind = kind
-        return buildPlayer(preview = false, kind = kind).also { p ->
+        return buildPlayer(role = PlayerRole.FULLSCREEN, kind = kind).also { p ->
             main = p
             attachMainListener(p)
         }
@@ -265,7 +267,7 @@ class PlayerManager @Inject constructor(
         applyAfr(p)
         _isPlaying.value = p.isPlaying
         if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
-            scheduleLiveRetry(p, previewPlayer = false)
+            scheduleLiveRetry(p, LivePlayerRole.MAIN)
         }
         return true
     }
@@ -299,7 +301,7 @@ class PlayerManager @Inject constructor(
                     // IPTV servers commonly close a live connection without
                     // warning. Re-prepare the same item instead of leaving the
                     // viewer stopped after a transient network failure.
-                    scheduleLiveRetry(player, previewPlayer = false)
+                    scheduleLiveRetry(player, LivePlayerRole.MAIN)
                 } else {
                     _error.value = error.message ?: "Playback failed"
                 }
@@ -315,7 +317,7 @@ class PlayerManager @Inject constructor(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (_target.value?.kind.equals("LIVE", true) && player === main) {
-                        scheduleLiveRetry(player, previewPlayer = false)
+                        scheduleLiveRetry(player, LivePlayerRole.MAIN)
                     } else {
                         _target.value?.let { _completed.tryEmit(it) }
                     }
@@ -331,14 +333,14 @@ class PlayerManager @Inject constructor(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 Timber.e(error, "preview player error")
-                if (player === preview) scheduleLiveRetry(player, previewPlayer = true)
+                if (player === preview) scheduleLiveRetry(player, LivePlayerRole.PREVIEW)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY && player === preview) {
                     livePlayerReady(player)
                 } else if (playbackState == Player.STATE_ENDED && player === preview) {
-                    scheduleLiveRetry(player, previewPlayer = true)
+                    scheduleLiveRetry(player, LivePlayerRole.PREVIEW)
                 }
             }
         }
@@ -362,13 +364,36 @@ class PlayerManager @Inject constructor(
         return a == b
     }
 
-    private fun scheduleLiveRetry(player: ExoPlayer, previewPlayer: Boolean) {
-        if (!isCurrentLivePlayer(player, previewPlayer)) return
+    private fun attachMultiViewListener(player: ExoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                Timber.w(error, "multi-view player error")
+                if (multi.any { it === player }) scheduleLiveRetry(player, LivePlayerRole.MULTIVIEW)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && multi.any { it === player }) {
+                    livePlayerReady(player)
+                } else if (playbackState == Player.STATE_ENDED && multi.any { it === player }) {
+                    scheduleLiveRetry(player, LivePlayerRole.MULTIVIEW)
+                }
+            }
+        }
+        multiListeners[player] = listener
+        player.addListener(listener)
+    }
+
+    private fun detachMultiViewListener(player: ExoPlayer) {
+        multiListeners.remove(player)?.let(player::removeListener)
+    }
+
+    private fun scheduleLiveRetry(player: ExoPlayer, role: LivePlayerRole) {
+        if (!isCurrentLivePlayer(player, role)) return
         if (liveRetryRunnables.containsKey(player)) return
         val attempt = (liveRetryAttempts[player] ?: 0) + 1
         if (attempt > 5) {
             liveRetryAttempts.remove(player)
-            if (!previewPlayer) {
+            if (role == LivePlayerRole.MAIN) {
                 _error.value = "Live stream disconnected. Press Retry to reconnect."
             }
             return
@@ -383,7 +408,7 @@ class PlayerManager @Inject constructor(
         }
         val retry = Runnable {
             liveRetryRunnables.remove(player)
-            if (!isCurrentLivePlayer(player, previewPlayer)) {
+            if (!isCurrentLivePlayer(player, role)) {
                 liveRetryAttempts.remove(player)
                 return@Runnable
             }
@@ -395,7 +420,7 @@ class PlayerManager @Inject constructor(
                 player.playWhenReady = true
             }.onFailure {
                 Timber.w(it, "live reconnect attempt %d failed", attempt)
-                scheduleLiveRetry(player, previewPlayer)
+                scheduleLiveRetry(player, role)
             }
         }
         liveRetryRunnables[player] = retry
@@ -409,11 +434,11 @@ class PlayerManager @Inject constructor(
         }
     }
 
-    private fun isCurrentLivePlayer(player: ExoPlayer, previewPlayer: Boolean): Boolean =
-        if (previewPlayer) {
-            preview === player
-        } else {
-            main === player && _target.value?.kind.equals("LIVE", true)
+    private fun isCurrentLivePlayer(player: ExoPlayer, role: LivePlayerRole): Boolean =
+        when (role) {
+            LivePlayerRole.MAIN -> main === player && _target.value?.kind.equals("LIVE", true)
+            LivePlayerRole.PREVIEW -> preview === player
+            LivePlayerRole.MULTIVIEW -> multi.any { it === player }
         }
 
     private fun cancelLiveRetry(player: ExoPlayer? = null) {
@@ -487,7 +512,7 @@ class PlayerManager @Inject constructor(
             return existing
         }
         if (!budget.acquirePreview()) return null
-        val p = buildPlayer(preview = true).also { preview = it }
+        val p = buildPlayer(role = PlayerRole.PREVIEW).also { preview = it }
         attachPreviewListener(p)
         p.volume = if (autoPlay) 1f else 0f
         rememberHeaders(headers)
@@ -541,7 +566,22 @@ class PlayerManager @Inject constructor(
         repeat(granted) {
             // Tile players must not compete for Android audio focus. Requesting
             // focus from each player pauses the previously prepared tile.
-            multi += buildPlayer(preview = true, handleAudioFocus = false)
+            val player = buildPlayer(
+                role = PlayerRole.MULTIVIEW,
+                kind = EngineKind.LIVE,
+                handleAudioFocus = false,
+                multiViewCount = granted,
+            )
+            // Prefer a rendition close to the actual tile size. Fixed-quality
+            // provider URLs may exceed this, while adaptive HLS/DASH masters
+            // avoid needlessly downloading and decoding four 4K renditions.
+            val maxVideoSize = MultiViewPlaybackPolicy.adaptiveVideoSize(granted)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(maxVideoSize.width, maxVideoSize.height)
+                .setMaxVideoBitrate(MultiViewPlaybackPolicy.adaptiveMaxBitrate(granted))
+                .build()
+            multi += player
+            attachMultiViewListener(player)
         }
         return multi.toList()
     }
@@ -552,6 +592,7 @@ class PlayerManager @Inject constructor(
         title: String,
         headers: Map<String, String>,
     ) {
+        cancelLiveRetry(player)
         val isolated = StreamHeaders.snapshot(headers)
         applyPlayerHeaders(player, isolated)
         player.setMediaItem(mediaItem(url, title, isolated, live = true))
@@ -562,6 +603,8 @@ class PlayerManager @Inject constructor(
     fun dropMultiViewTo(n: Int) {
         while (multi.size > n) {
             val dropped = multi.removeAt(multi.lastIndex)
+            cancelLiveRetry(dropped)
+            detachMultiViewListener(dropped)
             runCatching { dropped.release() }
             forgetHttp(dropped)
         }
@@ -570,11 +613,12 @@ class PlayerManager @Inject constructor(
 
     fun releaseMultiView() {
         releaseMultiViewInternal(keepBudget = false)
-        budget.releaseMultiView()
     }
 
     private fun releaseMultiViewInternal(keepBudget: Boolean) {
         multi.forEach { player ->
+            cancelLiveRetry(player)
+            detachMultiViewListener(player)
             runCatching { player.release() }
             forgetHttp(player)
         }
@@ -749,27 +793,38 @@ class PlayerManager @Inject constructor(
     }
 
     private fun buildPlayer(
-        preview: Boolean,
+        role: PlayerRole,
         kind: EngineKind = EngineKind.VOD,
         handleAudioFocus: Boolean = true,
+        multiViewCount: Int = 0,
     ): ExoPlayer {
         val s = settings.settings.value
         val buffer = when {
-            preview -> BufferSize.SMALL
+            role != PlayerRole.FULLSCREEN -> BufferSize.SMALL
             kind == EngineKind.LIVE -> s.liveBufferSize
             else -> s.bufferSize
         }
-        val (min, max, play, rebuffer) = loadControlFor(buffer, preview, kind == EngineKind.LIVE)
-        val loadControl = DefaultLoadControl.Builder()
+        val (min, max, play, rebuffer) = loadControlFor(
+            size = buffer,
+            role = role,
+            live = kind == EngineKind.LIVE,
+            multiViewCount = multiViewCount,
+        )
+        val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
-            .build()
+        if (role == PlayerRole.MULTIVIEW) {
+            // Do not let a byte-count shortcut leave high-bitrate tiles with
+            // less than the requested time cushion.
+            loadControlBuilder.setPrioritizeTimeOverSizeThresholds(true)
+        }
+        val loadControl = loadControlBuilder.build()
         val http = OkHttpDataSource.Factory(okHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
         val dataSourceFactory = DefaultDataSource.Factory(context, http)
         val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
         val afrOn = when {
-            preview -> false
+            role != PlayerRole.FULLSCREEN -> false
             kind == EngineKind.LIVE -> s.liveAfr
             else -> s.afr
         }
@@ -790,7 +845,7 @@ class PlayerManager @Inject constructor(
             .also { player ->
                 synchronized(httpByPlayer) { httpByPlayer[player] = http }
                 // Media3 1.5: playlist preload is a player property, not a Builder method.
-                if (!preview && kind == EngineKind.VOD) {
+                if (role == PlayerRole.FULLSCREEN && kind == EngineKind.VOD) {
                     player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
                 }
                 player.videoChangeFrameRateStrategy =
@@ -895,8 +950,20 @@ class PlayerManager @Inject constructor(
         }
     }
 
-    private fun loadControlFor(size: BufferSize, preview: Boolean, live: Boolean): Quad {
-        if (preview) return Quad(2_000, 5_000, 500, 1_000)
+    private fun loadControlFor(
+        size: BufferSize,
+        role: PlayerRole,
+        live: Boolean,
+        multiViewCount: Int,
+    ): Quad {
+        if (role == PlayerRole.PREVIEW) return Quad(2_000, 5_000, 500, 1_000)
+        if (role == PlayerRole.MULTIVIEW) {
+            // Four independent 4K buffers can exhaust a 2 GB TV. This is a
+            // larger network cushion than preview without the 20-60 second
+            // memory cost of four fullscreen live profiles.
+            val profile = MultiViewPlaybackPolicy.bufferProfile(multiViewCount)
+            return Quad(profile.minMs, profile.maxMs, profile.playMs, profile.rebufferMs)
+        }
         if (LowRam.isLowRam) {
             // Keep VOD conservative on small boxes, but do not give live TV
             // only a 2–5 second cushion: one short Wi-Fi dip would stop it.
@@ -920,5 +987,7 @@ class PlayerManager @Inject constructor(
 
     private data class Quad(val min: Int, val max: Int, val play: Int, val rebuffer: Int)
 
+    private enum class PlayerRole { FULLSCREEN, PREVIEW, MULTIVIEW }
+    private enum class LivePlayerRole { MAIN, PREVIEW, MULTIVIEW }
     private enum class EngineKind { LIVE, VOD }
 }

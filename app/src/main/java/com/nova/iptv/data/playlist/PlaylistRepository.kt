@@ -3,6 +3,7 @@ package com.nova.iptv.data.playlist
 import android.content.Context
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
+import com.nova.iptv.core.perf.MultiViewQualityMatcher
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
@@ -84,6 +85,7 @@ interface PlaylistRepository {
     suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
     suspend fun getPlaylist(id: String): Playlist?
     suspend fun getChannel(id: String): Channel?
+    suspend fun resolveMultiViewChannel(channel: Channel): Channel
     suspend fun getVod(id: String): VodItem?
     suspend fun getEpisode(id: String): Episode?
     suspend fun upsertPlaylist(playlist: Playlist)
@@ -446,6 +448,19 @@ class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun getChannel(id: String): Channel? {
         val e = db.channels().byId(id) ?: return null
         return XtreamUrls.playable(e.toModel(), loadCreds(e.playlistId))
+    }
+
+    override suspend fun resolveMultiViewChannel(channel: Channel): Channel {
+        val candidates = db.channels().qualityCandidates(
+            playlistId = channel.playlistId,
+            group = channel.groupName,
+            epgId = channel.epgId,
+            nameToken = MultiViewQualityMatcher.searchToken(channel.name),
+        )
+            .map(ChannelEntity::toModel)
+        val alternative = MultiViewQualityMatcher.bestAlternative(channel, candidates) ?: return channel
+        Timber.i("Multi-view selected lower-quality sibling for %s", channel.name)
+        return XtreamUrls.playable(alternative, loadCreds(channel.playlistId))
     }
 
     override suspend fun getVod(id: String): VodItem? {

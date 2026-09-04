@@ -176,6 +176,17 @@ data class Recording(
 )
 
 @Immutable
+data class ProgramReminder(
+    val id: String,
+    val channelId: String,
+    val programId: String,
+    val title: String,
+    val channelName: String,
+    val startMs: Long,
+    val notifyAtMs: Long,
+)
+
+@Immutable
 data class WatchHistory(
     val id: String,
     val kind: WatchKind,

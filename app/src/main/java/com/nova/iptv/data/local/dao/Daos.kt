@@ -16,6 +16,7 @@ import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
 import com.nova.iptv.data.local.entity.XmltvChannelEntity
@@ -72,6 +73,32 @@ interface ChannelDao {
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND groupName = :group AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByGroup(playlistId: String, group: String): Flow<List<ChannelEntity>>
+
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE playlistId = :playlistId AND hidden = 0
+          AND (
+            groupName = :group
+            OR (:epgId != '' AND epgId = :epgId)
+            OR (:nameToken != '' AND name LIKE '%' || :nameToken || '%' COLLATE NOCASE)
+          )
+        ORDER BY
+          CASE
+            WHEN :epgId != '' AND epgId = :epgId THEN 0
+            WHEN :nameToken != '' AND name LIKE '%' || :nameToken || '%' COLLATE NOCASE THEN 1
+            ELSE 2
+          END,
+          userOrder, number, name
+        LIMIT 300
+        """,
+    )
+    suspend fun qualityCandidates(
+        playlistId: String,
+        group: String,
+        epgId: String,
+        nameToken: String,
+    ): List<ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND favorite = 1 AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeFavorites(playlistId: String): Flow<List<ChannelEntity>>
@@ -451,6 +478,24 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET status = 'FAILED' WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')")
     suspend fun markFailedIfActive(id: String): Int
+}
+
+@Dao
+interface ProgramReminderDao {
+    @Query("SELECT * FROM program_reminders ORDER BY startMs")
+    fun observeAll(): Flow<List<ProgramReminderEntity>>
+
+    @Query("SELECT * FROM program_reminders WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): ProgramReminderEntity?
+
+    @Query("SELECT * FROM program_reminders ORDER BY startMs")
+    suspend fun all(): List<ProgramReminderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ProgramReminderEntity)
+
+    @Query("DELETE FROM program_reminders WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 @Dao

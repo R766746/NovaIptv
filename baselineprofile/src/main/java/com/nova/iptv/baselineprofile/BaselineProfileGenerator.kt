@@ -30,4 +30,4 @@ class BaselineProfileGenerator {
     }
 }
 
-internal const val PACKAGE_NAME = "com.nova.iptv"
+internal const val PACKAGE_NAME = "com.nova.iptv.benchmark"

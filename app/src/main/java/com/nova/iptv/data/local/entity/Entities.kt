@@ -365,6 +365,43 @@ data class RecordingEntity(
 }
 
 @Entity(
+    tableName = "program_reminders",
+    indices = [Index(value = ["id"], unique = true), Index("notifyAtMs")],
+)
+data class ProgramReminderEntity(
+    @PrimaryKey(autoGenerate = true) val pk: Long = 0,
+    val id: String,
+    val channelId: String,
+    val programId: String,
+    val title: String,
+    val channelName: String,
+    val startMs: Long,
+    val notifyAtMs: Long,
+) {
+    fun toModel() = com.nova.iptv.domain.model.ProgramReminder(
+        id = id,
+        channelId = channelId,
+        programId = programId,
+        title = title,
+        channelName = channelName,
+        startMs = startMs,
+        notifyAtMs = notifyAtMs,
+    )
+
+    companion object {
+        fun from(model: com.nova.iptv.domain.model.ProgramReminder) = ProgramReminderEntity(
+            id = model.id,
+            channelId = model.channelId,
+            programId = model.programId,
+            title = model.title,
+            channelName = model.channelName,
+            startMs = model.startMs,
+            notifyAtMs = model.notifyAtMs,
+        )
+    }
+}
+
+@Entity(
     tableName = "watch_history",
     indices = [Index(value = ["id"], unique = true), Index("atMs"), Index("refId")],
 )

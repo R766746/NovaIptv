@@ -11,7 +11,7 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
-import com.nova.iptv.data.recordings.ReminderWorker
+import com.nova.iptv.data.recordings.ReminderRepository
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
@@ -87,6 +87,7 @@ class GuideViewModel @Inject constructor(
     private val epg: EpgRepository,
     val settingsRepo: SettingsRepository,
     private val recordings: RecordingRepository,
+    private val reminders: ReminderRepository,
     val playerManager: PlayerManager,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -311,6 +312,7 @@ class GuideViewModel @Inject constructor(
                         context.getString(com.nova.iptv.R.string.rec_schedule_best_effort),
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
+                    openExactAlarmSettings()
                 }
             }
             .onFailure { error ->
@@ -330,21 +332,30 @@ class GuideViewModel @Inject constructor(
         dismiss()
     }
 
-    fun remind(channel: Channel, program: Program) {
-        val result = ReminderWorker.schedule(
-            context = context,
+    fun remind(channel: Channel, program: Program) = viewModelScope.launch {
+        val result = reminders.schedule(
             programStartMs = program.startMs,
             title = program.title,
-            channel = channel.name,
+            channelName = channel.name,
             channelId = channel.id,
             programId = program.id,
         )
-        val message = if (result.isSuccess) {
+        val exactAccess = recordings.hasExactAlarmAccess()
+        val message = if (result.isSuccess && exactAccess) {
             context.getString(com.nova.iptv.R.string.reminder_scheduled)
+        } else if (result.isSuccess) {
+            context.getString(com.nova.iptv.R.string.reminder_scheduled_best_effort)
         } else {
             context.getString(com.nova.iptv.R.string.reminder_schedule_failed)
         }
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        if (result.isSuccess && !exactAccess) openExactAlarmSettings()
+    }
+
+    private fun openExactAlarmSettings() {
+        recordings.exactAlarmPermissionIntent()?.let { intent ->
+            runCatching { context.startActivity(intent) }
+        }
     }
 
     fun refreshEpg() = EpgRefreshWorker.enqueueNow(context)
