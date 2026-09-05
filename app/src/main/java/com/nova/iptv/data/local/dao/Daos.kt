@@ -131,6 +131,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): ChannelEntity?
 
+    @Query("SELECT * FROM channels WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<String>): List<ChannelEntity>
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND number = :number AND hidden = 0 LIMIT 1")
     suspend fun byNumber(playlistId: String, number: Int): ChannelEntity?
 
@@ -209,6 +212,9 @@ interface ChannelDao {
     @Query("UPDATE channels SET favorite = :fav WHERE id = :id")
     suspend fun setFavorite(id: String, fav: Boolean)
 
+    @Query("UPDATE channels SET favorite = :favorite WHERE id IN (:ids)")
+    suspend fun setFavoriteByIds(ids: List<String>, favorite: Boolean)
+
     @Query("UPDATE channels SET favorite = 0 WHERE favorite = 1")
     suspend fun clearFavorites()
 
@@ -221,11 +227,17 @@ interface ChannelDao {
     @Query("UPDATE channels SET hidden = 0 WHERE playlistId = :playlistId AND hidden = 1")
     suspend fun unhideAll(playlistId: String)
 
+    @Query("UPDATE channels SET hidden = :hidden WHERE id IN (:ids)")
+    suspend fun setHiddenByIds(ids: List<String>, hidden: Boolean)
+
     @Query("UPDATE channels SET epgId = :epgId WHERE id = :id")
     suspend fun setEpgId(id: String, epgId: String)
 
     @Query("UPDATE channels SET locked = :locked WHERE id = :id")
     suspend fun setLocked(id: String, locked: Boolean)
+
+    @Query("UPDATE channels SET locked = :locked WHERE id IN (:ids)")
+    suspend fun setLockedByIds(ids: List<String>, locked: Boolean)
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId AND id NOT IN (:keptIds)")
     suspend fun deleteOrphans(playlistId: String, keptIds: List<String>)
@@ -256,11 +268,20 @@ interface ChannelOverrideDao {
     @Query("SELECT * FROM channel_overrides WHERE channelId = :channelId LIMIT 1")
     suspend fun byChannelId(channelId: String): ChannelOverrideEntity?
 
+    @Query("SELECT * FROM channel_overrides WHERE channelId IN (:channelIds)")
+    suspend fun byChannelIds(channelIds: List<String>): List<ChannelOverrideEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ChannelOverrideEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ChannelOverrideEntity>)
+
     @Query("DELETE FROM channel_overrides WHERE channelId = :channelId")
     suspend fun delete(channelId: String)
+
+    @Query("DELETE FROM channel_overrides WHERE channelId IN (:channelIds)")
+    suspend fun deleteByChannelIds(channelIds: List<String>)
 
     @Query("DELETE FROM channel_overrides WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)

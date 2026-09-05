@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +56,10 @@ internal fun ChannelEditorDialog(
     onMoveToGroup: (String, String) -> Unit,
     onClearOverrides: (String) -> Unit,
     onSetHidden: (String, Boolean) -> Unit,
+    onBulkFavorite: (Set<String>, Boolean) -> Unit,
+    onBulkHidden: (Set<String>, Boolean) -> Unit,
+    onBulkLocked: (Set<String>, Boolean) -> Unit,
+    onBulkMoveToGroup: (Set<String>, String) -> Unit,
     onUnhideAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -62,6 +67,10 @@ internal fun ChannelEditorDialog(
     var editing by remember { mutableStateOf<ChannelEditorItem?>(null) }
     var editingField by remember { mutableStateOf(ChannelEditField.NAME) }
     var editValue by remember { mutableStateOf("") }
+    var selectedChannelIds by remember(playlist.id) { mutableStateOf(emptySet<String>()) }
+    var bulkActionsOpen by remember { mutableStateOf(false) }
+    var bulkMoveOpen by remember { mutableStateOf(false) }
+    var bulkGroupValue by remember { mutableStateOf("") }
 
     fun beginEdit(item: ChannelEditorItem, field: ChannelEditField) {
         editing = item
@@ -72,13 +81,28 @@ internal fun ChannelEditorDialog(
         }
     }
 
+    fun finishBulkAction() {
+        selectedChannelIds = emptySet()
+        bulkActionsOpen = false
+        bulkMoveOpen = false
+        bulkGroupValue = ""
+    }
+
+    fun navigateBack() {
+        when {
+            bulkMoveOpen -> bulkMoveOpen = false
+            bulkActionsOpen -> bulkActionsOpen = false
+            editing != null -> editing = null
+            selectedChannelIds.isNotEmpty() -> selectedChannelIds = emptySet()
+            else -> onDismiss()
+        }
+    }
+
     Dialog(
-        onDismissRequest = { if (editing != null) editing = null else onDismiss() },
+        onDismissRequest = ::navigateBack,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        BackHandler {
-            if (editing != null) editing = null else onDismiss()
-        }
+        BackHandler(onBack = ::navigateBack)
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center,
@@ -92,7 +116,44 @@ internal fun ChannelEditorDialog(
                     .padding(24.dp),
             ) {
                 val item = editing
-                if (item == null) {
+                when {
+                    bulkMoveOpen -> BulkMovePane(
+                        selectedCount = selectedChannelIds.size,
+                        groupValue = bulkGroupValue,
+                        onGroupValueChange = { bulkGroupValue = it.take(120) },
+                        onMove = {
+                            onBulkMoveToGroup(selectedChannelIds, bulkGroupValue)
+                            finishBulkAction()
+                        },
+                        onRestoreProviderGroups = {
+                            onBulkMoveToGroup(selectedChannelIds, "")
+                            finishBulkAction()
+                        },
+                        onBack = { bulkMoveOpen = false },
+                    )
+                    bulkActionsOpen -> BulkActionsPane(
+                        selectedCount = selectedChannelIds.size,
+                        onFavorite = {
+                            onBulkFavorite(selectedChannelIds, it)
+                            finishBulkAction()
+                        },
+                        onHidden = {
+                            onBulkHidden(selectedChannelIds, it)
+                            finishBulkAction()
+                        },
+                        onLocked = {
+                            onBulkLocked(selectedChannelIds, it)
+                            finishBulkAction()
+                        },
+                        onMove = {
+                            bulkGroupValue = ""
+                            bulkMoveOpen = true
+                        },
+                        onCancel = { bulkActionsOpen = false },
+                    )
+                    item == null -> {
+                    val shownIds = channels.itemSnapshotList.items.mapTo(linkedSetOf()) { it.channel.id }
+                    val allShownSelected = shownIds.isNotEmpty() && shownIds.all(selectedChannelIds::contains)
                     Text(
                         stringResource(R.string.channel_editor_title),
                         color = colors.onBackground,
@@ -125,7 +186,10 @@ internal fun ChannelEditorDialog(
                                 } else {
                                     optionLabel
                                 },
-                                onClick = { onFilterChange(option) },
+                                onClick = {
+                                    selectedChannelIds = emptySet()
+                                    onFilterChange(option)
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             if (option != ChannelEditorFilter.HIDDEN) Spacer(Modifier.width(8.dp))
@@ -134,15 +198,51 @@ internal fun ChannelEditorDialog(
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(R.string.channel_editor_refresh_safe),
+                            if (selectedChannelIds.isEmpty()) {
+                                stringResource(R.string.channel_editor_refresh_safe)
+                            } else {
+                                pluralStringResource(
+                                    R.plurals.channel_editor_selected_count,
+                                    selectedChannelIds.size,
+                                    selectedChannelIds.size,
+                                )
+                            },
                             color = colors.muted,
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1f),
                         )
-                        FocusButton(
-                            label = stringResource(R.string.hidden_channels_restore_all),
-                            onClick = onUnhideAll,
-                        )
+                        if (shownIds.isNotEmpty()) {
+                            FocusButton(
+                                label = stringResource(
+                                    if (allShownSelected) R.string.channel_editor_unselect_shown
+                                    else R.string.channel_editor_select_shown,
+                                ),
+                                onClick = {
+                                    selectedChannelIds = if (allShownSelected) {
+                                        selectedChannelIds - shownIds
+                                    } else {
+                                        selectedChannelIds + shownIds
+                                    }
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        if (selectedChannelIds.isNotEmpty()) {
+                            FocusButton(
+                                label = stringResource(R.string.channel_editor_bulk_actions),
+                                onClick = { bulkActionsOpen = true },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            FocusButton(
+                                label = stringResource(R.string.channel_editor_clear_selection),
+                                onClick = { selectedChannelIds = emptySet() },
+                            )
+                        } else {
+                            FocusButton(
+                                label = stringResource(R.string.hidden_channels_restore_all),
+                                onClick = onUnhideAll,
+                            )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     when {
@@ -165,6 +265,14 @@ internal fun ChannelEditorDialog(
                                 val row = channels[index] ?: return@items
                                 ChannelEditorRow(
                                     item = row,
+                                    selected = row.channel.id in selectedChannelIds,
+                                    onToggleSelected = {
+                                        selectedChannelIds = if (row.channel.id in selectedChannelIds) {
+                                            selectedChannelIds - row.channel.id
+                                        } else {
+                                            selectedChannelIds + row.channel.id
+                                        }
+                                    },
                                     onRename = { beginEdit(row, ChannelEditField.NAME) },
                                     onMove = { beginEdit(row, ChannelEditField.GROUP) },
                                     onSetHidden = { onSetHidden(row.channel.id, it) },
@@ -178,7 +286,8 @@ internal fun ChannelEditorDialog(
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                } else {
+                    }
+                    else -> {
                     val editingName = editingField == ChannelEditField.NAME
                     Text(
                         stringResource(
@@ -257,10 +366,149 @@ internal fun ChannelEditorDialog(
         }
     }
 }
+}
+
+@Composable
+private fun BulkActionsPane(
+    selectedCount: Int,
+    onFavorite: (Boolean) -> Unit,
+    onHidden: (Boolean) -> Unit,
+    onLocked: (Boolean) -> Unit,
+    onMove: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.channel_editor_bulk_title),
+            color = colors.onBackground,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            pluralStringResource(R.plurals.channel_editor_selected_count, selectedCount, selectedCount),
+            color = colors.muted,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth()) {
+            FocusButton(
+                label = stringResource(R.string.channel_editor_add_favorite),
+                onClick = { onFavorite(true) },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FocusButton(
+                label = stringResource(R.string.channel_editor_remove_favorite),
+                onClick = { onFavorite(false) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth()) {
+            FocusButton(
+                label = stringResource(R.string.channel_editor_hide_selected),
+                onClick = { onHidden(true) },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FocusButton(
+                label = stringResource(R.string.channel_editor_restore_selected),
+                onClick = { onHidden(false) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth()) {
+            FocusButton(
+                label = stringResource(R.string.channel_editor_lock_selected),
+                onClick = { onLocked(true) },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FocusButton(
+                label = stringResource(R.string.channel_editor_unlock_selected),
+                onClick = { onLocked(false) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        FocusButton(
+            label = stringResource(R.string.channel_editor_move_selected),
+            onClick = onMove,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.weight(1f))
+        FocusButton(
+            label = stringResource(R.string.action_cancel),
+            onClick = onCancel,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun BulkMovePane(
+    selectedCount: Int,
+    groupValue: String,
+    onGroupValueChange: (String) -> Unit,
+    onMove: () -> Unit,
+    onRestoreProviderGroups: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.channel_editor_bulk_group_title),
+            color = colors.onBackground,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            pluralStringResource(R.plurals.channel_editor_selected_count, selectedCount, selectedCount),
+            color = colors.muted,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(18.dp))
+        KeyRow(
+            label = stringResource(R.string.channel_editor_group_label),
+            value = groupValue,
+            onChange = onGroupValueChange,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.channel_editor_custom_group_hint),
+            color = colors.muted,
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth()) {
+            FocusButton(
+                label = stringResource(R.string.channel_editor_move_selected),
+                onClick = onMove,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FocusButton(
+                label = stringResource(R.string.channel_editor_restore_groups),
+                onClick = onRestoreProviderGroups,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        FocusButton(
+            label = stringResource(R.string.action_cancel),
+            onClick = onBack,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
 
 @Composable
 private fun ChannelEditorRow(
     item: ChannelEditorItem,
+    selected: Boolean,
+    onToggleSelected: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onSetHidden: (Boolean) -> Unit,
@@ -272,7 +520,10 @@ private fun ChannelEditorRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(colors.background.copy(alpha = 0.46f))
+            .background(
+                if (selected) colors.accent.copy(alpha = 0.22f)
+                else colors.background.copy(alpha = 0.46f),
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -289,6 +540,8 @@ private fun ChannelEditorRow(
                 buildString {
                     append(channel.groupName.ifBlank { stringResource(R.string.all_channels) })
                     if (channel.hidden) append(" · ").append(stringResource(R.string.channel_editor_hidden))
+                    if (channel.favorite) append(" · ").append(stringResource(R.string.channel_editor_favorite))
+                    if (channel.locked) append(" · ").append(stringResource(R.string.channel_editor_locked))
                     if (item.nameOverridden || item.groupOverridden) {
                         append(" · ").append(stringResource(R.string.channel_editor_customized))
                     }
@@ -299,6 +552,13 @@ private fun ChannelEditorRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        FocusButton(
+            label = stringResource(
+                if (selected) R.string.channel_editor_selected else R.string.channel_editor_select,
+            ),
+            onClick = onToggleSelected,
+        )
+        Spacer(Modifier.width(6.dp))
         FocusButton(label = stringResource(R.string.channel_editor_rename), onClick = onRename)
         Spacer(Modifier.width(6.dp))
         FocusButton(label = stringResource(R.string.channel_editor_change_group), onClick = onMove)

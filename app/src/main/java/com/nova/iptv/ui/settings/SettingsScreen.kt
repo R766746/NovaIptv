@@ -261,6 +261,22 @@ class SettingsViewModel @Inject constructor(
         if (hidden) playlists.hideChannel(channelId) else playlists.unhideChannel(channelId)
     }
 
+    fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean) = viewModelScope.launch {
+        playlists.setChannelsFavorite(channelIds, favorite)
+    }
+
+    fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean) = viewModelScope.launch {
+        playlists.setChannelsHidden(channelIds, hidden)
+    }
+
+    fun setChannelsLocked(channelIds: Set<String>, locked: Boolean) = viewModelScope.launch {
+        playlists.setChannelsLocked(channelIds, locked)
+    }
+
+    fun moveChannelsToGroup(channelIds: Set<String>, groupName: String) = viewModelScope.launch {
+        playlists.moveChannelsToGroup(channelIds, groupName)
+    }
+
     fun checkProviderStatus(playlist: Playlist) {
         _providerStatus.value = ProviderStatusUi(playlist = playlist, loading = true)
         viewModelScope.launch {
@@ -471,6 +487,10 @@ fun SettingsRoute(
             onMoveToGroup = vm::moveChannelToGroup,
             onClearOverrides = vm::clearChannelOverrides,
             onSetHidden = vm::setChannelHidden,
+            onBulkFavorite = vm::setChannelsFavorite,
+            onBulkHidden = vm::setChannelsHidden,
+            onBulkLocked = vm::setChannelsLocked,
+            onBulkMoveToGroup = vm::moveChannelsToGroup,
             onUnhideAll = { vm.unhideAllChannels(playlist.id) },
             onDismiss = vm::dismissChannelEditor,
         )

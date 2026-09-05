@@ -129,6 +129,14 @@ data class ChannelOverride(
 )
 
 @Immutable
+data class ChannelLocalState(
+    val channelId: String,
+    val playlistId: String,
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
+)
+
+@Immutable
 data class ChannelEditorItem(
     val channel: Channel,
     val providerName: String,

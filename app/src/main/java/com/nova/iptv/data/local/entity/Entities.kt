@@ -156,6 +156,16 @@ data class ChannelOverrideEntity(
 ) {
     val isEmpty: Boolean get() = displayName.isBlank() && customGroupName.isBlank()
 
+    fun withDisplayName(providerName: String, value: String, nowMs: Long = System.currentTimeMillis()) = copy(
+        displayName = value.trim().take(120).takeUnless { it == providerName }.orEmpty(),
+        updatedAtMs = nowMs,
+    )
+
+    fun withCustomGroup(providerGroupName: String, value: String, nowMs: Long = System.currentTimeMillis()) = copy(
+        customGroupName = value.trim().take(120).takeUnless { it == providerGroupName }.orEmpty(),
+        updatedAtMs = nowMs,
+    )
+
     fun toModel() = ChannelOverride(
         channelId = channelId,
         playlistId = playlistId,

@@ -17,12 +17,21 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 3,
+    val version: Int = 4,
     val playlists: List<BackupPlaylist> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
     val channelOverrides: List<BackupChannelOverride> = emptyList(),
+    val channelStates: List<BackupChannelState> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupChannelState(
+    val channelId: String,
+    val playlistId: String,
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -81,12 +90,23 @@ class BackupManager @Inject constructor(
                 )
             }
         }
+        val channelStates = pls.flatMap { playlist ->
+            playlists.snapshotChannelStates(playlist.id).map { state ->
+                BackupChannelState(
+                    channelId = state.channelId,
+                    playlistId = state.playlistId,
+                    hidden = state.hidden,
+                    locked = state.locked,
+                )
+            }
+        }
         val s = settings.settings.value
         val payload = BackupPayload(
             playlists = pls,
             favorites = favs,
             watchlist = watchlist,
             channelOverrides = channelOverrides,
+            channelStates = channelStates,
             settings = mapOf(
                 "theme" to s.theme.name,
                 "accent" to s.accentArgb.toString(),
@@ -137,6 +157,14 @@ class BackupManager @Inject constructor(
                 playlists.moveChannelToGroup(override.channelId, override.customGroupName)
             }
         }
+        playlists.setChannelsHidden(
+            payload.channelStates.filter(BackupChannelState::hidden).mapTo(linkedSetOf()) { it.channelId },
+            true,
+        )
+        playlists.setChannelsLocked(
+            payload.channelStates.filter(BackupChannelState::locked).mapTo(linkedSetOf()) { it.channelId },
+            true,
+        )
         settings.update { current ->
             current.copy(
                 theme = payload.settings["theme"]?.let {

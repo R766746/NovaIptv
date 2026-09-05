@@ -233,6 +233,28 @@
     <string name="channel_editor_custom_group_hint">Enter an existing group name or create a new local group.</string>
     <string name="channel_editor_restore_provider">Restore this field</string>
     <string name="channel_editor_reset_both">Reset name and group</string>
+    <string name="channel_editor_select">Select</string>
+    <string name="channel_editor_selected">Selected</string>
+    <string name="channel_editor_select_shown">Select shown</string>
+    <string name="channel_editor_unselect_shown">Unselect shown</string>
+    <string name="channel_editor_clear_selection">Clear</string>
+    <string name="channel_editor_bulk_actions">Actions</string>
+    <string name="channel_editor_bulk_title">Bulk channel actions</string>
+    <string name="channel_editor_add_favorite">Add to favourites</string>
+    <string name="channel_editor_remove_favorite">Remove from favourites</string>
+    <string name="channel_editor_hide_selected">Hide channels</string>
+    <string name="channel_editor_restore_selected">Restore channels</string>
+    <string name="channel_editor_lock_selected">Lock channels</string>
+    <string name="channel_editor_unlock_selected">Unlock channels</string>
+    <string name="channel_editor_move_selected">Move to group</string>
+    <string name="channel_editor_restore_groups">Restore provider groups</string>
+    <string name="channel_editor_bulk_group_title">Move selected channels</string>
+    <string name="channel_editor_favorite">Favourite</string>
+    <string name="channel_editor_locked">Locked</string>
+    <plurals name="channel_editor_selected_count">
+        <item quantity="one">%1$d channel selected</item>
+        <item quantity="other">%1$d channels selected</item>
+    </plurals>
     <string name="hidden_channels_restore">Restore</string>
     <string name="hidden_channels_restore_all">Restore all channels</string>
 

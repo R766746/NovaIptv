@@ -33,6 +33,34 @@ class ChannelOverrideEntityTest {
         assertEquals(channel, resolved)
     }
 
+    @Test
+    fun groupChangeKeepsExistingNameAndNormalizesProviderGroup() {
+        val original = ChannelOverrideEntity(
+            channelId = "channel",
+            playlistId = "playlist",
+            displayName = "My News",
+        )
+
+        val moved = original.withCustomGroup("Provider Group", " Local News ", nowMs = 123L)
+        assertEquals("My News", moved.displayName)
+        assertEquals("Local News", moved.customGroupName)
+        assertEquals(123L, moved.updatedAtMs)
+
+        val restored = moved.withCustomGroup("Provider Group", "Provider Group", nowMs = 456L)
+        assertEquals("My News", restored.displayName)
+        assertEquals("", restored.customGroupName)
+        assertEquals(456L, restored.updatedAtMs)
+    }
+
+    @Test
+    fun overrideValuesAreCappedForSafeStorageAndDisplay() {
+        val original = ChannelOverrideEntity(channelId = "channel", playlistId = "playlist")
+        val value = "x".repeat(200)
+
+        assertEquals(120, original.withDisplayName("Provider", value).displayName.length)
+        assertEquals(120, original.withCustomGroup("Provider", value).customGroupName.length)
+    }
+
     private fun channel() = Channel(
         id = "channel",
         playlistId = "playlist",

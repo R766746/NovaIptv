@@ -19,6 +19,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.ChannelEditorItem
 import com.nova.iptv.domain.model.ChannelEditorFilter
 import com.nova.iptv.domain.model.ChannelOverride
+import com.nova.iptv.domain.model.ChannelLocalState
 import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.CatalogGroup
 import com.nova.iptv.domain.model.Episode
@@ -117,7 +118,12 @@ interface PlaylistRepository {
     suspend fun renameChannel(channelId: String, displayName: String)
     suspend fun moveChannelToGroup(channelId: String, groupName: String)
     suspend fun clearChannelOverrides(channelId: String)
+    suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean)
+    suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean)
+    suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean)
+    suspend fun moveChannelsToGroup(channelIds: Set<String>, groupName: String)
     suspend fun snapshotChannelOverrides(playlistId: String): List<ChannelOverride>
+    suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
     suspend fun setWatchlist(id: String, flag: Boolean)
     suspend fun setRating(id: String, rating: Float)
     suspend fun saveVodDetails(item: VodItem, episodes: List<Episode> = emptyList())
@@ -801,13 +807,13 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun renameChannel(channelId: String, displayName: String) {
         updateChannelOverride(channelId) { row, channel ->
-            row.copy(displayName = displayName.trim().take(120).takeUnless { it == channel.name }.orEmpty())
+            row.withDisplayName(channel.name, displayName)
         }
     }
 
     override suspend fun moveChannelToGroup(channelId: String, groupName: String) {
         updateChannelOverride(channelId) { row, channel ->
-            row.copy(customGroupName = groupName.trim().take(120).takeUnless { it == channel.groupName }.orEmpty())
+            row.withCustomGroup(channel.groupName, groupName)
         }
     }
 
@@ -815,8 +821,65 @@ class PlaylistRepositoryImpl @Inject constructor(
         db.channelOverrides().delete(channelId)
     }
 
+    override suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean) {
+        updateChannelFlags(channelIds) { ids -> db.channels().setFavoriteByIds(ids, favorite) }
+    }
+
+    override suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean) {
+        updateChannelFlags(channelIds) { ids -> db.channels().setHiddenByIds(ids, hidden) }
+    }
+
+    override suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean) {
+        updateChannelFlags(channelIds) { ids -> db.channels().setLockedByIds(ids, locked) }
+    }
+
+    override suspend fun moveChannelsToGroup(channelIds: Set<String>, groupName: String) {
+        if (channelIds.isEmpty()) return
+        val targetGroup = groupName.trim().take(120)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            channelIds.chunked(SAVE_BATCH).forEach { ids ->
+                val channels = db.channels().byIds(ids)
+                val overrides = db.channelOverrides().byChannelIds(ids).associateBy { it.channelId }
+                val updated = channels.map { channel ->
+                    val current = overrides[channel.id] ?: ChannelOverrideEntity(
+                        channelId = channel.id,
+                        playlistId = channel.playlistId,
+                    )
+                    current.withCustomGroup(channel.groupName, targetGroup, now)
+                }
+                val (empty, retained) = updated.partition(ChannelOverrideEntity::isEmpty)
+                if (retained.isNotEmpty()) db.channelOverrides().upsertAll(retained)
+                if (empty.isNotEmpty()) {
+                    db.channelOverrides().deleteByChannelIds(empty.map(ChannelOverrideEntity::channelId))
+                }
+            }
+        }
+    }
+
+    private suspend fun updateChannelFlags(
+        channelIds: Set<String>,
+        update: suspend (List<String>) -> Unit,
+    ) {
+        if (channelIds.isEmpty()) return
+        db.withTransaction {
+            channelIds.chunked(SAVE_BATCH).forEach { update(it) }
+        }
+    }
+
     override suspend fun snapshotChannelOverrides(playlistId: String): List<ChannelOverride> =
         db.channelOverrides().byPlaylist(playlistId).map(ChannelOverrideEntity::toModel)
+
+    override suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState> =
+        db.channels().allByPlaylist(playlistId).mapNotNull { channel ->
+            if (!channel.hidden && !channel.locked) return@mapNotNull null
+            ChannelLocalState(
+                channelId = channel.id,
+                playlistId = channel.playlistId,
+                hidden = channel.hidden,
+                locked = channel.locked,
+            )
+        }
 
     private suspend fun updateChannelOverride(
         channelId: String,
@@ -827,7 +890,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             channelId = channelId,
             playlistId = channel.playlistId,
         )
-        val updated = transform(current, channel).copy(updatedAtMs = System.currentTimeMillis())
+        val updated = transform(current, channel)
         if (updated.isEmpty) db.channelOverrides().delete(channelId) else db.channelOverrides().upsert(updated)
     }
 
