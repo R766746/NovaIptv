@@ -17,9 +17,9 @@ The field-test status changed after the reviewed `387b6c9` baseline:
   passed in `ba26632`.
 - P2 provider awareness is now implemented without a Room migration. Xtream account status,
   expiry, active/maximum connections, formats, timezone, and portal latency are visible under each
-  Xtream playlist. The reported limit is persisted, a manual override is available, and multiview
-  will retain extra tile assignments without opening more simultaneous streams than the effective
-  provider limit.
+  Xtream playlist. The reported limit is persisted and shown as advisory because provider
+  enforcement is inconsistent. Automatic mode attempts every tile; only an explicit manual
+  override caps simultaneous multiview playback.
 - The stale README SDK and 2/4/9-layout claims are corrected to SDK 36 and the actual 2/4 layouts.
 - The first low-risk P1 slice is complete: Settings now lists hidden channels per playlist and can
   restore one or all of them. It reuses the existing durable `hidden` column, whose value is already
@@ -32,10 +32,11 @@ The field-test status changed after the reviewed `387b6c9` baseline:
   `Last channel`, repeated use swaps between the two channels, and missing or hidden channels are
   rejected safely.
 
-The next field check should use a real Xtream account to confirm its `max_connections` response and
-the provider-status screen. Recording/watch accounting across a one-connection account remains a
-separate follow-up; this change deliberately does not interrupt an active recording or fullscreen
-session based on a value that some providers may report incorrectly.
+The next field check should use a real Xtream account to confirm that a reported one-connection
+limit remains advisory in Automatic mode and that a manual override still caps playback.
+Recording/watch accounting across a one-connection account remains a separate follow-up; this
+change deliberately does not interrupt an active recording or fullscreen session based on a value
+that some providers may report incorrectly.
 
 ---
 

@@ -69,6 +69,16 @@ data class ProviderConnectionLimits(
     fun manualFor(playlistId: String): Int? = manual[playlistId]?.takeIf { it > 0 }
 
     fun effectiveFor(playlistId: String): Int? = manualFor(playlistId) ?: reportedFor(playlistId)
+
+    /**
+     * The only provider limit allowed to cap simultaneous playback.
+     *
+     * Xtream's reported `max_connections` is useful account information, but
+     * providers do not enforce it consistently. Treating it as a hard limit can
+     * disable streams that the provider would otherwise serve, so only an
+     * explicit user override is enforced.
+     */
+    fun enforcedFor(playlistId: String): Int? = manualFor(playlistId)
 }
 
 @Immutable
