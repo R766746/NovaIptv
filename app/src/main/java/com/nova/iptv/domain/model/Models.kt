@@ -121,6 +121,25 @@ data class Channel(
 )
 
 @Immutable
+data class ChannelOverride(
+    val channelId: String,
+    val playlistId: String,
+    val displayName: String = "",
+    val customGroupName: String = "",
+)
+
+@Immutable
+data class ChannelEditorItem(
+    val channel: Channel,
+    val providerName: String,
+    val providerGroupName: String,
+    val nameOverridden: Boolean,
+    val groupOverridden: Boolean,
+)
+
+enum class ChannelEditorFilter { ALL, VISIBLE, HIDDEN }
+
+@Immutable
 data class Program(
     val id: String,
     val channelId: String,

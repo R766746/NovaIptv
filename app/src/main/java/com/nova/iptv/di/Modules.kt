@@ -55,6 +55,7 @@ object DatabaseModule {
                     ) { "Credential migration storage is unavailable" }
                 },
                 NovaDatabase.MIGRATION_7_8,
+                NovaDatabase.MIGRATION_8_9,
             )
             .build()
 }

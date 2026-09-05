@@ -50,6 +50,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.paging.cachedIn
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.work.WorkInfo
 import androidx.tv.material3.Text
 import com.nova.iptv.BuildConfig
@@ -73,6 +75,7 @@ import com.nova.iptv.data.remote.ProviderAccountRepository
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.model.ChannelEditorFilter
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
@@ -151,11 +154,21 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    private val _hiddenPlaylistId = MutableStateFlow("")
-    val hiddenPlaylistId: StateFlow<String> = _hiddenPlaylistId
-    val hiddenChannels = _hiddenPlaylistId.flatMapLatest { playlistId ->
-        if (playlistId.isBlank()) flowOf(emptyList()) else playlists.hiddenChannels(playlistId)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    private val _channelEditorPlaylistId = MutableStateFlow("")
+    val channelEditorPlaylistId: StateFlow<String> = _channelEditorPlaylistId
+    private val _channelEditorQuery = MutableStateFlow("")
+    val channelEditorQuery: StateFlow<String> = _channelEditorQuery
+    private val _channelEditorFilter = MutableStateFlow(ChannelEditorFilter.ALL)
+    val channelEditorFilter: StateFlow<ChannelEditorFilter> = _channelEditorFilter
+    val channelEditorChannels = combine(
+        _channelEditorPlaylistId,
+        _channelEditorQuery,
+        _channelEditorFilter,
+    ) { playlistId, query, filter -> Triple(playlistId, query, filter) }
+        .flatMapLatest { (playlistId, query, filter) ->
+        if (playlistId.isBlank()) flowOf(androidx.paging.PagingData.empty())
+        else playlists.editableChannels(playlistId, query, filter)
+    }.cachedIn(viewModelScope)
     private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
@@ -208,20 +221,44 @@ class SettingsViewModel @Inject constructor(
 
     fun delete(id: String) = viewModelScope.launch { playlists.deletePlaylist(id) }
 
-    fun showHiddenChannels(playlist: Playlist) {
-        _hiddenPlaylistId.value = playlist.id
-    }
-
-    fun dismissHiddenChannels() {
-        _hiddenPlaylistId.value = ""
-    }
-
-    fun unhideChannel(channelId: String) = viewModelScope.launch {
-        playlists.unhideChannel(channelId)
-    }
-
     fun unhideAllChannels(playlistId: String) = viewModelScope.launch {
         playlists.unhideAllChannels(playlistId)
+    }
+
+    fun showChannelEditor(playlist: Playlist) {
+        _channelEditorQuery.value = ""
+        _channelEditorFilter.value = ChannelEditorFilter.ALL
+        _channelEditorPlaylistId.value = playlist.id
+    }
+
+    fun dismissChannelEditor() {
+        _channelEditorPlaylistId.value = ""
+        _channelEditorQuery.value = ""
+        _channelEditorFilter.value = ChannelEditorFilter.ALL
+    }
+
+    fun setChannelEditorQuery(query: String) {
+        _channelEditorQuery.value = query.take(80)
+    }
+
+    fun setChannelEditorFilter(filter: ChannelEditorFilter) {
+        _channelEditorFilter.value = filter
+    }
+
+    fun renameChannel(channelId: String, displayName: String) = viewModelScope.launch {
+        playlists.renameChannel(channelId, displayName)
+    }
+
+    fun moveChannelToGroup(channelId: String, groupName: String) = viewModelScope.launch {
+        playlists.moveChannelToGroup(channelId, groupName)
+    }
+
+    fun clearChannelOverrides(channelId: String) = viewModelScope.launch {
+        playlists.clearChannelOverrides(channelId)
+    }
+
+    fun setChannelHidden(channelId: String, hidden: Boolean) = viewModelScope.launch {
+        if (hidden) playlists.hideChannel(channelId) else playlists.unhideChannel(channelId)
     }
 
     fun checkProviderStatus(playlist: Playlist) {
@@ -377,8 +414,10 @@ fun SettingsRoute(
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
     val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
     val providerStatus by vm.providerStatus.collectAsStateWithLifecycle()
-    val hiddenPlaylistId by vm.hiddenPlaylistId.collectAsStateWithLifecycle()
-    val hiddenChannels by vm.hiddenChannels.collectAsStateWithLifecycle()
+    val channelEditorPlaylistId by vm.channelEditorPlaylistId.collectAsStateWithLifecycle()
+    val channelEditorQuery by vm.channelEditorQuery.collectAsStateWithLifecycle()
+    val channelEditorFilter by vm.channelEditorFilter.collectAsStateWithLifecycle()
+    val channelEditorChannels = vm.channelEditorChannels.collectAsLazyPagingItems()
     SettingsScreen(
         settings = settings,
         playlists = lists,
@@ -395,7 +434,7 @@ fun SettingsRoute(
         onRefresh = vm::refresh,
         onDelete = vm::delete,
         onProviderStatus = vm::checkProviderStatus,
-        onHiddenChannels = vm::showHiddenChannels,
+        onChannelEditor = vm::showChannelEditor,
         onPin = vm::setPin,
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
@@ -420,13 +459,20 @@ fun SettingsRoute(
             onDismiss = vm::dismissProviderStatus,
         )
     }
-    lists.firstOrNull { it.id == hiddenPlaylistId }?.let { playlist ->
-        HiddenChannelsDialog(
+    lists.firstOrNull { it.id == channelEditorPlaylistId }?.let { playlist ->
+        ChannelEditorDialog(
             playlist = playlist,
-            channels = hiddenChannels,
-            onUnhide = vm::unhideChannel,
+            channels = channelEditorChannels,
+            query = channelEditorQuery,
+            onQueryChange = vm::setChannelEditorQuery,
+            filter = channelEditorFilter,
+            onFilterChange = vm::setChannelEditorFilter,
+            onRename = vm::renameChannel,
+            onMoveToGroup = vm::moveChannelToGroup,
+            onClearOverrides = vm::clearChannelOverrides,
+            onSetHidden = vm::setChannelHidden,
             onUnhideAll = { vm.unhideAllChannels(playlist.id) },
-            onDismiss = vm::dismissHiddenChannels,
+            onDismiss = vm::dismissChannelEditor,
         )
     }
 }
@@ -461,7 +507,7 @@ fun SettingsScreen(
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit = {},
-    onHiddenChannels: (Playlist) -> Unit = {},
+    onChannelEditor: (Playlist) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
@@ -609,7 +655,7 @@ fun SettingsScreen(
                             onRefresh = onRefresh,
                             onDelete = onDelete,
                             onProviderStatus = onProviderStatus,
-                            onHiddenChannels = onHiddenChannels,
+                            onChannelEditor = onChannelEditor,
                             onUpdate = onUpdate,
                         )
                         SettingsSection.EPG -> {

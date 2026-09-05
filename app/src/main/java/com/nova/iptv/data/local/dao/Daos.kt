@@ -10,6 +10,7 @@ import androidx.room.RawQuery
 import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.nova.iptv.data.local.entity.ChannelEntity
+import com.nova.iptv.data.local.entity.ChannelOverrideEntity
 import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
@@ -47,22 +48,32 @@ interface PlaylistDao {
 interface ChannelDao {
     data class GroupCount(val name: String, val count: Int)
 
-    @RawQuery(observedEntities = [ChannelEntity::class, WatchHistoryEntity::class])
+    @RawQuery(observedEntities = [ChannelEntity::class, ChannelOverrideEntity::class, WatchHistoryEntity::class])
     fun pagingSource(query: SupportSQLiteQuery): PagingSource<Int, ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 1 ORDER BY userOrder, number, name")
-    fun observeHidden(playlistId: String): Flow<List<ChannelEntity>>
-
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     suspend fun byPlaylist(playlistId: String): List<ChannelEntity>
+
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY userOrder, number, name")
+    suspend fun allByPlaylist(playlistId: String): List<ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name LIMIT :limit")
     suspend fun byPlaylistLimited(playlistId: String, limit: Int): List<ChannelEntity>
 
-    @Query("SELECT groupName AS name, COUNT(*) AS count FROM channels WHERE playlistId = :playlistId AND hidden = 0 AND groupName != '' GROUP BY groupName ORDER BY MIN(pk)")
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(o.customGroupName, ''), c.groupName) AS name, COUNT(*) AS count
+        FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+          AND COALESCE(NULLIF(o.customGroupName, ''), c.groupName) != ''
+        GROUP BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName)
+        ORDER BY MIN(c.pk)
+        """,
+    )
     fun observeGroupCounts(playlistId: String): Flow<List<GroupCount>>
 
     @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId AND hidden = 0")
@@ -74,7 +85,15 @@ interface ChannelDao {
     @Query("SELECT COUNT(DISTINCT c.id) FROM channels c INNER JOIN watch_history h ON h.refId = c.id WHERE c.playlistId = :playlistId AND c.hidden = 0 AND h.kind = 'LIVE'")
     fun observeRecentCount(playlistId: String): Flow<Int>
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND groupName = :group AND hidden = 0 ORDER BY userOrder, number, name")
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+          AND COALESCE(NULLIF(o.customGroupName, ''), c.groupName) = :group
+        ORDER BY c.userOrder, c.number, COALESCE(NULLIF(o.displayName, ''), c.name)
+        """,
+    )
     fun observeByGroup(playlistId: String, group: String): Flow<List<ChannelEntity>>
 
     @Query(
@@ -125,13 +144,54 @@ interface ChannelDao {
     )
     suspend fun search(playlistId: String, q: String): List<ChannelEntity>
 
-    @Query("SELECT DISTINCT groupName FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY groupName")
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+          AND (
+            c.name LIKE '%' || :query || '%' COLLATE NOCASE
+            OR c.groupName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR o.displayName LIKE '%' || :query || '%' COLLATE NOCASE
+            OR o.customGroupName LIKE '%' || :query || '%' COLLATE NOCASE
+          )
+        ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName),
+          COALESCE(NULLIF(o.displayName, ''), c.name)
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchResolved(playlistId: String, query: String, limit: Int = 50): List<ChannelEntity>
+
+    @Query(
+        """
+        SELECT DISTINCT COALESCE(NULLIF(o.customGroupName, ''), c.groupName)
+        FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+        ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName)
+        """,
+    )
     fun observeGroups(playlistId: String): Flow<List<String>>
 
-    @Query("SELECT DISTINCT groupName FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY groupName")
+    @Query(
+        """
+        SELECT DISTINCT COALESCE(NULLIF(o.customGroupName, ''), c.groupName)
+        FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+        ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName)
+        """,
+    )
     suspend fun groups(playlistId: String): List<String>
 
-    @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId AND groupName = :group AND hidden = 0")
+    @Query(
+        """
+        SELECT COUNT(*) FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId AND c.hidden = 0
+          AND COALESCE(NULLIF(o.customGroupName, ''), c.groupName) = :group
+        """,
+    )
     suspend fun countInGroup(playlistId: String, group: String): Int
 
     @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId AND hidden = 0")
@@ -186,6 +246,45 @@ interface ChannelDao {
 }
 
 @Dao
+interface ChannelOverrideDao {
+    @Query("SELECT * FROM channel_overrides WHERE playlistId = :playlistId")
+    fun observeByPlaylist(playlistId: String): Flow<List<ChannelOverrideEntity>>
+
+    @Query("SELECT * FROM channel_overrides WHERE playlistId = :playlistId")
+    suspend fun byPlaylist(playlistId: String): List<ChannelOverrideEntity>
+
+    @Query("SELECT * FROM channel_overrides WHERE channelId = :channelId LIMIT 1")
+    suspend fun byChannelId(channelId: String): ChannelOverrideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ChannelOverrideEntity)
+
+    @Query("DELETE FROM channel_overrides WHERE channelId = :channelId")
+    suspend fun delete(channelId: String)
+
+    @Query("DELETE FROM channel_overrides WHERE playlistId = :playlistId")
+    suspend fun deleteByPlaylist(playlistId: String)
+
+    @Transaction
+    suspend fun reassign(fromChannelId: String, toChannelId: String, playlistId: String) {
+        if (fromChannelId == toChannelId) return
+        val source = byChannelId(fromChannelId) ?: return
+        val target = byChannelId(toChannelId)
+        upsert(
+            source.copy(
+                channelId = toChannelId,
+                playlistId = playlistId,
+                displayName = target?.displayName?.ifBlank { source.displayName } ?: source.displayName,
+                customGroupName = target?.customGroupName?.ifBlank { source.customGroupName }
+                    ?: source.customGroupName,
+                updatedAtMs = maxOf(source.updatedAtMs, target?.updatedAtMs ?: 0L),
+            ),
+        )
+        delete(fromChannelId)
+    }
+}
+
+@Dao
 interface ProgramDao {
     @Query("DELETE FROM programs")
     suspend fun deleteAll()
@@ -216,9 +315,10 @@ interface ProgramDao {
         """
         SELECT p.* FROM programs p
         INNER JOIN channels c ON c.id = p.channelId
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
         WHERE c.playlistId = :playlistId
           AND c.hidden = 0
-          AND (:group = '' OR c.groupName = :group)
+          AND (:group = '' OR COALESCE(NULLIF(o.customGroupName, ''), c.groupName) = :group)
           AND (:favoritesOnly = 0 OR c.favorite = 1)
           AND p.startMs < :toMs
           AND p.endMs > :fromMs

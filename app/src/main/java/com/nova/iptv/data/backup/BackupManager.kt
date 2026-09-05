@@ -17,11 +17,20 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 2,
+    val version: Int = 3,
     val playlists: List<BackupPlaylist> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
+    val channelOverrides: List<BackupChannelOverride> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupChannelOverride(
+    val channelId: String,
+    val playlistId: String,
+    val displayName: String = "",
+    val customGroupName: String = "",
 )
 
 @JsonClass(generateAdapter = true)
@@ -62,11 +71,22 @@ class BackupManager @Inject constructor(
         }
         val favs = pls.flatMap { playlists.favorites(it.id).first().map { c -> c.id } }
         val watchlist = pls.flatMap { playlists.watchlistIds(it.id) }
+        val channelOverrides = pls.flatMap { playlist ->
+            playlists.snapshotChannelOverrides(playlist.id).map { override ->
+                BackupChannelOverride(
+                    channelId = override.channelId,
+                    playlistId = override.playlistId,
+                    displayName = override.displayName,
+                    customGroupName = override.customGroupName,
+                )
+            }
+        }
         val s = settings.settings.value
         val payload = BackupPayload(
             playlists = pls,
             favorites = favs,
             watchlist = watchlist,
+            channelOverrides = channelOverrides,
             settings = mapOf(
                 "theme" to s.theme.name,
                 "accent" to s.accentArgb.toString(),
@@ -110,6 +130,12 @@ class BackupManager @Inject constructor(
         }
         payload.watchlist.forEach { id ->
             if (playlists.getVod(id) != null) playlists.setWatchlist(id, true)
+        }
+        payload.channelOverrides.forEach { override ->
+            if (playlists.getChannel(override.channelId) != null) {
+                playlists.renameChannel(override.channelId, override.displayName)
+                playlists.moveChannelToGroup(override.channelId, override.customGroupName)
+            }
         }
         settings.update { current ->
             current.copy(
