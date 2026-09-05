@@ -59,11 +59,11 @@ class FeatureAccessPolicyTest {
     }
 
     @Test
-    fun transitionalStatesReturnSpecificRecoverableReasons() {
+    fun checkingIsPendingAndTransitionalStatesReturnSpecificRecoverableReasons() {
         val policy = FeatureAccessPolicy(enforcementEnabled = true)
 
         assertEquals(
-            FeatureAccess.Denied(AccessDenialReason.CHECKING),
+            FeatureAccess.Pending,
             policy.access(PremiumFeature.MULTIVIEW, EntitlementState.Checking, now),
         )
         assertEquals(

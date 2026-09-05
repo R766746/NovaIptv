@@ -1,6 +1,7 @@
 package com.nova.iptv.nav
 
 import android.app.Activity
+import android.widget.Toast
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
@@ -32,12 +33,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.billing.BillingGateway
+import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.monetization.FeatureAccess
-import com.nova.iptv.domain.monetization.FeatureAccessPolicy
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.ui.components.ExitConfirm
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 
@@ -71,13 +73,19 @@ class RootViewModel @Inject constructor(
     val playerManager: PlayerManager,
     val playlists: PlaylistRepository,
     val billingGateway: BillingGateway,
-    val featureAccessPolicy: FeatureAccessPolicy,
+    val premiumActionGate: PremiumActionGate,
 ) : ViewModel() {
     val startupPlaylists: StateFlow<List<Playlist>?> = playlists.playlists()
         .map<List<Playlist>, List<Playlist>?> { it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val entitlement = billingGateway.entitlement
+    private var billingRefreshJob: kotlinx.coroutines.Job? = null
+
+    fun refreshBilling() {
+        if (billingRefreshJob?.isActive == true) return
+        billingRefreshJob = viewModelScope.launch { billingGateway.refresh() }
+    }
 
 }
 
@@ -90,7 +98,8 @@ fun NovaNav(
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
         val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
-        val entitlement by vm.entitlement.collectAsStateWithLifecycle()
+        val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
+        val pendingPremiumFeature by vm.premiumActionGate.pendingFeature.collectAsStateWithLifecycle()
     NovaTheme(settings) {
         val nav = rememberNavController()
         val ctx = LocalContext.current
@@ -104,8 +113,22 @@ fun NovaNav(
 
 
         fun goPremium(dest: String, feature: PremiumFeature) {
-            val access = vm.featureAccessPolicy.access(feature, entitlement, System.currentTimeMillis())
-            if (access is FeatureAccess.Allowed) go(dest) else go(Routes.Subscription)
+            if (vm.premiumActionGate.allow(feature)) go(dest)
+        }
+
+        LaunchedEffect(premiumRequest?.id) {
+            val request = premiumRequest ?: return@LaunchedEffect
+            vm.premiumActionGate.consume(request.id)
+            when (request.access) {
+                FeatureAccess.Allowed -> Unit
+                FeatureAccess.Pending -> {
+                    vm.refreshBilling()
+                    Toast.makeText(ctx, ctx.getString(com.nova.iptv.R.string.subscription_checking_action), Toast.LENGTH_SHORT).show()
+                }
+                is FeatureAccess.Denied -> if (nav.currentDestination?.route != Routes.Subscription) {
+                    nav.navigate(Routes.Subscription) { launchSingleTop = true }
+                }
+            }
         }
 
         LaunchedEffect(reminderLaunch, loadedSettings, playlists, route) {
@@ -330,7 +353,13 @@ fun NovaNav(
                     DiagnosticsRoute(onBack = { nav.popBackStack() })
                 }
                 composable(Routes.Subscription) {
-                    SubscriptionRoute(onBack = { nav.popBackStack() })
+                    SubscriptionRoute(
+                        returnAfterPurchase = pendingPremiumFeature != null,
+                        onBack = {
+                            vm.premiumActionGate.clearPendingFeature()
+                            nav.popBackStack()
+                        },
+                    )
                 }
             }
             if (exit) {

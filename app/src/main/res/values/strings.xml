@@ -568,4 +568,5 @@
     <string name="empty_reminders">No upcoming reminders.</string>
     <string name="reminder_list_detail">%1$s · %2$s</string>
     <string name="reminder_cancel">Remove</string>
+    <string name="subscription_checking_action">Checking Premium access. Try again in a moment.</string>
 </resources>

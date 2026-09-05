@@ -37,6 +37,7 @@ import com.nova.iptv.domain.monetization.BillingActionResult
 import com.nova.iptv.domain.monetization.BillingOffering
 import com.nova.iptv.domain.monetization.BillingPlan
 import com.nova.iptv.domain.monetization.EntitlementState
+import com.nova.iptv.domain.monetization.grantsPremiumAt
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
@@ -104,6 +105,7 @@ class SubscriptionViewModel @Inject constructor(
 @Composable
 fun SubscriptionRoute(
     onBack: () -> Unit,
+    returnAfterPurchase: Boolean = false,
     vm: SubscriptionViewModel = hiltViewModel(),
 ) {
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
@@ -114,6 +116,9 @@ fun SubscriptionRoute(
     val context = LocalContext.current
 
     LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(entitlement, returnAfterPurchase) {
+        if (returnAfterPurchase && entitlement.grantsPremiumAt(System.currentTimeMillis())) onBack()
+    }
     SubscriptionScreen(
         clock24h = settings.clock24h,
         entitlement = entitlement,

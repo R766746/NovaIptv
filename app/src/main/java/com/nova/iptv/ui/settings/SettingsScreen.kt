@@ -64,6 +64,7 @@ import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.backup.BackupManager
+import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.PasswordVault
@@ -93,6 +94,7 @@ import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
+import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
@@ -136,6 +138,7 @@ class SettingsViewModel @Inject constructor(
     private val importer: PlaylistImporter,
     private val epg: EpgRepository,
     private val backup: BackupManager,
+    private val premiumActionGate: PremiumActionGate,
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
     private val artworkEnrichment: ArtworkEnrichment,
@@ -258,6 +261,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun showChannelEditor(playlist: Playlist) {
+        if (!premiumActionGate.allow(PremiumFeature.CHANNEL_EDITOR)) return
         _channelEditorQuery.value = ""
         _channelEditorFilter.value = ChannelEditorFilter.ALL
         _channelEditorPlaylistId.value = playlist.id
@@ -311,6 +315,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun showGroupManager(playlist: Playlist) {
+        if (!premiumActionGate.allow(PremiumFeature.GROUP_EDITOR)) return
         _groupManagerPlaylistId.value = playlist.id
     }
 
@@ -414,9 +419,16 @@ class SettingsViewModel @Inject constructor(
 
     fun setPin(pin: String) = viewModelScope.launch { settings.setPin(pin) }
 
+    fun allowBackup(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_RESTORE)
+
     fun export(uri: Uri, omit: Boolean) = viewModelScope.launch { backup.export(uri, omit) }
 
     fun restore(uri: Uri) = viewModelScope.launch { backup.restore(uri) }
+
+    fun setTheme(theme: ThemeName) {
+        if (theme != ThemeName.MIDNIGHT && !premiumActionGate.allow(PremiumFeature.PREMIUM_THEMES)) return
+        update { current -> current.copy(theme = theme) }
+    }
 
     fun refreshEpg(ctx: Context) = EpgRefreshWorker.enqueueNow(ctx)
 
@@ -563,10 +575,12 @@ fun SettingsRoute(
         onDelete = vm::delete,
         onProviderStatus = vm::checkProviderStatus,
         onChannelEditor = vm::showChannelEditor,
+        onThemeChange = vm::setTheme,
         onPin = vm::setPin,
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
         onRestore = vm::restore,
+        onBackupRequest = vm::allowBackup,
         onEpgNow = vm::refreshEpg,
         onAddEpgSource = vm::addEpgSource,
         onToggleEpgSource = vm::toggleEpgSource,
@@ -653,10 +667,12 @@ fun SettingsScreen(
     onDelete: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit = {},
     onChannelEditor: (Playlist) -> Unit = {},
+    onThemeChange: (ThemeName) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
     onRestore: (Uri) -> Unit,
+    onBackupRequest: () -> Boolean = { true },
     onEpgNow: (Context) -> Unit,
     onAddEpgSource: (String, String) -> Unit = { _, _ -> },
     onToggleEpgSource: (EpgSource) -> Unit = {},
@@ -886,7 +902,12 @@ fun SettingsScreen(
                             }
                         }
                         SettingsSection.APPEARANCE -> {
-                            CycleRow(stringResource(R.string.appearance_theme), ThemeName.entries.toList(), settings.theme) { onUpdate { s -> s.copy(theme = it) } }
+                            CycleRow(
+                                stringResource(R.string.appearance_theme),
+                                ThemeName.entries.toList(),
+                                settings.theme,
+                                onChange = onThemeChange,
+                            )
                             Text(stringResource(R.string.accent_color), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
                             Row {
                                 AccentSwatches.forEach { argb ->
@@ -1154,8 +1175,14 @@ fun SettingsScreen(
                         }
                         SettingsSection.GENERAL -> {
                             CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode) { onUpdate { s -> s.copy(startupMode = it) } }
-                            FocusButton(label = stringResource(R.string.backup_export), onClick = { createDoc.launch("nova-backup.json") })
-                            FocusButton(label = stringResource(R.string.backup_import), onClick = { openDoc.launch(arrayOf("application/json", "*/*")) })
+                            FocusButton(
+                                label = stringResource(R.string.backup_export),
+                                onClick = { if (onBackupRequest()) createDoc.launch("nova-backup.json") },
+                            )
+                            FocusButton(
+                                label = stringResource(R.string.backup_import),
+                                onClick = { if (onBackupRequest()) openDoc.launch(arrayOf("application/json", "*/*")) },
+                            )
                             FocusButton(label = stringResource(R.string.clear_cache), onClick = onClearCaches)
                             FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
                             FocusButton(label = stringResource(R.string.clear_history), onClick = { confirmClearHistory = true })

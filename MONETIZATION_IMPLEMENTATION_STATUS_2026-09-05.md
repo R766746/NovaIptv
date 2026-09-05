@@ -3,6 +3,7 @@
 **Working branch:** `monetization-foundation`  
 **Protected tested baseline:** `main` at `5248d4d`  
 **Cloud review imported:** `d368f7c` as `de77f8b`  
+**Foundation response imported:** `a749826` as `3c2afcd`
 **Enforcement:** disabled by default; existing app behavior remains available
 
 ## Decision after reviewing the cloud report
@@ -57,13 +58,22 @@ References: [RevenueCat Android installation](https://www.revenuecat.com/docs/ge
 - Added Subscription to Settings.
 - Added central navigation gates for a second playlist and multiview. They currently allow access because enforcement is disabled. The recordings library deliberately stays reachable so expiry never strands existing files; only scheduling a new recording will be gated.
 - Added unit tests proving disabled enforcement preserves every current Premium feature and that trial, active, grace, expiry, hold, pause, and bounded-offline states are handled distinctly.
+- Extracted RevenueCat entitlement mapping into pure, unit-tested state logic covering trial, active, grace, hold, pause, expiry, non-renewing access, and verification failure.
+- Replaced the implicit retained-state behavior with an explicit offline fallback: 24 hours for a verified trial and 72 hours for paid/grace access, always capped by the store expiry and never extended by repeated failures.
+- A cached entitlement is never trusted past the expiry timestamp returned by the store, even if its cached `isActive` flag is stale.
+- Split entitlement refresh from offering refresh so a paywall/catalog outage cannot downgrade successfully refreshed customer access.
+- Added one app-wide `PremiumActionGate`. `Checking` is now pending, triggers a refresh, and does not falsely route the user to the paywall.
+- Added action-level gates for scheduling recordings, reminders, catch-up, start-over/timeshift, channel/group editors, backup/restore, non-default themes, multiview, and additional playlists.
+- Premium opened from a denied action returns automatically to the originating screen after purchase/restore. It does not auto-run the original action, preventing unintended recordings or data changes.
+- Existing recordings, stopping an active recording, previously scheduled reminder delivery, playlists, favourites, history, credentials, and an already-selected theme are never deleted or forcibly removed on expiry.
 
 ## Deliberately not enabled or completed
 
 - No Play Console subscription/base plan/offer exists in this working copy.
 - No RevenueCat project/API key is stored in Git.
 - No production paywall enforcement is active.
-- Scheduling a recording/reminder, catch-up, timeshift, editors, backup, themes, and advanced VOD still need action-level gates before enforcement can be enabled.
+- `ADVANCED_VOD` is narrowly defined as online subtitle discovery/download. Core VOD browsing, playback, episode navigation, autoplay, and embedded subtitles remain free. Automatic online subtitle lookup skips silently without Premium so playback is never interrupted by a paywall.
+- Recording policy is explicit: a schedule created while Premium was valid is honored and may start later; expiry prevents new schedules but never cancels a queued or running recording.
 - Remote kill-switch service and production monitoring are not configured.
 - Store listing, privacy policy, Data safety, terms, pricing, regions, refunds, and billing support material are not updated yet.
 - Play license tester, Billing Lab, internal-track purchase, restore, renewal, hold, refund, blocked-store, and Korean consent scenarios are not yet exercised.
@@ -77,11 +87,8 @@ References: [RevenueCat Android installation](https://www.revenuecat.com/docs/ge
 
 ## Next implementation order
 
-1. Review this foundation on the cloud branch and run local build/lint checks.
-2. Add action-level gates for every Premium entry point with focused unit tests.
-3. Add a reusable paywall-return flow so Back returns to the action that requested Premium.
-4. Configure Play Console and RevenueCat development/Test Store products outside Git.
-5. Add the public development SDK key locally and test offering eligibility and purchase UI with enforcement still off.
-6. Complete privacy/terms/store copy and monitoring.
-7. Test through Play internal track and Billing Lab on TV hardware.
-8. Enable enforcement only in a reviewed release candidate, then stage the first public launch.
+1. Configure Play Console and RevenueCat development/Test Store products outside Git.
+2. Add the public development SDK key locally and test offering eligibility and purchase UI with enforcement still off.
+3. Complete privacy/terms/store copy and monitoring.
+4. Test through Play internal track and Billing Lab on TV hardware.
+5. Enable enforcement only in a reviewed release candidate, then stage the first public launch.

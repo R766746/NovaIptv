@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.CatchupUrlBuilder
 import com.nova.iptv.data.player.ExternalPlayerPolicy
@@ -27,6 +28,7 @@ import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.WatchKind
+import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -114,6 +116,7 @@ class PlayerViewModel @Inject constructor(
     private val zapUseCase: ZapChannelUseCase,
     private val catchupBuilder: CatchupUrlBuilder,
     private val recordings: RecordingRepository,
+    private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
 ) : ViewModel() {
 
@@ -298,7 +301,7 @@ class PlayerViewModel @Inject constructor(
                 startPositionUpdates()
                 queueFollowingEpisode()
                 if (s.openSubtitlesAuto && (play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true))) {
-                    downloadBestOnlineSubtitle()
+                    downloadBestOnlineSubtitle(requestPremium = false)
                 }
             }
             channel?.let { playedChannel ->
@@ -710,7 +713,7 @@ class PlayerViewModel @Inject constructor(
                 seekHolding = false,
             )
             queueFollowingEpisode()
-            if (settings.settings.value.openSubtitlesAuto) downloadBestOnlineSubtitle()
+            if (settings.settings.value.openSubtitlesAuto) downloadBestOnlineSubtitle(requestPremium = false)
             return
         }
         bind(PlayTarget.episode(episode.id, episode.title, episode.streamUrl))
@@ -775,6 +778,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun startOver(unavailableMessage: String) = viewModelScope.launch {
+        if (!premiumActionGate.allow(PremiumFeature.TIMESHIFT)) return@launch
         val channel = _state.value.channel ?: return@launch showTemporaryMessage(unavailableMessage)
         val program = _state.value.nowNext.now ?: return@launch showTemporaryMessage(unavailableMessage)
         val playlist = playlists.getPlaylist(channel.playlistId)
@@ -899,6 +903,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun searchOnlineSubtitles() {
+        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
         viewModelScope.launch { searchOnlineSubtitlesNow() }
     }
 
@@ -937,15 +942,26 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
-    fun downloadBestOnlineSubtitle() {
+    fun downloadBestOnlineSubtitle(requestPremium: Boolean = true) {
+        val permitted = if (requestPremium) {
+            premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)
+        } else {
+            premiumActionGate.hasAccess(PremiumFeature.ADVANCED_VOD)
+        }
+        if (!permitted) return
         viewModelScope.launch {
             val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow() }
             val hit = OpenSubtitleRanker.pickBest(hits) ?: return@launch
-            applyOnlineSubtitle(hit)
+            applyOnlineSubtitleNow(hit)
         }
     }
 
     fun applyOnlineSubtitle(hit: OnlineSubtitleHit) {
+        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
+        applyOnlineSubtitleNow(hit)
+    }
+
+    private fun applyOnlineSubtitleNow(hit: OnlineSubtitleHit) {
         if (_state.value.onlineSubtitleBusy) return
         viewModelScope.launch {
             _state.value = _state.value.copy(onlineSubtitleBusy = true, onlineSubtitleStatus = "Downloading…")
@@ -1005,6 +1021,7 @@ class PlayerViewModel @Inject constructor(
     )
 
     fun startRecording() = viewModelScope.launch {
+        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val current = _state.value
         if (current.recordingActionPending || !current.isLive) return@launch
         val channel = current.channel ?: return@launch

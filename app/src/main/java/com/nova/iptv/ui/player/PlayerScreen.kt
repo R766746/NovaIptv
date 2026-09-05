@@ -327,7 +327,7 @@ fun PlayerRoute(
         onStartOver = { vm.startOver(noTimeshift) },
         onPlayNextNow = vm::playNextNow,
         onCancelAutoNext = vm::cancelAutoNext,
-        onDownloadOnlineSubtitle = vm::downloadBestOnlineSubtitle,
+            onDownloadOnlineSubtitle = { vm.downloadBestOnlineSubtitle() },
         onCycleSubtitleLang = vm::cycleOnlineSubtitleLang,
         onSearchOnlineSubtitles = vm::searchOnlineSubtitles,
         onPickOnlineSubtitle = vm::applyOnlineSubtitle,

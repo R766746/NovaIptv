@@ -16,7 +16,6 @@ enum class PremiumFeature {
 }
 
 enum class AccessDenialReason {
-    CHECKING,
     PREMIUM_REQUIRED,
     BILLING_UNAVAILABLE,
     PAYMENT_ON_HOLD,
@@ -25,6 +24,8 @@ enum class AccessDenialReason {
 
 sealed interface FeatureAccess {
     data object Allowed : FeatureAccess
+    /** Entitlement refresh is still in progress; do not show a paywall yet. */
+    data object Pending : FeatureAccess
     data class Denied(val reason: AccessDenialReason) : FeatureAccess
 }
 
@@ -44,8 +45,9 @@ class FeatureAccessPolicy(
         if (!enforcementEnabled) return FeatureAccess.Allowed
         if (entitlement.grantsPremiumAt(nowEpochMillis)) return FeatureAccess.Allowed
 
+        if (entitlement == EntitlementState.Checking) return FeatureAccess.Pending
+
         val reason = when (entitlement) {
-            EntitlementState.Checking -> AccessDenialReason.CHECKING
             is EntitlementState.BillingUnavailable -> AccessDenialReason.BILLING_UNAVAILABLE
             is EntitlementState.OnHold -> AccessDenialReason.PAYMENT_ON_HOLD
             is EntitlementState.Paused -> AccessDenialReason.PAUSED

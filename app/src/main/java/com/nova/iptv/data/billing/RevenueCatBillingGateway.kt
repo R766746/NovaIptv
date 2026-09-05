@@ -47,6 +47,7 @@ class RevenueCatBillingGateway(
 ) : BillingGateway {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initializationLock = Any()
+    private val offlineWindow = OfflineEntitlementWindow()
     private var initialized = false
     private var packagesById: Map<String, Package> = emptyMap()
 
@@ -80,15 +81,23 @@ class RevenueCatBillingGateway(
 
     override suspend fun refresh(): BillingActionResult {
         ensureInitialized()
-        return try {
-            val purchases = Purchases.sharedInstance
+        val purchases = Purchases.sharedInstance
+        try {
             accept(purchases.awaitCustomerInfo())
+        } catch (error: PurchasesException) {
+            return fail(error, updateEntitlement = true)
+        } catch (error: Throwable) {
+            return failUnexpected(error, updateEntitlement = true)
+        }
+        return try {
             accept(purchases.awaitOfferings().current)
             BillingActionResult.Success
         } catch (error: PurchasesException) {
-            fail(error)
+            // An offering outage must not downgrade customer access that was
+            // successfully refreshed immediately above.
+            fail(error, updateEntitlement = false)
         } catch (error: Throwable) {
-            failUnexpected(error)
+            failUnexpected(error, updateEntitlement = false)
         }
     }
 
@@ -105,11 +114,11 @@ class RevenueCatBillingGateway(
             accept(result.customerInfo)
             BillingActionResult.Success
         } catch (error: PurchasesTransactionException) {
-            if (error.userCancelled) BillingActionResult.Cancelled else fail(error)
+            if (error.userCancelled) BillingActionResult.Cancelled else fail(error, updateEntitlement = false)
         } catch (error: PurchasesException) {
-            fail(error)
+            fail(error, updateEntitlement = false)
         } catch (error: Throwable) {
-            failUnexpected(error)
+            failUnexpected(error, updateEntitlement = false)
         }
     }
 
@@ -119,9 +128,9 @@ class RevenueCatBillingGateway(
             accept(Purchases.sharedInstance.awaitRestore())
             BillingActionResult.Success
         } catch (error: PurchasesException) {
-            fail(error)
+            fail(error, updateEntitlement = false)
         } catch (error: Throwable) {
-            failUnexpected(error)
+            failUnexpected(error, updateEntitlement = false)
         }
     }
 
@@ -131,9 +140,9 @@ class RevenueCatBillingGateway(
             Purchases.sharedInstance.awaitShowManageSubscriptions(context)
             BillingActionResult.Success
         } catch (error: PurchasesException) {
-            fail(error)
+            fail(error, updateEntitlement = false)
         } catch (error: Throwable) {
-            failUnexpected(error)
+            failUnexpected(error, updateEntitlement = false)
         }
     }
 
@@ -142,44 +151,36 @@ class RevenueCatBillingGateway(
     }
 
     private fun accept(customerInfo: CustomerInfo) {
-        val verification = customerInfo.entitlements.verification
         val premium = customerInfo.entitlements[config.premiumEntitlementId]
-
-        _entitlement.value = when {
-            verification == VerificationResult.FAILED -> EntitlementState.BillingUnavailable(
-                BillingUnavailableReason.VERIFICATION_FAILED,
-                "The purchase response could not be verified.",
-            )
-            premium == null -> EntitlementState.Free
-            premium.verification == VerificationResult.FAILED ||
-                premium.verification == VerificationResult.NOT_REQUESTED -> EntitlementState.BillingUnavailable(
-                BillingUnavailableReason.VERIFICATION_FAILED,
-                "Premium access has not been verified.",
-            )
-            else -> premium.toState(customerInfo)
-        }
+        val next = EntitlementMapper.map(
+            containerVerification = customerInfo.entitlements.verification.toDomainVerification(),
+            premium = premium?.toSnapshot(customerInfo),
+            nowEpochMillis = System.currentTimeMillis(),
+        )
+        offlineWindow.recordVerified(next, System.currentTimeMillis())
+        _entitlement.value = next
     }
 
-    private fun EntitlementInfo.toState(customerInfo: CustomerInfo): EntitlementState {
+    private fun EntitlementInfo.toSnapshot(customerInfo: CustomerInfo): PremiumEntitlementSnapshot {
         val product = productPlanIdentifier ?: productIdentifier
         val subscription = customerInfo.subscriptionsByProductIdentifier[productIdentifier]
-        val expiry = expirationDate?.time
+        return PremiumEntitlementSnapshot(
+            verification = verification.toDomainVerification(),
+            productId = product,
+            isActive = isActive,
+            expiresAtEpochMillis = expirationDate?.time,
+            isTrial = periodType == PeriodType.TRIAL,
+            willRenew = willRenew,
+            billingIssueDetected = billingIssueDetectedAt != null || subscription?.billingIssuesDetectedAt != null,
+            gracePeriodExpiresAtEpochMillis = subscription?.gracePeriodExpiresDate?.time,
+            autoResumeAtEpochMillis = subscription?.autoResumeDate?.time,
+        )
+    }
 
-        if (!isActive) {
-            val resumeAt = subscription?.autoResumeDate?.time
-            if (resumeAt != null) return EntitlementState.Paused(resumeAt)
-            if (subscription?.billingIssuesDetectedAt != null) return EntitlementState.OnHold(product)
-            return EntitlementState.Expired(expiry)
-        }
-
-        val graceExpiry = subscription?.gracePeriodExpiresDate?.time
-        if (billingIssueDetectedAt != null && graceExpiry != null) {
-            return EntitlementState.GracePeriod(graceExpiry, product)
-        }
-        if (periodType == PeriodType.TRIAL && expiry != null) {
-            return EntitlementState.Trial(expiry, product)
-        }
-        return EntitlementState.Active(expiry, product, willRenew)
+    private fun VerificationResult.toDomainVerification(): PurchaseVerification = when (this) {
+        VerificationResult.FAILED -> PurchaseVerification.FAILED
+        VerificationResult.NOT_REQUESTED -> PurchaseVerification.NOT_REQUESTED
+        else -> PurchaseVerification.VERIFIED
     }
 
     private fun accept(current: Offering?) {
@@ -213,7 +214,7 @@ class RevenueCatBillingGateway(
         )
     }
 
-    private fun fail(error: PurchasesException): BillingActionResult.Failure {
+    private fun fail(error: PurchasesException, updateEntitlement: Boolean): BillingActionResult.Failure {
         val reason = classify(error.code, error.message)
         val safeMessage = when (reason) {
             BillingUnavailableReason.PLAY_STORE_BLOCKED ->
@@ -223,22 +224,28 @@ class RevenueCatBillingGateway(
             BillingUnavailableReason.NOT_CONFIGURED -> "Purchases are not configured for this build."
             BillingUnavailableReason.SERVICE_ERROR -> "The purchase service is temporarily unavailable."
         }
-        if (reason == BillingUnavailableReason.VERIFICATION_FAILED) {
-            _entitlement.value = EntitlementState.BillingUnavailable(reason, safeMessage)
-        } else if (_entitlement.value == EntitlementState.Checking) {
-            // Preserve a previously verified active/cache state during a
-            // transient outage, but never leave first launch stuck on Checking.
-            _entitlement.value = EntitlementState.BillingUnavailable(reason, safeMessage)
+        if (updateEntitlement) {
+            _entitlement.value = if (reason == BillingUnavailableReason.NETWORK || reason == BillingUnavailableReason.SERVICE_ERROR) {
+                offlineWindow.fallback(System.currentTimeMillis())
+                    ?: EntitlementState.BillingUnavailable(reason, safeMessage)
+            } else {
+                EntitlementState.BillingUnavailable(reason, safeMessage)
+            }
         }
         Timber.w(error, "RevenueCat operation failed: %s", error.code)
         return BillingActionResult.Failure(reason, safeMessage)
     }
 
-    private fun failUnexpected(error: Throwable): BillingActionResult.Failure {
+    private fun failUnexpected(error: Throwable, updateEntitlement: Boolean): BillingActionResult.Failure {
         Timber.e(error, "Unexpected RevenueCat operation failure")
+        val safeMessage = "The purchase service is temporarily unavailable."
+        if (updateEntitlement) {
+            _entitlement.value = offlineWindow.fallback(System.currentTimeMillis())
+                ?: EntitlementState.BillingUnavailable(BillingUnavailableReason.SERVICE_ERROR, safeMessage)
+        }
         return BillingActionResult.Failure(
             BillingUnavailableReason.SERVICE_ERROR,
-            "The purchase service is temporarily unavailable.",
+            safeMessage,
         )
     }
 

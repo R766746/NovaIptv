@@ -7,6 +7,7 @@ import androidx.work.WorkInfo
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -17,6 +18,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.monetization.PremiumFeature
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -88,6 +90,7 @@ class GuideViewModel @Inject constructor(
     val settingsRepo: SettingsRepository,
     private val recordings: RecordingRepository,
     private val reminders: ReminderRepository,
+    private val premiumActionGate: PremiumActionGate,
     val playerManager: PlayerManager,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -301,6 +304,7 @@ class GuideViewModel @Inject constructor(
     }
 
     fun recordSelected() = viewModelScope.launch {
+        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val program = selected.value ?: return@launch
         val channel = selectedCh.value ?: return@launch
         recordings.schedule(program, channel.id, program.title)
@@ -333,6 +337,7 @@ class GuideViewModel @Inject constructor(
     }
 
     fun remind(channel: Channel, program: Program) = viewModelScope.launch {
+        if (!premiumActionGate.allow(PremiumFeature.PROGRAM_REMINDERS)) return@launch
         val result = reminders.schedule(
             programStartMs = program.startMs,
             title = program.title,
@@ -358,6 +363,8 @@ class GuideViewModel @Inject constructor(
             openExactAlarmSettings()
         }
     }
+
+    fun allowCatchup(): Boolean = premiumActionGate.allow(PremiumFeature.CATCH_UP)
 
     private fun openExactAlarmSettings() {
         recordings.exactAlarmPermissionIntent()?.let { intent ->
