@@ -17,7 +17,7 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 4,
+    val version: Int = 5,
     val playlists: List<BackupPlaylist> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
@@ -114,6 +114,10 @@ class BackupManager @Inject constructor(
                 "startup" to s.startupMode.name,
                 "listStyle" to s.listStyle.name,
                 "groupOrder" to s.groupOrderJson,
+                "remoteRedAction" to s.remoteRedAction.name,
+                "remoteGreenAction" to s.remoteGreenAction.name,
+                "remoteYellowAction" to s.remoteYellowAction.name,
+                "remoteBlueAction" to s.remoteBlueAction.name,
             ),
         )
         context.contentResolver.openOutputStream(uri)?.use { os ->
@@ -179,6 +183,18 @@ class BackupManager @Inject constructor(
                     runCatching { com.nova.iptv.domain.model.ListStyle.valueOf(it) }.getOrNull()
                 } ?: current.listStyle,
                 groupOrderJson = payload.settings["groupOrder"] ?: current.groupOrderJson,
+                remoteRedAction = payload.settings["remoteRedAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteRedAction,
+                remoteGreenAction = payload.settings["remoteGreenAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteGreenAction,
+                remoteYellowAction = payload.settings["remoteYellowAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteYellowAction,
+                remoteBlueAction = payload.settings["remoteBlueAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteBlueAction,
             )
         }
     }.onFailure { Timber.e(it, "backup restore") }

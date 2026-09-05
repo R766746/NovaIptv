@@ -90,6 +90,7 @@ import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ProviderAccountStatus
 import com.nova.iptv.domain.model.ProviderConnectionLimits
+import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.nav.TvLazyColumn
@@ -956,11 +957,20 @@ fun SettingsScreen(
                             ToggleRow(stringResource(R.string.guide_autoplay), settings.autoplayPreview) { onUpdate { s -> s.copy(autoplayPreview = it) } }
                         }
                         SettingsSection.PLAYER -> {
+                            val remoteActionLabels = mapOf(
+                                RemoteButtonAction.NONE to stringResource(R.string.remote_action_none),
+                                RemoteButtonAction.GUIDE to stringResource(R.string.remote_action_guide),
+                                RemoteButtonAction.LAST_CHANNEL to stringResource(R.string.remote_action_last_channel),
+                                RemoteButtonAction.CAPTIONS to stringResource(R.string.remote_action_captions),
+                                RemoteButtonAction.ASPECT to stringResource(R.string.remote_action_aspect),
+                                RemoteButtonAction.RECORD to stringResource(R.string.remote_action_record),
+                                RemoteButtonAction.OPTIONS to stringResource(R.string.remote_action_options),
+                            )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
                             CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
-                            ToggleRow("Auto-play next episode", settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+                            ToggleRow(stringResource(R.string.player_auto_next_episode), settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
                             CycleRow(
                                 stringResource(R.string.subs_language),
                                 com.nova.iptv.data.player.SubtitleLangs.codes,
@@ -998,6 +1008,39 @@ fun SettingsScreen(
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
                             )
                             Text(stringResource(R.string.opensubtitles_account_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.remote_buttons_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(stringResource(R.string.remote_buttons_hint), color = colors.muted, fontSize = 12.sp)
+                            CycleRow(
+                                stringResource(R.string.remote_button_red),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteRedAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteRedAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_green),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteGreenAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteGreenAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_yellow),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteYellowAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteYellowAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_blue),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteBlueAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                             Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.player_live_section),

@@ -19,6 +19,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - TiviMate-style three-pane Home (categories · groups · channels / posters)
 - Refresh-safe channel and group editors for local names, custom groups, bulk favourite/hide/lock, pinning, and D-pad ordering
 - Full-screen EPG grid with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, local PVR
+- TV remote shortcuts for dedicated media keys and configurable red/green/yellow/blue buttons
 - M3U URL / local file / Xtream Codes import (streaming parse)
 - Movies, series, detail, continue watching
 - 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and an optional provider connection limit

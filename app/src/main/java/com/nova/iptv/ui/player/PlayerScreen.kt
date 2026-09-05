@@ -70,10 +70,12 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.core.util.RemoteButtonPolicy
 import com.nova.iptv.data.player.OnlineSubtitleHit
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.domain.model.AspectMode
+import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.ui.components.FocusButton
@@ -190,6 +192,18 @@ fun PlayerRoute(
                 return@PlayerScreen vm.onSeekKey(down, forward)
             }
             if (!down) return@PlayerScreen false
+            RemoteButtonPolicy.actionFor(code, vm.settings.settings.value)?.let { action ->
+                when (action) {
+                    RemoteButtonAction.NONE -> Unit
+                    RemoteButtonAction.GUIDE -> onGuide()
+                    RemoteButtonAction.LAST_CHANNEL -> vm.playLastChannel()
+                    RemoteButtonAction.CAPTIONS -> vm.toggleSubtitles()
+                    RemoteButtonAction.ASPECT -> vm.cycleAspect()
+                    RemoteButtonAction.RECORD -> vm.startRecording()
+                    RemoteButtonAction.OPTIONS -> vm.toggleSheet()
+                }
+                return@PlayerScreen true
+            }
             // Once the overlay or options sheet is visible, the D-pad belongs to
             // Compose focus navigation. Consuming these events here made attempts
             // to move between controls zap channels or seek instead.

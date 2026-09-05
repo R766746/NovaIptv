@@ -746,6 +746,15 @@ class PlayerViewModel @Inject constructor(
         bumpOverlay()
     }
 
+    fun toggleSubtitles() {
+        val message = when (playerManager.toggleSubtitle()) {
+            true -> "Subtitles on"
+            false -> "Subtitles off"
+            null -> "No subtitles available"
+        }
+        showTemporaryMessage(message)
+    }
+
     fun showTimeshiftUnavailable(message: String) {
         showTemporaryMessage(message)
     }
