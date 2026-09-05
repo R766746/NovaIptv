@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @Immutable
-data class GroupItem(val id: String, val label: String, val count: Int)
+data class GroupItem(val id: String, val label: String, val count: Int, val pinned: Boolean = false)
 
 private data class RecordingActivity(
     val programIds: Set<String> = emptySet(),
@@ -183,13 +183,21 @@ class HomeViewModel @Inject constructor(
     ) { counts, settings, pid ->
         val groups = counts.first
         val (all, favs, recent) = counts.second
+        val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid).toSet()
         val built = buildList {
             add(GroupItem("favorites", "Favorites", favs))
             add(GroupItem("all", "All Channels", all))
             add(GroupItem("recent", "Recently Watched", recent))
-            groups.forEach { group -> add(GroupItem("g:${group.name}", group.name, group.count)) }
+            groups.forEach { group ->
+                val id = "g:${group.name}"
+                add(GroupItem(id, group.name, group.count, pinned = id in pinnedIds))
+            }
         }
-        GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid)) { it.id }
+        GroupOrder.apply(
+            built,
+            GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid),
+            pinnedIds,
+        ) { it.id }
     }
 
     private val watchlistCounts = combine(movieWatchlistCount, seriesWatchlistCount, ::Pair)
@@ -206,28 +214,46 @@ class HomeViewModel @Inject constructor(
         withContext(Dispatchers.Default) {
             val kind = if (snap.cat == HomeCategory.MOVIES) VodKind.MOVIE.name else VodKind.SERIES.name
             if (snap.cat == HomeCategory.MOVIES) {
+                val pinnedIds = GroupOrder.pinnedNames(
+                    settings.groupOrderJson,
+                    GroupOrder.KIND_MOVIES,
+                    pid,
+                ).toSet()
                 val built = buildList {
                     // Total from vodCount, not the sum of folders: titles with a
                     // blank category were missing from "All" but still shown.
                     add(GroupItem("all", "All", movieTotal))
                     add(GroupItem("watchlist", "Watchlist", snap.watchlist.first))
                     add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
-                    snap.movies.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
+                    snap.movies.forEach {
+                        val id = "genre:${it.name}"
+                        add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                    }
                 }
                 return@withContext GroupOrder.apply(
                     built,
                     GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid),
+                    pinnedIds,
                 ) { it.id }
             }
+            val pinnedIds = GroupOrder.pinnedNames(
+                settings.groupOrderJson,
+                GroupOrder.KIND_SERIES,
+                pid,
+            ).toSet()
             val built = buildList {
                 add(GroupItem("all", "All", seriesTotal))
                 add(GroupItem("watchlist", "Watchlist", snap.watchlist.second))
                 add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
-                snap.series.forEach { add(GroupItem("genre:${it.name}", it.name, it.count)) }
+                snap.series.forEach {
+                    val id = "genre:${it.name}"
+                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                }
             }
             GroupOrder.apply(
                 built,
                 GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid),
+                pinnedIds,
             ) { it.id }
         }
     }

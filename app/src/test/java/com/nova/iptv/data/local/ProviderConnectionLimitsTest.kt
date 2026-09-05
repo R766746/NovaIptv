@@ -1,5 +1,6 @@
 package com.nova.iptv.data.local
 
+import com.nova.iptv.core.perf.ProviderConnectionPolicy
 import com.nova.iptv.domain.model.ProviderConnectionLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,39 +21,29 @@ class ProviderConnectionLimitsTest {
     }
 
     @Test
-    fun reportedLimitIsAdvisoryAndNeverCapsMultiview() {
-        // Panels routinely report 1 while serving several streams to one device,
-        // so the reported number must never reduce the tile count on its own.
+    fun reportedLimitIsAdvisoryAndNeverEnforced() {
         val limits = ProviderConnectionLimits(reported = mapOf("provider" to 1))
 
         assertEquals(1, limits.reportedFor("provider"))
         assertNull(limits.enforcedFor("provider"))
+        assertEquals(
+            4,
+            ProviderConnectionPolicy.activeTilesFor(
+                layout = 4,
+                enforcedLimit = limits.enforcedFor("provider"),
+            ),
+        )
     }
 
     @Test
-    fun onlyAnExplicitManualLimitCapsMultiview() {
-        val automatic = ProviderConnectionLimits(reported = mapOf("provider" to 4))
-        val overridden = ProviderConnectionLimits(
+    fun onlyAnExplicitManualLimitIsEnforced() {
+        val limits = ProviderConnectionLimits(
             reported = mapOf("provider" to 4),
             manual = mapOf("provider" to 2),
         )
 
-        assertNull(automatic.enforcedFor("provider"))
-        assertEquals(2, overridden.enforcedFor("provider"))
-        assertNull(overridden.enforcedFor("unknown"))
-    }
-
-    @Test
-    fun multiviewOpensEveryTileTheLayoutAllowsWithoutAnOverride() {
-        // Mirrors MultiViewRoute: (enforced ?: layout).coerceIn(1, layout).
-        fun activeTiles(enforced: Int?, layout: Int) = (enforced ?: layout).coerceIn(1, layout)
-
-        val reportedOne = ProviderConnectionLimits(reported = mapOf("provider" to 1))
-        assertEquals(4, activeTiles(reportedOne.enforcedFor("provider"), 4))
-        assertEquals(2, activeTiles(reportedOne.enforcedFor("provider"), 2))
-
-        val capped = ProviderConnectionLimits(manual = mapOf("provider" to 2))
-        assertEquals(2, activeTiles(capped.enforcedFor("provider"), 4))
+        assertEquals(2, limits.enforcedFor("provider"))
+        assertNull(limits.enforcedFor("unknown"))
     }
 
     @Test

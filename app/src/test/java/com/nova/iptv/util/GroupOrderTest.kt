@@ -48,4 +48,42 @@ class GroupOrderTest {
         assertEquals(listOf("genre:Tamil", "genre:Hindi"), names)
         assertTrue(GroupOrder.names(raw, GroupOrder.KIND_LIVE, "p1").isEmpty())
     }
+
+    @Test
+    fun userPinnedFoldersStayAheadOfUnpinnedFolders() {
+        val items = listOf(
+            G("all", "All"),
+            G("g:News", "News"),
+            G("g:Sports", "Sports"),
+            G("g:Kids", "Kids"),
+        )
+        val ordered = GroupOrder.apply(
+            items,
+            savedIds = listOf("g:News", "g:Sports", "g:Kids"),
+            userPinnedIds = setOf("g:Kids"),
+        ) { it.id }
+
+        assertEquals(listOf("all", "g:Kids", "g:News", "g:Sports"), ordered.map { it.id })
+    }
+
+    @Test
+    fun movesStayInsidePinnedPartition() {
+        val items = listOf(G("g:Kids", "Kids"), G("g:News", "News"), G("g:Sports", "Sports"))
+        val unchanged = GroupOrder.move(items, "g:News", -1, setOf("g:Kids")) { it.id }
+        assertEquals(items, unchanged)
+
+        val moved = GroupOrder.move(items, "g:Sports", -1, setOf("g:Kids")) { it.id }
+        assertEquals(listOf("g:Kids", "g:Sports", "g:News"), moved.map { it.id })
+    }
+
+    @Test
+    fun renameUpdatesOrderAndPinnedReferences() {
+        var raw = GroupOrder.put("", GroupOrder.KIND_LIVE, "p1", listOf("g:News", "g:Sports"))
+        raw = GroupOrder.putPinned(raw, GroupOrder.KIND_LIVE, "p1", listOf("g:News"))
+
+        val renamed = GroupOrder.rename(raw, GroupOrder.KIND_LIVE, "p1", "g:News", "g:World News")
+
+        assertEquals(listOf("g:World News", "g:Sports"), GroupOrder.names(renamed, GroupOrder.KIND_LIVE, "p1"))
+        assertEquals(listOf("g:World News"), GroupOrder.pinnedNames(renamed, GroupOrder.KIND_LIVE, "p1"))
+    }
 }

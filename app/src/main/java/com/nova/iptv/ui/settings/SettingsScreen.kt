@@ -50,12 +50,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.paging.cachedIn
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.work.WorkInfo
 import androidx.tv.material3.Text
 import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.core.util.GroupOrder
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
@@ -73,6 +76,8 @@ import com.nova.iptv.data.remote.ProviderAccountRepository
 import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.model.ChannelEditorFilter
+import com.nova.iptv.domain.model.ChannelGroupEditorItem
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
@@ -85,6 +90,7 @@ import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ProviderAccountStatus
 import com.nova.iptv.domain.model.ProviderConnectionLimits
+import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.nav.TvLazyColumn
@@ -151,11 +157,50 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    private val _hiddenPlaylistId = MutableStateFlow("")
-    val hiddenPlaylistId: StateFlow<String> = _hiddenPlaylistId
-    val hiddenChannels = _hiddenPlaylistId.flatMapLatest { playlistId ->
-        if (playlistId.isBlank()) flowOf(emptyList()) else playlists.hiddenChannels(playlistId)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    private val _channelEditorPlaylistId = MutableStateFlow("")
+    val channelEditorPlaylistId: StateFlow<String> = _channelEditorPlaylistId
+    private val _channelEditorQuery = MutableStateFlow("")
+    val channelEditorQuery: StateFlow<String> = _channelEditorQuery
+    private val _channelEditorFilter = MutableStateFlow(ChannelEditorFilter.ALL)
+    val channelEditorFilter: StateFlow<ChannelEditorFilter> = _channelEditorFilter
+    private val _groupManagerPlaylistId = MutableStateFlow("")
+    val groupManagerPlaylistId: StateFlow<String> = _groupManagerPlaylistId
+    val channelEditorChannels = combine(
+        _channelEditorPlaylistId,
+        _channelEditorQuery,
+        _channelEditorFilter,
+    ) { playlistId, query, filter -> Triple(playlistId, query, filter) }
+        .flatMapLatest { (playlistId, query, filter) ->
+        if (playlistId.isBlank()) flowOf(androidx.paging.PagingData.empty())
+        else playlists.editableChannels(playlistId, query, filter)
+    }.cachedIn(viewModelScope)
+    val groupManagerGroups = combine(
+        _groupManagerPlaylistId,
+        settings.settings,
+    ) { playlistId, current -> playlistId to current }
+        .flatMapLatest { (playlistId, current) ->
+            if (playlistId.isBlank()) {
+                flowOf(emptyList())
+            } else {
+                playlists.channelGroups(playlistId).map { groups ->
+                    val pinnedIds = GroupOrder.pinnedNames(
+                        current.groupOrderJson,
+                        GroupOrder.KIND_LIVE,
+                        playlistId,
+                    ).toSet()
+                    val items = groups.map { group ->
+                        val id = "g:${group.name}"
+                        ChannelGroupEditorItem(group.name, group.count, id in pinnedIds)
+                    }
+                    GroupOrder.apply(
+                        items,
+                        GroupOrder.names(current.groupOrderJson, GroupOrder.KIND_LIVE, playlistId),
+                        pinnedIds,
+                    ) { "g:${it.name}" }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
@@ -208,20 +253,137 @@ class SettingsViewModel @Inject constructor(
 
     fun delete(id: String) = viewModelScope.launch { playlists.deletePlaylist(id) }
 
-    fun showHiddenChannels(playlist: Playlist) {
-        _hiddenPlaylistId.value = playlist.id
-    }
-
-    fun dismissHiddenChannels() {
-        _hiddenPlaylistId.value = ""
-    }
-
-    fun unhideChannel(channelId: String) = viewModelScope.launch {
-        playlists.unhideChannel(channelId)
-    }
-
     fun unhideAllChannels(playlistId: String) = viewModelScope.launch {
         playlists.unhideAllChannels(playlistId)
+    }
+
+    fun showChannelEditor(playlist: Playlist) {
+        _channelEditorQuery.value = ""
+        _channelEditorFilter.value = ChannelEditorFilter.ALL
+        _channelEditorPlaylistId.value = playlist.id
+    }
+
+    fun dismissChannelEditor() {
+        _groupManagerPlaylistId.value = ""
+        _channelEditorPlaylistId.value = ""
+        _channelEditorQuery.value = ""
+        _channelEditorFilter.value = ChannelEditorFilter.ALL
+    }
+
+    fun setChannelEditorQuery(query: String) {
+        _channelEditorQuery.value = query.take(80)
+    }
+
+    fun setChannelEditorFilter(filter: ChannelEditorFilter) {
+        _channelEditorFilter.value = filter
+    }
+
+    fun renameChannel(channelId: String, displayName: String) = viewModelScope.launch {
+        playlists.renameChannel(channelId, displayName)
+    }
+
+    fun moveChannelToGroup(channelId: String, groupName: String) = viewModelScope.launch {
+        playlists.moveChannelToGroup(channelId, groupName)
+    }
+
+    fun clearChannelOverrides(channelId: String) = viewModelScope.launch {
+        playlists.clearChannelOverrides(channelId)
+    }
+
+    fun setChannelHidden(channelId: String, hidden: Boolean) = viewModelScope.launch {
+        if (hidden) playlists.hideChannel(channelId) else playlists.unhideChannel(channelId)
+    }
+
+    fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean) = viewModelScope.launch {
+        playlists.setChannelsFavorite(channelIds, favorite)
+    }
+
+    fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean) = viewModelScope.launch {
+        playlists.setChannelsHidden(channelIds, hidden)
+    }
+
+    fun setChannelsLocked(channelIds: Set<String>, locked: Boolean) = viewModelScope.launch {
+        playlists.setChannelsLocked(channelIds, locked)
+    }
+
+    fun moveChannelsToGroup(channelIds: Set<String>, groupName: String) = viewModelScope.launch {
+        playlists.moveChannelsToGroup(channelIds, groupName)
+    }
+
+    fun showGroupManager(playlist: Playlist) {
+        _groupManagerPlaylistId.value = playlist.id
+    }
+
+    fun dismissGroupManager() {
+        _groupManagerPlaylistId.value = ""
+    }
+
+    fun setChannelGroupPinned(playlistId: String, groupName: String, pinned: Boolean) {
+        val id = "g:$groupName"
+        update { current ->
+            val ids = GroupOrder.pinnedNames(
+                current.groupOrderJson,
+                GroupOrder.KIND_LIVE,
+                playlistId,
+            ).toMutableList()
+            if (pinned) {
+                if (id !in ids) ids += id
+            } else {
+                ids.removeAll { it == id }
+            }
+            current.copy(
+                groupOrderJson = GroupOrder.putPinned(
+                    current.groupOrderJson,
+                    GroupOrder.KIND_LIVE,
+                    playlistId,
+                    ids,
+                ),
+            )
+        }
+    }
+
+    fun saveChannelGroupOrder(playlistId: String, names: List<String>) {
+        update { current ->
+            current.copy(
+                groupOrderJson = GroupOrder.put(
+                    current.groupOrderJson,
+                    GroupOrder.KIND_LIVE,
+                    playlistId,
+                    names.map { "g:$it" },
+                ),
+            )
+        }
+    }
+
+    fun renameChannelGroup(playlistId: String, fromName: String, requestedName: String) {
+        val target = requestedName.trim().take(120)
+        if (playlistId.isBlank() || fromName.isBlank() || target.isBlank() || fromName == target) return
+        viewModelScope.launch {
+            playlists.renameChannelGroup(playlistId, fromName, target)
+            val fromId = "g:$fromName"
+            val targetId = "g:$target"
+            update { current ->
+                current.copy(
+                    groupOrderJson = GroupOrder.rename(
+                        current.groupOrderJson,
+                        GroupOrder.KIND_LIVE,
+                        playlistId,
+                        fromId,
+                        targetId,
+                    ),
+                    lastGroup = if (current.lastPlaylistId == playlistId && current.lastGroup == fromId) {
+                        targetId
+                    } else {
+                        current.lastGroup
+                    },
+                    lockedGroups = if (fromName in current.lockedGroups) {
+                        current.lockedGroups - fromName + target
+                    } else {
+                        current.lockedGroups
+                    },
+                )
+            }
+        }
     }
 
     fun checkProviderStatus(playlist: Playlist) {
@@ -377,8 +539,12 @@ fun SettingsRoute(
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
     val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
     val providerStatus by vm.providerStatus.collectAsStateWithLifecycle()
-    val hiddenPlaylistId by vm.hiddenPlaylistId.collectAsStateWithLifecycle()
-    val hiddenChannels by vm.hiddenChannels.collectAsStateWithLifecycle()
+    val channelEditorPlaylistId by vm.channelEditorPlaylistId.collectAsStateWithLifecycle()
+    val channelEditorQuery by vm.channelEditorQuery.collectAsStateWithLifecycle()
+    val channelEditorFilter by vm.channelEditorFilter.collectAsStateWithLifecycle()
+    val groupManagerPlaylistId by vm.groupManagerPlaylistId.collectAsStateWithLifecycle()
+    val groupManagerGroups by vm.groupManagerGroups.collectAsStateWithLifecycle()
+    val channelEditorChannels = vm.channelEditorChannels.collectAsLazyPagingItems()
     SettingsScreen(
         settings = settings,
         playlists = lists,
@@ -395,7 +561,7 @@ fun SettingsRoute(
         onRefresh = vm::refresh,
         onDelete = vm::delete,
         onProviderStatus = vm::checkProviderStatus,
-        onHiddenChannels = vm::showHiddenChannels,
+        onChannelEditor = vm::showChannelEditor,
         onPin = vm::setPin,
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
@@ -420,13 +586,35 @@ fun SettingsRoute(
             onDismiss = vm::dismissProviderStatus,
         )
     }
-    lists.firstOrNull { it.id == hiddenPlaylistId }?.let { playlist ->
-        HiddenChannelsDialog(
+    lists.firstOrNull { it.id == channelEditorPlaylistId }?.let { playlist ->
+        ChannelEditorDialog(
             playlist = playlist,
-            channels = hiddenChannels,
-            onUnhide = vm::unhideChannel,
+            channels = channelEditorChannels,
+            query = channelEditorQuery,
+            onQueryChange = vm::setChannelEditorQuery,
+            filter = channelEditorFilter,
+            onFilterChange = vm::setChannelEditorFilter,
+            onRename = vm::renameChannel,
+            onMoveToGroup = vm::moveChannelToGroup,
+            onClearOverrides = vm::clearChannelOverrides,
+            onSetHidden = vm::setChannelHidden,
+            onBulkFavorite = vm::setChannelsFavorite,
+            onBulkHidden = vm::setChannelsHidden,
+            onBulkLocked = vm::setChannelsLocked,
+            onBulkMoveToGroup = vm::moveChannelsToGroup,
+            onManageGroups = { vm.showGroupManager(playlist) },
             onUnhideAll = { vm.unhideAllChannels(playlist.id) },
-            onDismiss = vm::dismissHiddenChannels,
+            onDismiss = vm::dismissChannelEditor,
+        )
+    }
+    lists.firstOrNull { it.id == groupManagerPlaylistId }?.let { playlist ->
+        ChannelGroupManagerDialog(
+            playlist = playlist,
+            groups = groupManagerGroups,
+            onRename = vm::renameChannelGroup,
+            onSetPinned = vm::setChannelGroupPinned,
+            onReorder = vm::saveChannelGroupOrder,
+            onDismiss = vm::dismissGroupManager,
         )
     }
 }
@@ -461,7 +649,7 @@ fun SettingsScreen(
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit = {},
-    onHiddenChannels: (Playlist) -> Unit = {},
+    onChannelEditor: (Playlist) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
@@ -609,7 +797,7 @@ fun SettingsScreen(
                             onRefresh = onRefresh,
                             onDelete = onDelete,
                             onProviderStatus = onProviderStatus,
-                            onHiddenChannels = onHiddenChannels,
+                            onChannelEditor = onChannelEditor,
                             onUpdate = onUpdate,
                         )
                         SettingsSection.EPG -> {
@@ -769,11 +957,21 @@ fun SettingsScreen(
                             ToggleRow(stringResource(R.string.guide_autoplay), settings.autoplayPreview) { onUpdate { s -> s.copy(autoplayPreview = it) } }
                         }
                         SettingsSection.PLAYER -> {
+                            val remoteActionLabels = mapOf(
+                                RemoteButtonAction.NONE to stringResource(R.string.remote_action_none),
+                                RemoteButtonAction.GUIDE to stringResource(R.string.remote_action_guide),
+                                RemoteButtonAction.LAST_CHANNEL to stringResource(R.string.remote_action_last_channel),
+                                RemoteButtonAction.CAPTIONS to stringResource(R.string.remote_action_captions),
+                                RemoteButtonAction.ASPECT to stringResource(R.string.remote_action_aspect),
+                                RemoteButtonAction.RECORD to stringResource(R.string.remote_action_record),
+                                RemoteButtonAction.OPTIONS to stringResource(R.string.remote_action_options),
+                                RemoteButtonAction.PICTURE_IN_PICTURE to stringResource(R.string.remote_action_picture_in_picture),
+                            )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
                             CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
-                            ToggleRow("Auto-play next episode", settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+                            ToggleRow(stringResource(R.string.player_auto_next_episode), settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
                             CycleRow(
                                 stringResource(R.string.subs_language),
                                 com.nova.iptv.data.player.SubtitleLangs.codes,
@@ -811,6 +1009,39 @@ fun SettingsScreen(
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
                             )
                             Text(stringResource(R.string.opensubtitles_account_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.remote_buttons_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(stringResource(R.string.remote_buttons_hint), color = colors.muted, fontSize = 12.sp)
+                            CycleRow(
+                                stringResource(R.string.remote_button_red),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteRedAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteRedAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_green),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteGreenAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteGreenAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_yellow),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteYellowAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteYellowAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_blue),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteBlueAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                             Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.player_live_section),

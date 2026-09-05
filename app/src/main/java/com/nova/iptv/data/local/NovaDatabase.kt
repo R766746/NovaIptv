@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.nova.iptv.data.local.dao.ChannelDao
+import com.nova.iptv.data.local.dao.ChannelOverrideDao
 import com.nova.iptv.data.local.dao.DiagnosticsDao
 import com.nova.iptv.data.local.dao.EpgSourceDao
 import com.nova.iptv.data.local.dao.EpisodeDao
@@ -17,6 +18,7 @@ import com.nova.iptv.data.local.dao.VodDao
 import com.nova.iptv.data.local.dao.XmltvChannelDao
 import com.nova.iptv.data.local.entity.ChannelEntity
 import com.nova.iptv.data.local.entity.ChannelFts
+import com.nova.iptv.data.local.entity.ChannelOverrideEntity
 import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
@@ -35,6 +37,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         PlaylistEntity::class,
         ChannelEntity::class,
         ChannelFts::class,
+        ChannelOverrideEntity::class,
         ProgramEntity::class,
         ProgramFts::class,
         VodEntity::class,
@@ -47,12 +50,13 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
     abstract fun channels(): ChannelDao
+    abstract fun channelOverrides(): ChannelOverrideDao
     abstract fun programs(): ProgramDao
     abstract fun vod(): VodDao
     abstract fun episodes(): EpisodeDao
@@ -180,6 +184,31 @@ abstract class NovaDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_program_reminders_notifyAtMs " +
                         "ON program_reminders(notifyAtMs)",
+                )
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS channel_overrides (
+                        channelId TEXT NOT NULL,
+                        playlistId TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        customGroupName TEXT NOT NULL,
+                        updatedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(channelId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_overrides_playlistId " +
+                        "ON channel_overrides(playlistId)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_overrides_customGroupName " +
+                        "ON channel_overrides(customGroupName)",
                 )
             }
         }

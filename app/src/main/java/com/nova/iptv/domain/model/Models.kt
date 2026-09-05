@@ -32,6 +32,8 @@ enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
 
 enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
 
+enum class RemoteButtonAction { NONE, GUIDE, LAST_CHANNEL, CAPTIONS, ASPECT, RECORD, OPTIONS, PICTURE_IN_PICTURE }
+
 enum class EpgRowHeight { COMPACT, NORMAL, TALL }
 
 enum class HomeCategory { LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
@@ -71,15 +73,12 @@ data class ProviderConnectionLimits(
     fun effectiveFor(playlistId: String): Int? = manualFor(playlistId) ?: reportedFor(playlistId)
 
     /**
-     * The only value allowed to cap simultaneous streams.
+     * The only provider limit allowed to cap simultaneous playback.
      *
-     * A provider's self-reported `max_connections` is treated as advisory and is
-     * deliberately excluded here. Panels routinely report 1 while serving several
-     * streams to a single device — XtreamUI has a long-standing defect where the
-     * setting is ignored entirely — and where a limit is enforced the usual
-     * symptom is buffering, not refusal. Refusing to open a tile on the strength
-     * of that number makes Vesper worse than doing nothing, so only an explicit
-     * user override may reduce the tile count.
+     * Xtream's reported `max_connections` is useful account information, but
+     * providers do not enforce it consistently. Treating it as a hard limit can
+     * disable streams that the provider would otherwise serve, so only an
+     * explicit user override is enforced.
      */
     fun enforcedFor(playlistId: String): Int? = manualFor(playlistId)
 }
@@ -121,6 +120,40 @@ data class Channel(
     val locked: Boolean = false,
     val userOrder: Int = 0,
     val xtreamStreamId: String = "",
+)
+
+@Immutable
+data class ChannelOverride(
+    val channelId: String,
+    val playlistId: String,
+    val displayName: String = "",
+    val customGroupName: String = "",
+)
+
+@Immutable
+data class ChannelLocalState(
+    val channelId: String,
+    val playlistId: String,
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
+)
+
+@Immutable
+data class ChannelEditorItem(
+    val channel: Channel,
+    val providerName: String,
+    val providerGroupName: String,
+    val nameOverridden: Boolean,
+    val groupOverridden: Boolean,
+)
+
+enum class ChannelEditorFilter { ALL, VISIBLE, HIDDEN }
+
+@Immutable
+data class ChannelGroupEditorItem(
+    val name: String,
+    val count: Int,
+    val pinned: Boolean = false,
 )
 
 @Immutable

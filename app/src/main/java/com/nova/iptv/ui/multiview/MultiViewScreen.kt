@@ -63,6 +63,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import com.nova.iptv.R
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
+import com.nova.iptv.core.perf.ProviderConnectionPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.headersFor
@@ -79,6 +80,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -298,16 +300,11 @@ class MultiViewViewModel @Inject constructor(
     val tileChannels = _tileChannels
     private val _layout = MutableStateFlow(2)
     val layout = _layout
-
-    /**
-     * Advisory only: the number the provider reports for this account. It is
-     * surfaced so the user can see it, and is never used to block playback.
-     */
+    /** Provider-reported value shown as advice; it never blocks playback. */
     val providerReportedLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
         limits.reportedFor(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
-
-    /** The only cap applied to simultaneous tiles: an explicit user override. */
+    /** Only an explicit user override may cap simultaneous tiles. */
     val providerEnforcedLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
         limits.enforcedFor(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
@@ -322,7 +319,10 @@ class MultiViewViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val saved = settings.settings.first()
-            _layout.value = if (saved.multiViewLayout == 4) 4 else 2
+            _layout.value = ProviderConnectionPolicy.layoutFor(
+                requested = saved.multiViewLayout,
+                enforcedLimit = settings.providerConnectionLimits.value.enforcedFor(saved.lastPlaylistId),
+            )
             val savedIds = if (saved.multiViewPlaylistId == saved.lastPlaylistId) {
                 listOf(
                     saved.multiViewChannel1Id,
@@ -339,6 +339,12 @@ class MultiViewViewModel @Inject constructor(
                 if (_tileChannels.value.all { it == null }) {
                     _tileChannels.value = List(4) { initial.getOrNull(it) }
                 }
+            }
+        }
+        viewModelScope.launch {
+            providerEnforcedLimit.collect { limit ->
+                val allowed = ProviderConnectionPolicy.layoutFor(_layout.value, limit)
+                if (allowed != _layout.value) setLayout(allowed)
             }
         }
     }
@@ -378,10 +384,7 @@ class MultiViewViewModel @Inject constructor(
     }
 
     fun setLayout(value: Int) {
-        val requested = if (value == 4) 4 else 2
-        // Only an explicit user override may reshape the grid. The provider's
-        // self-reported connection count is advisory and must not block 4-up.
-        _layout.value = if (requested == 4 && (providerEnforcedLimit.value ?: 4) < 4) 2 else requested
+        _layout.value = ProviderConnectionPolicy.layoutFor(value, providerEnforcedLimit.value)
         viewModelScope.launch {
             settings.update { it.copy(multiViewLayout = _layout.value) }
         }
@@ -430,9 +433,7 @@ fun MultiViewRoute(
     }
     var lowerQualityFeeds by remember { mutableStateOf(List(4) { false }) }
 
-    // Only an explicit user override caps simultaneous streams. Absent one, every
-    // tile the layout shows is played, whatever the provider reports.
-    val maxActiveTiles = (providerEnforcedLimit ?: layout).coerceIn(1, layout)
+    val maxActiveTiles = ProviderConnectionPolicy.activeTilesFor(layout, providerEnforcedLimit)
     val visibleChannels = channels.take(layout).mapIndexed { index, channel ->
         channel.takeIf { index < maxActiveTiles }
     }
@@ -541,8 +542,6 @@ fun MultiViewRoute(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
         }
-        // Advisory notice, never a block: shown only while more tiles are
-        // actually playing than the provider claims to allow.
         providerReportedLimit?.takeIf { it < maxActiveTiles }?.let { limit ->
             Text(
                 stringResource(R.string.provider_limit_notice, limit, maxActiveTiles),

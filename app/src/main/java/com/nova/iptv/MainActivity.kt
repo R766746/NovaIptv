@@ -1,11 +1,15 @@
 package com.nova.iptv
 
 import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.content.Intent
+import android.graphics.Rect
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +30,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -34,6 +39,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var reminderNotifier: ReminderNotifier
     @Inject lateinit var reminderRepository: ReminderRepository
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
+    private val _pictureInPictureMode = MutableStateFlow(false)
+    internal val pictureInPictureMode = _pictureInPictureMode.asStateFlow()
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -68,11 +75,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        playerManager.onActivityStop(isChangingConfigurations)
+        // Entering explicit PiP also stops the Activity on some TV firmware.
+        // Treat it like a configuration transition so the main player continues.
+        playerManager.onActivityStop(isChangingConfigurations || isInPictureInPictureMode)
         if (!isChangingConfigurations) {
             playerManager.releasePreview()
             playerManager.releaseMultiView()
         }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        _pictureInPictureMode.value = isInPictureInPictureMode
+    }
+
+    internal fun supportsPlayerPictureInPicture(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    internal fun enterPlayerPictureInPicture(title: String): Boolean {
+        if (!supportsPlayerPictureInPicture() || isInPictureInPictureMode) return false
+        val sourceRect = Rect().also(window.decorView::getGlobalVisibleRect)
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setSourceRectHint(sourceRect)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    setAutoEnterEnabled(false)
+                    setSeamlessResizeEnabled(true)
+                }
+                if (Build.VERSION.SDK_INT >= 33 && title.isNotBlank()) setTitle(title)
+            }
+            .build()
+        return runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
     }
 
     private fun hideSystemBars() {

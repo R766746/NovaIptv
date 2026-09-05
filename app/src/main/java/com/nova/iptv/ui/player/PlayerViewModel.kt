@@ -746,6 +746,30 @@ class PlayerViewModel @Inject constructor(
         bumpOverlay()
     }
 
+    fun toggleSubtitles() {
+        val message = when (playerManager.toggleSubtitle()) {
+            true -> "Subtitles on"
+            false -> "Subtitles off"
+            null -> "No subtitles available"
+        }
+        showTemporaryMessage(message)
+    }
+
+    fun prepareForPictureInPicture() {
+        hideJob?.cancel()
+        _state.value = _state.value.copy(
+            overlay = false,
+            sheet = false,
+            message = null,
+            quickZapVisible = false,
+            multiViewReplaceSlots = emptyList(),
+        )
+    }
+
+    fun showPictureInPictureUnavailable(message: String) {
+        showTemporaryMessage(message)
+    }
+
     fun showTimeshiftUnavailable(message: String) {
         showTemporaryMessage(message)
     }

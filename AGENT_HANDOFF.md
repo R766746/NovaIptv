@@ -95,6 +95,15 @@ The September 4 field-test and competitive-gap batch adds:
 - Fullscreen Options includes a persisted Last channel action. It swaps the
   current and previous live channel on repeated use and rejects removed or
   hidden history targets.
+- The refresh-safe channel editor now supports local channel aliases, custom
+  groups, bulk favourite/hide/lock operations, group aliases/merge, pinning,
+  and D-pad group ordering through the schema-v9 override layer.
+- Fullscreen playback supports dedicated remote keys plus configurable
+  red/green/yellow/blue actions; assignments are included in backup v5.
+- Manual Picture-in-Picture is available from fullscreen Options and as a
+  configurable shortcut on devices that advertise PiP support. Auto-entry is
+  deliberately disabled, player chrome is hidden in PiP, and unsupported TV
+  firmware does not show the action.
 
 Per the user's instruction, this work is source-only for now. Do not publish a
 new APK, replace the v1.0.4 release assets, or update the website release
@@ -404,7 +413,7 @@ app/src/main/java/com/nova/iptv/domain/   models and use cases
 app/src/main/java/com/nova/iptv/data/     playlist, EPG, DB, player, recording
 app/src/main/java/com/nova/iptv/di/       dependency injection
 app/src/main/java/com/nova/iptv/nav/      navigation and focus helpers
-app/schemas/                              committed Room schemas (current DB v4)
+app/schemas/                              committed Room schemas (current DB v9)
 ```
 
 Read these before modifying their areas:
@@ -430,8 +439,8 @@ Important non-regression rules retained from earlier work:
   caused Home recomposition and input ANRs.
 - Keep paged poster access through `items[index]`, not `peek()`, so Paging can
   load beyond the initial window.
-- Preserve Room migrations `3 -> 4` and `4 -> 5`, plus schema files `4.json`
-  and `5.json`.
+- Preserve every Room migration through `8 -> 9` and all committed schema files
+  through `9.json`.
 - Official OpenSubtitles API only; do not scrape subtitle sites.
 - Never embed TMDB/OpenSubtitles/signing secrets in committed source.
 - Android Auto Backup remains disabled for the database containing user data.

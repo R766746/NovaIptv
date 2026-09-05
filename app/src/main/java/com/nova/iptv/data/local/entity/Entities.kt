@@ -5,6 +5,7 @@ import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.ChannelOverride
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
@@ -131,6 +132,59 @@ data class ChannelEntity(
             locked = m.locked,
             userOrder = m.userOrder,
             xtreamStreamId = m.xtreamStreamId,
+        )
+    }
+}
+
+/**
+ * User-owned channel metadata, deliberately separated from provider rows so a
+ * playlist refresh cannot overwrite local names or group assignments.
+ *
+ * No foreign key is used: if a provider temporarily removes a channel, its
+ * customization remains available when the stable channel id returns.
+ */
+@Entity(
+    tableName = "channel_overrides",
+    indices = [Index("playlistId"), Index("customGroupName")],
+)
+data class ChannelOverrideEntity(
+    @PrimaryKey val channelId: String,
+    val playlistId: String,
+    val displayName: String = "",
+    val customGroupName: String = "",
+    val updatedAtMs: Long = 0L,
+) {
+    val isEmpty: Boolean get() = displayName.isBlank() && customGroupName.isBlank()
+
+    fun withDisplayName(providerName: String, value: String, nowMs: Long = System.currentTimeMillis()) = copy(
+        displayName = value.trim().take(120).takeUnless { it == providerName }.orEmpty(),
+        updatedAtMs = nowMs,
+    )
+
+    fun withCustomGroup(providerGroupName: String, value: String, nowMs: Long = System.currentTimeMillis()) = copy(
+        customGroupName = value.trim().take(120).takeUnless { it == providerGroupName }.orEmpty(),
+        updatedAtMs = nowMs,
+    )
+
+    fun toModel() = ChannelOverride(
+        channelId = channelId,
+        playlistId = playlistId,
+        displayName = displayName,
+        customGroupName = customGroupName,
+    )
+
+    fun applyTo(channel: Channel): Channel = channel.copy(
+        name = displayName.ifBlank { channel.name },
+        groupName = customGroupName.ifBlank { channel.groupName },
+    )
+
+    companion object {
+        fun from(model: ChannelOverride) = ChannelOverrideEntity(
+            channelId = model.channelId,
+            playlistId = model.playlistId,
+            displayName = model.displayName,
+            customGroupName = model.customGroupName,
+            updatedAtMs = System.currentTimeMillis(),
         )
     }
 }

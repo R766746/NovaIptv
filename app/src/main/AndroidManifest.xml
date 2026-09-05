@@ -65,6 +65,7 @@
             android:logo="@drawable/tv_banner"
             android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.NovaIptv">
             <!-- Keep both launcher filters: TV launchers query Leanback while
                  phone/tablet launchers query the standard Launcher category. -->

@@ -17,11 +17,29 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 2,
+    val version: Int = 5,
     val playlists: List<BackupPlaylist> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
+    val channelOverrides: List<BackupChannelOverride> = emptyList(),
+    val channelStates: List<BackupChannelState> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupChannelState(
+    val channelId: String,
+    val playlistId: String,
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupChannelOverride(
+    val channelId: String,
+    val playlistId: String,
+    val displayName: String = "",
+    val customGroupName: String = "",
 )
 
 @JsonClass(generateAdapter = true)
@@ -62,11 +80,33 @@ class BackupManager @Inject constructor(
         }
         val favs = pls.flatMap { playlists.favorites(it.id).first().map { c -> c.id } }
         val watchlist = pls.flatMap { playlists.watchlistIds(it.id) }
+        val channelOverrides = pls.flatMap { playlist ->
+            playlists.snapshotChannelOverrides(playlist.id).map { override ->
+                BackupChannelOverride(
+                    channelId = override.channelId,
+                    playlistId = override.playlistId,
+                    displayName = override.displayName,
+                    customGroupName = override.customGroupName,
+                )
+            }
+        }
+        val channelStates = pls.flatMap { playlist ->
+            playlists.snapshotChannelStates(playlist.id).map { state ->
+                BackupChannelState(
+                    channelId = state.channelId,
+                    playlistId = state.playlistId,
+                    hidden = state.hidden,
+                    locked = state.locked,
+                )
+            }
+        }
         val s = settings.settings.value
         val payload = BackupPayload(
             playlists = pls,
             favorites = favs,
             watchlist = watchlist,
+            channelOverrides = channelOverrides,
+            channelStates = channelStates,
             settings = mapOf(
                 "theme" to s.theme.name,
                 "accent" to s.accentArgb.toString(),
@@ -74,6 +114,10 @@ class BackupManager @Inject constructor(
                 "startup" to s.startupMode.name,
                 "listStyle" to s.listStyle.name,
                 "groupOrder" to s.groupOrderJson,
+                "remoteRedAction" to s.remoteRedAction.name,
+                "remoteGreenAction" to s.remoteGreenAction.name,
+                "remoteYellowAction" to s.remoteYellowAction.name,
+                "remoteBlueAction" to s.remoteBlueAction.name,
             ),
         )
         context.contentResolver.openOutputStream(uri)?.use { os ->
@@ -111,6 +155,20 @@ class BackupManager @Inject constructor(
         payload.watchlist.forEach { id ->
             if (playlists.getVod(id) != null) playlists.setWatchlist(id, true)
         }
+        payload.channelOverrides.forEach { override ->
+            if (playlists.getChannel(override.channelId) != null) {
+                playlists.renameChannel(override.channelId, override.displayName)
+                playlists.moveChannelToGroup(override.channelId, override.customGroupName)
+            }
+        }
+        playlists.setChannelsHidden(
+            payload.channelStates.filter(BackupChannelState::hidden).mapTo(linkedSetOf()) { it.channelId },
+            true,
+        )
+        playlists.setChannelsLocked(
+            payload.channelStates.filter(BackupChannelState::locked).mapTo(linkedSetOf()) { it.channelId },
+            true,
+        )
         settings.update { current ->
             current.copy(
                 theme = payload.settings["theme"]?.let {
@@ -125,6 +183,18 @@ class BackupManager @Inject constructor(
                     runCatching { com.nova.iptv.domain.model.ListStyle.valueOf(it) }.getOrNull()
                 } ?: current.listStyle,
                 groupOrderJson = payload.settings["groupOrder"] ?: current.groupOrderJson,
+                remoteRedAction = payload.settings["remoteRedAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteRedAction,
+                remoteGreenAction = payload.settings["remoteGreenAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteGreenAction,
+                remoteYellowAction = payload.settings["remoteYellowAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteYellowAction,
+                remoteBlueAction = payload.settings["remoteBlueAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteBlueAction,
             )
         }
     }.onFailure { Timber.e(it, "backup restore") }

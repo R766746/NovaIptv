@@ -21,6 +21,7 @@ import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.ProviderConnectionLimits
+import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -115,6 +116,10 @@ class SettingsRepository @Inject constructor(
             p[Keys.vodTunneling] = next.vodTunneling
             p[Keys.externalPlayer] = next.externalPlayerPackage
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
+            p[Keys.remoteRedAction] = next.remoteRedAction.name
+            p[Keys.remoteGreenAction] = next.remoteGreenAction.name
+            p[Keys.remoteYellowAction] = next.remoteYellowAction.name
+            p[Keys.remoteBlueAction] = next.remoteBlueAction.name
             p[Keys.startup] = next.startupMode.name
             p[Keys.lastChannel] = next.lastChannelId
             p[Keys.previousChannel] = next.previousChannelId
@@ -273,6 +278,10 @@ class SettingsRepository @Inject constructor(
             vodTunneling = getOr(Keys.vodTunneling, false),
             externalPlayerPackage = getOr(Keys.externalPlayer, ""),
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
+            remoteRedAction = enumValueOfOr(this[Keys.remoteRedAction], RemoteButtonAction.RECORD),
+            remoteGreenAction = enumValueOfOr(this[Keys.remoteGreenAction], RemoteButtonAction.GUIDE),
+            remoteYellowAction = enumValueOfOr(this[Keys.remoteYellowAction], RemoteButtonAction.LAST_CHANNEL),
+            remoteBlueAction = enumValueOfOr(this[Keys.remoteBlueAction], RemoteButtonAction.CAPTIONS),
             startupMode = enumValueOfOr(this[Keys.startup], StartupMode.HOME),
             lastChannelId = getOr(Keys.lastChannel, ""),
             previousChannelId = getOr(Keys.previousChannel, ""),
@@ -360,6 +369,10 @@ class SettingsRepository @Inject constructor(
         val vodTunneling = booleanPreferencesKey("vodTunneling")
         val externalPlayer = stringPreferencesKey("externalPlayer")
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")
+        val remoteRedAction = stringPreferencesKey("remoteRedAction")
+        val remoteGreenAction = stringPreferencesKey("remoteGreenAction")
+        val remoteYellowAction = stringPreferencesKey("remoteYellowAction")
+        val remoteBlueAction = stringPreferencesKey("remoteBlueAction")
         val startup = stringPreferencesKey("startup")
         val lastChannel = stringPreferencesKey("lastChannel")
         val previousChannel = stringPreferencesKey("previousChannel")

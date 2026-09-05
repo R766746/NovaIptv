@@ -752,6 +752,33 @@ class PlayerManager @Inject constructor(
             .build()
     }
 
+    /** Returns true when subtitles were enabled, false when disabled, or null when unavailable. */
+    fun toggleSubtitle(): Boolean? {
+        val player = main ?: return null
+        val groups = player.currentTracks.groups
+        val selected = groups.any { group ->
+            group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any(group::isTrackSelected)
+        }
+        if (selected) {
+            clearSubtitle()
+            return false
+        }
+        var candidateGroup = -1
+        var candidateTrack = -1
+        groups.forEachIndexed { groupIndex, group ->
+            if (candidateGroup < 0 && group.type == C.TRACK_TYPE_TEXT) {
+                val trackIndex = (0 until group.length).firstOrNull(group::isTrackSupported)
+                if (trackIndex != null) {
+                    candidateGroup = groupIndex
+                    candidateTrack = trackIndex
+                }
+            }
+        }
+        if (candidateGroup < 0) return null
+        selectSubtitle(candidateGroup, candidateTrack)
+        return true
+    }
+
     /** Sideload an SRT/VTT file without rebuilding the decoder from scratch. */
     fun setSideloadedSubtitle(uri: android.net.Uri, language: String, label: String): Boolean {
         val player = main ?: return false
