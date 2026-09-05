@@ -53,6 +53,10 @@ class EntitlementMapperTest {
             EntitlementState.Active(now + 10_000, "annual", willRenew = false),
             map(snapshot(expiresAt = now + 10_000, willRenew = false)),
         )
+        assertEquals(
+            EntitlementState.Active(now + 10_000, "annual", willRenew = true),
+            map(snapshot(expiresAt = now + 10_000, autoResume = now + 4_000)),
+        )
     }
 
     @Test

@@ -4,6 +4,7 @@
 **Protected tested baseline:** `main` at `5248d4d`  
 **Cloud review imported:** `d368f7c` as `de77f8b`  
 **Foundation response imported:** `a749826` as `3c2afcd`
+**Follow-up response imported:** `07310be` as `8fb530b`
 **Enforcement:** disabled by default; existing app behavior remains available
 
 ## Decision after reviewing the cloud report
@@ -63,7 +64,7 @@ References: [RevenueCat Android installation](https://www.revenuecat.com/docs/ge
 - A cached entitlement is never trusted past the expiry timestamp returned by the store, even if its cached `isActive` flag is stale.
 - Split entitlement refresh from offering refresh so a paywall/catalog outage cannot downgrade successfully refreshed customer access.
 - Added one app-wide `PremiumActionGate`. `Checking` is now pending, triggers a refresh, and does not falsely route the user to the paywall.
-- Added action-level gates for scheduling recordings, reminders, catch-up, start-over/timeshift, channel/group editors, backup/restore, non-default themes, multiview, and additional playlists.
+- Added action-level gates for scheduling recordings, reminders, catch-up, start-over/timeshift, channel/group editors, backup export, non-default themes, multiview, and additional playlists. Backup import remains free so users can always recover their own data.
 - Premium opened from a denied action returns automatically to the originating screen after purchase/restore. It does not auto-run the original action, preventing unintended recordings or data changes.
 - Existing recordings, stopping an active recording, previously scheduled reminder delivery, playlists, favourites, history, credentials, and an already-selected theme are never deleted or forcibly removed on expiry.
 

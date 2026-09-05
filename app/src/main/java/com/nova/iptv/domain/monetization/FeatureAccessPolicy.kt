@@ -10,7 +10,7 @@ enum class PremiumFeature {
     TIMESHIFT,
     CHANNEL_EDITOR,
     GROUP_EDITOR,
-    BACKUP_RESTORE,
+    BACKUP_EXPORT,
     PREMIUM_THEMES,
     ADVANCED_VOD,
 }

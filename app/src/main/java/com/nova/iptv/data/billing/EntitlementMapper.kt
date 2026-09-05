@@ -32,9 +32,8 @@ internal object EntitlementMapper {
         if (premium == null) return EntitlementState.Free
         if (premium.verification != PurchaseVerification.VERIFIED) return verificationFailure()
 
-        premium.autoResumeAtEpochMillis?.let { return EntitlementState.Paused(it) }
-
         if (!premium.isActive) {
+            premium.autoResumeAtEpochMillis?.let { return EntitlementState.Paused(it) }
             return if (premium.billingIssueDetected) {
                 EntitlementState.OnHold(premium.productId)
             } else {

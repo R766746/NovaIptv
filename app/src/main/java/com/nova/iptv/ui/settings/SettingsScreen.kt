@@ -419,8 +419,9 @@ class SettingsViewModel @Inject constructor(
 
     fun setPin(pin: String) = viewModelScope.launch { settings.setPin(pin) }
 
-    fun allowBackup(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_RESTORE)
+    fun allowBackupExport(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_EXPORT)
 
+    // Export is entry-gated. Import remains free so users can always recover their own data.
     fun export(uri: Uri, omit: Boolean) = viewModelScope.launch { backup.export(uri, omit) }
 
     fun restore(uri: Uri) = viewModelScope.launch { backup.restore(uri) }
@@ -580,7 +581,7 @@ fun SettingsRoute(
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
         onRestore = vm::restore,
-        onBackupRequest = vm::allowBackup,
+        onBackupExportRequest = vm::allowBackupExport,
         onEpgNow = vm::refreshEpg,
         onAddEpgSource = vm::addEpgSource,
         onToggleEpgSource = vm::toggleEpgSource,
@@ -672,7 +673,7 @@ fun SettingsScreen(
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri, Boolean) -> Unit,
     onRestore: (Uri) -> Unit,
-    onBackupRequest: () -> Boolean = { true },
+    onBackupExportRequest: () -> Boolean = { true },
     onEpgNow: (Context) -> Unit,
     onAddEpgSource: (String, String) -> Unit = { _, _ -> },
     onToggleEpgSource: (EpgSource) -> Unit = {},
@@ -1177,11 +1178,11 @@ fun SettingsScreen(
                             CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode) { onUpdate { s -> s.copy(startupMode = it) } }
                             FocusButton(
                                 label = stringResource(R.string.backup_export),
-                                onClick = { if (onBackupRequest()) createDoc.launch("nova-backup.json") },
+                                onClick = { if (onBackupExportRequest()) createDoc.launch("nova-backup.json") },
                             )
                             FocusButton(
                                 label = stringResource(R.string.backup_import),
-                                onClick = { if (onBackupRequest()) openDoc.launch(arrayOf("application/json", "*/*")) },
+                                onClick = { openDoc.launch(arrayOf("application/json", "*/*")) },
                             )
                             FocusButton(label = stringResource(R.string.clear_cache), onClick = onClearCaches)
                             FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })

@@ -40,6 +40,7 @@ There is no direct `billing` or `billing-ktx` dependency in Vesper. Compilation 
 - grace period while RevenueCat still reports the entitlement active;
 - payment hold;
 - pause/auto-resume;
+- active entitlements that also carry a future auto-resume date remain active;
 - expired and stale-active-past-expiry;
 - failed and not-requested verification;
 - absent Premium entitlement/free state;
