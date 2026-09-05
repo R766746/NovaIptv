@@ -965,6 +965,7 @@ fun SettingsScreen(
                                 RemoteButtonAction.ASPECT to stringResource(R.string.remote_action_aspect),
                                 RemoteButtonAction.RECORD to stringResource(R.string.remote_action_record),
                                 RemoteButtonAction.OPTIONS to stringResource(R.string.remote_action_options),
+                                RemoteButtonAction.PICTURE_IN_PICTURE to stringResource(R.string.remote_action_picture_in_picture),
                             )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }

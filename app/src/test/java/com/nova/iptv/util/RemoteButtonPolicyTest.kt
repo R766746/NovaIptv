@@ -32,13 +32,16 @@ class RemoteButtonPolicyTest {
             remoteRedAction = RemoteButtonAction.GUIDE,
             remoteGreenAction = RemoteButtonAction.ASPECT,
             remoteYellowAction = RemoteButtonAction.OPTIONS,
-            remoteBlueAction = RemoteButtonAction.CAPTIONS,
+            remoteBlueAction = RemoteButtonAction.PICTURE_IN_PICTURE,
         )
 
         assertEquals(RemoteButtonAction.GUIDE, RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_RED, settings))
         assertEquals(RemoteButtonAction.ASPECT, RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_GREEN, settings))
         assertEquals(RemoteButtonAction.OPTIONS, RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_YELLOW, settings))
-        assertEquals(RemoteButtonAction.CAPTIONS, RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_BLUE, settings))
+        assertEquals(
+            RemoteButtonAction.PICTURE_IN_PICTURE,
+            RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_BLUE, settings),
+        )
     }
 
     @Test

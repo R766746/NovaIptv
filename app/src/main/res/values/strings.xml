@@ -356,6 +356,9 @@
     <string name="remote_action_aspect">Aspect ratio</string>
     <string name="remote_action_record">Record</string>
     <string name="remote_action_options">Player options</string>
+    <string name="remote_action_picture_in_picture">Picture-in-picture</string>
+    <string name="player_picture_in_picture">Picture-in-picture</string>
+    <string name="player_picture_in_picture_unavailable">Picture-in-picture is not available on this device</string>
     <string name="player_live_buffer">Live buffer</string>
     <string name="player_live_afr">Live auto frame rate</string>
     <string name="player_live_delay">Live delay</string>

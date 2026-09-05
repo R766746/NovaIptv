@@ -2,6 +2,8 @@
 
 package com.nova.iptv.ui.player
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.util.TypedValue
 import androidx.compose.animation.AnimatedVisibility
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +71,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import com.nova.iptv.MainActivity
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.RemoteButtonPolicy
@@ -83,6 +87,7 @@ import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.theme.LocalNovaPalette
+import kotlinx.coroutines.flow.flowOf
 
 @Composable
 fun PlayerRoute(
@@ -94,7 +99,16 @@ fun PlayerRoute(
     vm: PlayerViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val activity = remember(context) { context.findMainActivity() }
+    val pictureInPictureMode by remember(activity) {
+        activity?.pictureInPictureMode ?: flowOf(false)
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val pictureInPictureSupported = remember(activity) {
+        activity?.supportsPlayerPictureInPicture() == true
+    }
     val noTimeshift = stringResource(R.string.player_no_timeshift)
+    val pictureInPictureUnavailable = stringResource(R.string.player_picture_in_picture_unavailable)
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
     LaunchedEffect(state.leaveAfterExternal) {
         if (state.leaveAfterExternal) onBack()
@@ -121,6 +135,8 @@ fun PlayerRoute(
     }
     PlayerScreen(
         state = state,
+        pictureInPictureMode = pictureInPictureMode,
+        pictureInPictureSupported = pictureInPictureSupported,
         playerManager = vm.playerManager,
         playerView = {
             AndroidView(
@@ -201,6 +217,15 @@ fun PlayerRoute(
                     RemoteButtonAction.ASPECT -> vm.cycleAspect()
                     RemoteButtonAction.RECORD -> vm.startRecording()
                     RemoteButtonAction.OPTIONS -> vm.toggleSheet()
+                    RemoteButtonAction.PICTURE_IN_PICTURE -> {
+                        vm.prepareForPictureInPicture()
+                        if (activity?.enterPlayerPictureInPicture(
+                                state.channel?.name ?: state.target?.title.orEmpty(),
+                            ) != true
+                        ) {
+                            vm.showPictureInPictureUnavailable(pictureInPictureUnavailable)
+                        }
+                    }
                 }
                 return@PlayerScreen true
             }
@@ -287,6 +312,15 @@ fun PlayerRoute(
         onNext = vm::next,
         onHideOverlay = vm::hideOverlay,
         onCycleAspect = vm::cycleAspect,
+        onEnterPictureInPicture = {
+            vm.prepareForPictureInPicture()
+            if (activity?.enterPlayerPictureInPicture(
+                    state.channel?.name ?: state.target?.title.orEmpty(),
+                ) != true
+            ) {
+                vm.showPictureInPictureUnavailable(pictureInPictureUnavailable)
+            }
+        },
         onSetSleepTimer = vm::setSleepTimerMinutes,
         onSleepAtProgramEnd = vm::setSleepTimerEndOfProgram,
         onCancelSleepTimer = vm::cancelSleepTimer,
@@ -303,6 +337,8 @@ fun PlayerRoute(
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
+    pictureInPictureMode: Boolean,
+    pictureInPictureSupported: Boolean,
     playerManager: PlayerManager,
     playerView: @Composable () -> Unit,
     onKey: (Int, Boolean) -> Boolean,
@@ -329,6 +365,7 @@ fun PlayerScreen(
     onNext: () -> Unit,
     onHideOverlay: () -> Unit,
     onCycleAspect: () -> Unit,
+    onEnterPictureInPicture: () -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     onSleepAtProgramEnd: () -> Unit,
     onCancelSleepTimer: () -> Unit,
@@ -423,6 +460,7 @@ fun PlayerScreen(
             },
     ) {
         playerView()
+        if (pictureInPictureMode) return@Box
 
         if (zapFade.value > 0f) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = zapFade.value }.background(Color.Black))
@@ -805,6 +843,13 @@ fun PlayerScreen(
                         FocusButton(label = stringResource(R.string.overlay_subtitles), onClick = { subMenu = "sub" }, modifier = Modifier.fillMaxWidth())
                         FocusButton(label = "Video quality", onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
                         FocusButton(label = "Aspect: ${state.aspect.name.replace('_', ':')}", onClick = onCycleAspect, modifier = Modifier.fillMaxWidth())
+                        if (pictureInPictureSupported) {
+                            FocusButton(
+                                label = stringResource(R.string.player_picture_in_picture),
+                                onClick = onEnterPictureInPicture,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         val sleepMinutes = ((state.sleepTimerEndAtMs - System.currentTimeMillis() + 59_999L) / 60_000L)
                             .coerceAtLeast(0L)
                         FocusButton(
@@ -1002,6 +1047,17 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+private fun Context.findMainActivity(): MainActivity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is MainActivity) return current
+        val base = current.baseContext
+        if (base === current) return null
+        current = base
+    }
+    return current as? MainActivity
 }
 
 private fun playerTime(ms: Long): String {
