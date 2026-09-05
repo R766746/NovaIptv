@@ -58,6 +58,7 @@ import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.core.util.GroupOrder
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
@@ -76,6 +77,7 @@ import com.nova.iptv.domain.model.AccentSwatches
 import com.nova.iptv.domain.model.AnimSpeed
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ChannelEditorFilter
+import com.nova.iptv.domain.model.ChannelGroupEditorItem
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
@@ -160,6 +162,8 @@ class SettingsViewModel @Inject constructor(
     val channelEditorQuery: StateFlow<String> = _channelEditorQuery
     private val _channelEditorFilter = MutableStateFlow(ChannelEditorFilter.ALL)
     val channelEditorFilter: StateFlow<ChannelEditorFilter> = _channelEditorFilter
+    private val _groupManagerPlaylistId = MutableStateFlow("")
+    val groupManagerPlaylistId: StateFlow<String> = _groupManagerPlaylistId
     val channelEditorChannels = combine(
         _channelEditorPlaylistId,
         _channelEditorQuery,
@@ -169,6 +173,33 @@ class SettingsViewModel @Inject constructor(
         if (playlistId.isBlank()) flowOf(androidx.paging.PagingData.empty())
         else playlists.editableChannels(playlistId, query, filter)
     }.cachedIn(viewModelScope)
+    val groupManagerGroups = combine(
+        _groupManagerPlaylistId,
+        settings.settings,
+    ) { playlistId, current -> playlistId to current }
+        .flatMapLatest { (playlistId, current) ->
+            if (playlistId.isBlank()) {
+                flowOf(emptyList())
+            } else {
+                playlists.channelGroups(playlistId).map { groups ->
+                    val pinnedIds = GroupOrder.pinnedNames(
+                        current.groupOrderJson,
+                        GroupOrder.KIND_LIVE,
+                        playlistId,
+                    ).toSet()
+                    val items = groups.map { group ->
+                        val id = "g:${group.name}"
+                        ChannelGroupEditorItem(group.name, group.count, id in pinnedIds)
+                    }
+                    GroupOrder.apply(
+                        items,
+                        GroupOrder.names(current.groupOrderJson, GroupOrder.KIND_LIVE, playlistId),
+                        pinnedIds,
+                    ) { "g:${it.name}" }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
@@ -232,6 +263,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun dismissChannelEditor() {
+        _groupManagerPlaylistId.value = ""
         _channelEditorPlaylistId.value = ""
         _channelEditorQuery.value = ""
         _channelEditorFilter.value = ChannelEditorFilter.ALL
@@ -275,6 +307,82 @@ class SettingsViewModel @Inject constructor(
 
     fun moveChannelsToGroup(channelIds: Set<String>, groupName: String) = viewModelScope.launch {
         playlists.moveChannelsToGroup(channelIds, groupName)
+    }
+
+    fun showGroupManager(playlist: Playlist) {
+        _groupManagerPlaylistId.value = playlist.id
+    }
+
+    fun dismissGroupManager() {
+        _groupManagerPlaylistId.value = ""
+    }
+
+    fun setChannelGroupPinned(playlistId: String, groupName: String, pinned: Boolean) {
+        val id = "g:$groupName"
+        update { current ->
+            val ids = GroupOrder.pinnedNames(
+                current.groupOrderJson,
+                GroupOrder.KIND_LIVE,
+                playlistId,
+            ).toMutableList()
+            if (pinned) {
+                if (id !in ids) ids += id
+            } else {
+                ids.removeAll { it == id }
+            }
+            current.copy(
+                groupOrderJson = GroupOrder.putPinned(
+                    current.groupOrderJson,
+                    GroupOrder.KIND_LIVE,
+                    playlistId,
+                    ids,
+                ),
+            )
+        }
+    }
+
+    fun saveChannelGroupOrder(playlistId: String, names: List<String>) {
+        update { current ->
+            current.copy(
+                groupOrderJson = GroupOrder.put(
+                    current.groupOrderJson,
+                    GroupOrder.KIND_LIVE,
+                    playlistId,
+                    names.map { "g:$it" },
+                ),
+            )
+        }
+    }
+
+    fun renameChannelGroup(playlistId: String, fromName: String, requestedName: String) {
+        val target = requestedName.trim().take(120)
+        if (playlistId.isBlank() || fromName.isBlank() || target.isBlank() || fromName == target) return
+        viewModelScope.launch {
+            playlists.renameChannelGroup(playlistId, fromName, target)
+            val fromId = "g:$fromName"
+            val targetId = "g:$target"
+            update { current ->
+                current.copy(
+                    groupOrderJson = GroupOrder.rename(
+                        current.groupOrderJson,
+                        GroupOrder.KIND_LIVE,
+                        playlistId,
+                        fromId,
+                        targetId,
+                    ),
+                    lastGroup = if (current.lastPlaylistId == playlistId && current.lastGroup == fromId) {
+                        targetId
+                    } else {
+                        current.lastGroup
+                    },
+                    lockedGroups = if (fromName in current.lockedGroups) {
+                        current.lockedGroups - fromName + target
+                    } else {
+                        current.lockedGroups
+                    },
+                )
+            }
+        }
     }
 
     fun checkProviderStatus(playlist: Playlist) {
@@ -433,6 +541,8 @@ fun SettingsRoute(
     val channelEditorPlaylistId by vm.channelEditorPlaylistId.collectAsStateWithLifecycle()
     val channelEditorQuery by vm.channelEditorQuery.collectAsStateWithLifecycle()
     val channelEditorFilter by vm.channelEditorFilter.collectAsStateWithLifecycle()
+    val groupManagerPlaylistId by vm.groupManagerPlaylistId.collectAsStateWithLifecycle()
+    val groupManagerGroups by vm.groupManagerGroups.collectAsStateWithLifecycle()
     val channelEditorChannels = vm.channelEditorChannels.collectAsLazyPagingItems()
     SettingsScreen(
         settings = settings,
@@ -491,8 +601,19 @@ fun SettingsRoute(
             onBulkHidden = vm::setChannelsHidden,
             onBulkLocked = vm::setChannelsLocked,
             onBulkMoveToGroup = vm::moveChannelsToGroup,
+            onManageGroups = { vm.showGroupManager(playlist) },
             onUnhideAll = { vm.unhideAllChannels(playlist.id) },
             onDismiss = vm::dismissChannelEditor,
+        )
+    }
+    lists.firstOrNull { it.id == groupManagerPlaylistId }?.let { playlist ->
+        ChannelGroupManagerDialog(
+            playlist = playlist,
+            groups = groupManagerGroups,
+            onRename = vm::renameChannelGroup,
+            onSetPinned = vm::setChannelGroupPinned,
+            onReorder = vm::saveChannelGroupOrder,
+            onDismiss = vm::dismissGroupManager,
         )
     }
 }

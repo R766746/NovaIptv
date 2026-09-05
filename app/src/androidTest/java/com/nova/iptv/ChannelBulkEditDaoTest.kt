@@ -69,6 +69,23 @@ class ChannelBulkEditDaoTest {
         assertEquals("News", remaining.single().customGroupName)
     }
 
+    @Test
+    fun effectiveGroupLookupIncludesHiddenAndLocallyMovedChannels() = runBlocking {
+        database.channels().upsertAll(listOf(channel("one"), channel("two"), channel("three")))
+        database.channels().setHiddenByIds(listOf("two"), true)
+        database.channelOverrides().upsertAll(
+            listOf(
+                ChannelOverrideEntity("one", PLAYLIST_ID, customGroupName = "Local"),
+                ChannelOverrideEntity("two", PLAYLIST_ID, customGroupName = "Local"),
+            ),
+        )
+
+        val rows = database.channels().allByEffectiveGroup(PLAYLIST_ID, "Local")
+
+        assertEquals(listOf("one", "two"), rows.map { it.id })
+        assertTrue(rows.single { it.id == "two" }.hidden)
+    }
+
     private fun channel(id: String) = ChannelEntity.from(
         Channel(
             id = id,

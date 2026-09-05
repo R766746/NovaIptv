@@ -122,6 +122,7 @@ interface PlaylistRepository {
     suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean)
     suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean)
     suspend fun moveChannelsToGroup(channelIds: Set<String>, groupName: String)
+    suspend fun renameChannelGroup(playlistId: String, fromGroupName: String, toGroupName: String)
     suspend fun snapshotChannelOverrides(playlistId: String): List<ChannelOverride>
     suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
     suspend fun setWatchlist(id: String, flag: Boolean)
@@ -855,6 +856,18 @@ class PlaylistRepositoryImpl @Inject constructor(
                 }
             }
         }
+    }
+
+    override suspend fun renameChannelGroup(
+        playlistId: String,
+        fromGroupName: String,
+        toGroupName: String,
+    ) {
+        val source = fromGroupName.trim().take(120)
+        val target = toGroupName.trim().take(120)
+        if (playlistId.isBlank() || source.isBlank() || target.isBlank() || source == target) return
+        val channelIds = db.channels().allByEffectiveGroup(playlistId, source).mapTo(linkedSetOf()) { it.id }
+        moveChannelsToGroup(channelIds, target)
     }
 
     private suspend fun updateChannelFlags(

@@ -845,7 +845,7 @@ private fun GroupPane(
                 val groupRowFocus = remember { FocusRequester() }
                 val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
                 val moving = reordering && g.id == movingId
-                val pinned = GroupOrder.isPinned(g.id)
+                val fixed = GroupOrder.isPinned(g.id)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -860,13 +860,18 @@ private fun GroupPane(
                         .padding(vertical = 2.dp)
                         .onFocusChanged { focusState ->
                             focused = focusState.isFocused
-                            if (focusState.isFocused && reordering && !pinned) movingId = g.id
+                            if (focusState.isFocused && reordering && !fixed) movingId = g.id
                         }
                         .onPreviewKeyEvent { event ->
                             if (!reordering || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (event.nativeKeyEvent.keyCode) {
                                 KeyEvent.KEYCODE_DPAD_UP -> {
-                                    val next = GroupOrder.move(displayed, g.id, -1) { it.id }
+                                    val next = GroupOrder.move(
+                                        displayed,
+                                        g.id,
+                                        -1,
+                                        displayed.filter(GroupItem::pinned).mapTo(linkedSetOf(), GroupItem::id),
+                                    ) { it.id }
                                     if (next !== displayed) {
                                         draft = next
                                         movingId = g.id
@@ -874,7 +879,12 @@ private fun GroupPane(
                                     true
                                 }
                                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    val next = GroupOrder.move(displayed, g.id, 1) { it.id }
+                                    val next = GroupOrder.move(
+                                        displayed,
+                                        g.id,
+                                        1,
+                                        displayed.filter(GroupItem::pinned).mapTo(linkedSetOf(), GroupItem::id),
+                                    ) { it.id }
                                     if (next !== displayed) {
                                         draft = next
                                         movingId = g.id
@@ -898,7 +908,7 @@ private fun GroupPane(
                         .clip(RoundedCornerShape(0.dp))
                         .dpadClickable(
                             onLongPress = {
-                                if (!pinned && displayed.any { !GroupOrder.isPinned(it.id) }) {
+                                if (!fixed && displayed.any { !GroupOrder.isPinned(it.id) }) {
                                     draft = displayed
                                     movingId = g.id
                                 }
@@ -931,7 +941,11 @@ private fun GroupPane(
                     )
                     Spacer(Modifier.width(9.dp))
                     Text(
-                        if (reordering && !pinned) "↕  ${g.label}" else g.label,
+                        when {
+                            reordering && !fixed -> "↕  ${g.label}"
+                            g.pinned -> "★  ${g.label}"
+                            else -> g.label
+                        },
                         color = if (focused) onTint else colors.onBackground,
                         fontSize = 14.sp,
                         fontWeight = if (g.id == selected || focused || moving) FontWeight.Bold else FontWeight.Normal,

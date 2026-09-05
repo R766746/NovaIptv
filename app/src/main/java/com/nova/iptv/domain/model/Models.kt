@@ -148,6 +148,13 @@ data class ChannelEditorItem(
 enum class ChannelEditorFilter { ALL, VISIBLE, HIDDEN }
 
 @Immutable
+data class ChannelGroupEditorItem(
+    val name: String,
+    val count: Int,
+    val pinned: Boolean = false,
+)
+
+@Immutable
 data class Program(
     val id: String,
     val channelId: String,

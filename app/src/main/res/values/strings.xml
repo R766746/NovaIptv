@@ -257,6 +257,19 @@
     </plurals>
     <string name="hidden_channels_restore">Restore</string>
     <string name="hidden_channels_restore_all">Restore all channels</string>
+    <string name="channel_group_manager_action">Manage groups</string>
+    <string name="channel_group_manager_title">Channel groups</string>
+    <string name="channel_group_manager_subtitle">%1$s · pin, rename, or reorder local groups</string>
+    <string name="channel_group_manager_refresh_safe">Group names, pins, and order survive playlist refreshes.</string>
+    <string name="channel_group_manager_empty">No channel groups found.</string>
+    <string name="channel_group_manager_pinned">Pinned</string>
+    <string name="channel_group_manager_pin">Pin</string>
+    <string name="channel_group_manager_unpin">Unpin</string>
+    <string name="channel_group_manager_up">Up</string>
+    <string name="channel_group_manager_down">Down</string>
+    <string name="channel_group_manager_rename">Rename group</string>
+    <string name="channel_group_manager_name">Group name</string>
+    <string name="channel_group_manager_count">%1$d channels</string>
 
     <string name="epg_sources">Sources</string>
     <string name="epg_interval">Refresh interval</string>

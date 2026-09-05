@@ -98,6 +98,17 @@ interface ChannelDao {
 
     @Query(
         """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId
+          AND COALESCE(NULLIF(o.customGroupName, ''), c.groupName) = :group
+        ORDER BY c.userOrder, c.number, COALESCE(NULLIF(o.displayName, ''), c.name)
+        """,
+    )
+    suspend fun allByEffectiveGroup(playlistId: String, group: String): List<ChannelEntity>
+
+    @Query(
+        """
         SELECT * FROM channels
         WHERE playlistId = :playlistId AND hidden = 0
           AND (

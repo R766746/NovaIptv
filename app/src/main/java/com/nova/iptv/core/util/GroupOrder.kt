@@ -17,6 +17,7 @@ object GroupOrder {
     const val KIND_LIVE = "live"
     const val KIND_MOVIES = "movies"
     const val KIND_SERIES = "series"
+    private const val PINNED_PREFIX = "pinned-"
 
     private const val UNIT = '\u001f'
 
@@ -45,6 +46,9 @@ object GroupOrder {
     fun names(raw: String, kind: String, playlistId: String): List<String> =
         parse(raw)[key(kind, playlistId)].orEmpty()
 
+    fun pinnedNames(raw: String, kind: String, playlistId: String): List<String> =
+        names(raw, PINNED_PREFIX + kind, playlistId)
+
     fun put(raw: String, kind: String, playlistId: String, ids: List<String>): String {
         val next = parse(raw).toMutableMap()
         val cleaned = ids.filter { it.isNotBlank() && !isPinned(it) }
@@ -53,11 +57,35 @@ object GroupOrder {
         return encode(next)
     }
 
-    fun <T> apply(items: List<T>, savedIds: List<String>, idOf: (T) -> String): List<T> {
+    fun putPinned(raw: String, kind: String, playlistId: String, ids: List<String>): String =
+        put(raw, PINNED_PREFIX + kind, playlistId, ids)
+
+    fun rename(
+        raw: String,
+        kind: String,
+        playlistId: String,
+        fromId: String,
+        toId: String,
+    ): String {
+        if (fromId == toId || fromId.isBlank() || toId.isBlank()) return raw
+        val order = names(raw, kind, playlistId).map { if (it == fromId) toId else it }.distinct()
+        val pins = pinnedNames(raw, kind, playlistId).map { if (it == fromId) toId else it }.distinct()
+        return putPinned(put(raw, kind, playlistId, order), kind, playlistId, pins)
+    }
+
+    fun <T> apply(
+        items: List<T>,
+        savedIds: List<String>,
+        userPinnedIds: Set<String> = emptySet(),
+        idOf: (T) -> String,
+    ): List<T> {
         if (items.isEmpty()) return items
         val pinned = items.filter { isPinned(idOf(it)) }
         val user = items.filter { !isPinned(idOf(it)) }
-        if (savedIds.isEmpty()) return pinned + user
+        if (savedIds.isEmpty()) {
+            val userPinned = user.filter { idOf(it) in userPinnedIds }
+            return pinned + userPinned + user.filterNot { idOf(it) in userPinnedIds }
+        }
         val byId = user.associateBy(idOf)
         val seen = HashSet<String>(savedIds.size)
         val ordered = ArrayList<T>(user.size)
@@ -68,23 +96,38 @@ object GroupOrder {
         user.forEach { item ->
             if (seen.add(idOf(item))) ordered += item
         }
-        return pinned + ordered
+        val userPinned = ordered.filter { idOf(it) in userPinnedIds }
+        return pinned + userPinned + ordered.filterNot { idOf(it) in userPinnedIds }
     }
 
     /**
-     * Moves [id] by [delta] among the unpinned items. Pinned rows stay at the
-     * top. Returns the original list when the move is a no-op.
+     * Moves [id] by [delta] inside its own user-pinned or normal partition.
+     * Built-in rows stay fixed at the top. Returns the original list when the
+     * move is a no-op.
      */
-    fun <T> move(items: List<T>, id: String, delta: Int, idOf: (T) -> String): List<T> {
+    fun <T> move(
+        items: List<T>,
+        id: String,
+        delta: Int,
+        userPinnedIds: Set<String> = emptySet(),
+        idOf: (T) -> String,
+    ): List<T> {
         if (delta == 0 || isPinned(id)) return items
         val pinned = items.filter { isPinned(idOf(it)) }
-        val user = items.filter { !isPinned(idOf(it)) }.toMutableList()
-        val from = user.indexOfFirst { idOf(it) == id }
+        val user = items.filter { !isPinned(idOf(it)) }
+        val movingPinned = id in userPinnedIds
+        val peers = user.filter { (idOf(it) in userPinnedIds) == movingPinned }.toMutableList()
+        val from = peers.indexOfFirst { idOf(it) == id }
         if (from < 0) return items
-        val to = (from + delta).coerceIn(0, user.lastIndex)
+        val to = (from + delta).coerceIn(0, peers.lastIndex)
         if (from == to) return items
-        val item = user.removeAt(from)
-        user.add(to, item)
-        return pinned + user
+        val item = peers.removeAt(from)
+        peers.add(to, item)
+        val reorderedUser = if (movingPinned) {
+            peers + user.filterNot { idOf(it) in userPinnedIds }
+        } else {
+            user.filter { idOf(it) in userPinnedIds } + peers
+        }
+        return pinned + reorderedUser
     }
 }

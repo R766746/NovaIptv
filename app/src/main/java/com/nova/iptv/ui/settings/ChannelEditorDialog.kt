@@ -60,6 +60,7 @@ internal fun ChannelEditorDialog(
     onBulkHidden: (Set<String>, Boolean) -> Unit,
     onBulkLocked: (Set<String>, Boolean) -> Unit,
     onBulkMoveToGroup: (Set<String>, String) -> Unit,
+    onManageGroups: () -> Unit,
     onUnhideAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -238,6 +239,11 @@ internal fun ChannelEditorDialog(
                                 onClick = { selectedChannelIds = emptySet() },
                             )
                         } else {
+                            FocusButton(
+                                label = stringResource(R.string.channel_group_manager_action),
+                                onClick = onManageGroups,
+                            )
+                            Spacer(Modifier.width(8.dp))
                             FocusButton(
                                 label = stringResource(R.string.hidden_channels_restore_all),
                                 onClick = onUnhideAll,
