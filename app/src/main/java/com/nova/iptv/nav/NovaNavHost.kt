@@ -31,10 +31,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.billing.BillingGateway
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.StartupMode
+import com.nova.iptv.domain.monetization.FeatureAccess
+import com.nova.iptv.domain.monetization.FeatureAccessPolicy
+import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.ui.components.ExitConfirm
 import com.nova.iptv.ui.guide.GuideRoute
@@ -47,6 +51,7 @@ import com.nova.iptv.ui.search.SearchRoute
 import com.nova.iptv.ui.settings.DiagnosticsRoute
 import com.nova.iptv.ui.settings.SettingsRoute
 import com.nova.iptv.ui.splash.SplashScreen
+import com.nova.iptv.ui.subscription.SubscriptionRoute
 import com.nova.iptv.ui.theme.NovaTheme
 import com.nova.iptv.ui.theme.novaColors
 import com.nova.iptv.ui.vod.DetailRoute
@@ -65,10 +70,15 @@ class RootViewModel @Inject constructor(
     val settings: SettingsRepository,
     val playerManager: PlayerManager,
     val playlists: PlaylistRepository,
+    val billingGateway: BillingGateway,
+    val featureAccessPolicy: FeatureAccessPolicy,
 ) : ViewModel() {
     val startupPlaylists: StateFlow<List<Playlist>?> = playlists.playlists()
         .map<List<Playlist>, List<Playlist>?> { it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val entitlement = billingGateway.entitlement
+
 }
 
 @Composable
@@ -79,7 +89,8 @@ fun NovaNav(
 ) {
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
-    val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
+        val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
+        val entitlement by vm.entitlement.collectAsStateWithLifecycle()
     NovaTheme(settings) {
         val nav = rememberNavController()
         val ctx = LocalContext.current
@@ -89,6 +100,12 @@ fun NovaNav(
 
         fun go(dest: String) {
             if (route != dest) nav.navigate(dest) { launchSingleTop = true }
+        }
+
+
+        fun goPremium(dest: String, feature: PremiumFeature) {
+            val access = vm.featureAccessPolicy.access(feature, entitlement, System.currentTimeMillis())
+            if (access is FeatureAccess.Allowed) go(dest) else go(Routes.Subscription)
         }
 
         LaunchedEffect(reminderLaunch, loadedSettings, playlists, route) {
@@ -178,14 +195,32 @@ fun NovaNav(
                 }
                 composable(Routes.Home) {
                     HomeRoute(
-                        onNavigate = { go(it) },
+                        onNavigate = { destination ->
+                            when (destination) {
+                                Routes.MultiView -> goPremium(destination, PremiumFeature.MULTIVIEW)
+                                Routes.AddPlaylist -> {
+                                    if (playlists.orEmpty().isEmpty()) go(destination)
+                                    else goPremium(destination, PremiumFeature.ADDITIONAL_PLAYLISTS)
+                                }
+                                else -> go(destination)
+                            }
+                        },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
                     )
                 }
                 composable(Routes.HomeFavorites) {
                     HomeRoute(
-                        onNavigate = { go(it) },
+                        onNavigate = { destination ->
+                            when (destination) {
+                                Routes.MultiView -> goPremium(destination, PremiumFeature.MULTIVIEW)
+                                Routes.AddPlaylist -> {
+                                    if (playlists.orEmpty().isEmpty()) go(destination)
+                                    else goPremium(destination, PremiumFeature.ADDITIONAL_PLAYLISTS)
+                                }
+                                else -> go(destination)
+                            }
+                        },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
                         openFavoritesOnStart = true,
@@ -216,7 +251,7 @@ fun NovaNav(
                         target = PlayTarget.parse(raw),
                         onBack = { nav.popBackStack() },
                         onGuide = { go(Routes.Guide) },
-                        onMulti = { go(Routes.MultiView) },
+                        onMulti = { goPremium(Routes.MultiView, PremiumFeature.MULTIVIEW) },
                         onZapTarget = { nav.navigate(Routes.player(it)) { popUpTo(Routes.Player) { inclusive = true } } },
                     )
                 }
@@ -262,8 +297,12 @@ fun NovaNav(
                 }
                 composable(Routes.Settings) {
                     SettingsRoute(
-                        onAddPlaylist = { go(Routes.AddPlaylist) },
+                        onAddPlaylist = {
+                            if (playlists.orEmpty().isEmpty()) go(Routes.AddPlaylist)
+                            else goPremium(Routes.AddPlaylist, PremiumFeature.ADDITIONAL_PLAYLISTS)
+                        },
                         onDiagnostics = { go(Routes.Diagnostics) },
+                        onSubscription = { go(Routes.Subscription) },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -289,6 +328,9 @@ fun NovaNav(
                 }
                 composable(Routes.Diagnostics) {
                     DiagnosticsRoute(onBack = { nav.popBackStack() })
+                }
+                composable(Routes.Subscription) {
+                    SubscriptionRoute(onBack = { nav.popBackStack() })
                 }
             }
             if (exit) {

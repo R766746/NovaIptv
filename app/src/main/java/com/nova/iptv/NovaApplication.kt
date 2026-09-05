@@ -11,6 +11,7 @@ import coil.ImageLoaderFactory
 import com.nova.iptv.core.perf.CoilConfig
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.data.billing.BillingGateway
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.PasswordVault
@@ -39,6 +40,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var passwordVault: PasswordVault
     @Inject lateinit var playlists: PlaylistRepository
+    @Inject lateinit var billingGateway: BillingGateway
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,6 +59,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             Timber.plant(Timber.DebugTree())
             installStrictMode()
         }
+        billingGateway.initialize()
         appScope.launch {
             runCatching { passwordVault.migrateLegacySecrets() }
                 .onSuccess { count -> if (count > 0) Timber.i("Migrated %d legacy secret(s) into secure storage", count) }

@@ -117,7 +117,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
 
-enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, ABOUT }
+enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, SUBSCRIPTION, ABOUT }
 
 data class EpgRefreshUi(val message: String = "Ready", val active: Boolean = false)
 
@@ -515,6 +515,7 @@ class SettingsViewModel @Inject constructor(
 fun SettingsRoute(
     onAddPlaylist: () -> Unit,
     onDiagnostics: () -> Unit,
+    onSubscription: () -> Unit,
     onBack: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
@@ -574,6 +575,7 @@ fun SettingsRoute(
         onClearFavorites = vm::clearFavorites,
         onClearHistory = vm::clearHistory,
         onDiagnostics = onDiagnostics,
+        onSubscription = onSubscription,
         onReset = { vm.update { AppSettings() } },
     )
     providerStatus.playlist?.let { playlist ->
@@ -629,6 +631,7 @@ private fun sectionLabel(sec: SettingsSection): String = when (sec) {
     SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
     SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
     SettingsSection.GENERAL -> stringResource(R.string.sec_general)
+    SettingsSection.SUBSCRIPTION -> stringResource(R.string.sec_subscription)
     SettingsSection.ABOUT -> stringResource(R.string.sec_about)
 }
 
@@ -662,6 +665,7 @@ fun SettingsScreen(
     onClearFavorites: () -> Unit = {},
     onClearHistory: () -> Unit = {},
     onDiagnostics: () -> Unit,
+    onSubscription: () -> Unit = {},
     onReset: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -1156,6 +1160,18 @@ fun SettingsScreen(
                             FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
                             FocusButton(label = stringResource(R.string.clear_history), onClick = { confirmClearHistory = true })
                             FocusButton(label = stringResource(R.string.reset_settings), onClick = onReset)
+                        }
+                        SettingsSection.SUBSCRIPTION -> {
+                            Text(
+                                stringResource(R.string.subscription_settings_description),
+                                color = colors.muted,
+                                fontSize = 14.sp,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            FocusButton(
+                                label = stringResource(R.string.subscription_open),
+                                onClick = onSubscription,
+                            )
                         }
                         SettingsSection.ABOUT -> {
                             Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = colors.onBackground, fontSize = 16.sp)

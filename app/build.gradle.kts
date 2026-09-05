@@ -78,6 +78,23 @@ val openSubtitlesApiKey: String =
     localProps.getProperty("openSubtitlesApiKey").orEmpty()
         .ifBlank { System.getenv("OPENSUBTITLES_API_KEY") ?: "" }
         .trim()
+
+// RevenueCat's Google public SDK key is intentionally supplied outside source.
+// It is embedded in the APK by design, but keeping environments out of Git
+// prevents accidental production/test project mix-ups. Monetization enforcement
+// stays off unless explicitly enabled as a separate setting.
+val revenueCatGoogleApiKey: String =
+    localProps.getProperty("revenueCatGoogleApiKey").orEmpty()
+        .ifBlank { System.getenv("REVENUECAT_GOOGLE_API_KEY") ?: "" }
+        .trim()
+val monetizationEnforcementEnabled: Boolean =
+    localProps.getProperty("monetizationEnforcementEnabled").orEmpty()
+        .ifBlank { System.getenv("VESPER_MONETIZATION_ENFORCEMENT") ?: "false" }
+        .trim()
+        .equals("true", ignoreCase = true)
+check(!monetizationEnforcementEnabled || revenueCatGoogleApiKey.isNotBlank()) {
+    "Monetization enforcement requires revenueCatGoogleApiKey (or REVENUECAT_GOOGLE_API_KEY)"
+}
 if (openSubtitlesApiKey.isBlank()) {
     logger.warn(
         "OpenSubtitles: no openSubtitlesApiKey in ${localPropertiesFile.absolutePath}. " +
@@ -112,6 +129,9 @@ android {
 
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
+        buildConfigField("String", "REVENUECAT_GOOGLE_API_KEY", "\"$revenueCatGoogleApiKey\"")
+        buildConfigField("boolean", "MONETIZATION_ENFORCEMENT_ENABLED", monetizationEnforcementEnabled.toString())
+        buildConfigField("String", "PREMIUM_ENTITLEMENT_ID", "\"premium\"")
     }
 
     signingConfigs {
@@ -280,6 +300,9 @@ dependencies {
     implementation(libs.profileinstaller)
     implementation(libs.coroutines.android)
     implementation(libs.documentfile)
+    // RevenueCat owns its transitive BillingClient. Do not also add a direct
+    // com.android.billingclient dependency or force a conflicting version.
+    implementation(libs.revenuecat.purchases)
 
     baselineProfile(project(":baselineprofile"))
 

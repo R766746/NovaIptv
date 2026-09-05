@@ -11,3 +11,11 @@ openSubtitlesApiKey=
 # Blank = TMDB lookups off (iTunes / Wikipedia / TVMaze may still run).
 # There is no key bundled in the APK.
 tmdbApiKey=
+
+# RevenueCat Google public SDK key (normally starts with goog_). Get this from
+# RevenueCat Project settings > API keys after linking the Play app.
+revenueCatGoogleApiKey=
+
+# Safety latch. Keep false throughout foundation/UI development and enable only
+# after products, entitlement, restore, trial, and outage testing all pass.
+monetizationEnforcementEnabled=false
