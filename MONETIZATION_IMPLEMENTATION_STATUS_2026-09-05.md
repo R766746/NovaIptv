@@ -13,8 +13,9 @@ Proceed with:
 
 - RevenueCat for the first release.
 - One `premium` entitlement.
-- Annual plan highlighted with the only 30-day trial.
-- Monthly plan without a trial.
+- Annual plan highlighted with a 30-day trial when Play reports the user eligible.
+- Monthly plan also offers a 30-day trial when Play reports the user eligible.
+- Both offers must use app-wide new-customer eligibility so one Play account cannot claim two trials by switching plans.
 - Free-core feature boundary when enforcement is eventually enabled.
 - No lifetime product, website checkout, Vesper account, device-slot limit, or custom billing backend in v1.
 - No legacy migration because Vesper has no released users.

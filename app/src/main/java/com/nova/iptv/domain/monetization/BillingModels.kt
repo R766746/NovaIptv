@@ -10,6 +10,10 @@ data class BillingPlan(
     val freeTrialPeriodIso8601: String?,
 )
 
+/** Trial visibility follows the eligible Play offer, regardless of monthly/annual billing period. */
+val BillingPlan.hasThirtyDayTrial: Boolean
+    get() = freeTrialPeriodIso8601 == "P30D"
+
 data class BillingOffering(
     val identifier: String,
     val plans: List<BillingPlan>,

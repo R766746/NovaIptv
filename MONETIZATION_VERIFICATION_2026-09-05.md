@@ -9,7 +9,7 @@
 ```text
 ./gradlew :app:testDebugUnitTest
 BUILD SUCCESSFUL
-156 tests, 0 failures, 0 errors
+158 tests, 0 failures, 0 errors
 
 ./gradlew :app:compileDebugKotlin
 successful
@@ -48,6 +48,7 @@ There is no direct `billing` or `billing-ktx` dependency in Vesper. Compilation 
 - `Checking` as pending rather than paywall denial;
 - enforcement-off compatibility and one-shot action-gate requests.
 - pending-action state is retained only for a real denial and cleared after the return flow.
+- monthly and annual plans both advertise a 30-day trial only when the eligible Play offer contains `P30D`.
 
 ## Important limitation
 

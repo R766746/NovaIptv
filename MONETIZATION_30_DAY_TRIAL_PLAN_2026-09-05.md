@@ -141,12 +141,12 @@ Subscription product: vesper_premium
 Base plan:            monthly
 Base plan:            annual
 Offer:                trial_30d_annual
-Optional offer:       trial_30d_monthly
+Offer:                trial_30d_monthly
 One-time product:     vesper_lifetime
 Entitlement:          premium
 ```
 
-The safest trial eligibility is **never had any subscription in this app**, not merely “never had this base plan.” That prevents a user from taking the annual trial and later taking a second monthly trial.
+Owner decision, 2026-09-06: both monthly and annual base plans receive a 30-day trial offer. Configure both with the broadest Play new-customer eligibility that means **never had any subscription in this app**, not merely “never had this base plan.” This prevents a user from taking the annual trial and later taking a second monthly trial. If Play Console cannot enforce that shared eligibility for both offers, do not publish both trials until license testing proves a second trial is rejected.
 
 Google Play supports free-trial phases between 3 days and 3 years. It requires clear disclosure of the offer, recurring price, billing frequency, whether a subscription is required, auto-renewal, and how to cancel. The subscription itself must not be named “Free Trial,” because trial eligibility is not universal.
 
@@ -476,7 +476,7 @@ Do not ship enforcement until all are true:
 ## Decisions needed from the owner after review
 
 1. Free core plus Premium, or a complete playback paywall after 30 days?
-2. Annual and monthly, or annual only at launch?
+2. **Decided:** annual and monthly at launch, each with a 30-day trial for eligible new customers.
 3. Is lifetime purchase wanted now, later, or never?
 4. How many TVs/devices should one purchase cover?
 5. Is Google Play-only acceptable for the first paid release?
@@ -491,7 +491,7 @@ Do not ship enforcement until all are true:
 
 The lowest-risk business and engineering choice for Vesper is:
 
-> **Free download + 30-day Play-managed Premium trial + annual subscription (monthly alternative), RevenueCat-managed entitlements for the first release, no legacy-user migration, and no website checkout yet.**
+> **Free download + one 30-day Play-managed Premium trial available through either the monthly or annual subscription, RevenueCat-managed entitlements for the first release, no legacy-user migration, and no website checkout yet.**
 
 RevenueCat is recommended here because Vesper currently has no backend/account layer and subscription lifecycle mistakes directly harm paying users. A well-built Google-native backend is equally valid and gives more control, but it should be chosen only with a commitment to operate and monitor it. Client-only billing or a local trial counter should be rejected.
 

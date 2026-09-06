@@ -38,6 +38,7 @@ import com.nova.iptv.domain.monetization.BillingOffering
 import com.nova.iptv.domain.monetization.BillingPlan
 import com.nova.iptv.domain.monetization.EntitlementState
 import com.nova.iptv.domain.monetization.grantsPremiumAt
+import com.nova.iptv.domain.monetization.hasThirtyDayTrial
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
@@ -249,7 +250,7 @@ private fun PlanChoice(
     onPurchase: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hasTrial = plan.freeTrialPeriodIso8601 == "P30D"
+    val hasTrial = plan.hasThirtyDayTrial
     val period = when (plan.billingPeriodIso8601) {
         "P1Y" -> stringResource(R.string.subscription_per_year)
         "P1M" -> stringResource(R.string.subscription_per_month)
