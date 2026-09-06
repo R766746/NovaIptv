@@ -132,7 +132,8 @@ the installed release was not launched or tested afterward.
 - Release page: `https://github.com/R766746/vesper-website/releases/tag/v1.0.4`
 - Website: `https://r766746.github.io/vesper-website/`
 - Direct APK: `https://github.com/R766746/vesper-website/releases/latest/download/app-release.apk`
-- Package: `com.nova.iptv`
+- Play application ID: `studio.vesper.player`
+- Kotlin namespace/source packages: `com.nova.iptv` (intentionally unchanged)
 - Version name: `1.0.4`
 - Version code: `4`
 - Minimum SDK: `26` (Android 8.0)
@@ -401,7 +402,8 @@ different secure delivery method.
 ## 9. Product and implementation map
 
 Vesper is an Android TV IPTV **player**, not a content provider. It ships no
-channels or sample streams. The package remains `com.nova.iptv` even though the
+channels or sample streams. The Play application ID is `studio.vesper.player`; the
+internal Kotlin namespace remains `com.nova.iptv` even though the
 product branding is Vesper.
 
 Stack: single-activity Kotlin/Compose, `androidx.tv`, Media3 ExoPlayer, Hilt,

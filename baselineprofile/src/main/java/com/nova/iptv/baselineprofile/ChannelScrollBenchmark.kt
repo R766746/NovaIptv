@@ -44,5 +44,5 @@ class ChannelScrollBenchmark {
     }
 }
 
-private const val SEED_ACTION = "com.nova.iptv.action.SEED_BENCHMARK_CATALOG"
+private const val SEED_ACTION = "studio.vesper.player.action.SEED_BENCHMARK_CATALOG"
 private const val SEED_RECEIVER = "com.nova.iptv.benchmark.BenchmarkCatalogReceiver"

@@ -15,7 +15,7 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 | # | Decision | Locked |
 |---|---|---|
 | D1 | Recording in v1? | **Keep.** Batch 5 is required (do not hide). |
-| D2 | Store name? | **Vesper.** Listing/launcher **Vesper**. Package stays `com.nova.iptv`. |
+| D2 | Store identity? | **Vesper** by **Vesper Digital Studio**. Play application ID `studio.vesper.player`. |
 | D3 | TV-only? | **Yes.** Phone `LAUNCHER` removed in Batch 1. |
 
 ---

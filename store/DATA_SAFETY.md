@@ -2,7 +2,7 @@
 
 **Not legal advice.** Match this form to the code and to `docs/privacy.html`. Do not claim “we collect no credentials” or “network only to hosts you configure.”
 
-App: **Vesper** · `com.nova.iptv` · no developer account · no ads · no IAP.
+App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads · Google Play subscriptions.
 
 ## Collected data
 

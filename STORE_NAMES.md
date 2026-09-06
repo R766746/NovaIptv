@@ -3,11 +3,11 @@
 **Date:** 2026-08-25 (second name round)  
 **Not legal advice.** Play does **not** reserve titles the way it reserves `applicationId`. A search miss is not a trademark clearance. Close names still get impersonation complaints.
 
-Package stays `com.nova.iptv`. Only the **listing title** (≤30 chars) and launcher label change if you pick a new name.
+Final pre-release Play application ID: `studio.vesper.player`. The internal Kotlin namespace remains `com.nova.iptv` to avoid an unnecessary source migration.
 
-Current launcher label: **Vesper** (`app_name` / `app_mark` = VESPER). Package stays `com.nova.iptv`.
+Current launcher label: **Vesper** (`app_name` / `app_mark` = VESPER). Play developer name: **Vesper Digital Studio**.
 
-**NOVA itself collides** on a `nova player` Play search (2026-08-25): [NOVA Video Player](https://play.google.com/store/apps/details?id=org.courville.nova) (1M+), [Nova Player](https://play.google.com/store/apps/details?id=com.novaplayer) (Xtream/M3U smart TVs), [IPTV Nova player](https://play.google.com/store/apps/details?id=com.novaplayer.iptvnova) (M3U/Xtream), plus Nova Player Pro. Do **not** list as Nova Player. Package can stay `com.nova.iptv`.
+**NOVA itself collides** on a `nova player` Play search (2026-08-25): [NOVA Video Player](https://play.google.com/store/apps/details?id=org.courville.nova) (1M+), [Nova Player](https://play.google.com/store/apps/details?id=com.novaplayer) (Xtream/M3U smart TVs), [IPTV Nova player](https://play.google.com/store/apps/details?id=com.novaplayer.iptvnova) (M3U/Xtream), plus Nova Player Pro. Do **not** list as Nova Player.
 
 ---
 
@@ -52,6 +52,6 @@ Still search Console yourself before reserving. Prefer **no “IPTV”** in the 
 
 **Skip:** Lumen TV (exists), Overscan (Play developer name), Meridian Player (old media player), anything with Prime / Omni / Nova / Global IPTV.
 
-**Do not list as Nova Player.** From the second five, **Vesper** is the only reasonably clean Play hit. Package stays `com.nova.iptv`.
+**Do not list as Nova Player.** From the second five, **Vesper** is the only reasonably clean Play hit. The chosen application ID is `studio.vesper.player`.
 
-When you pick one, we change `app_name` / `app_name_full` / listing draft only — not `applicationId`.
+Decision completed before the first Play upload: listing and launcher use **Vesper**, developer uses **Vesper Digital Studio**, and `applicationId` uses `studio.vesper.player`.

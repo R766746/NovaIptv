@@ -5,7 +5,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$expectedPackage = 'com.nova.iptv'
+$expectedPackage = 'studio.vesper.player'
+$expectedLauncherActivity = 'com.nova.iptv.MainActivity'
 $expectedVersionCode = '4'
 $expectedVersionName = '1.0.4'
 $expectedCertificateSha256 = '1f7ab4e6797220a05facc0d5551a49647bdabc8e5445c9c9ec7a612f34be2162'
@@ -70,14 +71,14 @@ if ($packageLine -notmatch "versionName='$([regex]::Escape($expectedVersionName)
 }
 
 $phoneLauncherLine = $badging |
-    Where-Object { $_ -match "^launchable-activity:\s+name='$([regex]::Escape("$expectedPackage.MainActivity"))'" } |
+    Where-Object { $_ -match "^launchable-activity:\s+name='$([regex]::Escape($expectedLauncherActivity))'" } |
     Select-Object -First 1
 if (-not $phoneLauncherLine) {
     throw 'The APK is missing the standard phone/tablet launcher activity.'
 }
 
 $tvLauncherLine = $badging |
-    Where-Object { $_ -match "^leanback-launchable-activity:\s+name='$([regex]::Escape("$expectedPackage.MainActivity"))'" } |
+    Where-Object { $_ -match "^leanback-launchable-activity:\s+name='$([regex]::Escape($expectedLauncherActivity))'" } |
     Select-Object -First 1
 if (-not $tvLauncherLine) {
     throw 'The APK is missing the Android TV launcher activity.'
@@ -96,6 +97,7 @@ Set-Content -LiteralPath $checksumPath -Value "$hash  app-release.apk" -Encoding
 
 Write-Output 'Release verification passed.'
 Write-Output "Package: $expectedPackage"
+Write-Output "Launcher activity: $expectedLauncherActivity"
 Write-Output "Version: $expectedVersionName ($expectedVersionCode)"
 Write-Output "Signer SHA-256: $expectedCertificateSha256"
 Write-Output "APK SHA-256: $hash"

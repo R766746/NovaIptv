@@ -1,6 +1,6 @@
 # Play Console — remaining Batch 7 (you)
 
-**Not legal advice.** Package `com.nova.iptv`. Listing title **Vesper**.
+**Not legal advice.** Package `studio.vesper.player`. Listing title **Vesper – IPTV Player**. Developer **Vesper Digital Studio**.
 
 ## Graphics
 

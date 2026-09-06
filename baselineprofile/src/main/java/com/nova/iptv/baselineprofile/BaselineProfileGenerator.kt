@@ -30,4 +30,4 @@ class BaselineProfileGenerator {
     }
 }
 
-internal const val PACKAGE_NAME = "com.nova.iptv.benchmark"
+internal const val PACKAGE_NAME = "studio.vesper.player.benchmark"

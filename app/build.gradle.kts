@@ -118,7 +118,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nova.iptv"
+        // Permanent Google Play identity. Keep the Kotlin namespace above
+        // unchanged; source packages are an internal implementation detail.
+        applicationId = "studio.vesper.player"
         minSdk = 26
         targetSdk = 36
         versionCode = 4

@@ -1,7 +1,7 @@
 # Play Console — TV listing draft
 
-**Application name:** Vesper  
-**Package:** `com.nova.iptv`  
+**Application name:** Vesper – IPTV Player
+**Package:** `studio.vesper.player`
 **Category:** Video Players & Editors  
 **Form factor:** Android TV (Leanback required)
 

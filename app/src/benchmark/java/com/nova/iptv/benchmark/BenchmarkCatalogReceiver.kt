@@ -109,7 +109,7 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
     )
 
     companion object {
-        const val ACTION_SEED = "com.nova.iptv.action.SEED_BENCHMARK_CATALOG"
+        const val ACTION_SEED = "studio.vesper.player.action.SEED_BENCHMARK_CATALOG"
         const val PLAYLIST_ID = "benchmark-10k"
     }
 }

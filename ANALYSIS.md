@@ -10,7 +10,7 @@ _Analyzed 2026-08-19 against commit `2fe4e28` ("project copy"). Static review of
 
 | Fact | Value |
 |---|---|
-| Package / appId | `com.nova.iptv` |
+| Package / appId | `studio.vesper.player` (Kotlin namespace remains `com.nova.iptv`) |
 | minSdk / target / compile | 26 / 35 / 35 |
 | Kotlin / AGP / Gradle | 2.0.21 / 8.7.3 / 8.11.1 |
 | Modules | `:app`, `:baselineprofile` |

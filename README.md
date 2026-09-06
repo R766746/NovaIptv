@@ -6,7 +6,7 @@ than a touch-first mobile redesign. It does not provide channels, movies, or
 series.
 
 ```
-applicationId  com.nova.iptv
+applicationId  studio.vesper.player
 minSdk         26
 targetSdk      36
 compileSdk     36

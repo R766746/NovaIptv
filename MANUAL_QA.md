@@ -24,7 +24,7 @@ Automated: `M3uParserTest` (mixed quotes, no attributes, VOD).
 Import a large M3U (or concatenate the fixture). 
 
 - First frame of Home &lt; 2 s on a warm start (cached Room).
-- Scroll All Channels with D-pad: **no ANR**, list stays ≥ 30 fps (systrace / `adb shell dumpsys gfxinfo com.nova.iptv`).
+- Scroll All Channels with D-pad: **no ANR**, list stays ≥ 30 fps (systrace / `adb shell dumpsys gfxinfo studio.vesper.player`).
 - Memory in Diagnostics does not climb unbounded after 2 minutes of scrolling.
 
 ## 3. EPG

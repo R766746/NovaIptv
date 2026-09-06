@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-24  
 **Branch:** `arena/01a01aa3-novaiptv`  
-**Package:** `com.nova.iptv` · minSdk 26 · **targetSdk 36** · compileSdk 36
+**Package:** `studio.vesper.player` · minSdk 26 · **targetSdk 36** · compileSdk 36
 **This is not legal advice.** IP / DMCA / store policy is enforced case-by-case.
 
 Historical review retained for context. The current Windows toolchain runs Gradle; `ArtworkTitleTest` and the full unit suite are green. See `AGENT_HANDOFF.md` for current release state.
@@ -42,7 +42,7 @@ Play allows players and TV DVR. It bans apps that **encourage or induce** infrin
 | Bundled content | Code deletes playlist id `demo` | Do not mention a showcase catalogue. |
 | Trailers / artwork / subs | Official TMDB, iTunes, YouTube IFrame, OpenSubtitles | Do not extract YouTube. Do not scrape unofficial subtitle sites. TMDB `include_adult` is currently **true** — flip to **false** before launch. |
 | Keyword / trademark traps | “IPTV”, “Xtream”, competitor names | “Xtream-compatible portal.” No TiviMate / Smarters / studio brands. |
-| Name collision | Play already has “IPTV Nova” / “Nova IPTV” players | Clearance recommended. Store title can be **NOVA** (player). Package `com.nova.iptv` is already taken as ours. |
+| Name collision | Play already has “IPTV Nova” / “Nova IPTV” players | Listing title is **Vesper**. The pre-release package identity is `studio.vesper.player`; Play Console must confirm availability on first upload. |
 
 Required listing sentence:
 

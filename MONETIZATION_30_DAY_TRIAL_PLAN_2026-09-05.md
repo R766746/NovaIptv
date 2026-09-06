@@ -2,7 +2,7 @@
 
 **Research date:** 2026-09-05  
 **Status:** proposal for review only; no billing or paywall implementation has been started  
-**Current app:** `com.nova.iptv`, version 1.0.4, Android/Google TV first, Google Play distribution
+**Current app:** `studio.vesper.player`, version 1.0.4, Android/Google TV first, Google Play distribution
 
 ## Executive recommendation
 
