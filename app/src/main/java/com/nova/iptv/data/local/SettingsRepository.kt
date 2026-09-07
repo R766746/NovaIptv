@@ -113,6 +113,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.seekStep] = next.seekStepSec
             p[Keys.subtitleSize] = next.subtitleSize
             p[Keys.autoPlayNextEpisode] = next.autoPlayNextEpisode
+            p[Keys.tvHomeContinueWatching] = next.tvHomeContinueWatching
             p[Keys.vodTunneling] = next.vodTunneling
             p[Keys.externalPlayer] = next.externalPlayerPackage
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
@@ -275,6 +276,7 @@ class SettingsRepository @Inject constructor(
             seekStepSec = getOr(Keys.seekStep, 10),
             subtitleSize = getOr(Keys.subtitleSize, 18),
             autoPlayNextEpisode = getOr(Keys.autoPlayNextEpisode, true),
+            tvHomeContinueWatching = getOr(Keys.tvHomeContinueWatching, false),
             vodTunneling = getOr(Keys.vodTunneling, false),
             externalPlayerPackage = getOr(Keys.externalPlayer, ""),
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
@@ -366,6 +368,7 @@ class SettingsRepository @Inject constructor(
         val seekStep = intPreferencesKey("seekStep")
         val subtitleSize = intPreferencesKey("subtitleSize")
         val autoPlayNextEpisode = booleanPreferencesKey("autoPlayNextEpisode")
+        val tvHomeContinueWatching = booleanPreferencesKey("tvHomeContinueWatching")
         val vodTunneling = booleanPreferencesKey("vodTunneling")
         val externalPlayer = stringPreferencesKey("externalPlayer")
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")

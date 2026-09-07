@@ -12,6 +12,7 @@ import com.nova.iptv.core.perf.CoilConfig
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.data.billing.BillingGateway
+import com.nova.iptv.data.discovery.TvWatchNextPublisher
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.PasswordVault
@@ -25,7 +26,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -41,6 +46,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject lateinit var passwordVault: PasswordVault
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var billingGateway: BillingGateway
+    @Inject lateinit var tvWatchNextPublisher: TvWatchNextPublisher
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -76,6 +82,16 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             if (s.updateEpgOnStart) {
                 EpgRefreshWorker.enqueueNow(this@NovaApplication)
             }
+        }
+        appScope.launch {
+            val discoveryEnabled = settings.loadedSettings
+                .filterNotNull()
+                .map { it.tvHomeContinueWatching && !it.parentalEnabled }
+                .distinctUntilChanged()
+            combine(discoveryEnabled, playlists.continueWatchingHistory(50)) { enabled, history -> enabled to history }
+                .collectLatest { (enabled, history) ->
+                    tvWatchNextPublisher.sync(enabled, history)
+                }
         }
         Timber.i("Vesper started on %s / %s  lowRam=%s mem=%dMB", Build.MODEL, Build.DEVICE, LowRam.isLowRam, LowRam.totalMemMb)
     }

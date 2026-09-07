@@ -22,7 +22,7 @@ Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataS
 - TV remote shortcuts for dedicated media keys and configurable red/green/yellow/blue buttons
 - Explicit Picture-in-Picture from fullscreen Options on supported devices; never automatic
 - M3U URL / local file / Xtream Codes import (streaming parse)
-- Movies, series, detail, continue watching
+- Movies, series, detail, continue watching, and opt-in Android TV Continue Watching integration
 - 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and an optional provider connection limit
 - Parental PIN, backup/restore, four themes, dusk `#08070C` + champagne gold `#C9A36A`
 - First launch is Add Playlist only — the app does not ship sample streams

@@ -259,6 +259,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
 
     implementation(libs.tv.material)
+    implementation(libs.tv.provider)
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)

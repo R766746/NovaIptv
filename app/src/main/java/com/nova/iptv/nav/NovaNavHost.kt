@@ -93,6 +93,8 @@ class RootViewModel @Inject constructor(
 fun NovaNav(
     reminderLaunch: ReminderLaunch? = null,
     onReminderConsumed: () -> Unit = {},
+    watchNextLaunch: PlayTarget? = null,
+    onWatchNextConsumed: () -> Unit = {},
     vm: RootViewModel = hiltViewModel(),
 ) {
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
@@ -131,7 +133,8 @@ fun NovaNav(
             }
         }
 
-        LaunchedEffect(reminderLaunch, loadedSettings, playlists, route) {
+        LaunchedEffect(reminderLaunch, watchNextLaunch, loadedSettings, playlists, route) {
+            if (watchNextLaunch != null) return@LaunchedEffect
             val reminder = reminderLaunch ?: return@LaunchedEffect
             if (loadedSettings == null || playlists == null || route == Routes.Splash) return@LaunchedEffect
             val destination = if (reminder.playNow) {
@@ -141,6 +144,18 @@ fun NovaNav(
             }
             nav.navigate(destination) { launchSingleTop = true }
             onReminderConsumed()
+        }
+
+        LaunchedEffect(watchNextLaunch, loadedSettings, playlists, route) {
+            val target = watchNextLaunch ?: return@LaunchedEffect
+            val readySettings = loadedSettings ?: return@LaunchedEffect
+            if (playlists == null || route == Routes.Splash) return@LaunchedEffect
+            if (!readySettings.tvHomeContinueWatching || readySettings.parentalEnabled) {
+                onWatchNextConsumed()
+                return@LaunchedEffect
+            }
+            nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            onWatchNextConsumed()
         }
 
         BackHandler(enabled = true) {
@@ -188,7 +203,7 @@ fun NovaNav(
             ) {
                 composable(Routes.Splash) {
                     SplashScreen()
-                    LaunchedEffect(loadedSettings, playlists, reminderLaunch) {
+                    LaunchedEffect(loadedSettings, playlists, reminderLaunch, watchNextLaunch) {
                         val readySettings = loadedSettings ?: return@LaunchedEffect
                         val readyPlaylists = playlists ?: return@LaunchedEffect
                         // Give the startup mark a minimum moment on screen; the
@@ -201,7 +216,10 @@ fun NovaNav(
                             }
                             return@LaunchedEffect
                         }
-                        val dest = reminderLaunch?.let { reminder ->
+                        val allowedWatchNext = watchNextLaunch?.takeIf {
+                            readySettings.tvHomeContinueWatching && !readySettings.parentalEnabled
+                        }
+                        val dest = allowedWatchNext?.let(Routes::player) ?: reminderLaunch?.let { reminder ->
                             if (reminder.playNow) Routes.player(PlayTarget.live(reminder.channelId))
                             else reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
                         } ?: when (readySettings.startupMode) {
@@ -213,7 +231,8 @@ fun NovaNav(
                             StartupMode.LAST_CHANNEL -> Routes.Home
                         }
                         nav.navigate(dest) { popUpTo(Routes.Splash) { inclusive = true } }
-                        if (reminderLaunch != null) onReminderConsumed()
+                        if (watchNextLaunch != null) onWatchNextConsumed()
+                        else if (reminderLaunch != null) onReminderConsumed()
                     }
                 }
                 composable(Routes.Home) {

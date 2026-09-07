@@ -22,10 +22,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.discovery.TvWatchNextContract
+import com.nova.iptv.data.discovery.TvWatchNextLaunchPolicy
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.data.recordings.ReminderNotifier
 import com.nova.iptv.data.recordings.ReminderRepository
 import com.nova.iptv.nav.NovaNav
+import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -39,6 +42,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var reminderNotifier: ReminderNotifier
     @Inject lateinit var reminderRepository: ReminderRepository
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
+    private val watchNextLaunch = MutableStateFlow<PlayTarget?>(null)
     private val _pictureInPictureMode = MutableStateFlow(false)
     internal val pictureInPictureMode = _pictureInPictureMode.asStateFlow()
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -50,6 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         reminderLaunch.value = intent.toReminderLaunch()
+        watchNextLaunch.value = intent.toWatchNextTarget()
         enableEdgeToEdge()
         hideSystemBars()
         lifecycleScope.launch {
@@ -61,7 +66,13 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val reminder by reminderLaunch.collectAsState()
-            NovaApp(reminderLaunch = reminder, onReminderConsumed = { reminderLaunch.value = null })
+            val watchNext by watchNextLaunch.collectAsState()
+            NovaApp(
+                reminderLaunch = reminder,
+                onReminderConsumed = { reminderLaunch.value = null },
+                watchNextLaunch = watchNext,
+                onWatchNextConsumed = { watchNextLaunch.value = null },
+            )
         }
         reminderNotifier.ensureChannel()
         requestNotificationPermissionIfNeeded()
@@ -71,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         reminderLaunch.value = intent.toReminderLaunch()
+        watchNextLaunch.value = intent.toWatchNextTarget()
     }
 
     override fun onStop() {
@@ -149,10 +161,27 @@ private fun Intent?.toReminderLaunch(): ReminderLaunch? {
     )
 }
 
+private fun Intent?.toWatchNextTarget(): PlayTarget? {
+    if (this?.action != TvWatchNextContract.ACTION_PLAY) return null
+    return TvWatchNextLaunchPolicy.targetFor(
+        kind = getStringExtra(TvWatchNextContract.EXTRA_KIND),
+        id = getStringExtra(TvWatchNextContract.EXTRA_ID),
+        title = getStringExtra(TvWatchNextContract.EXTRA_TITLE),
+        resumeMs = getLongExtra(TvWatchNextContract.EXTRA_RESUME_MS, 0L),
+    )
+}
+
 @androidx.compose.runtime.Composable
 fun NovaApp(
     reminderLaunch: ReminderLaunch? = null,
     onReminderConsumed: () -> Unit = {},
+    watchNextLaunch: PlayTarget? = null,
+    onWatchNextConsumed: () -> Unit = {},
 ) {
-    NovaNav(reminderLaunch = reminderLaunch, onReminderConsumed = onReminderConsumed)
+    NovaNav(
+        reminderLaunch = reminderLaunch,
+        onReminderConsumed = onReminderConsumed,
+        watchNextLaunch = watchNextLaunch,
+        onWatchNextConsumed = onWatchNextConsumed,
+    )
 }

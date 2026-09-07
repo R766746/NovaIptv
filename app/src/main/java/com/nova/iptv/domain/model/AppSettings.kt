@@ -37,6 +37,7 @@ data class AppSettings(
     val seekStepSec: Int = 10,
     val subtitleSize: Int = 18,
     val autoPlayNextEpisode: Boolean = true,
+    val tvHomeContinueWatching: Boolean = false,
     val vodTunneling: Boolean = false,
     val externalPlayerPackage: String = "",
     val externalPlayerVodOnly: Boolean = false,

@@ -998,6 +998,17 @@ fun SettingsScreen(
                             CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
                             ToggleRow(stringResource(R.string.player_auto_next_episode), settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+                            ToggleRow(stringResource(R.string.tv_home_continue_watching), settings.tvHomeContinueWatching) {
+                                onUpdate { s -> s.copy(tvHomeContinueWatching = it) }
+                            }
+                            Text(
+                                stringResource(
+                                    if (settings.parentalEnabled) R.string.tv_home_continue_watching_parental_hint
+                                    else R.string.tv_home_continue_watching_hint,
+                                ),
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                            )
                             CycleRow(
                                 stringResource(R.string.subs_language),
                                 com.nova.iptv.data.player.SubtitleLangs.codes,
