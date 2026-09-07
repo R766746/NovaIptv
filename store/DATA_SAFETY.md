@@ -35,7 +35,7 @@ Those receive titles / TMDB ids / IP. User can leave TMDB key blank (lookups ski
 
 - Encrypted in transit: HTTPS to first-party metadata APIs. User IPTV hosts may be HTTP (disclosed).
 - Local data deletion: uninstall Vesper or delete a playlist. Recordings in a user-selected folder remain until the user deletes them.
-- RevenueCat record deletion: email `play.vesper@gmail.com`; remove the customer record through RevenueCat after locating it with the supplied purchase or anonymous app user identifier.
+- RevenueCat record deletion: email `vesper_player@proton.me`; remove the customer record through RevenueCat after locating it with the supplied purchase or anonymous app user identifier.
 - Google Play purchase records remain subject to Google's retention obligations. Uninstalling the app does not cancel a subscription.
 
 ## PIN

@@ -3,6 +3,7 @@
 ## Final identity
 
 - Public developer: **Vesper Digital Studio**
+- Public developer/support email: **vesper_player@proton.me**
 - Store listing title: **Vesper – IPTV Player**
 - Launcher label: **Vesper**
 - Production application ID: `studio.vesper.player`

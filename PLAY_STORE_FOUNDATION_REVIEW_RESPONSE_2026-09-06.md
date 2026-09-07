@@ -47,8 +47,10 @@ AAB. The Kotlin namespace remains `com.nova.iptv` intentionally.
 
 ## User/Console steps still open
 
-1. Confirm the one-time FormSubmit activation message sent to
-   `play.vesper@gmail.com`; otherwise the updated feedback form cannot deliver.
+1. Submit a website feedback test and confirm it arrives at
+   `vesper_player@proton.me`. This accessible Proton address replaced the
+   blocked `play.vesper@gmail.com` address everywhere after this response was
+   first written.
 2. Create the Play app as Free and upload the release AAB to Internal testing.
 3. Stop if Play reports `studio.vesper.player` is unavailable.
 4. Create monthly and annual subscription products and eligible 30-day trial

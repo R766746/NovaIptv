@@ -1,6 +1,6 @@
 # Play Console — remaining Batch 7 (you)
 
-**Not legal advice.** Package `studio.vesper.player`. Listing title **Vesper – IPTV Player**. Developer **Vesper Digital Studio**.
+**Not legal advice.** Package `studio.vesper.player`. Listing title **Vesper – IPTV Player**. Developer **Vesper Digital Studio**. Public developer/support email **vesper_player@proton.me**.
 
 ## Graphics
 
