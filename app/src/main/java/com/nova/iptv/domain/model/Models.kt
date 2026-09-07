@@ -16,6 +16,21 @@ data class CatalogGroup(val name: String, val count: Int)
 
 enum class RecordingStatus { SCHEDULED, RECORDING, COMPLETED, FAILED }
 
+/** Stable, credential-safe recording failure codes persisted in Room. */
+enum class RecordingFailureReason {
+    NONE,
+    MISSED,
+    START_BLOCKED,
+    CHANNEL_UNAVAILABLE,
+    OUTPUT_UNAVAILABLE,
+    ENCRYPTED_STREAM,
+    STREAM_HTTP,
+    STREAM_EMPTY,
+    STREAM_INTERRUPTED,
+    CONFLICT,
+    UNKNOWN,
+}
+
 enum class RecordingRecurrence { DAILY, WEEKLY }
 
 enum class WatchKind { LIVE, MOVIE, SERIES, CATCHUP, RECORDING }
@@ -248,6 +263,9 @@ data class Recording(
     val fileUri: String = "",
     val bytes: Long = 0L,
     val ruleId: String = "",
+    val failureReason: RecordingFailureReason = RecordingFailureReason.NONE,
+    val retryCount: Int = 0,
+    val failedAtMs: Long = 0L,
 )
 
 @Immutable

@@ -56,7 +56,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -291,6 +291,18 @@ abstract class NovaDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_series_recording_rules_nextStartMs " +
                         "ON series_recording_rules(nextStartMs)",
                 )
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE recordings ADD COLUMN failureReason TEXT NOT NULL DEFAULT 'NONE'",
+                )
+                db.execSQL("ALTER TABLE recordings ADD COLUMN retryCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE recordings ADD COLUMN failedAtMs INTEGER NOT NULL DEFAULT 0")
+                // Older failed rows have no trustworthy diagnostic. Keep the value explicit.
+                db.execSQL("UPDATE recordings SET failureReason = 'UNKNOWN' WHERE status = 'FAILED'")
             }
         }
     }

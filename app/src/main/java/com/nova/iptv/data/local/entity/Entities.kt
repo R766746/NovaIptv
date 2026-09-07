@@ -11,6 +11,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
@@ -400,11 +401,18 @@ data class RecordingEntity(
     val fileUri: String,
     val bytes: Long,
     val ruleId: String = "",
+    val failureReason: String = RecordingFailureReason.NONE.name,
+    val retryCount: Int = 0,
+    val failedAtMs: Long = 0L,
 ) {
     fun toModel() = Recording(
         id, title, channelId, programId, startMs, endMs,
         runCatching { RecordingStatus.valueOf(status) }.getOrDefault(RecordingStatus.SCHEDULED),
         fileUri, bytes, ruleId,
+        runCatching { RecordingFailureReason.valueOf(failureReason) }
+            .getOrDefault(RecordingFailureReason.UNKNOWN),
+        retryCount,
+        failedAtMs,
     )
 
     companion object {
@@ -419,6 +427,9 @@ data class RecordingEntity(
             fileUri = m.fileUri,
             bytes = m.bytes,
             ruleId = m.ruleId,
+            failureReason = m.failureReason.name,
+            retryCount = m.retryCount,
+            failedAtMs = m.failedAtMs,
         )
     }
 }

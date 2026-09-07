@@ -46,6 +46,7 @@ import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.ProgramReminder
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
@@ -99,6 +100,13 @@ class RecordingsViewModel @Inject constructor(
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
+    fun retry(id: String, onResult: (Result<Recording>) -> Unit) {
+        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
+            onResult(Result.failure(IllegalStateException("premium")))
+            return
+        }
+        viewModelScope.launch { onResult(repo.retry(id)) }
+    }
     fun deleteRule(id: String) = viewModelScope.launch { repo.deleteRule(id) }
     fun setRuleEnabled(id: String, enabled: Boolean) = viewModelScope.launch { repo.setRuleEnabled(id, enabled) }
     fun deleteSeriesRule(id: String) = viewModelScope.launch { repo.deleteSeriesRule(id) }
@@ -360,6 +368,25 @@ fun RecordingsRoute(
                         nowMs = nowMs,
                         onPlay = { onPlay(PlayTarget.recording(rec.id, rec.title, rec.fileUri)) },
                         onStop = { pendingStop = rec },
+                        onRetry = {
+                            vm.retry(rec.id) { result ->
+                                val message = result.fold(
+                                    onSuccess = { context.getString(R.string.rec_retry_started) },
+                                    onFailure = { error ->
+                                        when (error.message) {
+                                            "expired" -> context.getString(R.string.rec_failure_missed)
+                                            "unsupported" -> context.getString(R.string.rec_failure_encrypted)
+                                            "busy" -> context.getString(R.string.rec_busy)
+                                            "no_space" -> context.getString(R.string.rec_no_space)
+                                            "start_blocked" -> context.getString(R.string.rec_failure_start_blocked)
+                                            "premium" -> context.getString(R.string.subscription_checking_action)
+                                            else -> context.getString(R.string.rec_retry_failed)
+                                        }
+                                    },
+                                )
+                                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        },
                         onDelete = { pendingDelete = rec },
                     )
                 }
@@ -593,6 +620,7 @@ private fun RecordingRow(
     nowMs: Long,
     onPlay: () -> Unit,
     onStop: () -> Unit,
+    onRetry: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -627,6 +655,13 @@ private fun RecordingRow(
                 }
                 Text(timing, color = colors.muted, fontSize = 12.sp)
             }
+            if (rec.status == RecordingStatus.FAILED) {
+                Text(
+                    stringResource(recordingFailureMessage(rec.failureReason)),
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                )
+            }
             if (active || rec.status == RecordingStatus.COMPLETED) {
                 Spacer(Modifier.height(8.dp))
                 RecordingProgressBar(progress)
@@ -638,12 +673,33 @@ private fun RecordingRow(
         if (rec.status == RecordingStatus.RECORDING) {
             FocusButton(stringResource(R.string.recording_stop_action), onStop)
         }
+        if (
+            rec.status == RecordingStatus.FAILED &&
+            rec.endMs > nowMs &&
+            rec.failureReason != RecordingFailureReason.ENCRYPTED_STREAM
+        ) {
+            FocusButton(stringResource(R.string.rec_retry), onRetry)
+        }
         Spacer(Modifier.padding(4.dp))
         FocusButton(
             stringResource(if (active) R.string.rec_cancel else R.string.playlists_delete),
             onDelete,
         )
     }
+}
+
+private fun recordingFailureMessage(reason: RecordingFailureReason): Int = when (reason) {
+    RecordingFailureReason.NONE,
+    RecordingFailureReason.UNKNOWN -> R.string.rec_failure_unknown
+    RecordingFailureReason.MISSED -> R.string.rec_failure_missed
+    RecordingFailureReason.START_BLOCKED -> R.string.rec_failure_start_blocked
+    RecordingFailureReason.CHANNEL_UNAVAILABLE -> R.string.rec_failure_channel_unavailable
+    RecordingFailureReason.OUTPUT_UNAVAILABLE -> R.string.rec_failure_output_unavailable
+    RecordingFailureReason.ENCRYPTED_STREAM -> R.string.rec_failure_encrypted
+    RecordingFailureReason.STREAM_HTTP -> R.string.rec_failure_http
+    RecordingFailureReason.STREAM_EMPTY -> R.string.rec_failure_empty
+    RecordingFailureReason.STREAM_INTERRUPTED -> R.string.rec_failure_interrupted
+    RecordingFailureReason.CONFLICT -> R.string.rec_failure_conflict
 }
 
 @Composable

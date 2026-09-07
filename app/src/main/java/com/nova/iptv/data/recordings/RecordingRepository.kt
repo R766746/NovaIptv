@@ -28,6 +28,7 @@ import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
@@ -279,6 +280,52 @@ class RecordingRepository @Inject constructor(
         db.recordings().updateProgress(id, status.name, fileUri, bytes)
     }
 
+    suspend fun retry(id: String): Result<Recording> = scheduleMutex.withLock {
+        val recording = get(id) ?: return@withLock Result.failure(IllegalArgumentException("missing"))
+        val nowMs = System.currentTimeMillis()
+        RecordingRetryPolicy.validationError(recording, nowMs)?.let { reason ->
+            return@withLock Result.failure(IllegalStateException(reason))
+        }
+        val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
+            db.recordings().byStatus(RecordingStatus.SCHEDULED.name)
+        if (busy.any { RecordingStorage.overlaps(it.startMs, it.endMs, nowMs, recording.endMs) }) {
+            return@withLock Result.failure(IllegalStateException("busy"))
+        }
+        val remainingSec = ((recording.endMs - nowMs) / 1000L).coerceAtLeast(60L)
+        if (!hasSpace(remainingSec * 2_000_000L / 8L)) {
+            return@withLock Result.failure(IllegalStateException("no_space"))
+        }
+
+        deleteRecordingOutput(recording.fileUri)
+        val retried = recording.copy(
+            status = RecordingStatus.SCHEDULED,
+            fileUri = "",
+            bytes = 0L,
+            failureReason = RecordingFailureReason.NONE,
+            retryCount = recording.retryCount + 1,
+            failedAtMs = 0L,
+        )
+        db.recordings().upsert(RecordingEntity.from(retried))
+        cancelScheduledTrigger(retried.id)
+        try {
+            // Retry is a foreground user action, so start immediately instead of
+            // routing it back through an alarm/worker that Android may defer.
+            ContextCompat.startForegroundService(
+                context,
+                RecordingService.startIntent(context, retried.id),
+            )
+            Result.success(retried)
+        } catch (error: Exception) {
+            Timber.e(error, "recording retry failed to start id=%s", retried.id)
+            db.recordings().markFailedIfActive(
+                retried.id,
+                RecordingFailureReason.START_BLOCKED.name,
+                System.currentTimeMillis(),
+            )
+            Result.failure(IllegalStateException("start_blocked"))
+        }
+    }
+
     suspend fun stop(id: String) {
         val recording = get(id) ?: return
         cancelScheduledTrigger(id)
@@ -297,12 +344,11 @@ class RecordingRepository @Inject constructor(
         stale.forEach { rec ->
             cancelScheduledTrigger(rec.id)
             val keep = rec.bytes > 0L && fileExists(rec.fileUri)
-            updateProgress(
-                rec.id,
-                if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
-                rec.fileUri,
-                rec.bytes,
-            )
+            if (keep) {
+                updateProgress(rec.id, RecordingStatus.COMPLETED, rec.fileUri, rec.bytes)
+            } else {
+                markFailedIfActive(rec.id, RecordingFailureReason.STREAM_INTERRUPTED)
+            }
         }
 
         val nowMs = System.currentTimeMillis()
@@ -318,15 +364,22 @@ class RecordingRepository @Inject constructor(
             when (RecordingRecoveryPolicy.scheduledAction(entity.endMs, nowMs, hasActiveTrigger)) {
                 ScheduledRecovery.KEEP -> Unit
                 ScheduledRecovery.REENQUEUE -> scheduleTrigger(entity.toModel())
-                ScheduledRecovery.FAIL -> db.recordings().markFailedIfActive(entity.id)
+                ScheduledRecovery.FAIL -> db.recordings().markFailedIfActive(
+                    entity.id,
+                    RecordingFailureReason.MISSED.name,
+                    nowMs,
+                )
             }
         }
         reconcileRecurringRules()
         reconcileSeriesRules()
     }
 
-    suspend fun markFailedIfActive(id: String) {
-        db.recordings().markFailedIfActive(id)
+    suspend fun markFailedIfActive(
+        id: String,
+        reason: RecordingFailureReason = RecordingFailureReason.UNKNOWN,
+    ) {
+        db.recordings().markFailedIfActive(id, reason.name, System.currentTimeMillis())
         reconcileRecurringRules()
         reconcileSeriesRules()
     }
@@ -337,17 +390,7 @@ class RecordingRepository @Inject constructor(
             runCatching { context.startService(RecordingService.cancelIntent(context, id)) }
                 .onFailure { Timber.w(it, "failed to stop active recording %s", id) }
         }
-        recording?.fileUri?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching {
-                val uri = Uri.parse(raw)
-                if (uri.scheme == "file") {
-                    uri.path?.let { java.io.File(it).delete() }
-                } else {
-                    DocumentFile.fromSingleUri(context, uri)?.delete()
-                        ?: (context.contentResolver.delete(uri, null, null) > 0)
-                }
-            }
-        }
+        recording?.fileUri?.let(::deleteRecordingOutput)
         db.recordings().delete(id)
         cancelScheduledTrigger(id)
         if (recording?.status == RecordingStatus.SCHEDULED) {
@@ -596,6 +639,19 @@ class RecordingRepository @Inject constructor(
             }
         }.getOrDefault(false)
     }
+
+    private fun deleteRecordingOutput(raw: String) {
+        if (raw.isBlank()) return
+        runCatching {
+            val uri = Uri.parse(raw)
+            if (uri.scheme == "file") {
+                uri.path?.let { java.io.File(it).delete() }
+            } else {
+                DocumentFile.fromSingleUri(context, uri)?.delete()
+                    ?: (context.contentResolver.delete(uri, null, null) > 0)
+            }
+        }.onFailure { Timber.w(it, "Unable to delete recording output") }
+    }
 }
 
 @HiltWorker
@@ -618,7 +674,7 @@ class RecordingWorker @AssistedInject constructor(
             Result.success()
         } catch (error: Exception) {
             Timber.e(error, "scheduled recording failed to start id=%s", id)
-            repo.markFailedIfActive(id)
+            repo.markFailedIfActive(id, RecordingFailureReason.START_BLOCKED)
             Result.failure()
         }
     }
@@ -631,6 +687,15 @@ internal object RecordingRecoveryPolicy {
         endMs <= nowMs -> ScheduledRecovery.FAIL
         hasActiveWork -> ScheduledRecovery.KEEP
         else -> ScheduledRecovery.REENQUEUE
+    }
+}
+
+internal object RecordingRetryPolicy {
+    fun validationError(recording: Recording, nowMs: Long): String? = when {
+        recording.status != RecordingStatus.FAILED -> "not_failed"
+        recording.endMs <= nowMs -> "expired"
+        recording.failureReason == RecordingFailureReason.ENCRYPTED_STREAM -> "unsupported"
+        else -> null
     }
 }
 

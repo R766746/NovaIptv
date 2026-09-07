@@ -619,11 +619,18 @@ interface RecordingDao {
     @Query("DELETE FROM recordings WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
     suspend fun deleteByPlaylist(playlistId: String)
 
-    @Query("UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes WHERE id = :id")
+    @Query(
+        "UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes, " +
+            "failureReason = CASE WHEN :status = 'FAILED' THEN failureReason ELSE 'NONE' END, " +
+            "failedAtMs = CASE WHEN :status = 'FAILED' THEN failedAtMs ELSE 0 END WHERE id = :id",
+    )
     suspend fun updateProgress(id: String, status: String, uri: String, bytes: Long)
 
-    @Query("UPDATE recordings SET status = 'FAILED' WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')")
-    suspend fun markFailedIfActive(id: String): Int
+    @Query(
+        "UPDATE recordings SET status = 'FAILED', failureReason = :reason, failedAtMs = :failedAtMs " +
+            "WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')",
+    )
+    suspend fun markFailedIfActive(id: String, reason: String, failedAtMs: Long): Int
 
     @Query("SELECT * FROM recordings WHERE programId LIKE :programPrefix || '%' AND status IN ('SCHEDULED', 'RECORDING') ORDER BY startMs")
     suspend fun activeForProgramPrefix(programPrefix: String): List<RecordingEntity>

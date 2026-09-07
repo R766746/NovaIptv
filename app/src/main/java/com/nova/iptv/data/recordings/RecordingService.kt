@@ -15,6 +15,7 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.StreamHeaders
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingStatus
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -80,7 +81,7 @@ class RecordingService : Service() {
         if (running?.isActive == true && runningId != null && runningId != id) {
             // Schedule already refuses overlap; never silently kill the first writer.
             scope.launch {
-                runCatching { repo.updateProgress(id, RecordingStatus.FAILED, "", 0L) }
+                runCatching { repo.markFailedIfActive(id, RecordingFailureReason.CONFLICT) }
             }
             return START_NOT_STICKY
         }
@@ -112,12 +113,11 @@ class RecordingService : Service() {
                     val rec = repo.get(id) ?: return@withContext
                     if (rec.status == RecordingStatus.RECORDING) {
                         val keep = rec.bytes > 0L && rec.fileUri.isNotBlank()
-                        repo.updateProgress(
-                            id,
-                            if (keep) RecordingStatus.COMPLETED else RecordingStatus.FAILED,
-                            rec.fileUri,
-                            rec.bytes,
-                        )
+                        if (keep) {
+                            repo.updateProgress(id, RecordingStatus.COMPLETED, rec.fileUri, rec.bytes)
+                        } else {
+                            repo.markFailedIfActive(id, RecordingFailureReason.STREAM_INTERRUPTED)
+                        }
                     }
                 }
                 stopSelf()
@@ -158,7 +158,13 @@ class RecordingService : Service() {
             channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
         )
         if (url.isBlank()) {
-            updateIfPresent(rec.copy(status = RecordingStatus.FAILED))
+            updateIfPresent(
+                rec.copy(
+                    status = RecordingStatus.FAILED,
+                    failureReason = RecordingFailureReason.CHANNEL_UNAVAILABLE,
+                    failedAtMs = System.currentTimeMillis(),
+                ),
+            )
             if (activeId == id) activeId = null
             stopSelf()
             return
@@ -166,7 +172,13 @@ class RecordingService : Service() {
         val tree = settings.settings.value.recTreeUri
         val outUri = openOutput(tree, rec.title)
         if (outUri == null) {
-            updateIfPresent(rec.copy(status = RecordingStatus.FAILED))
+            updateIfPresent(
+                rec.copy(
+                    status = RecordingStatus.FAILED,
+                    failureReason = RecordingFailureReason.OUTPUT_UNAVAILABLE,
+                    failedAtMs = System.currentTimeMillis(),
+                ),
+            )
             if (activeId == id) activeId = null
             stopSelf()
             return
@@ -235,15 +247,39 @@ class RecordingService : Service() {
             }
             if (!cancelledIds.remove(id)) {
                 stoppedIds.remove(id)
-                updateIfPresent(rec.copy(status = RecordingStatus.COMPLETED, fileUri = outputUri, bytes = bytes))
+                updateIfPresent(
+                    rec.copy(
+                        status = RecordingStatus.COMPLETED,
+                        fileUri = outputUri,
+                        bytes = bytes,
+                        failureReason = RecordingFailureReason.NONE,
+                        failedAtMs = 0L,
+                    ),
+                )
             }
         } catch (t: Throwable) {
             if (stoppedIds.remove(id)) {
-                updateIfPresent(rec.copy(status = RecordingStatus.COMPLETED, fileUri = outputUri, bytes = bytes))
+                updateIfPresent(
+                    rec.copy(
+                        status = RecordingStatus.COMPLETED,
+                        fileUri = outputUri,
+                        bytes = bytes,
+                        failureReason = RecordingFailureReason.NONE,
+                        failedAtMs = 0L,
+                    ),
+                )
             } else if (!cancelledIds.remove(id)) {
                 Timber.e(t, "record failed")
                 if (t.message == "encrypted" || bytes <= 0L) deleteOutput(outUri)
-                updateIfPresent(rec.copy(status = RecordingStatus.FAILED, fileUri = if (bytes > 0L) outputUri else "", bytes = bytes))
+                updateIfPresent(
+                    rec.copy(
+                        status = RecordingStatus.FAILED,
+                        fileUri = if (bytes > 0L) outputUri else "",
+                        bytes = bytes,
+                        failureReason = RecordingFailureClassifier.classify(t),
+                        failedAtMs = System.currentTimeMillis(),
+                    ),
+                )
             }
             if (t is kotlinx.coroutines.CancellationException) throw t
         } finally {
@@ -458,5 +494,20 @@ class RecordingService : Service() {
             Intent(context, RecordingService::class.java)
                 .setAction(ACTION_STOP)
                 .putExtra(EXTRA_ID, id)
+    }
+}
+
+internal object RecordingFailureClassifier {
+    /** Converts provider/network exceptions to a fixed code; raw messages never enter Room. */
+    fun classify(error: Throwable): RecordingFailureReason {
+        val message = error.message.orEmpty().lowercase(java.util.Locale.ROOT)
+        return when {
+            error is java.io.IOException -> RecordingFailureReason.STREAM_INTERRUPTED
+            "encrypted" in message -> RecordingFailureReason.ENCRYPTED_STREAM
+            "cannot open recording output" in message -> RecordingFailureReason.OUTPUT_UNAVAILABLE
+            "http" in message -> RecordingFailureReason.STREAM_HTTP
+            "empty" in message || "no variants" in message -> RecordingFailureReason.STREAM_EMPTY
+            else -> RecordingFailureReason.UNKNOWN
+        }
     }
 }
