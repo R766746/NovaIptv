@@ -344,7 +344,7 @@
     <string name="player_vod_section">Movies &amp; series</string>
     <string name="player_auto_next_episode">Auto-play next episode</string>
     <string name="tv_home_continue_watching">Show Continue Watching on TV home</string>
-    <string name="tv_home_continue_watching_hint">Adds unfinished movies and episodes to the Android TV home screen. Live channels are never shared.</string>
+    <string name="tv_home_continue_watching_hint">Adds unfinished movies and episodes to supported Android TV launchers. Some manufacturer or provider home screens may not display them. Live channels are never shared.</string>
     <string name="tv_home_continue_watching_parental_hint">TV home publishing is paused while parental controls are enabled so locked titles cannot appear outside Vesper.</string>
     <string name="remote_buttons_section">REMOTE SHORTCUTS</string>
     <string name="remote_buttons_hint">Dedicated Guide, Last Channel, Captions, Record, and Zoom keys work automatically. Assign these actions to colored remote buttons when available.</string>

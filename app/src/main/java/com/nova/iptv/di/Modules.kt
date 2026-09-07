@@ -31,7 +31,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
@@ -79,22 +78,12 @@ object NetworkModule {
     @Provides
     @Singleton
     fun okHttp(): OkHttpClient {
-        val log = HttpLoggingInterceptor().apply {
-            // Xtream credentials are encoded in provider request URLs. Never emit
-            // request URLs in release builds.
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BASIC
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
-        }
         return OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .addInterceptor(log)
             .addInterceptor { chain ->
                 val req = chain.request()
                 val b = req.newBuilder()

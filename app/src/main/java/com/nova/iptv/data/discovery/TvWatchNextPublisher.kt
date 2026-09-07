@@ -101,7 +101,10 @@ class TvWatchNextPublisher @Inject constructor(
     private val helper = PreviewChannelHelper(appContext)
 
     suspend fun sync(enabled: Boolean, history: List<WatchHistory>) = withContext(Dispatchers.IO) {
-        if (!isTvDevice()) return@withContext
+        if (!isTvDevice()) {
+            Timber.i("Android TV Continue Watching skipped: device has no Leanback feature")
+            return@withContext
+        }
         runCatching {
             val desired = if (enabled) {
                 history.asSequence()
@@ -113,6 +116,13 @@ class TvWatchNextPublisher @Inject constructor(
                 emptyMap()
             }
             val existing = existingRows()
+            Timber.i(
+                "Android TV Continue Watching sync enabled=%s history=%d desired=%d existing=%d",
+                enabled,
+                history.size,
+                desired.size,
+                existing.size,
+            )
             existing.forEach { (internalId, programId) ->
                 if (internalId !in desired) {
                     resolver.delete(TvContractCompat.buildWatchNextProgramUri(programId), null, null)
@@ -120,8 +130,13 @@ class TvWatchNextPublisher @Inject constructor(
             }
             desired.values.forEach { entry ->
                 val program = programFor(entry)
-                existing[entry.internalId]?.let { id -> helper.updateWatchNextProgram(program, id) }
-                    ?: helper.publishWatchNextProgram(program)
+                existing[entry.internalId]?.let { id ->
+                    helper.updateWatchNextProgram(program, id)
+                    Timber.i("Android TV Continue Watching updated provider row id=%d", id)
+                } ?: run {
+                    val id = helper.publishWatchNextProgram(program)
+                    Timber.i("Android TV Continue Watching published provider row id=%d", id)
+                }
             }
         }.onFailure { error ->
             // Some TV firmware exposes Leanback without a writable TvProvider.
@@ -137,16 +152,22 @@ class TvWatchNextPublisher @Inject constructor(
         val rows = linkedMapOf<String, Long>()
         resolver.query(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
-            arrayOf(BaseColumns._ID, TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID),
+            arrayOf(
+                BaseColumns._ID,
+                COLUMN_PACKAGE_NAME,
+                TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+            ),
             null,
             null,
             null,
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(BaseColumns._ID)
+            val packageColumn = cursor.getColumnIndexOrThrow(COLUMN_PACKAGE_NAME)
             val internalIdColumn = cursor.getColumnIndexOrThrow(
                 TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
             )
             while (cursor.moveToNext()) {
+                if (cursor.getString(packageColumn) != appContext.packageName) continue
                 val internalId = cursor.getString(internalIdColumn).orEmpty()
                 if (internalId.startsWith(TvWatchNextPolicy.INTERNAL_ID_PREFIX)) {
                     rows[internalId] = cursor.getLong(idColumn)
@@ -189,6 +210,7 @@ class TvWatchNextPublisher @Inject constructor(
     }
 
     private companion object {
+        const val COLUMN_PACKAGE_NAME = "package_name"
         const val MAX_ENTRIES = 10
     }
 }

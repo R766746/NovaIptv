@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -89,6 +90,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 .map { it.tvHomeContinueWatching && !it.parentalEnabled }
                 .distinctUntilChanged()
             combine(discoveryEnabled, playlists.continueWatchingHistory(50)) { enabled, history -> enabled to history }
+                .catch { error -> Timber.e(error, "Android TV Continue Watching observer failed") }
                 .collectLatest { (enabled, history) ->
                     tvWatchNextPublisher.sync(enabled, history)
                 }
