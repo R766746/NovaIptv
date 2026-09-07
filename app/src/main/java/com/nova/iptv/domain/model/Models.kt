@@ -247,6 +247,7 @@ data class Recording(
     val status: RecordingStatus,
     val fileUri: String = "",
     val bytes: Long = 0L,
+    val ruleId: String = "",
 )
 
 @Immutable
@@ -259,6 +260,19 @@ data class RecordingRule(
     val durationMinutes: Int,
     val recurrence: RecordingRecurrence,
     val nextStartMs: Long,
+    val enabled: Boolean = true,
+    val createdAtMs: Long,
+)
+
+@Immutable
+data class SeriesRecordingRule(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val seriesTitle: String,
+    val matchKey: String,
+    val nextStartMs: Long = 0L,
+    val lastHandledStartMs: Long = 0L,
     val enabled: Boolean = true,
     val createdAtMs: Long,
 )

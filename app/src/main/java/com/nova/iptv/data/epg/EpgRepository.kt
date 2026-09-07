@@ -9,6 +9,7 @@ import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.XmltvChannelEntity
+import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Playlist
@@ -65,6 +66,7 @@ class EpgRepositoryImpl @Inject constructor(
     private val client: OkHttpClient,
     private val matcher: EpgMatcher,
     private val settings: SettingsRepository,
+    private val recordings: RecordingRepository,
 ) : EpgRepository {
     private val ingestMutex = Mutex()
 
@@ -228,6 +230,8 @@ class EpgRepositoryImpl @Inject constructor(
                         lastPlaylistSize = channels.size,
                     ),
                 )
+                runCatching { recordings.reconcileSeriesRules() }
+                    .onFailure { Timber.w(it, "Unable to match series recording rules after EPG ingest") }
                 inserted
             }.onFailure { Timber.e(it, "EPG ingest failed for %s", com.nova.iptv.data.playlist.XtreamUrls.logSafe(url)) }
         }
@@ -238,6 +242,8 @@ class EpgRepositoryImpl @Inject constructor(
             db.programs().upsertAll(chunk.map { ProgramEntity.from(it) })
             yield()
         }
+        runCatching { recordings.reconcileSeriesRules() }
+            .onFailure { Timber.w(it, "Unable to match series recording rules after programme ingest") }
         programs.size
     }
 

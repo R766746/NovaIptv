@@ -18,6 +18,7 @@ import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
+import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
 import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
@@ -384,6 +385,9 @@ interface ProgramDao {
     )
     suspend fun next(channelId: String, now: Long): ProgramEntity?
 
+    @Query("SELECT * FROM programs WHERE channelId = :channelId AND endMs > :afterMs ORDER BY startMs LIMIT :limit")
+    suspend fun futureForChannel(channelId: String, afterMs: Long, limit: Int): List<ProgramEntity>
+
     @Query(
         """
         SELECT p.* FROM programs p
@@ -623,6 +627,12 @@ interface RecordingDao {
 
     @Query("SELECT * FROM recordings WHERE programId LIKE :programPrefix || '%' AND status IN ('SCHEDULED', 'RECORDING') ORDER BY startMs")
     suspend fun activeForProgramPrefix(programPrefix: String): List<RecordingEntity>
+
+    @Query("SELECT * FROM recordings WHERE ruleId = :ruleId AND status IN ('SCHEDULED', 'RECORDING') ORDER BY startMs")
+    suspend fun activeForRule(ruleId: String): List<RecordingEntity>
+
+    @Query("SELECT programId FROM recordings WHERE channelId = :channelId")
+    suspend fun programIdsForChannel(channelId: String): List<String>
 }
 
 @Dao
@@ -649,6 +659,39 @@ interface RecordingRuleDao {
     suspend fun setNextStart(id: String, nextStartMs: Long)
 
     @Query("DELETE FROM recording_rules WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface SeriesRecordingRuleDao {
+    @Query("SELECT * FROM series_recording_rules ORDER BY enabled DESC, nextStartMs")
+    fun observeAll(): Flow<List<SeriesRecordingRuleEntity>>
+
+    @Query("SELECT * FROM series_recording_rules WHERE enabled = 1 ORDER BY nextStartMs")
+    suspend fun enabled(): List<SeriesRecordingRuleEntity>
+
+    @Query("SELECT * FROM series_recording_rules WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): SeriesRecordingRuleEntity?
+
+    @Query("SELECT * FROM series_recording_rules WHERE channelId = :channelId AND matchKey = :matchKey LIMIT 1")
+    suspend fun byMatch(channelId: String, matchKey: String): SeriesRecordingRuleEntity?
+
+    @Query("SELECT * FROM series_recording_rules WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun byPlaylist(playlistId: String): List<SeriesRecordingRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: SeriesRecordingRuleEntity)
+
+    @Query("UPDATE series_recording_rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE series_recording_rules SET nextStartMs = :nextStartMs WHERE id = :id")
+    suspend fun setNextStart(id: String, nextStartMs: Long)
+
+    @Query("UPDATE series_recording_rules SET lastHandledStartMs = :startMs, nextStartMs = :nextStartMs WHERE id = :id")
+    suspend fun advance(id: String, startMs: Long, nextStartMs: Long)
+
+    @Query("DELETE FROM series_recording_rules WHERE id = :id")
     suspend fun delete(id: String)
 }
 

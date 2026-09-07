@@ -25,11 +25,13 @@ import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
+import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.model.SeriesRecordingRule
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,9 +43,13 @@ import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.time.Instant
 import java.time.ZoneId
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val SERIES_PROGRAM_SCAN_LIMIT = 500
 
 @Singleton
 class RecordingRepository @Inject constructor(
@@ -59,6 +65,9 @@ class RecordingRepository @Inject constructor(
 
     fun observeRules(): Flow<List<RecordingRule>> =
         db.recordingRules().observeAll().map { rows -> rows.map(RecordingRuleEntity::toModel) }
+
+    fun observeSeriesRules(): Flow<List<SeriesRecordingRule>> =
+        db.seriesRecordingRules().observeAll().map { rows -> rows.map(SeriesRecordingRuleEntity::toModel) }
 
     suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
 
@@ -132,6 +141,40 @@ class RecordingRepository @Inject constructor(
         Result.success(rule)
     }
 
+    suspend fun scheduleSeries(
+        program: Program,
+        channelId: String,
+        channelName: String,
+    ): Result<SeriesRecordingRule> = scheduleMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        val matchKey = SeriesRecordingPolicy.matchKey(program.title)
+        if (channelId.isBlank() || channelName.isBlank() || matchKey.isBlank() || program.endMs <= nowMs) {
+            return@withLock Result.failure(IllegalArgumentException("invalid_series"))
+        }
+        db.seriesRecordingRules().byMatch(channelId, matchKey)?.let { existing ->
+            if (!existing.enabled) db.seriesRecordingRules().setEnabled(existing.id, true)
+            materializeSeriesRuleLocked(existing.toModel().copy(enabled = true), nowMs)
+            return@withLock Result.success(existing.toModel().copy(enabled = true))
+        }
+        val rule = SeriesRecordingRule(
+            id = newId(),
+            channelId = channelId,
+            channelName = channelName,
+            seriesTitle = SeriesRecordingPolicy.displayTitle(program.title),
+            matchKey = matchKey,
+            nextStartMs = program.startMs,
+            lastHandledStartMs = 0L,
+            createdAtMs = nowMs,
+        )
+        db.seriesRecordingRules().upsert(SeriesRecordingRuleEntity.from(rule))
+        val occurrence = scheduleSeriesProgramLocked(rule, program, nowMs)
+        if (occurrence.isFailure) {
+            db.seriesRecordingRules().delete(rule.id)
+            return@withLock Result.failure(occurrence.exceptionOrNull() ?: IllegalStateException("rec_failed"))
+        }
+        Result.success(rule)
+    }
+
     suspend fun setRuleEnabled(id: String, enabled: Boolean) = scheduleMutex.withLock {
         val rule = db.recordingRules().byId(id)?.toModel() ?: return@withLock
         db.recordingRules().setEnabled(id, enabled)
@@ -147,12 +190,31 @@ class RecordingRepository @Inject constructor(
         db.recordingRules().delete(id)
     }
 
+    suspend fun setSeriesRuleEnabled(id: String, enabled: Boolean) = scheduleMutex.withLock {
+        val rule = db.seriesRecordingRules().byId(id)?.toModel() ?: return@withLock
+        db.seriesRecordingRules().setEnabled(id, enabled)
+        if (enabled) {
+            materializeSeriesRuleLocked(rule.copy(enabled = true), System.currentTimeMillis())
+        } else {
+            cancelSeriesOccurrencesLocked(id)
+        }
+    }
+
+    suspend fun deleteSeriesRule(id: String) = scheduleMutex.withLock {
+        cancelSeriesOccurrencesLocked(id)
+        db.seriesRecordingRules().delete(id)
+    }
+
     /**
      * Rolls a recurring rule forward and schedules its next occurrence. Called as
      * soon as an occurrence starts so the next alarm survives process death.
      */
     suspend fun advanceRecurringFor(programId: String) = scheduleMutex.withLock {
         advanceRecurringLocked(programId, System.currentTimeMillis())
+    }
+
+    suspend fun advanceSeriesFor(recording: Recording) = scheduleMutex.withLock {
+        advanceSeriesLocked(recording, System.currentTimeMillis())
     }
 
     suspend fun reconcileRecurringRules() = scheduleMutex.withLock {
@@ -162,12 +224,20 @@ class RecordingRepository @Inject constructor(
         }
     }
 
+    suspend fun reconcileSeriesRules() = scheduleMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        db.seriesRecordingRules().enabled().forEach { entity ->
+            materializeSeriesRuleLocked(entity.toModel(), nowMs)
+        }
+    }
+
     private suspend fun scheduleLocked(
         channelId: String,
         programId: String,
         title: String,
         start: Long,
         end: Long,
+        ruleId: String = "",
     ): Result<Recording> {
         activeFor(channelId, programId)?.let { return Result.success(it) }
         val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
@@ -186,6 +256,7 @@ class RecordingRepository @Inject constructor(
             startMs = start,
             endMs = end,
             status = RecordingStatus.SCHEDULED,
+            ruleId = ruleId,
         )
         db.recordings().upsert(RecordingEntity.from(rec))
         scheduleTrigger(rec)
@@ -251,11 +322,13 @@ class RecordingRepository @Inject constructor(
             }
         }
         reconcileRecurringRules()
+        reconcileSeriesRules()
     }
 
     suspend fun markFailedIfActive(id: String) {
         db.recordings().markFailedIfActive(id)
         reconcileRecurringRules()
+        reconcileSeriesRules()
     }
 
     suspend fun delete(id: String) {
@@ -280,6 +353,7 @@ class RecordingRepository @Inject constructor(
         if (recording?.status == RecordingStatus.SCHEDULED) {
             scheduleMutex.withLock {
                 advanceRecurringLocked(recording.programId, System.currentTimeMillis())
+                advanceSeriesLocked(recording, System.currentTimeMillis())
             }
         }
     }
@@ -341,6 +415,74 @@ class RecordingRepository @Inject constructor(
     private suspend fun cancelFutureOccurrencesLocked(ruleId: String) {
         db.recordings()
             .activeForProgramPrefix(RecurringRecordingPolicy.programPrefix(ruleId))
+            .filter { it.status == RecordingStatus.SCHEDULED.name }
+            .forEach { recording ->
+                cancelScheduledTrigger(recording.id)
+                db.recordings().delete(recording.id)
+            }
+    }
+
+    private suspend fun advanceSeriesLocked(recording: Recording, nowMs: Long) {
+        val ruleId = recording.ruleId.takeIf(String::isNotBlank) ?: return
+        val rule = db.seriesRecordingRules().byId(ruleId)?.toModel()?.takeIf { it.enabled } ?: return
+        val handledStartMs = maxOf(rule.lastHandledStartMs, recording.startMs)
+        db.seriesRecordingRules().advance(rule.id, handledStartMs, 0L)
+        materializeSeriesRuleLocked(
+            rule = rule.copy(lastHandledStartMs = handledStartMs, nextStartMs = 0L),
+            nowMs = nowMs,
+            ignoreRecordingId = recording.id,
+        )
+    }
+
+    private suspend fun materializeSeriesRuleLocked(
+        rule: SeriesRecordingRule,
+        nowMs: Long,
+        ignoreRecordingId: String? = null,
+    ) {
+        if (!rule.enabled) return
+        val active = db.recordings().activeForRule(rule.id)
+            .filterNot { it.id == ignoreRecordingId }
+        if (active.isNotEmpty()) {
+            val latest = active.maxOf { it.startMs }
+            if (latest != rule.nextStartMs) db.seriesRecordingRules().setNextStart(rule.id, latest)
+            return
+        }
+        val recordedProgramIds = db.recordings().programIdsForChannel(rule.channelId).toHashSet()
+        val candidates = db.programs()
+            .futureForChannel(rule.channelId, nowMs, SERIES_PROGRAM_SCAN_LIMIT)
+            .map { it.toModel() }
+        val next = SeriesRecordingPolicy.nextMatch(
+            programs = candidates,
+            expectedKey = rule.matchKey,
+            afterStartMs = rule.lastHandledStartMs,
+            recordedProgramIds = recordedProgramIds,
+        )
+        if (next == null) {
+            if (rule.nextStartMs != 0L) db.seriesRecordingRules().setNextStart(rule.id, 0L)
+            return
+        }
+        if (next.startMs != rule.nextStartMs) db.seriesRecordingRules().setNextStart(rule.id, next.startMs)
+        scheduleSeriesProgramLocked(rule.copy(nextStartMs = next.startMs), next, nowMs)
+            .exceptionOrNull()
+            ?.let { error -> Timber.w(error, "Unable to materialize series recording rule=%s", rule.id) }
+    }
+
+    private suspend fun scheduleSeriesProgramLocked(
+        rule: SeriesRecordingRule,
+        program: Program,
+        nowMs: Long,
+    ): Result<Recording> = scheduleLocked(
+        channelId = rule.channelId,
+        programId = program.id,
+        title = SeriesRecordingPolicy.recordingTitle(program),
+        start = program.startMs.coerceAtLeast(nowMs),
+        end = program.endMs,
+        ruleId = rule.id,
+    )
+
+    private suspend fun cancelSeriesOccurrencesLocked(ruleId: String) {
+        db.recordings()
+            .activeForRule(ruleId)
             .filter { it.status == RecordingStatus.SCHEDULED.name }
             .forEach { recording ->
                 cancelScheduledTrigger(recording.id)
@@ -564,5 +706,50 @@ internal object RecurringRecordingPolicy {
             candidate = candidate.plusDays(days)
         }
         return candidate.toInstant().toEpochMilli()
+    }
+}
+
+internal object SeriesRecordingPolicy {
+    private val episodeSuffix = Regex(
+        pattern = """\s*(?:[-\u2013\u2014:]\s*)?(?:s(?:eason)?\s*\d{1,3}\s*e(?:pisode)?\s*\d{1,4}|\d{1,3}\s*x\s*\d{1,4}|ep(?:isode)?\.?\s*\d{1,4})(?:\s*[-\u2013\u2014:].*)?$""",
+        option = RegexOption.IGNORE_CASE,
+    )
+    private val separators = Regex("[^\\p{L}\\p{N}]+")
+    private val whitespace = Regex("\\s+")
+
+    fun displayTitle(title: String): String {
+        val normalized = Normalizer.normalize(title, Normalizer.Form.NFKC).trim()
+        return normalized.replace(episodeSuffix, "").trim().ifBlank { normalized }
+    }
+
+    fun matchKey(title: String): String = displayTitle(title)
+        .lowercase(Locale.ROOT)
+        .replace(separators, " ")
+        .replace(whitespace, " ")
+        .trim()
+
+    fun matches(expectedKey: String, candidateTitle: String): Boolean =
+        expectedKey.isNotBlank() && matchKey(candidateTitle) == expectedKey
+
+    fun ruleKey(channelId: String, title: String): String = "$channelId\u0000${matchKey(title)}"
+
+    fun nextMatch(
+        programs: List<Program>,
+        expectedKey: String,
+        afterStartMs: Long,
+        recordedProgramIds: Set<String>,
+    ): Program? = programs.asSequence()
+        .filter { it.startMs > afterStartMs }
+        .filter { matches(expectedKey, it.title) }
+        .filterNot { it.id in recordedProgramIds }
+        .minByOrNull(Program::startMs)
+
+    fun recordingTitle(program: Program): String {
+        val detail = listOf(program.episode, program.subTitle)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
+            .joinToString(" - ")
+        return if (detail.isBlank()) program.title else "${displayTitle(program.title)} - $detail"
     }
 }

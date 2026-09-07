@@ -13,6 +13,7 @@ import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderRepository
+import com.nova.iptv.data.recordings.SeriesRecordingPolicy
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
@@ -60,6 +61,7 @@ data class GuideUiState(
     val refreshMessage: String = "",
     val refreshing: Boolean = false,
     val activeRecordingProgramIds: Set<String> = emptySet(),
+    val activeSeriesRuleKeys: Set<String> = emptySet(),
     val loading: Boolean = true,
 )
 
@@ -76,6 +78,12 @@ private data class GuideSelection(
     val focusedChannel: Channel?,
     val focusedProgramId: String?,
     val activeRecordingProgramIds: Set<String>,
+    val activeSeriesRuleKeys: Set<String>,
+)
+
+private data class RecordingSelection(
+    val programIds: Set<String>,
+    val seriesRuleKeys: Set<String>,
 )
 
 private data class GuideHealth(
@@ -163,14 +171,29 @@ class GuideViewModel @Inject constructor(
             .mapTo(mutableSetOf()) { it.programId }
     }
 
+    private val activeSeriesRuleKeys = recordings.observeSeriesRules().map { rules ->
+        rules.filter { it.enabled }
+            .mapTo(mutableSetOf()) { SeriesRecordingPolicy.ruleKey(it.channelId, it.seriesTitle) }
+    }
+
+    private val recordingSelection = combine(activeRecordingProgramIds, activeSeriesRuleKeys, ::RecordingSelection)
+
     private val selection = combine(
         selected,
         selectedCh,
         focusedCh,
         focusedProgramId,
-        activeRecordingProgramIds,
-        ::GuideSelection,
-    )
+        recordingSelection,
+    ) { program, channel, focusedChannel, focusedId, recording ->
+        GuideSelection(
+            program = program,
+            channel = channel,
+            focusedChannel = focusedChannel,
+            focusedProgramId = focusedId,
+            activeRecordingProgramIds = recording.programIds,
+            activeSeriesRuleKeys = recording.seriesRuleKeys,
+        )
+    }
 
     private val health = combine(rows, lastEpgAt) { currentRows, refreshedAt ->
         GuideHealth(
@@ -217,6 +240,7 @@ class GuideViewModel @Inject constructor(
             refreshMessage = refreshState.first,
             refreshing = refreshState.second,
             activeRecordingProgramIds = choice.activeRecordingProgramIds,
+            activeSeriesRuleKeys = choice.activeSeriesRuleKeys,
             loading = data.first == null,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GuideUiState())
@@ -328,6 +352,30 @@ class GuideViewModel @Inject constructor(
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 }
+            }
+    }
+
+    fun recordSeriesSelected() = viewModelScope.launch {
+        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
+        val program = selected.value ?: return@launch
+        val channel = selectedCh.value ?: return@launch
+        recordings.scheduleSeries(program, channel.id, channel.name)
+            .onSuccess {
+                dismiss()
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(com.nova.iptv.R.string.rec_series_scheduled),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                if (!recordings.hasExactAlarmAccess()) openExactAlarmSettings()
+            }
+            .onFailure { error ->
+                val message = when (error.message) {
+                    "busy" -> context.getString(com.nova.iptv.R.string.rec_busy)
+                    "no_space" -> context.getString(com.nova.iptv.R.string.rec_no_space)
+                    else -> context.getString(com.nova.iptv.R.string.rec_series_failed)
+                }
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
             }
     }
 

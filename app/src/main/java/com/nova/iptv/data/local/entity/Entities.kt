@@ -14,6 +14,7 @@ import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.model.SeriesRecordingRule
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
@@ -385,7 +386,7 @@ data class EpisodeEntity(
 
 @Entity(
     tableName = "recordings",
-    indices = [Index(value = ["id"], unique = true), Index("status"), Index("startMs")],
+    indices = [Index(value = ["id"], unique = true), Index("status"), Index("startMs"), Index("ruleId")],
 )
 data class RecordingEntity(
     @PrimaryKey(autoGenerate = true) val pk: Long = 0,
@@ -398,11 +399,12 @@ data class RecordingEntity(
     val status: String,
     val fileUri: String,
     val bytes: Long,
+    val ruleId: String = "",
 ) {
     fun toModel() = Recording(
         id, title, channelId, programId, startMs, endMs,
         runCatching { RecordingStatus.valueOf(status) }.getOrDefault(RecordingStatus.SCHEDULED),
-        fileUri, bytes,
+        fileUri, bytes, ruleId,
     )
 
     companion object {
@@ -416,6 +418,7 @@ data class RecordingEntity(
             status = m.status.name,
             fileUri = m.fileUri,
             bytes = m.bytes,
+            ruleId = m.ruleId,
         )
     }
 }
@@ -465,6 +468,54 @@ data class RecordingRuleEntity(
             durationMinutes = model.durationMinutes,
             recurrence = model.recurrence.name,
             nextStartMs = model.nextStartMs,
+            enabled = model.enabled,
+            createdAtMs = model.createdAtMs,
+        )
+    }
+}
+
+@Entity(
+    tableName = "series_recording_rules",
+    indices = [
+        Index(value = ["id"], unique = true),
+        Index(value = ["channelId", "matchKey"], unique = true),
+        Index("enabled"),
+        Index("nextStartMs"),
+    ],
+)
+data class SeriesRecordingRuleEntity(
+    @PrimaryKey(autoGenerate = true) val pk: Long = 0,
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val seriesTitle: String,
+    val matchKey: String,
+    val nextStartMs: Long,
+    val lastHandledStartMs: Long,
+    val enabled: Boolean,
+    val createdAtMs: Long,
+) {
+    fun toModel() = SeriesRecordingRule(
+        id = id,
+        channelId = channelId,
+        channelName = channelName,
+        seriesTitle = seriesTitle,
+        matchKey = matchKey,
+        nextStartMs = nextStartMs,
+        lastHandledStartMs = lastHandledStartMs,
+        enabled = enabled,
+        createdAtMs = createdAtMs,
+    )
+
+    companion object {
+        fun from(model: SeriesRecordingRule) = SeriesRecordingRuleEntity(
+            id = model.id,
+            channelId = model.channelId,
+            channelName = model.channelName,
+            seriesTitle = model.seriesTitle,
+            matchKey = model.matchKey,
+            nextStartMs = model.nextStartMs,
+            lastHandledStartMs = model.lastHandledStartMs,
             enabled = model.enabled,
             createdAtMs = model.createdAtMs,
         )

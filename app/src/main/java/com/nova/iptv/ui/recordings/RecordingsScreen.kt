@@ -49,6 +49,7 @@ import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.model.SeriesRecordingRule
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
@@ -78,6 +79,7 @@ class RecordingsViewModel @Inject constructor(
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val rules = repo.observeRules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val seriesRules = repo.observeSeriesRules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val reminders = reminderRepo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val clock24h = settings.settings
     private val _exactAlarmAccess = MutableStateFlow(repo.hasExactAlarmAccess())
@@ -99,6 +101,9 @@ class RecordingsViewModel @Inject constructor(
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
     fun deleteRule(id: String) = viewModelScope.launch { repo.deleteRule(id) }
     fun setRuleEnabled(id: String, enabled: Boolean) = viewModelScope.launch { repo.setRuleEnabled(id, enabled) }
+    fun deleteSeriesRule(id: String) = viewModelScope.launch { repo.deleteSeriesRule(id) }
+    fun setSeriesRuleEnabled(id: String, enabled: Boolean) =
+        viewModelScope.launch { repo.setSeriesRuleEnabled(id, enabled) }
     fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
     fun notificationSettingsIntent() = reminderRepo.notificationSettingsIntent()
@@ -157,6 +162,7 @@ fun RecordingsRoute(
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val seriesRules by vm.seriesRules.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
@@ -167,6 +173,7 @@ fun RecordingsRoute(
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
     var pendingStop by remember { mutableStateOf<Recording?>(null) }
     var pendingRuleDelete by remember { mutableStateOf<RecordingRule?>(null) }
+    var pendingSeriesRuleDelete by remember { mutableStateOf<SeriesRecordingRule?>(null) }
     var showManualRecording by remember { mutableStateOf(false) }
     var manualSubmitting by remember { mutableStateOf(false) }
     var manualError by remember { mutableStateOf<String?>(null) }
@@ -302,6 +309,33 @@ fun RecordingsRoute(
                     )
                 }
             }
+            item(key = "series-rule-heading", contentType = "heading") {
+                Text(
+                    stringResource(R.string.rec_series_rules),
+                    color = colors.onBackground,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                )
+            }
+            if (seriesRules.isEmpty()) {
+                item(key = "no-series-rules", contentType = "empty") {
+                    Text(
+                        stringResource(R.string.rec_no_series_rules),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
+                }
+            } else {
+                items(seriesRules, key = { "series-rule:${it.id}" }, contentType = { "series-rule" }) { rule ->
+                    SeriesRecordingRuleRow(
+                        rule = rule,
+                        clock24h = settings.clock24h,
+                        onToggle = { vm.setSeriesRuleEnabled(rule.id, !rule.enabled) },
+                        onDelete = { pendingSeriesRuleDelete = rule },
+                    )
+                }
+            }
             item(key = "recording-heading", contentType = "heading") {
                 Text(
                     stringResource(R.string.cat_recordings),
@@ -370,6 +404,19 @@ fun RecordingsRoute(
                 vm.deleteRule(rule.id)
             },
             onDismiss = { pendingRuleDelete = null },
+        )
+    }
+    pendingSeriesRuleDelete?.let { rule ->
+        ConfirmDialog(
+            title = stringResource(R.string.rec_delete_series_rule_title),
+            body = stringResource(R.string.rec_delete_series_rule_body, rule.seriesTitle, rule.channelName),
+            confirmLabel = stringResource(R.string.playlists_delete),
+            dismissLabel = stringResource(R.string.cd_back),
+            onConfirm = {
+                pendingSeriesRuleDelete = null
+                vm.deleteSeriesRule(rule.id)
+            },
+            onDismiss = { pendingSeriesRuleDelete = null },
         )
     }
     if (showManualRecording) {
@@ -491,6 +538,40 @@ private fun RecordingRuleRow(
                     )
                 } else {
                     stringResource(R.string.rec_rule_paused_detail, recurrence)
+                },
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+        }
+        FocusButton(
+            stringResource(if (rule.enabled) R.string.rec_rule_pause else R.string.rec_rule_resume),
+            onToggle,
+        )
+        Spacer(Modifier.padding(4.dp))
+        FocusButton(stringResource(R.string.playlists_delete), onDelete)
+    }
+}
+
+@Composable
+private fun SeriesRecordingRuleRow(
+    rule: SeriesRecordingRule,
+    clock24h: Boolean,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(rule.seriesTitle, color = colors.onBackground, fontSize = 15.sp)
+            Text(
+                when {
+                    !rule.enabled -> stringResource(R.string.rec_series_paused, rule.channelName)
+                    rule.nextStartMs > 0L -> stringResource(
+                        R.string.rec_series_next,
+                        rule.channelName,
+                        TimeFmt.dateTime(rule.nextStartMs, clock24h),
+                    )
+                    else -> stringResource(R.string.rec_series_waiting_epg, rule.channelName)
                 },
                 color = colors.muted,
                 fontSize = 12.sp,

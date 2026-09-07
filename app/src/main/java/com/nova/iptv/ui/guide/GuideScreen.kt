@@ -83,6 +83,7 @@ import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.home.AssignEpgDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.rowHeight
+import com.nova.iptv.data.recordings.SeriesRecordingPolicy
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,6 +124,7 @@ fun GuideRoute(
             }
         },
         onRecord = vm::recordSelected,
+        onRecordSeries = vm::recordSeriesSelected,
         onRemind = vm::remind,
         onFavorite = vm::toggleFavorite,
         onShift = vm::shiftWindow,
@@ -149,6 +151,7 @@ fun GuideScreen(
     onWatchLive: (Channel) -> Unit,
     onCatchup: (Channel, Program) -> Unit,
     onRecord: () -> Unit,
+    onRecordSeries: () -> Unit,
     onRemind: (Channel, Program) -> Unit,
     onFavorite: () -> Unit,
     onShift: (Int) -> Unit,
@@ -278,9 +281,13 @@ fun GuideScreen(
             clock24h = state.settings.clock24h,
             debug = state.settings.debugEpgTimes,
             recordingScheduled = program.id in state.activeRecordingProgramIds,
+            seriesRecordingScheduled = channel?.let {
+                SeriesRecordingPolicy.ruleKey(it.id, program.title) in state.activeSeriesRuleKeys
+            } == true,
             onWatch = { channel?.let(onWatchLive) },
             onCatchup = { if (channel != null) onCatchup(channel, program) },
             onRecord = onRecord,
+            onRecordSeries = onRecordSeries,
             onRemind = { if (channel != null) onRemind(channel, program) },
             onFavorite = onFavorite,
             onAssign = { if (channel != null) { onDismiss(); assignFor = channel } },
@@ -648,9 +655,11 @@ private fun ProgramInfoDialog(
     clock24h: Boolean,
     debug: Boolean,
     recordingScheduled: Boolean,
+    seriesRecordingScheduled: Boolean,
     onWatch: () -> Unit,
     onCatchup: () -> Unit,
     onRecord: () -> Unit,
+    onRecordSeries: () -> Unit,
     onRemind: () -> Unit,
     onFavorite: () -> Unit,
     onAssign: () -> Unit,
@@ -706,6 +715,16 @@ private fun ProgramInfoDialog(
                             )
                         } else if (program.endMs > now) {
                             FocusButton(stringResource(R.string.action_record), onRecord)
+                        }
+                        if (seriesRecordingScheduled) {
+                            Text(
+                                stringResource(R.string.guide_series_recording_scheduled),
+                                color = colors.accent,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        } else if (program.endMs > now) {
+                            FocusButton(stringResource(R.string.action_record_series), onRecordSeries)
                         }
                         if (program.startMs > now) FocusButton(stringResource(R.string.remind), onRemind)
                         FocusButton(

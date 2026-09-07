@@ -465,6 +465,17 @@
     <string name="rec_rule_resume">Resume</string>
     <string name="rec_delete_rule_title">Delete recurring recording?</string>
     <string name="rec_delete_rule_body">Vesper will stop scheduling future recordings for %1$s. A recording already in progress will finish.</string>
+    <string name="action_record_series">Record series</string>
+    <string name="guide_series_recording_scheduled">Series recording scheduled</string>
+    <string name="rec_series_scheduled">Series recording scheduled. Vesper will match future episodes on this channel.</string>
+    <string name="rec_series_failed">Unable to schedule this series.</string>
+    <string name="rec_series_rules">Series recordings</string>
+    <string name="rec_no_series_rules">No series recording rules. Open a programme in the Guide and choose Record series.</string>
+    <string name="rec_series_next">%1$s · Next: %2$s</string>
+    <string name="rec_series_waiting_epg">%1$s · Waiting for future EPG data</string>
+    <string name="rec_series_paused">%1$s · Paused</string>
+    <string name="rec_delete_series_rule_title">Delete series recording?</string>
+    <string name="rec_delete_series_rule_body">Vesper will stop matching future episodes of %1$s on %2$s. A recording already in progress will finish.</string>
     <string name="rec_manual_past">Choose a start time in the future.</string>
     <string name="rec_manual_too_far">Recordings can be scheduled up to 30 days ahead.</string>
     <string name="rec_manual_invalid">Choose a valid channel and a duration from 15 minutes to 12 hours.</string>

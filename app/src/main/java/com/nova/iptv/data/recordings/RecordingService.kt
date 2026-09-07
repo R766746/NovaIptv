@@ -149,6 +149,7 @@ class RecordingService : Service() {
         // before opening the stream, makes the next occurrence independent of
         // whether this recording completes cleanly or the process later dies.
         repo.advanceRecurringFor(rec.programId)
+        repo.advanceSeriesFor(rec)
         val channel = playlists.getChannel(rec.channelId)
         val url = channel?.streamUrl.orEmpty()
         val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
@@ -376,6 +377,7 @@ class RecordingService : Service() {
             if (repo.get(rec.id) != null) repo.update(rec)
             if (rec.status == RecordingStatus.COMPLETED || rec.status == RecordingStatus.FAILED) {
                 repo.reconcileRecurringRules()
+                repo.reconcileSeriesRules()
             }
         }
     }
