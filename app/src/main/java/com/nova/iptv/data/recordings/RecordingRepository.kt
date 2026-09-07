@@ -58,30 +58,60 @@ class RecordingRepository @Inject constructor(
         db.recordings().activeForProgram(channelId, programId)?.toModel()
 
     suspend fun schedule(program: Program, channelId: String, title: String): Result<Recording> = scheduleMutex.withLock {
-        activeFor(channelId, program.id)?.let { return@withLock Result.success(it) }
         val pad = settings.settings.value.recPaddingMin * 60_000L
         val start = program.startMs - pad
         val end = program.endMs + pad
+        scheduleLocked(channelId, program.id, title, start, end)
+    }
+
+    suspend fun scheduleManual(
+        channelId: String,
+        title: String,
+        requestedStartMs: Long,
+        endMs: Long,
+    ): Result<Recording> = scheduleMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        ManualRecordingPolicy.validationError(channelId, title, requestedStartMs, endMs, nowMs)?.let { reason ->
+            return@withLock Result.failure(IllegalArgumentException(reason))
+        }
+        val startMs = requestedStartMs.coerceAtLeast(nowMs)
+        scheduleLocked(
+            channelId = channelId,
+            programId = ManualRecordingPolicy.programId(channelId, requestedStartMs, endMs),
+            title = title,
+            start = startMs,
+            end = endMs,
+        )
+    }
+
+    private suspend fun scheduleLocked(
+        channelId: String,
+        programId: String,
+        title: String,
+        start: Long,
+        end: Long,
+    ): Result<Recording> {
+        activeFor(channelId, programId)?.let { return Result.success(it) }
         val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
             db.recordings().byStatus(RecordingStatus.SCHEDULED.name)
         if (busy.any { RecordingStorage.overlaps(it.startMs, it.endMs, start, end) }) {
-            return@withLock Result.failure(IllegalStateException("busy"))
+            return Result.failure(IllegalStateException("busy"))
         }
         val durationSec = ((end - start) / 1000L).coerceAtLeast(60)
         val estimated = durationSec * 2_000_000L / 8 // ~2 Mbps
-        if (!hasSpace(estimated)) return@withLock Result.failure(IllegalStateException("no_space"))
+        if (!hasSpace(estimated)) return Result.failure(IllegalStateException("no_space"))
         val rec = Recording(
             id = newId(),
             title = title,
             channelId = channelId,
-            programId = program.id,
+            programId = programId,
             startMs = start,
             endMs = end,
             status = RecordingStatus.SCHEDULED,
         )
         db.recordings().upsert(RecordingEntity.from(rec))
         scheduleTrigger(rec)
-        Result.success(rec)
+        return Result.success(rec)
     }
 
     fun hasExactAlarmAccess(): Boolean =
@@ -311,4 +341,46 @@ internal object RecordingRecoveryPolicy {
         hasActiveWork -> ScheduledRecovery.KEEP
         else -> ScheduledRecovery.REENQUEUE
     }
+}
+
+internal object ManualRecordingPolicy {
+    const val STEP_MINUTES = 5
+    const val MIN_DURATION_MINUTES = 15
+    const val MAX_DURATION_MINUTES = 12 * 60
+    const val MAX_ADVANCE_DAYS = 30
+
+    private const val MINUTE_MS = 60_000L
+    private const val START_GRACE_MS = 60_000L
+
+    fun defaultStart(nowMs: Long): Long {
+        val stepMs = STEP_MINUTES * MINUTE_MS
+        return ((nowMs / stepMs) + 1L) * stepMs
+    }
+
+    fun clampStart(candidateMs: Long, nowMs: Long): Long = candidateMs.coerceIn(
+        defaultStart(nowMs),
+        nowMs + TimeUnit.DAYS.toMillis(MAX_ADVANCE_DAYS.toLong()),
+    )
+
+    fun clampDurationMinutes(candidate: Int): Int =
+        candidate.coerceIn(MIN_DURATION_MINUTES, MAX_DURATION_MINUTES)
+
+    fun validationError(
+        channelId: String,
+        title: String,
+        startMs: Long,
+        endMs: Long,
+        nowMs: Long,
+    ): String? = when {
+        channelId.isBlank() || title.isBlank() -> "invalid"
+        startMs < nowMs - START_GRACE_MS -> "past"
+        startMs > nowMs + TimeUnit.DAYS.toMillis(MAX_ADVANCE_DAYS.toLong()) -> "too_far"
+        endMs <= startMs -> "invalid_duration"
+        endMs - startMs < TimeUnit.MINUTES.toMillis(MIN_DURATION_MINUTES.toLong()) -> "invalid_duration"
+        endMs - startMs > TimeUnit.MINUTES.toMillis(MAX_DURATION_MINUTES.toLong()) -> "invalid_duration"
+        else -> null
+    }
+
+    fun programId(channelId: String, startMs: Long, endMs: Long): String =
+        "manual:$channelId:$startMs:$endMs"
 }

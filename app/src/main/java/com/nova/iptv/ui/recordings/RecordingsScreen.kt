@@ -30,16 +30,24 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.formatBytes
+import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderRepository
+import com.nova.iptv.domain.model.CatalogSort
+import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.ProgramReminder
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.ConfirmDialog
@@ -51,6 +59,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -59,7 +70,9 @@ import javax.inject.Inject
 class RecordingsViewModel @Inject constructor(
     private val repo: RecordingRepository,
     private val reminderRepo: ReminderRepository,
-    settings: SettingsRepository,
+    private val playlists: PlaylistRepository,
+    private val premiumActionGate: PremiumActionGate,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val reminders = reminderRepo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -68,12 +81,45 @@ class RecordingsViewModel @Inject constructor(
     val exactAlarmAccess = _exactAlarmAccess.asStateFlow()
     private val _notificationsEnabled = MutableStateFlow(reminderRepo.notificationsEnabled())
     val notificationsEnabled = _notificationsEnabled.asStateFlow()
+    private val manualQuery = MutableStateFlow("")
+    private val activePlaylistId = combine(settings.settings, playlists.playlists()) { current, available ->
+        available.firstOrNull { it.id == current.lastPlaylistId }?.id ?: available.firstOrNull()?.id.orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
+    val manualChannels = combine(activePlaylistId, manualQuery) { playlistId, query -> playlistId to query }
+        .flatMapLatest { (playlistId, query) ->
+            if (playlistId.isBlank()) flowOf(PagingData.empty())
+            else playlists.pagedChannels(playlistId, "all", query, CatalogSort.TITLE)
+        }
+        .cachedIn(viewModelScope)
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
     fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
     fun notificationSettingsIntent() = reminderRepo.notificationSettingsIntent()
+    fun requestManualSchedule(): Boolean =
+        premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)
+
+    fun setManualQuery(query: String) {
+        manualQuery.value = query.take(120)
+    }
+
+    fun scheduleManual(
+        channel: Channel,
+        title: String,
+        startMs: Long,
+        endMs: Long,
+        onResult: (Result<Recording>) -> Unit,
+    ) {
+        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
+            onResult(Result.failure(IllegalStateException("premium")))
+            return
+        }
+        viewModelScope.launch {
+            onResult(repo.scheduleManual(channel.id, title, startMs, endMs))
+        }
+    }
+
     fun refreshExactAlarmAccess() {
         _exactAlarmAccess.value = repo.hasExactAlarmAccess()
         _notificationsEnabled.value = reminderRepo.notificationsEnabled()
@@ -95,10 +141,14 @@ fun RecordingsRoute(
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
     val notificationsEnabled by vm.notificationsEnabled.collectAsStateWithLifecycle()
+    val manualChannels = vm.manualChannels.collectAsLazyPagingItems()
     val context = LocalContext.current
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
     var pendingStop by remember { mutableStateOf<Recording?>(null) }
+    var showManualRecording by remember { mutableStateOf(false) }
+    var manualSubmitting by remember { mutableStateOf(false) }
+    var manualError by remember { mutableStateOf<String?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val exactAlarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vm.refreshExactAlarmAccess()
@@ -116,6 +166,16 @@ fun RecordingsRoute(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         NovaTopBar(settings.clock24h)
         Text(stringResource(R.string.cat_recordings), color = colors.onBackground, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+        FocusButton(
+            stringResource(R.string.rec_manual_schedule),
+            onClick = {
+                if (vm.requestManualSchedule()) {
+                    manualError = null
+                    showManualRecording = true
+                }
+            },
+            modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
+        )
         Text(stringResource(R.string.rec_quality_note), color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 28.dp))
         if (!exactAlarmAccess) {
             Text(
@@ -249,6 +309,60 @@ fun RecordingsRoute(
                 vm.stop(recording.id)
             },
             onDismiss = { pendingStop = null },
+        )
+    }
+    if (showManualRecording) {
+        ManualRecordingDialog(
+            channels = manualChannels,
+            clock24h = settings.clock24h,
+            submitting = manualSubmitting,
+            error = manualError,
+            onQueryChange = vm::setManualQuery,
+            onSchedule = { channel, startMs, endMs ->
+                manualSubmitting = true
+                manualError = null
+                vm.scheduleManual(
+                    channel = channel,
+                    title = context.getString(R.string.rec_manual_title, channel.name),
+                    startMs = startMs,
+                    endMs = endMs,
+                ) { result ->
+                    manualSubmitting = false
+                    result.onSuccess {
+                        showManualRecording = false
+                        vm.setManualQuery("")
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.rec_manual_scheduled),
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        if (!vm.exactAlarmAccess.value) {
+                            vm.exactAlarmPermissionIntent()?.let { intent ->
+                                runCatching { exactAlarmLauncher.launch(intent) }
+                            }
+                        }
+                    }.onFailure { failure ->
+                        manualError = when (failure.message) {
+                            "busy" -> context.getString(R.string.rec_busy)
+                            "no_space" -> context.getString(R.string.rec_no_space)
+                            "past" -> context.getString(R.string.rec_manual_past)
+                            "too_far" -> context.getString(R.string.rec_manual_too_far)
+                            "invalid_duration", "invalid" -> context.getString(R.string.rec_manual_invalid)
+                            "premium" -> {
+                                showManualRecording = false
+                                context.getString(R.string.subscription_checking_action)
+                            }
+                            else -> context.getString(R.string.rec_failed)
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                showManualRecording = false
+                manualSubmitting = false
+                manualError = null
+                vm.setManualQuery("")
+            },
         )
     }
 }
