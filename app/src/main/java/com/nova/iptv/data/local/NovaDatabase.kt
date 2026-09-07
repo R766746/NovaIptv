@@ -13,6 +13,7 @@ import com.nova.iptv.data.local.dao.HistoryDao
 import com.nova.iptv.data.local.dao.PlaylistDao
 import com.nova.iptv.data.local.dao.ProgramDao
 import com.nova.iptv.data.local.dao.RecordingDao
+import com.nova.iptv.data.local.dao.RecordingRuleDao
 import com.nova.iptv.data.local.dao.ProgramReminderDao
 import com.nova.iptv.data.local.dao.VodDao
 import com.nova.iptv.data.local.dao.XmltvChannelDao
@@ -26,6 +27,7 @@ import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.ProgramFts
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.VodFts
@@ -44,13 +46,14 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         VodFts::class,
         EpisodeEntity::class,
         RecordingEntity::class,
+        RecordingRuleEntity::class,
         ProgramReminderEntity::class,
         WatchHistoryEntity::class,
         EpgSourceEntity::class,
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -61,6 +64,7 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun vod(): VodDao
     abstract fun episodes(): EpisodeDao
     abstract fun recordings(): RecordingDao
+    abstract fun recordingRules(): RecordingRuleDao
     abstract fun reminders(): ProgramReminderDao
     abstract fun history(): HistoryDao
     abstract fun epgSources(): EpgSourceDao
@@ -209,6 +213,40 @@ abstract class NovaDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_channel_overrides_customGroupName " +
                         "ON channel_overrides(customGroupName)",
+                )
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recording_rules (
+                        pk INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        id TEXT NOT NULL,
+                        channelId TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        anchorStartMs INTEGER NOT NULL,
+                        durationMinutes INTEGER NOT NULL,
+                        recurrence TEXT NOT NULL,
+                        nextStartMs INTEGER NOT NULL,
+                        enabled INTEGER NOT NULL,
+                        createdAtMs INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_recording_rules_id " +
+                        "ON recording_rules(id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_recording_rules_enabled " +
+                        "ON recording_rules(enabled)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_recording_rules_nextStartMs " +
+                        "ON recording_rules(nextStartMs)",
                 )
             }
         }

@@ -48,6 +48,7 @@ import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.recordings.ManualRecordingPolicy
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.CenteredProgressIndicator
 import com.nova.iptv.ui.components.FocusButton
@@ -61,7 +62,7 @@ internal fun ManualRecordingDialog(
     submitting: Boolean,
     error: String?,
     onQueryChange: (String) -> Unit,
-    onSchedule: (Channel, Long, Long) -> Unit,
+    onSchedule: (Channel, Long, Long, RecordingRecurrence?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -69,6 +70,7 @@ internal fun ManualRecordingDialog(
     var selected by remember { mutableStateOf<Channel?>(null) }
     var startMs by remember { mutableLongStateOf(ManualRecordingPolicy.defaultStart(System.currentTimeMillis())) }
     var durationMinutes by remember { mutableIntStateOf(60) }
+    var recurrence by remember { mutableStateOf<RecordingRecurrence?>(null) }
 
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -273,6 +275,30 @@ internal fun ManualRecordingDialog(
                             color = colors.muted,
                             fontSize = 12.sp,
                         )
+                        Spacer(Modifier.height(14.dp))
+                        Text(stringResource(R.string.rec_repeat), color = colors.muted, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth()) {
+                            FocusButton(
+                                if (recurrence == null) "✓ ${stringResource(R.string.rec_repeat_once)}"
+                                else stringResource(R.string.rec_repeat_once),
+                                onClick = { recurrence = null },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            FocusButton(
+                                if (recurrence == RecordingRecurrence.DAILY) "✓ ${stringResource(R.string.rec_repeat_daily)}"
+                                else stringResource(R.string.rec_repeat_daily),
+                                onClick = { recurrence = RecordingRecurrence.DAILY },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            FocusButton(
+                                if (recurrence == RecordingRecurrence.WEEKLY) "✓ ${stringResource(R.string.rec_repeat_weekly)}"
+                                else stringResource(R.string.rec_repeat_weekly),
+                                onClick = { recurrence = RecordingRecurrence.WEEKLY },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         error?.let {
                             Spacer(Modifier.height(10.dp))
                             Text(it, color = colors.danger, fontSize = 13.sp)
@@ -287,7 +313,7 @@ internal fun ManualRecordingDialog(
                             selected?.let { channel ->
                                 FocusButton(
                                     stringResource(R.string.rec_manual_confirm),
-                                    onClick = { onSchedule(channel, startMs, endMs) },
+                                    onClick = { onSchedule(channel, startMs, endMs, recurrence) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }

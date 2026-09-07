@@ -630,6 +630,7 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun deletePlaylist(id: String) {
         val scheduledRecordings = db.recordings().byPlaylist(id)
+        val recurringRules = db.recordingRules().byPlaylist(id)
         val sources = db.epgSources().byPlaylist(id)
         val playlist = db.playlists().byId(id)
         db.withTransaction {
@@ -637,6 +638,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.history().deleteByPlaylist(id)
             db.episodes().deleteByPlaylist(id)
             db.recordings().deleteByPlaylist(id)
+            recurringRules.forEach { rule -> db.recordingRules().delete(rule.id) }
             sources.forEach { src ->
                 db.xmltvChannels().deleteBySource("$id\u0000${src.url}".hashCode().toString())
             }

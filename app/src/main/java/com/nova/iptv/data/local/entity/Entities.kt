@@ -11,6 +11,8 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingRecurrence
+import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
@@ -414,6 +416,57 @@ data class RecordingEntity(
             status = m.status.name,
             fileUri = m.fileUri,
             bytes = m.bytes,
+        )
+    }
+}
+
+@Entity(
+    tableName = "recording_rules",
+    indices = [
+        Index(value = ["id"], unique = true),
+        Index("enabled"),
+        Index("nextStartMs"),
+    ],
+)
+data class RecordingRuleEntity(
+    @PrimaryKey(autoGenerate = true) val pk: Long = 0,
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val title: String,
+    val anchorStartMs: Long,
+    val durationMinutes: Int,
+    val recurrence: String,
+    val nextStartMs: Long,
+    val enabled: Boolean,
+    val createdAtMs: Long,
+) {
+    fun toModel() = RecordingRule(
+        id = id,
+        channelId = channelId,
+        channelName = channelName,
+        title = title,
+        anchorStartMs = anchorStartMs,
+        durationMinutes = durationMinutes,
+        recurrence = runCatching { RecordingRecurrence.valueOf(recurrence) }
+            .getOrDefault(RecordingRecurrence.DAILY),
+        nextStartMs = nextStartMs,
+        enabled = enabled,
+        createdAtMs = createdAtMs,
+    )
+
+    companion object {
+        fun from(model: RecordingRule) = RecordingRuleEntity(
+            id = model.id,
+            channelId = model.channelId,
+            channelName = model.channelName,
+            title = model.title,
+            anchorStartMs = model.anchorStartMs,
+            durationMinutes = model.durationMinutes,
+            recurrence = model.recurrence.name,
+            nextStartMs = model.nextStartMs,
+            enabled = model.enabled,
+            createdAtMs = model.createdAtMs,
         )
     }
 }

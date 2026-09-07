@@ -17,6 +17,7 @@ import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.ProgramReminderEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
@@ -619,6 +620,36 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET status = 'FAILED' WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')")
     suspend fun markFailedIfActive(id: String): Int
+
+    @Query("SELECT * FROM recordings WHERE programId LIKE :programPrefix || '%' AND status IN ('SCHEDULED', 'RECORDING') ORDER BY startMs")
+    suspend fun activeForProgramPrefix(programPrefix: String): List<RecordingEntity>
+}
+
+@Dao
+interface RecordingRuleDao {
+    @Query("SELECT * FROM recording_rules ORDER BY nextStartMs")
+    fun observeAll(): Flow<List<RecordingRuleEntity>>
+
+    @Query("SELECT * FROM recording_rules WHERE enabled = 1 ORDER BY nextStartMs")
+    suspend fun enabled(): List<RecordingRuleEntity>
+
+    @Query("SELECT * FROM recording_rules WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): RecordingRuleEntity?
+
+    @Query("SELECT * FROM recording_rules WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun byPlaylist(playlistId: String): List<RecordingRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: RecordingRuleEntity)
+
+    @Query("UPDATE recording_rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE recording_rules SET nextStartMs = :nextStartMs WHERE id = :id")
+    suspend fun setNextStart(id: String, nextStartMs: Long)
+
+    @Query("DELETE FROM recording_rules WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 @Dao

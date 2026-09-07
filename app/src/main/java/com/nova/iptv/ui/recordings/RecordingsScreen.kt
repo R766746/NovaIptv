@@ -46,6 +46,8 @@ import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.ProgramReminder
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingRecurrence
+import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.PlayTarget
@@ -75,6 +77,7 @@ class RecordingsViewModel @Inject constructor(
     private val settings: SettingsRepository,
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val rules = repo.observeRules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val reminders = reminderRepo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val clock24h = settings.settings
     private val _exactAlarmAccess = MutableStateFlow(repo.hasExactAlarmAccess())
@@ -94,6 +97,8 @@ class RecordingsViewModel @Inject constructor(
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
+    fun deleteRule(id: String) = viewModelScope.launch { repo.deleteRule(id) }
+    fun setRuleEnabled(id: String, enabled: Boolean) = viewModelScope.launch { repo.setRuleEnabled(id, enabled) }
     fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
     fun notificationSettingsIntent() = reminderRepo.notificationSettingsIntent()
@@ -109,14 +114,28 @@ class RecordingsViewModel @Inject constructor(
         title: String,
         startMs: Long,
         endMs: Long,
-        onResult: (Result<Recording>) -> Unit,
+        recurrence: RecordingRecurrence?,
+        onResult: (Result<*>) -> Unit,
     ) {
         if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
-            onResult(Result.failure(IllegalStateException("premium")))
+            onResult(Result.failure<Any>(IllegalStateException("premium")))
             return
         }
         viewModelScope.launch {
-            onResult(repo.scheduleManual(channel.id, title, startMs, endMs))
+            onResult(
+                if (recurrence == null) {
+                    repo.scheduleManual(channel.id, title, startMs, endMs)
+                } else {
+                    repo.scheduleRecurring(
+                        channelId = channel.id,
+                        channelName = channel.name,
+                        title = title,
+                        requestedStartMs = startMs,
+                        endMs = endMs,
+                        recurrence = recurrence,
+                    )
+                },
+            )
         }
     }
 
@@ -137,6 +156,7 @@ fun RecordingsRoute(
     vm: RecordingsViewModel = hiltViewModel(),
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
     val exactAlarmAccess by vm.exactAlarmAccess.collectAsStateWithLifecycle()
@@ -146,6 +166,7 @@ fun RecordingsRoute(
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
     var pendingStop by remember { mutableStateOf<Recording?>(null) }
+    var pendingRuleDelete by remember { mutableStateOf<RecordingRule?>(null) }
     var showManualRecording by remember { mutableStateOf(false) }
     var manualSubmitting by remember { mutableStateOf(false) }
     var manualError by remember { mutableStateOf<String?>(null) }
@@ -254,6 +275,33 @@ fun RecordingsRoute(
                     )
                 }
             }
+            item(key = "rule-heading", contentType = "heading") {
+                Text(
+                    stringResource(R.string.rec_recurring_rules),
+                    color = colors.onBackground,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+                )
+            }
+            if (rules.isEmpty()) {
+                item(key = "no-rules", contentType = "empty") {
+                    Text(
+                        stringResource(R.string.rec_no_recurring_rules),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
+                }
+            } else {
+                items(rules, key = { "rule:${it.id}" }, contentType = { "recording-rule" }) { rule ->
+                    RecordingRuleRow(
+                        rule = rule,
+                        clock24h = settings.clock24h,
+                        onToggle = { vm.setRuleEnabled(rule.id, !rule.enabled) },
+                        onDelete = { pendingRuleDelete = rule },
+                    )
+                }
+            }
             item(key = "recording-heading", contentType = "heading") {
                 Text(
                     stringResource(R.string.cat_recordings),
@@ -311,6 +359,19 @@ fun RecordingsRoute(
             onDismiss = { pendingStop = null },
         )
     }
+    pendingRuleDelete?.let { rule ->
+        ConfirmDialog(
+            title = stringResource(R.string.rec_delete_rule_title),
+            body = stringResource(R.string.rec_delete_rule_body, rule.channelName),
+            confirmLabel = stringResource(R.string.playlists_delete),
+            dismissLabel = stringResource(R.string.cd_back),
+            onConfirm = {
+                pendingRuleDelete = null
+                vm.deleteRule(rule.id)
+            },
+            onDismiss = { pendingRuleDelete = null },
+        )
+    }
     if (showManualRecording) {
         ManualRecordingDialog(
             channels = manualChannels,
@@ -318,14 +379,26 @@ fun RecordingsRoute(
             submitting = manualSubmitting,
             error = manualError,
             onQueryChange = vm::setManualQuery,
-            onSchedule = { channel, startMs, endMs ->
+            onSchedule = { channel, startMs, endMs, recurrence ->
                 manualSubmitting = true
                 manualError = null
                 vm.scheduleManual(
                     channel = channel,
-                    title = context.getString(R.string.rec_manual_title, channel.name),
+                    title = if (recurrence == null) {
+                        context.getString(R.string.rec_manual_title, channel.name)
+                    } else {
+                        context.getString(
+                            R.string.rec_recurring_title,
+                            channel.name,
+                            context.getString(
+                                if (recurrence == RecordingRecurrence.DAILY) R.string.rec_repeat_daily
+                                else R.string.rec_repeat_weekly,
+                            ),
+                        )
+                    },
                     startMs = startMs,
                     endMs = endMs,
+                    recurrence = recurrence,
                 ) { result ->
                     manualSubmitting = false
                     result.onSuccess {
@@ -333,7 +406,10 @@ fun RecordingsRoute(
                         vm.setManualQuery("")
                         android.widget.Toast.makeText(
                             context,
-                            context.getString(R.string.rec_manual_scheduled),
+                            context.getString(
+                                if (recurrence == null) R.string.rec_manual_scheduled
+                                else R.string.rec_recurring_scheduled,
+                            ),
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                         if (!vm.exactAlarmAccess.value) {
@@ -388,6 +464,44 @@ private fun ReminderRow(
             )
         }
         FocusButton(stringResource(R.string.reminder_cancel), onCancel)
+    }
+}
+
+@Composable
+private fun RecordingRuleRow(
+    rule: RecordingRule,
+    clock24h: Boolean,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    val recurrence = stringResource(
+        if (rule.recurrence == RecordingRecurrence.DAILY) R.string.rec_repeat_daily
+        else R.string.rec_repeat_weekly,
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(rule.channelName, color = colors.onBackground, fontSize = 15.sp)
+            Text(
+                if (rule.enabled) {
+                    stringResource(
+                        R.string.rec_rule_detail,
+                        recurrence,
+                        TimeFmt.dateTime(rule.nextStartMs, clock24h),
+                    )
+                } else {
+                    stringResource(R.string.rec_rule_paused_detail, recurrence)
+                },
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+        }
+        FocusButton(
+            stringResource(if (rule.enabled) R.string.rec_rule_pause else R.string.rec_rule_resume),
+            onToggle,
+        )
+        Spacer(Modifier.padding(4.dp))
+        FocusButton(stringResource(R.string.playlists_delete), onDelete)
     }
 }
 

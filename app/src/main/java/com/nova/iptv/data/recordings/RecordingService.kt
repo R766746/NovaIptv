@@ -145,6 +145,10 @@ class RecordingService : Service() {
             if (activeId == id) activeId = null
             return stopSelf()
         }
+        // Recurring rules always keep one future alarm queued. Advancing here,
+        // before opening the stream, makes the next occurrence independent of
+        // whether this recording completes cleanly or the process later dies.
+        repo.advanceRecurringFor(rec.programId)
         val channel = playlists.getChannel(rec.channelId)
         val url = channel?.streamUrl.orEmpty()
         val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
@@ -370,6 +374,9 @@ class RecordingService : Service() {
     private suspend fun updateIfPresent(rec: com.nova.iptv.domain.model.Recording) {
         withContext(NonCancellable) {
             if (repo.get(rec.id) != null) repo.update(rec)
+            if (rec.status == RecordingStatus.COMPLETED || rec.status == RecordingStatus.FAILED) {
+                repo.reconcileRecurringRules()
+            }
         }
     }
 

@@ -23,14 +23,15 @@ This is the living work list. Older audit and planning files are historical evid
 
 ## Current improvement slice
 
-DVR 2.0 recurring recording is next. It will build on the field-verified
-manual scheduler and initially support daily and weekly rules. Series recording
-will remain a separate EPG-driven slice so schedule matching can be reviewed and
-tested independently.
+DVR 2.0 daily/weekly recurring rules are implemented on
+`app-improvement-dvr-recurring` and await device verification. The verified
+rollback point is manual-DVR commit `85654ba`. Series recording remains a
+separate EPG-driven slice so schedule matching can be reviewed and tested
+independently.
 
 ## Next app work, in order
 
-1. Add and field-test daily/weekly recurring recording rules.
+1. Field-test daily/weekly recurring recording rules.
 2. Add EPG-driven series recording after recurring rules pass.
 3. Improve recording failure visibility and retry actions; this likely needs a Room migration to retain failure reasons.
 4. Add per-channel EPG offsets and improve programme artwork/matching.

@@ -24,8 +24,11 @@ import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.entity.RecordingEntity
+import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
+import com.nova.iptv.domain.model.RecordingRecurrence
+import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -36,6 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,6 +56,9 @@ class RecordingRepository @Inject constructor(
     private val alarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
 
     fun observe(): Flow<List<Recording>> = db.recordings().observeAll().map { it.map { e -> e.toModel() } }
+
+    fun observeRules(): Flow<List<RecordingRule>> =
+        db.recordingRules().observeAll().map { rows -> rows.map(RecordingRuleEntity::toModel) }
 
     suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
 
@@ -82,6 +90,76 @@ class RecordingRepository @Inject constructor(
             start = startMs,
             end = endMs,
         )
+    }
+
+    suspend fun scheduleRecurring(
+        channelId: String,
+        channelName: String,
+        title: String,
+        requestedStartMs: Long,
+        endMs: Long,
+        recurrence: RecordingRecurrence,
+    ): Result<RecordingRule> = scheduleMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        ManualRecordingPolicy.validationError(channelId, title, requestedStartMs, endMs, nowMs)?.let { reason ->
+            return@withLock Result.failure(IllegalArgumentException(reason))
+        }
+        val startMs = requestedStartMs.coerceAtLeast(nowMs)
+        val durationMinutes = TimeUnit.MILLISECONDS.toMinutes(endMs - requestedStartMs).toInt()
+        val rule = RecordingRule(
+            id = newId(),
+            channelId = channelId,
+            channelName = channelName,
+            title = title,
+            anchorStartMs = requestedStartMs,
+            durationMinutes = durationMinutes,
+            recurrence = recurrence,
+            nextStartMs = requestedStartMs,
+            createdAtMs = nowMs,
+        )
+        db.recordingRules().upsert(RecordingRuleEntity.from(rule))
+        val occurrence = scheduleLocked(
+            channelId = channelId,
+            programId = RecurringRecordingPolicy.programId(rule.id, requestedStartMs),
+            title = title,
+            start = startMs,
+            end = requestedStartMs + TimeUnit.MINUTES.toMillis(durationMinutes.toLong()),
+        )
+        if (occurrence.isFailure) {
+            db.recordingRules().delete(rule.id)
+            return@withLock Result.failure(occurrence.exceptionOrNull() ?: IllegalStateException("rec_failed"))
+        }
+        Result.success(rule)
+    }
+
+    suspend fun setRuleEnabled(id: String, enabled: Boolean) = scheduleMutex.withLock {
+        val rule = db.recordingRules().byId(id)?.toModel() ?: return@withLock
+        db.recordingRules().setEnabled(id, enabled)
+        if (enabled) {
+            materializeRuleLocked(rule.copy(enabled = true), System.currentTimeMillis())
+        } else {
+            cancelFutureOccurrencesLocked(id)
+        }
+    }
+
+    suspend fun deleteRule(id: String) = scheduleMutex.withLock {
+        cancelFutureOccurrencesLocked(id)
+        db.recordingRules().delete(id)
+    }
+
+    /**
+     * Rolls a recurring rule forward and schedules its next occurrence. Called as
+     * soon as an occurrence starts so the next alarm survives process death.
+     */
+    suspend fun advanceRecurringFor(programId: String) = scheduleMutex.withLock {
+        advanceRecurringLocked(programId, System.currentTimeMillis())
+    }
+
+    suspend fun reconcileRecurringRules() = scheduleMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        db.recordingRules().enabled().forEach { entity ->
+            materializeRuleLocked(entity.toModel(), nowMs)
+        }
     }
 
     private suspend fun scheduleLocked(
@@ -172,10 +250,12 @@ class RecordingRepository @Inject constructor(
                 ScheduledRecovery.FAIL -> db.recordings().markFailedIfActive(entity.id)
             }
         }
+        reconcileRecurringRules()
     }
 
     suspend fun markFailedIfActive(id: String) {
         db.recordings().markFailedIfActive(id)
+        reconcileRecurringRules()
     }
 
     suspend fun delete(id: String) {
@@ -197,6 +277,75 @@ class RecordingRepository @Inject constructor(
         }
         db.recordings().delete(id)
         cancelScheduledTrigger(id)
+        if (recording?.status == RecordingStatus.SCHEDULED) {
+            scheduleMutex.withLock {
+                advanceRecurringLocked(recording.programId, System.currentTimeMillis())
+            }
+        }
+    }
+
+    private suspend fun advanceRecurringLocked(programId: String, nowMs: Long) {
+        val parsed = RecurringRecordingPolicy.parseProgramId(programId) ?: return
+        val (ruleId, occurrenceStartMs) = parsed
+        val rule = db.recordingRules().byId(ruleId)?.toModel()?.takeIf { it.enabled } ?: return
+        val nextStartMs = RecurringRecordingPolicy.nextStart(
+            anchorStartMs = rule.anchorStartMs,
+            recurrence = rule.recurrence,
+            afterExclusiveMs = maxOf(nowMs, occurrenceStartMs),
+        )
+        db.recordingRules().setNextStart(rule.id, nextStartMs)
+        materializeRuleLocked(
+            rule = rule.copy(nextStartMs = nextStartMs),
+            nowMs = nowMs,
+            ignoreProgramId = programId,
+        )
+    }
+
+    private suspend fun materializeRuleLocked(
+        rule: RecordingRule,
+        nowMs: Long,
+        ignoreProgramId: String? = null,
+    ) {
+        if (!rule.enabled) return
+        val prefix = RecurringRecordingPolicy.programPrefix(rule.id)
+        val active = db.recordings().activeForProgramPrefix(prefix)
+            .filterNot { it.programId == ignoreProgramId }
+        if (active.isNotEmpty()) {
+            val latest = active.maxOf { it.startMs }
+            if (latest != rule.nextStartMs) db.recordingRules().setNextStart(rule.id, latest)
+            return
+        }
+        val durationMs = TimeUnit.MINUTES.toMillis(rule.durationMinutes.toLong())
+        var occurrenceStartMs = rule.nextStartMs
+        if (occurrenceStartMs + durationMs <= nowMs) {
+            occurrenceStartMs = RecurringRecordingPolicy.nextStart(
+                anchorStartMs = rule.anchorStartMs,
+                recurrence = rule.recurrence,
+                afterExclusiveMs = nowMs,
+            )
+            db.recordingRules().setNextStart(rule.id, occurrenceStartMs)
+        }
+        val actualStartMs = occurrenceStartMs.coerceAtLeast(nowMs)
+        val result = scheduleLocked(
+            channelId = rule.channelId,
+            programId = RecurringRecordingPolicy.programId(rule.id, occurrenceStartMs),
+            title = rule.title,
+            start = actualStartMs,
+            end = occurrenceStartMs + durationMs,
+        )
+        result.exceptionOrNull()?.let { error ->
+            Timber.w(error, "Unable to materialize recurring recording rule=%s", rule.id)
+        }
+    }
+
+    private suspend fun cancelFutureOccurrencesLocked(ruleId: String) {
+        db.recordings()
+            .activeForProgramPrefix(RecurringRecordingPolicy.programPrefix(ruleId))
+            .filter { it.status == RecordingStatus.SCHEDULED.name }
+            .forEach { recording ->
+                cancelScheduledTrigger(recording.id)
+                db.recordings().delete(recording.id)
+            }
     }
 
     private fun scheduleTrigger(rec: Recording) {
@@ -383,4 +532,37 @@ internal object ManualRecordingPolicy {
 
     fun programId(channelId: String, startMs: Long, endMs: Long): String =
         "manual:$channelId:$startMs:$endMs"
+}
+
+internal object RecurringRecordingPolicy {
+    private const val PREFIX = "recurring:"
+
+    fun programPrefix(ruleId: String): String = "$PREFIX$ruleId:"
+
+    fun programId(ruleId: String, occurrenceStartMs: Long): String =
+        "${programPrefix(ruleId)}$occurrenceStartMs"
+
+    fun parseProgramId(programId: String): Pair<String, Long>? {
+        if (!programId.startsWith(PREFIX)) return null
+        val separator = programId.lastIndexOf(':')
+        if (separator <= PREFIX.length) return null
+        val ruleId = programId.substring(PREFIX.length, separator).takeIf(String::isNotBlank) ?: return null
+        val occurrenceStartMs = programId.substring(separator + 1).toLongOrNull() ?: return null
+        return ruleId to occurrenceStartMs
+    }
+
+    /** Returns the first matching local-wall-clock occurrence strictly after [afterExclusiveMs]. */
+    fun nextStart(
+        anchorStartMs: Long,
+        recurrence: RecordingRecurrence,
+        afterExclusiveMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        var candidate = Instant.ofEpochMilli(anchorStartMs).atZone(zoneId)
+        val days = if (recurrence == RecordingRecurrence.DAILY) 1L else 7L
+        while (candidate.toInstant().toEpochMilli() <= afterExclusiveMs) {
+            candidate = candidate.plusDays(days)
+        }
+        return candidate.toInstant().toEpochMilli()
+    }
 }

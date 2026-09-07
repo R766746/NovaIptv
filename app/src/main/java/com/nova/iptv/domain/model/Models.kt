@@ -16,6 +16,8 @@ data class CatalogGroup(val name: String, val count: Int)
 
 enum class RecordingStatus { SCHEDULED, RECORDING, COMPLETED, FAILED }
 
+enum class RecordingRecurrence { DAILY, WEEKLY }
+
 enum class WatchKind { LIVE, MOVIE, SERIES, CATCHUP, RECORDING }
 
 enum class ListStyle { LIST, COMPACT, LOGOS }
@@ -245,6 +247,20 @@ data class Recording(
     val status: RecordingStatus,
     val fileUri: String = "",
     val bytes: Long = 0L,
+)
+
+@Immutable
+data class RecordingRule(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val title: String,
+    val anchorStartMs: Long,
+    val durationMinutes: Int,
+    val recurrence: RecordingRecurrence,
+    val nextStartMs: Long,
+    val enabled: Boolean = true,
+    val createdAtMs: Long,
 )
 
 @Immutable
