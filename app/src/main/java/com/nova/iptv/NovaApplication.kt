@@ -22,16 +22,18 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistUpdateWorker
 import com.nova.iptv.data.recordings.RecordingReconcileWorker
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -90,7 +92,17 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 .map { it.tvHomeContinueWatching && !it.parentalEnabled }
                 .distinctUntilChanged()
             combine(discoveryEnabled, playlists.continueWatchingHistory(50)) { enabled, history -> enabled to history }
-                .catch { error -> Timber.e(error, "Android TV Continue Watching observer failed") }
+                .retryWhen { error, attempt ->
+                    if (error is CancellationException) return@retryWhen false
+                    val retryDelayMs = (1_000L shl attempt.coerceAtMost(6).toInt()).coerceAtMost(60_000L)
+                    Timber.w(
+                        error,
+                        "Android TV Continue Watching observer failed; retrying in %d ms",
+                        retryDelayMs,
+                    )
+                    delay(retryDelayMs)
+                    true
+                }
                 .collectLatest { (enabled, history) ->
                     tvWatchNextPublisher.sync(enabled, history)
                 }
