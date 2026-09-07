@@ -19,20 +19,19 @@ This is the living work list. Older audit and planning files are historical evid
 - Sleep timer, Last Channel, explicit PiP, and remote shortcuts
 - Provider status plus advisory/manual connection limits
 - Android TV Continue Watching on a standard Android TV stick; Verizon Stream TV accepts the provider rows but its carrier launcher does not render them
+- Manual date/time recording with searchable channel selection and background start after Vesper exits
 
 ## Current improvement slice
 
-DVR 2.0 manual date/time recording is implemented on
-`app-improvement-dvr-manual`. It uses paged channel search, five-minute and
-one-hour start controls, day controls, 15-minute duration steps, and the
-existing scheduler, overlap protection, permissions, storage checks, and
-combined reminder/recording list. It is awaiting a connected-TV field test.
-Recurring and series recording will follow only after this flow passes.
+DVR 2.0 recurring recording is next. It will build on the field-verified
+manual scheduler and initially support daily and weekly rules. Series recording
+will remain a separate EPG-driven slice so schedule matching can be reviewed and
+tested independently.
 
 ## Next app work, in order
 
-1. Field-test manual date/time recording with the app closed before its start time.
-2. Add recurring/series recording after the manual flow passes.
+1. Add and field-test daily/weekly recurring recording rules.
+2. Add EPG-driven series recording after recurring rules pass.
 3. Improve recording failure visibility and retry actions; this likely needs a Room migration to retain failure reasons.
 4. Add per-channel EPG offsets and improve programme artwork/matching.
 5. Design local timeshift as a separate storage subsystem with quotas, crash cleanup, removable-storage handling, and recording/multiview resource limits.
