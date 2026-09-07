@@ -11,8 +11,15 @@ App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads 
 | App activity (watch history, favorites) | On device only | No | App functionality |
 | Other user-generated content (playlist URLs, Xtream user) | On device | Sent to **the user’s provider** when they play/import | App functionality |
 | Passwords (Xtream / optional OpenSubtitles) | On device (vault when possible) | Sent to **the user’s provider** / OpenSubtitles if they signed in | App functionality |
+| Financial information — purchase history | Yes, through Google Play Billing and RevenueCat | No; RevenueCat processes it as our service provider | App functionality and analytics |
 | Device or other IDs | Not collected by us | — | — |
 | Crash logs | None in v1 | — | — |
+
+For purchase history, answer **Collected: Yes**, **processed ephemerally: No**,
+**required for subscribers: Yes**, **encrypted in transit: Yes**, and purposes
+**App functionality** plus **Analytics**. Do not mark it shared unless a future
+non-service-provider integration receives it. Vesper does not receive payment-card
+details. RevenueCat uses an anonymous app user identifier to validate entitlement.
 
 Approximate location is **not** collected. Photos/video are **not** collected. Recordings stay in a folder the user picks.
 
@@ -27,7 +34,9 @@ Those receive titles / TMDB ids / IP. User can leave TMDB key blank (lookups ski
 ## Security
 
 - Encrypted in transit: HTTPS to first-party metadata APIs. User IPTV hosts may be HTTP (disclosed).
-- Users can request deletion: uninstall / delete playlist. We do not hold a server copy.
+- Local data deletion: uninstall Vesper or delete a playlist. Recordings in a user-selected folder remain until the user deletes them.
+- RevenueCat record deletion: email `play.vesper@gmail.com`; remove the customer record through RevenueCat after locating it with the supplied purchase or anonymous app user identifier.
+- Google Play purchase records remain subject to Google's retention obligations. Uninstalling the app does not cancel a subscription.
 
 ## PIN
 

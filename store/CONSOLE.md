@@ -20,7 +20,11 @@ Give reviewers a **legal** M3U on a server you control (for example nginx + Big 
 
 ## Foreground services
 
-Declare `mediaPlayback` (player) and `dataSync` (playlist/EPG refresh, recording). Record a short demo video: open the app, play a **legal** stream, show the notification, optionally start/stop one recording.
+Declare **Data Sync** only. It covers the manifest's `dataSync` foreground services used for recording and long-running WorkManager refreshes. Do not declare `mediaPlayback`; Vesper does not currently ship a media-playback foreground service. Record a short demo video that schedules or starts one legal recording and shows its foreground notification.
+
+## Alarm and reminder permission
+
+Declare `SCHEDULE_EXACT_ALARM` for user-scheduled EPG program reminders and recordings that must start at a chosen broadcast time. Explain that Vesper falls back to WorkManager when exact-alarm access is unavailable.
 
 ## Other
 

@@ -16,7 +16,7 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 |---|---|---|
 | D1 | Recording in v1? | **Keep.** Batch 5 is required (do not hide). |
 | D2 | Store identity? | **Vesper** by **Vesper Digital Studio**. Play application ID `studio.vesper.player`. |
-| D3 | TV-only? | **Yes.** Phone `LAUNCHER` removed in Batch 1. |
+| D3 | Form factors? | **TV-first and phone-launchable.** Keep both `LEANBACK_LAUNCHER` and `LAUNCHER`; TV banner remains required. |
 
 ---
 
@@ -44,11 +44,11 @@ Do **not** commit `local.properties`, API keys, or `image-search/`.
 
 ## Batch 1 — TLS, PiP, adult artwork, backup surface
 
-**Status: implemented** (`allowBackup=false`, user CAs debug-only, HTTPS domain-config, no auto-PiP, `include_adult=false`, phone `LAUNCHER` removed).
+**Status: implemented** (`allowBackup=false`, user CAs debug-only, HTTPS domain-config, no auto-PiP, `include_adult=false`, both TV and phone launcher filters retained).
 
-**Done when:** user Clean/Rebuild + assembleDebug on a **TV** emulator or stick. App must **not** appear on a phone launcher. HTTP LAN playlists still play.
+**Done when:** user Clean/Rebuild + assembleDebug on both a **TV** emulator/stick and a landscape phone/tablet. App appears through the matching launcher filter and HTTP user-provided playlists still play.
 
-**Landmine:** do not restore `tv_banner.xml`. Leanback `required=true` stays. Phone emulator will not show a launcher icon — that is intended.
+**Landmine:** do not restore `tv_banner.xml`. Leanback stays optional so the same package remains phone-compatible; the TV banner and `LEANBACK_LAUNCHER` filter must remain present.
 
 ---
 
@@ -152,7 +152,7 @@ Only after Batches 1–6:
 
 | Day | Batch |
 |---|---|
-| 1 | 0 + 1 (copy, TLS, backup, PiP, adult, TV-only) |
+| 1 | 0 + 1 (copy, TLS, backup, PiP, adult, TV-first dual launcher) |
 | 2 | 2 (headers) |
 | 3 | 3 (Xtream URLs) |
 | 4 | 4 (transactions) |
