@@ -2,6 +2,11 @@
 
 This is the living work list. Older audit and planning files are historical evidence and may describe work that is already complete.
 
+> Device-test safety: never run `connectedDebugAndroidTest` on a field-test TV
+> that contains user configuration. Gradle removes the debug target package
+> during cleanup, which can clear that package's sandbox. Use an emulator or a
+> disposable test device; normal `adb install -r` preserves field-test data.
+
 ## Recoverable Play baseline
 
 - Branch: `play-store-foundation`
