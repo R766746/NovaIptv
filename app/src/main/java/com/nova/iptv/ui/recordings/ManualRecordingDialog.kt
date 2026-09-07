@@ -156,6 +156,10 @@ internal fun ManualRecordingDialog(
                     }
                     Spacer(Modifier.width(24.dp))
                     Column(Modifier.weight(0.9f).fillMaxHeight()) {
+                        val endMs = startMs + TimeUnit.MINUTES.toMillis(durationMinutes.toLong())
+                        TvLazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                            item(key = "manual-controls", contentType = "manual-controls") {
+                                Column(Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.rec_manual_channel), color = colors.muted, fontSize = 12.sp)
                         Text(
                             selected?.name ?: stringResource(R.string.rec_manual_select_channel),
@@ -264,7 +268,6 @@ internal fun ManualRecordingDialog(
                             )
                         }
                         Spacer(Modifier.height(12.dp))
-                        val endMs = startMs + TimeUnit.MINUTES.toMillis(durationMinutes.toLong())
                         Text(
                             stringResource(R.string.rec_manual_ends, TimeFmt.dateTime(endMs, clock24h)),
                             color = colors.muted,
@@ -274,7 +277,10 @@ internal fun ManualRecordingDialog(
                             Spacer(Modifier.height(10.dp))
                             Text(it, color = colors.danger, fontSize = 13.sp)
                         }
-                        Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         if (submitting) {
                             Text(stringResource(R.string.rec_manual_scheduling), color = colors.muted, fontSize = 14.sp)
                         } else {
