@@ -18,7 +18,6 @@ class ParentalSettingsPolicyTest {
                 AppSettings(
                     parentalEnabled = true,
                     parentalPinHash = "hash",
-                    lockSettings = false,
                 ),
             ),
         )
@@ -27,7 +26,6 @@ class ParentalSettingsPolicyTest {
                 AppSettings(
                     parentalEnabled = false,
                     parentalPinHash = "hash",
-                    lockSettings = false,
                 ),
             ),
         )

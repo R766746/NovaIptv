@@ -1,6 +1,7 @@
 package com.nova.iptv
 
 import android.app.NotificationManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,7 +32,14 @@ class ReminderNotifierTvTest {
 
         try {
             assertTrue(ReminderNotifier(context).show(reminder))
-            val posted = manager.activeNotifications.firstOrNull { it.id == notificationId }
+            // NotificationManager posts asynchronously on some TV images. Give
+            // the system service a short bounded window before inspecting it.
+            val deadline = SystemClock.elapsedRealtime() + 3_000L
+            var posted = manager.activeNotifications.firstOrNull { it.id == notificationId }
+            while (posted == null && SystemClock.elapsedRealtime() < deadline) {
+                SystemClock.sleep(50L)
+                posted = manager.activeNotifications.firstOrNull { it.id == notificationId }
+            }
             assertNotNull(posted)
             val tv = NotificationCompat.TvExtender(posted!!.notification)
             assertTrue(tv.isAvailableOnTv)

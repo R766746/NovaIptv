@@ -65,7 +65,6 @@ data class AppSettings(
     val parentalPinHash: String = "",
     val parentalPinSalt: String = "",
     val lockedGroups: Set<String> = emptySet(),
-    val lockSettings: Boolean = false,
     val recPaddingMin: Int = 3,
     val recTreeUri: String = "",
     val recDeleteWatched: Boolean = false,

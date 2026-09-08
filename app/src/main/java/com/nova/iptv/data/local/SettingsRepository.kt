@@ -145,7 +145,9 @@ class SettingsRepository @Inject constructor(
             p[Keys.pinHash] = next.parentalPinHash
             p[Keys.pinSalt] = next.parentalPinSalt
             p[Keys.lockedGroups] = next.lockedGroups.joinToString("\n")
-            p[Keys.lockSettings] = next.lockSettings
+            // Removed in v1.0.5: parental configuration is always protected
+            // once a PIN exists. Clear the obsolete opt-out on the next write.
+            p.remove(Keys.legacyLockSettings)
             p[Keys.recPadding] = next.recPaddingMin
             p[Keys.recTree] = next.recTreeUri
             p[Keys.recDeleteWatched] = next.recDeleteWatched
@@ -309,7 +311,6 @@ class SettingsRepository @Inject constructor(
             parentalPinHash = getOr(Keys.pinHash, ""),
             parentalPinSalt = getOr(Keys.pinSalt, ""),
             lockedGroups = getOr(Keys.lockedGroups, "").split('\n').filter { it.isNotBlank() }.toSet(),
-            lockSettings = getOr(Keys.lockSettings, false),
             recPaddingMin = getOr(Keys.recPadding, 3),
             recTreeUri = getOr(Keys.recTree, ""),
             recDeleteWatched = getOr(Keys.recDeleteWatched, false),
@@ -403,7 +404,7 @@ class SettingsRepository @Inject constructor(
         val pinFailedAttempts = intPreferencesKey("pinFailedAttempts")
         val pinBlockedUntilEpochMs = longPreferencesKey("pinBlockedUntilEpochMs")
         val lockedGroups = stringPreferencesKey("lockedGroups")
-        val lockSettings = booleanPreferencesKey("lockSettings")
+        val legacyLockSettings = booleanPreferencesKey("lockSettings")
         val recPadding = intPreferencesKey("recPadding")
         val recTree = stringPreferencesKey("recTree")
         val recDeleteWatched = booleanPreferencesKey("recDeleteWatched")

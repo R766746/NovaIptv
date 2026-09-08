@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,8 +41,8 @@ jobs:
           if-no-files-found: ignore
 
   instrumentation:
-    # Run device tests on main only to keep pull-request CI time predictable.
-    if: github.event_name == 'push'
+    # A disposable emulator protects physical test devices from package reset.
+    # Run on pull requests as well as main so migrations cannot merge untested.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

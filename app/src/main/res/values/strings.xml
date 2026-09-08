@@ -393,7 +393,6 @@
     <string name="parental_enable">Enable PIN</string>
     <string name="parental_change">Change PIN</string>
     <string name="parental_lock_groups">Lock groups</string>
-    <string name="parental_lock_settings">Lock settings</string>
     <string name="parental_enter_pin">Enter PIN</string>
     <string name="parental_wrong">Incorrect PIN</string>
     <string name="parental_set">Set a 4-digit PIN</string>

@@ -34,7 +34,7 @@ class SettingsDpadTest {
                     onDelete = {},
                     onPin = {},
                     verifyPin = { true },
-                    onExport = { _, _ -> },
+                    onExport = {},
                     onRestore = {},
                     onEpgNow = {},
                     onClearCaches = {},
@@ -45,7 +45,7 @@ class SettingsDpadTest {
         }
         listOf(
             "Playlists", "EPG", "Appearance", "TV Guide", "Player",
-            "Parental", "Recordings", "General", "About",
+            "Parental", "Recordings", "General", "Subscription", "About",
         ).forEach { label ->
             // The active section can repeat its label as the pane heading.
             rule.onAllNodesWithText(label).onFirst().assertIsDisplayed()

@@ -54,7 +54,6 @@ class HomeAndNavTest {
                         settings = AppSettings(firstRunDone = true),
                         category = HomeCategory.LIVE,
                         groups = listOf(GroupItem("all", "All Channels", 1), GroupItem("g:News", "News", 1)),
-                        channels = listOf(ch),
                     ),
                     liveItems = liveItems,
                     onCategory = {},

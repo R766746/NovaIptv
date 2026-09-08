@@ -818,7 +818,7 @@ class PlayerManager @Inject constructor(
             true
         }.onFailure {
             // Do not log the stream URL: Xtream credentials may be embedded in it.
-            Timber.w(it, "external player launch failed package=%s", packageName ?: "chooser")
+            Timber.e(it, "external player launch failed package=%s", packageName ?: "chooser")
         }.getOrDefault(false)
     }
 

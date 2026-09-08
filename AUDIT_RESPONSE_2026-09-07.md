@@ -39,9 +39,9 @@ DVR failure/retry work (`6e33828` / `ace9f61`).
    removed: Media3 Transformer, Media3 Leanback UI, and legacy `androidx.media`. The unused
    LeakCanary catalog entry was also removed.
 8. **CI now preserves evidence and runs device tests.** Lint/unit reports are uploaded, and
-   pushes to `main` run `connectedDebugAndroidTest` on a disposable API 30 emulator. Field TVs
-   must never be used for this task because Android test installation can uninstall/reset the
-   target debug package.
+   pull requests plus pushes to `main` run `connectedDebugAndroidTest` on a disposable API 30
+   emulator. Field TVs must never be used for this task because Android test installation can
+   uninstall/reset the target debug package.
 9. **Redundant cleartext manifest metadata was removed.** The network security configuration
    remains authoritative: user IPTV/LAN sources may use HTTP, while listed first-party hosts
    require HTTPS.
@@ -54,8 +54,8 @@ DVR failure/retry work (`6e33828` / `ace9f61`).
   v11-to-v12 migration instrumentation test previously passed on a real Android TV device.
 - Debug Xtream request logging had already been removed. No `HttpLoggingInterceptor` remains
   in production source.
-- Settings already shows a loading screen until DataStore emits, so the report's blank-screen
-  description is outdated. The repository write hazard was still real and is fixed above.
+- Settings already shows a loading screen until DataStore emits. The report correctly identified
+  a separate repository write hazard, which is fixed above.
 - Monetization is no longer "entirely unimplemented." The RevenueCat foundation and feature
   gates exist, but enforcement intentionally remains disabled until Play products and the
   RevenueCat entitlement are configured.
@@ -92,11 +92,41 @@ DVR failure/retry work (`6e33828` / `ace9f61`).
 - `:app:testDebugUnitTest`: **189 tests, 0 failures, 0 errors, 0 skipped**.
 - `:app:lintDebug`: **passed**.
 - `:app:assembleRelease`: **passed**, including R8 and release lint.
+- Android TV emulator instrumentation: **18 tests passed, 0 failures**.
 - `scripts/verify-release.ps1`: **passed** for package `studio.vesper.player`, both launcher
   declarations, version `1.0.5` (5), and the expected signing certificate.
-- Release APK after dependency/R8 cleanup: **6,771,532 bytes**. The locally cached pre-change
-  release APK was 8,421,256 bytes, a reduction of 1,649,724 bytes (about 19.6%).
+- Release APK after dependency/R8 cleanup: **6,771,105 bytes**. The locally cached pre-change
+  release APK was 8,421,256 bytes, a reduction of 1,650,151 bytes (about 19.6%).
 - No connected instrumentation command was run on a field TV during this audit work.
+
+## Second-opinion follow-up
+
+The cloud reviewer correctly noted that this branch is a stack, not a one-commit patch: at
+`c3d8419` it was 23 commits ahead of the old `main` baseline and includes the application ID, monetization
+foundation, Watch Next, and DVR work. That is intentional and disclosed above, but the stack
+must not be promoted wholesale until its remaining field tests pass.
+
+The Media3 shrinker concern was checked against the actual minified release outputs rather than
+assumed from a successful build. `mapping.txt` contains both
+`androidx.media3.exoplayer.hls.HlsMediaSource$Factory` and
+`androidx.media3.exoplayer.dash.DashMediaSource$Factory` under their original reflective names,
+including their `DataSource.Factory` constructors. R8 did not remove or rename the reflective
+entry points, so restoring the 1.65 MB blanket Media3 keep rule would be counterproductive. A
+real minified-build `.m3u8` playback check remains a sensible final field test.
+
+The review's three smaller findings were corrected:
+
+- `lockSettings` was removed from `AppSettings`, UI resources, and normal persistence. Its one
+  remaining preference key is explicitly legacy-only and is deleted on the next settings write.
+- External-player launch failures now use `Timber.e`, which is retained by the release logging
+  policy; stream URLs are still never logged.
+- Instrumentation CI now runs on pull requests as well as pushes to `main`, and supports manual
+  dispatch after the workflow reaches the default branch.
+
+Local instrumentation also uncovered and fixed two stale test call sites plus an asynchronous
+notification-observation race. All **18 instrumentation tests passed** on the disposable
+`Television_720p` Android TV emulator. The test APKs were installed with explicit
+`adb -s emulator-5554` commands; no physical TV package or data was touched.
 
 ## Recommended next plan
 
