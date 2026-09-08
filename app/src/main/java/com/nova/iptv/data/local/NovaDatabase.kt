@@ -56,7 +56,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -303,6 +303,36 @@ abstract class NovaDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE recordings ADD COLUMN failedAtMs INTEGER NOT NULL DEFAULT 0")
                 // Older failed rows have no trustworthy diagnostic. Keep the value explicit.
                 db.execSQL("UPDATE recordings SET failureReason = 'UNKNOWN' WHERE status = 'FAILED'")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Room removes the old content-sync triggers in onPreMigrate and
+                // recreates them in onPostMigrate. Rebuild the virtual tables so
+                // existing rows immediately benefit from Unicode tokenization and
+                // the 2/3/4-character prefix indexes used by type-ahead search.
+                db.execSQL("DROP TABLE IF EXISTS channel_fts")
+                db.execSQL("DROP TABLE IF EXISTS program_fts")
+                db.execSQL("DROP TABLE IF EXISTS vod_fts")
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS channel_fts USING " +
+                        "FTS4(name TEXT NOT NULL, groupName TEXT NOT NULL, " +
+                        "tokenize=unicode61, content=`channels`, prefix=`2,3,4`)",
+                )
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS program_fts USING " +
+                        "FTS4(title TEXT NOT NULL, description TEXT NOT NULL, " +
+                        "tokenize=unicode61, content=`programs`, prefix=`2,3,4`)",
+                )
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS vod_fts USING " +
+                        "FTS4(title TEXT NOT NULL, description TEXT NOT NULL, " +
+                        "tokenize=unicode61, content=`vod`, prefix=`2,3,4`)",
+                )
+                db.execSQL("INSERT INTO channel_fts(channel_fts) VALUES('rebuild')")
+                db.execSQL("INSERT INTO program_fts(program_fts) VALUES('rebuild')")
+                db.execSQL("INSERT INTO vod_fts(vod_fts) VALUES('rebuild')")
             }
         }
     }

@@ -166,17 +166,29 @@ interface ChannelDao {
         LEFT JOIN channel_overrides o ON o.channelId = c.id
         WHERE c.playlistId = :playlistId AND c.hidden = 0
           AND (
-            c.name LIKE '%' || :query || '%' COLLATE NOCASE
-            OR c.groupName LIKE '%' || :query || '%' COLLATE NOCASE
-            OR o.displayName LIKE '%' || :query || '%' COLLATE NOCASE
-            OR o.customGroupName LIKE '%' || :query || '%' COLLATE NOCASE
+            c.pk IN (
+              SELECT rowid FROM channel_fts WHERE channel_fts MATCH :ftsQuery
+            )
+            OR c.id IN (
+              SELECT channelId FROM channel_overrides
+              WHERE playlistId = :playlistId
+                AND (
+                  displayName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
+                  OR customGroupName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
+                )
+            )
           )
         ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName),
           COALESCE(NULLIF(o.displayName, ''), c.name)
         LIMIT :limit
         """,
     )
-    suspend fun searchResolved(playlistId: String, query: String, limit: Int = 50): List<ChannelEntity>
+    suspend fun searchResolved(
+        playlistId: String,
+        ftsQuery: String,
+        likeQuery: String,
+        limit: Int = 50,
+    ): List<ChannelEntity>
 
     @Query(
         """

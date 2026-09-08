@@ -20,8 +20,8 @@ Items are ordered by risk, not by visual prominence.
 
 ## P1 — Search, catalog, and EPG architecture
 
-- [ ] Upgrade FTS4 entities to FTS5 (or document why FTS4 is retained). Current `ChannelFts`, `ProgramFts`, and `VodFts` use `@Fts4`; add prefix/tokenization configuration, migration, rebuild, and benchmark search on a 50k+ catalog.
-- [ ] Replace `LIKE '%query%'` paging filters with indexed FTS or a normalized search table. Measure first-result latency and allocation rate while typing on a low-RAM TV.
+- [x] Retain Room 2 FTS4 deliberately and optimize it. Room-managed FTS5 requires the breaking Room 3/SQLiteDriver migration; schema v13 instead adds Unicode tokenization, 2/3/4-character prefix indexes, a safe query builder, a full index rebuild, and migration coverage.
+- [x] Replace the hot provider-catalog `LIKE '%query%'` paging filters with indexed FTS prefix lookups for Live TV and VOD. Locally overridden channel names/groups retain substring matching against the much smaller overrides table. Low-RAM field benchmarking remains tracked under Performance and resilience.
 - [x] Remove or repurpose `HomeViewModel.contentFlow`, which was permanently empty while the UI used separate Paging flows. Paging is now the sole catalog source.
 - [ ] Verify Paging invalidation after playlist sync, delete, favorite/hide, watchlist, and sort changes. Ensure visible focus is retained when a page is invalidated.
 - [ ] Fix catalog ordering rules to preserve provider/category order by default, with explicit alphabetical/year/provider options. Add tests for M3U order and Xtream category order.
@@ -119,7 +119,7 @@ Items are ordered by risk, not by visual prominence.
 1. Data cleanup/atomic sync and recording recovery.
 2. Security logging audit.
 3. Navigation/focus and player regression suite.
-4. FTS5/index/query performance work.
+4. Search-index/query performance work.
 5. EPG and catalog edge cases.
 6. UI/accessibility polish.
 7. Release verification and final manual QA.

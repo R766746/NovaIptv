@@ -4,6 +4,7 @@ import android.content.Context
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.perf.MultiViewQualityMatcher
+import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
@@ -215,11 +216,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         val effectiveName = "COALESCE(NULLIF(o.displayName, ''), c.name)"
         val effectiveGroup = "COALESCE(NULLIF(o.customGroupName, ''), c.groupName)"
         if (groupId == "recent") {
-            val queryClause = query.trim().takeIf(String::isNotBlank)
-                ?.let { "AND $effectiveName LIKE ? ESCAPE '\\' COLLATE NOCASE" }
-                .orEmpty()
+            val search = channelSearchClause(query, playlistId, includeGroups = false)
             val args = mutableListOf<Any>(playlistId)
-            if (queryClause.isNotEmpty()) args += "%${escapeLike(query.trim())}%"
+            args.addAll(search.args)
             val order = when (sort) {
                 CatalogSort.PROVIDER -> "h.atMs DESC"
                 CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, h.atMs DESC"
@@ -230,7 +229,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 INNER JOIN watch_history h ON h.refId = c.id
                 LEFT JOIN channel_overrides o ON o.channelId = c.id
                 WHERE c.playlistId = ? AND c.hidden = 0 AND h.kind = 'LIVE'
-                $queryClause
+                ${search.sql}
                 ORDER BY $order
             """.trimIndent()
             return combine(
@@ -256,10 +255,8 @@ class PlaylistRepositoryImpl @Inject constructor(
             }
             else -> ""
         }
-        val queryClause = query.trim().takeIf(String::isNotBlank)?.let {
-            args += "%${escapeLike(it)}%"
-            "AND $effectiveName LIKE ? ESCAPE '\\' COLLATE NOCASE"
-        }.orEmpty()
+        val search = channelSearchClause(query, playlistId, includeGroups = false)
+        args.addAll(search.args)
         val order = when (sort) {
             CatalogSort.PROVIDER -> "c.userOrder, c.number, $effectiveName"
             CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, c.userOrder"
@@ -268,7 +265,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val sql = """
             SELECT c.* FROM channels c
             LEFT JOIN channel_overrides o ON o.channelId = c.id
-            WHERE c.playlistId = ? AND c.hidden = 0 $filter $queryClause
+            WHERE c.playlistId = ? AND c.hidden = 0 $filter ${search.sql}
             ORDER BY $order
         """.trimIndent()
         return combine(
@@ -298,22 +295,12 @@ class PlaylistRepositoryImpl @Inject constructor(
             ChannelEditorFilter.VISIBLE -> "AND c.hidden = 0"
             ChannelEditorFilter.HIDDEN -> "AND c.hidden = 1"
         }
-        val searchClause = query.trim().takeIf(String::isNotBlank)?.let {
-            val value = "%${escapeLike(it)}%"
-            repeat(4) { args += value }
-            """
-                AND (
-                    c.name LIKE ? ESCAPE '\' COLLATE NOCASE
-                    OR c.groupName LIKE ? ESCAPE '\' COLLATE NOCASE
-                    OR o.displayName LIKE ? ESCAPE '\' COLLATE NOCASE
-                    OR o.customGroupName LIKE ? ESCAPE '\' COLLATE NOCASE
-                )
-            """.trimIndent()
-        }.orEmpty()
+        val search = channelSearchClause(query, playlistId, includeGroups = true)
+        args.addAll(search.args)
         val sql = """
             SELECT c.* FROM channels c
             LEFT JOIN channel_overrides o ON o.channelId = c.id
-            WHERE c.playlistId = ? $visibilityClause $searchClause
+            WHERE c.playlistId = ? $visibilityClause ${search.sql}
             ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName) COLLATE NOCASE,
                 COALESCE(NULLIF(o.displayName, ''), c.name) COLLATE NOCASE
         """.trimIndent()
@@ -413,8 +400,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
         if (watchlist) clauses += "watchlist = 1"
         query.trim().takeIf(String::isNotBlank)?.let {
-            clauses += "title LIKE ? ESCAPE '\\' COLLATE NOCASE"
-            args += "%${escapeLike(it)}%"
+            val fts = FtsSearchQuery.prefix(it)
+            if (fts.isBlank()) {
+                clauses += "0"
+            } else {
+                clauses += "pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)"
+                args += fts
+            }
         }
         val order = when (sort) {
             CatalogSort.PROVIDER -> "pk"
@@ -508,6 +500,45 @@ class PlaylistRepositoryImpl @Inject constructor(
         .replace("%", "\\%")
         .replace("_", "\\_")
 
+    private fun channelSearchClause(
+        rawQuery: String,
+        playlistId: String,
+        includeGroups: Boolean,
+    ): SearchClause {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isBlank()) return SearchClause()
+        val fts = FtsSearchQuery.prefix(trimmed)
+        if (fts.isBlank()) return SearchClause(sql = "AND 0")
+
+        val ftsTarget = if (includeGroups) "channel_fts" else "name"
+        val overrideCondition = if (includeGroups) {
+            """
+            displayName LIKE ? ESCAPE '\' COLLATE NOCASE
+            OR customGroupName LIKE ? ESCAPE '\' COLLATE NOCASE
+            """.trimIndent()
+        } else {
+            """displayName LIKE ? ESCAPE '\' COLLATE NOCASE"""
+        }
+        val like = "%${escapeLike(trimmed)}%"
+        return SearchClause(
+            sql = """
+                AND (
+                    c.pk IN (SELECT rowid FROM channel_fts WHERE $ftsTarget MATCH ?)
+                    OR c.id IN (
+                        SELECT channelId FROM channel_overrides
+                        WHERE playlistId = ? AND ($overrideCondition)
+                    )
+                )
+            """.trimIndent(),
+            args = buildList {
+                add(fts)
+                add(playlistId)
+                add(like)
+                if (includeGroups) add(like)
+            },
+        )
+    }
+
     override fun episodes(seriesId: String): Flow<List<Episode>> = flow {
         val vod = db.vod().byId(seriesId)
         val creds = loadCreds(vod?.playlistId.orEmpty())
@@ -537,7 +568,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             emit(emptyList())
             return@flow
         }
-        val q = ftsQuery(query)
+        val q = FtsSearchQuery.prefix(query)
         if (q.isBlank()) {
             emit(emptyList())
             return@flow
@@ -545,7 +576,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         val now = System.currentTimeMillis()
         val hits = coroutineScope {
             val overrides = overrideMap(playlistId)
-            val channels = async { db.channels().searchResolved(playlistId, query.trim()) }
+            val channels = async {
+                db.channels().searchResolved(
+                    playlistId = playlistId,
+                    ftsQuery = q,
+                    likeQuery = "%${escapeLike(query.trim())}%",
+                )
+            }
             val programs = async { db.programs().searchTitles(q, now - 8 * 3600_000L, now + 8 * 3600_000L) }
             val vod = async { db.vod().search(playlistId, q) }
             buildList {
@@ -993,10 +1030,9 @@ class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun resolvedPassword(playlist: Playlist): String =
         vault.getPassword(playlist.id).ifBlank { playlist.resolvedPassword }
 
-    private fun ftsQuery(raw: String): String {
-        return Regex("[\\p{L}\\p{N}]+").findAll(raw.trim())
-            .map { it.value }
-            .take(8)
-            .joinToString(" ") { "$it*" }
-    }
 }
+
+private data class SearchClause(
+    val sql: String = "",
+    val args: List<Any> = emptyList(),
+)

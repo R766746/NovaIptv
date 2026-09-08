@@ -2,6 +2,7 @@ package com.nova.iptv.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.Fts4
+import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.nova.iptv.domain.model.Channel
@@ -193,7 +194,11 @@ data class ChannelOverrideEntity(
     }
 }
 
-@Fts4(contentEntity = ChannelEntity::class)
+@Fts4(
+    contentEntity = ChannelEntity::class,
+    tokenizer = FtsOptions.TOKENIZER_UNICODE61,
+    prefix = [2, 3, 4],
+)
 @Entity(tableName = "channel_fts")
 data class ChannelFts(
     val name: String,
@@ -264,7 +269,11 @@ data class ProgramEntity(
     }
 }
 
-@Fts4(contentEntity = ProgramEntity::class)
+@Fts4(
+    contentEntity = ProgramEntity::class,
+    tokenizer = FtsOptions.TOKENIZER_UNICODE61,
+    prefix = [2, 3, 4],
+)
 @Entity(tableName = "program_fts")
 data class ProgramFts(
     val title: String,
@@ -343,7 +352,11 @@ data class VodEntity(
     }
 }
 
-@Fts4(contentEntity = VodEntity::class)
+@Fts4(
+    contentEntity = VodEntity::class,
+    tokenizer = FtsOptions.TOKENIZER_UNICODE61,
+    prefix = [2, 3, 4],
+)
 @Entity(tableName = "vod_fts")
 data class VodFts(
     val title: String,
