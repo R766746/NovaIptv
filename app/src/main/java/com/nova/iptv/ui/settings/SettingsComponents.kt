@@ -142,12 +142,14 @@ internal fun EpgSourceRow(
 @Composable
 internal fun PlaylistsPane(
     playlists: List<Playlist>,
+    activePlaylistId: String,
     playlistSync: ImportProgress?,
     clock24h: Boolean,
     providerConnectionLimits: ProviderConnectionLimits,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
+    onSelect: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit,
     onChannelEditor: (Playlist) -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
@@ -182,6 +184,7 @@ internal fun PlaylistsPane(
         }
     }
     playlists.forEach { pl ->
+        val active = pl.id == activePlaylistId
         Row(
             Modifier
                 .fillMaxWidth()
@@ -239,6 +242,17 @@ internal fun PlaylistsPane(
                     )
                 }
             }
+            if (active) {
+                Text(
+                    stringResource(R.string.playlist_active),
+                    color = colors.accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else {
+                FocusButton(label = stringResource(R.string.playlist_use), onClick = { onSelect(pl.id) })
+            }
+            Spacer(Modifier.width(8.dp))
             FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
             Spacer(Modifier.width(8.dp))
             if (pl.type == PlaylistType.XTREAM) {

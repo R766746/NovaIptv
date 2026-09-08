@@ -116,6 +116,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
@@ -158,6 +161,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
+    private val refreshJobs = mutableMapOf<String, Job>()
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -205,16 +209,15 @@ class SettingsViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    private val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
+    val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
         lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
     val epgSources = activePlaylistId.flatMapLatest { playlistId ->
         if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgSourceMessage = MutableStateFlow("")
-    val groups = settings.settings.flatMapLatest {
-        playlists.groups(it.lastPlaylistId)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val groups = activePlaylistId.flatMapLatest(playlists::groups)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgRefresh = EpgRefreshWorker.observeNow(appContext).map { work ->
         when (work?.state) {
             WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> EpgRefreshUi("EPG refresh queued…", true)
@@ -253,9 +256,36 @@ class SettingsViewModel @Inject constructor(
         updateQueue.trySend(snapshot)
     }
 
-    fun refresh(pl: Playlist) = viewModelScope.launch { importer.refresh(pl) }
+    fun refresh(pl: Playlist) {
+        if (refreshJobs[pl.id]?.isActive == true) return
+        lateinit var refreshJob: Job
+        refreshJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                importer.refresh(pl)
+            } finally {
+                if (refreshJobs[pl.id] === refreshJob) refreshJobs.remove(pl.id)
+            }
+        }
+        refreshJobs[pl.id] = refreshJob
+        refreshJob.start()
+    }
 
-    fun delete(id: String) = viewModelScope.launch { playlists.deletePlaylist(id) }
+    fun delete(id: String) = viewModelScope.launch {
+        refreshJobs.remove(id)?.cancelAndJoin()
+        playlists.deletePlaylist(id)
+    }
+
+    fun selectPlaylist(id: String) = viewModelScope.launch {
+        if (playlists.getPlaylist(id) == null) return@launch
+        settings.update { current ->
+            current.copy(
+                firstRunDone = true,
+                lastPlaylistId = id,
+                lastChannelId = "",
+                lastGroup = "all",
+            )
+        }
+    }
 
     fun unhideAllChannels(playlistId: String) = viewModelScope.launch {
         playlists.unhideAllChannels(playlistId)
@@ -568,6 +598,7 @@ fun SettingsRoute(
         return
     }
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
+    val activePlaylistId by vm.activePlaylistId.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgSources by vm.epgSources.collectAsStateWithLifecycle()
     val epgSourceMessage by vm.epgSourceMessage.collectAsStateWithLifecycle()
@@ -585,6 +616,7 @@ fun SettingsRoute(
     SettingsScreen(
         settings = settings,
         playlists = lists,
+        activePlaylistId = activePlaylistId,
         groups = groups,
         epgSources = epgSources,
         epgSourceMessage = epgSourceMessage,
@@ -597,6 +629,7 @@ fun SettingsRoute(
         onAdd = onAddPlaylist,
         onRefresh = vm::refresh,
         onDelete = vm::delete,
+        onSelectPlaylist = vm::selectPlaylist,
         onProviderStatus = vm::checkProviderStatus,
         onChannelEditor = vm::showChannelEditor,
         onThemeChange = vm::setTheme,
@@ -677,6 +710,7 @@ private fun sectionLabel(sec: SettingsSection): String = when (sec) {
 fun SettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist>,
+    activePlaylistId: String = "",
     groups: List<String>,
     epgSources: List<EpgSource> = emptyList(),
     epgSourceMessage: String = "",
@@ -689,6 +723,7 @@ fun SettingsScreen(
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
+    onSelectPlaylist: (String) -> Unit = {},
     onProviderStatus: (Playlist) -> Unit = {},
     onChannelEditor: (Playlist) -> Unit = {},
     onThemeChange: (ThemeName) -> Unit = {},
@@ -837,12 +872,14 @@ fun SettingsScreen(
                     when (section) {
                         SettingsSection.PLAYLISTS -> PlaylistsPane(
                             playlists = playlists,
+                            activePlaylistId = activePlaylistId,
                             playlistSync = playlistSync,
                             clock24h = settings.clock24h,
                             providerConnectionLimits = providerConnectionLimits,
                             onAdd = onAdd,
                             onRefresh = onRefresh,
                             onDelete = onDelete,
+                            onSelect = onSelectPlaylist,
                             onProviderStatus = onProviderStatus,
                             onChannelEditor = onChannelEditor,
                             onUpdate = onUpdate,
@@ -1209,6 +1246,7 @@ fun SettingsScreen(
                             CycleRow(stringResource(R.string.rec_padding), listOf(0, 1, 3, 5, 10), settings.recPaddingMin) { onUpdate { s -> s.copy(recPaddingMin = it) } }
                             ToggleRow(stringResource(R.string.rec_delete_watched), settings.recDeleteWatched) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
                             Text(stringResource(R.string.rec_quality_note), color = colors.muted, fontSize = 13.sp)
+                            Text(stringResource(R.string.rec_concurrent_note), color = colors.muted, fontSize = 13.sp)
                         }
                         SettingsSection.GENERAL -> {
                             CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode) { onUpdate { s -> s.copy(startupMode = it) } }

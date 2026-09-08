@@ -1056,7 +1056,7 @@ class PlayerViewModel @Inject constructor(
                         showTemporaryMessage(
                             when (it.message) {
                                 "no_space" -> "Not enough storage for this recording"
-                                "busy" -> "Already recording. Stop the current recording first."
+                        "busy" -> "Recording limit reached. Vesper supports up to two simultaneous recordings."
                                 else -> "Could not start recording"
                             },
                         )

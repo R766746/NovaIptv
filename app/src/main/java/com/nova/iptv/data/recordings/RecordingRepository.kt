@@ -243,7 +243,12 @@ class RecordingRepository @Inject constructor(
         activeFor(channelId, programId)?.let { return Result.success(it) }
         val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
             db.recordings().byStatus(RecordingStatus.SCHEDULED.name)
-        if (busy.any { RecordingStorage.overlaps(it.startMs, it.endMs, start, end) }) {
+        if (RecordingCapacityPolicy.wouldExceed(
+                busy.map { it.startMs to it.endMs },
+                start,
+                end,
+            )
+        ) {
             return Result.failure(IllegalStateException("busy"))
         }
         val durationSec = ((end - start) / 1000L).coerceAtLeast(60)
@@ -288,7 +293,12 @@ class RecordingRepository @Inject constructor(
         }
         val busy = db.recordings().byStatus(RecordingStatus.RECORDING.name) +
             db.recordings().byStatus(RecordingStatus.SCHEDULED.name)
-        if (busy.any { RecordingStorage.overlaps(it.startMs, it.endMs, nowMs, recording.endMs) }) {
+        if (RecordingCapacityPolicy.wouldExceed(
+                busy.map { it.startMs to it.endMs },
+                nowMs,
+                recording.endMs,
+            )
+        ) {
             return@withLock Result.failure(IllegalStateException("busy"))
         }
         val remainingSec = ((recording.endMs - nowMs) / 1000L).coerceAtLeast(60L)
@@ -651,6 +661,41 @@ class RecordingRepository @Inject constructor(
                     ?: (context.contentResolver.delete(uri, null, null) > 0)
             }
         }.onFailure { Timber.w(it, "Unable to delete recording output") }
+    }
+}
+
+/**
+ * Recording is network/file I/O and does not consume a video decoder, so two
+ * writers are safe on the target TV class. A small hard cap protects storage,
+ * bandwidth, and provider accounts from an unbounded number of connections.
+ */
+internal object RecordingCapacityPolicy {
+    const val MAX_CONCURRENT = 2
+
+    fun wouldExceed(
+        existing: List<Pair<Long, Long>>,
+        newStartMs: Long,
+        newEndMs: Long,
+        capacity: Int = MAX_CONCURRENT,
+    ): Boolean {
+        if (capacity < 1 || newEndMs <= newStartMs) return true
+        val events = ArrayList<Pair<Long, Int>>(existing.size * 2 + 2)
+        events += newStartMs to 1
+        events += newEndMs to -1
+        existing.forEach { (startMs, endMs) ->
+            val clippedStart = maxOf(startMs, newStartMs)
+            val clippedEnd = minOf(endMs, newEndMs)
+            if (clippedEnd > clippedStart) {
+                events += clippedStart to 1
+                events += clippedEnd to -1
+            }
+        }
+        var active = 0
+        events.sortedWith(compareBy<Pair<Long, Int>>({ it.first }, { it.second })).forEach { (_, delta) ->
+            active += delta
+            if (active > capacity) return true
+        }
+        return false
     }
 }
 

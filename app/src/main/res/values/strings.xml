@@ -184,6 +184,8 @@
     <string name="playlists_add">Add playlist</string>
     <string name="playlists_update_now">Update now</string>
     <string name="playlists_delete">Delete</string>
+    <string name="playlist_use">Use</string>
+    <string name="playlist_active">Active</string>
     <string name="playlist_delete_title">Delete playlist?</string>
     <string name="playlist_delete_body">Remove %1$s and all of its saved channels, movies, series, and guide data?</string>
     <string name="playlists_user_agent">User-Agent</string>
@@ -402,7 +404,14 @@
     <string name="rec_padding">Padding (minutes)</string>
     <string name="rec_delete_watched">Delete watched</string>
     <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode. Only one recording at a time.</string>
-    <string name="rec_busy">Already recording. Stop the current recording first.</string>
+    <string name="rec_busy">Recording limit reached. Vesper supports up to two simultaneous recordings.</string>
+    <string name="rec_concurrent_note">Up to two channels can record simultaneously. Each recording uses a provider connection and the stream’s full bandwidth.</string>
+    <string name="rec_notification_starting">Starting recording…</string>
+    <string name="rec_notification_finishing">Finishing recording…</string>
+    <plurals name="rec_notification_active">
+        <item quantity="one">Recording %1$d channel</item>
+        <item quantity="other">Recording %1$d channels</item>
+    </plurals>
     <string name="rec_encrypted">This stream is encrypted and cannot be recorded.</string>
     <string name="rec_no_space">Not enough free space (need ~1.5× estimated size).</string>
     <string name="rec_scheduled">Scheduled</string>

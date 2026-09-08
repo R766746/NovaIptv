@@ -665,6 +665,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             s.copy(
                 lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
                 lastChannelId = if (s.lastPlaylistId == id) "" else s.lastChannelId,
+                lastGroup = if (s.lastPlaylistId == id) "all" else s.lastGroup,
                 multiViewPlaylistId = if (s.multiViewPlaylistId == id) "" else s.multiViewPlaylistId,
                 multiViewChannel1Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel1Id,
                 multiViewChannel2Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel2Id,

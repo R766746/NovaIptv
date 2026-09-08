@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import com.nova.iptv.core.util.GroupOrder
+import com.nova.iptv.core.util.ActivePlaylistPolicy
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.XtreamEpgTime
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
@@ -303,7 +305,9 @@ class HomeViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
-        // Restore state as quickly as possible
+        // Restore durable browser state, then continuously reconcile the active
+        // playlist. Settings can change while this ViewModel is alive and a
+        // deleted playlist must never leave Paging attached to a stale ID.
         viewModelScope.launch {
             // `settings` starts with AppSettings() while DataStore is loading;
             // restoring from that placeholder resets durable browser choices.
@@ -316,15 +320,33 @@ class HomeViewModel @Inject constructor(
                 category.value = s.lastCategory
             }
             groupId.value = s.lastGroup.ifBlank { "all" }
-            
-            // Wait for initial cache to be ready
-            if (playlistId.value.isEmpty()) {
-                val firstPl = playlists.playlists().first().firstOrNull()
-                if (firstPl != null) playlistId.value = firstPl.id
+
+            combine(
+                settingsRepo.loadedSettings.filterNotNull(),
+                playlists.playlists(),
+            ) { current, available ->
+                current.lastPlaylistId to available.map(Playlist::id)
             }
-            isLoading.value = false
-            refreshNowNext()
-        }
+                .distinctUntilChanged()
+                .collect { (preferredId, availableIds) ->
+                    val resolvedId = ActivePlaylistPolicy.resolve(preferredId, availableIds)
+                    val previousId = playlistId.value
+                    if (previousId != resolvedId) {
+                        playlistId.value = resolvedId
+                        nowNext.value = emptyMap()
+                        focused.value = null
+                        previewChannel.value = null
+                        if (previousId.isNotBlank()) groupId.value = "all"
+                        refreshNowNext()
+                    }
+                    if (resolvedId.isNotBlank() && preferredId != resolvedId) {
+                        settingsRepo.update { current ->
+                            current.copy(lastPlaylistId = resolvedId, lastChannelId = "", lastGroup = "all")
+                        }
+                    }
+                    isLoading.value = false
+                }
+            }
 
         viewModelScope.launch {
             while (true) {

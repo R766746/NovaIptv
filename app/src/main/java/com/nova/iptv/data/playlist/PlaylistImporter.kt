@@ -24,6 +24,7 @@ import com.nova.iptv.domain.model.VodKind
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,6 +119,10 @@ class PlaylistImporter @Inject constructor(
                 )
             }
         }.recoverCatching {
+            if (it is CancellationException) {
+                onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
+                throw it
+            }
             onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
             mapError(it)
         }
@@ -155,6 +160,10 @@ class PlaylistImporter @Inject constructor(
                 )
             } ?: error("Could not open file")
         }.recoverCatching {
+            if (it is CancellationException) {
+                onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
+                throw it
+            }
             onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
             mapError(it)
         }
@@ -380,6 +389,10 @@ class PlaylistImporter @Inject constructor(
                 matching.drop(1).forEach { duplicate -> repo.deletePlaylist(duplicate.id) }
             }
         }.recoverCatching {
+            if (it is CancellationException) {
+                onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
+                throw it
+            }
             onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
             mapError(it)
         }

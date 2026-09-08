@@ -19,6 +19,7 @@ import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingStatus
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -33,6 +34,7 @@ import okhttp3.Response
 import timber.log.Timber
 import java.io.OutputStream
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
@@ -48,17 +50,25 @@ class RecordingService : Service() {
     @Inject lateinit var client: OkHttpClient
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var job: Job? = null
     private val cancelledIds = Collections.synchronizedSet(mutableSetOf<String>())
     private val stoppedIds = Collections.synchronizedSet(mutableSetOf<String>())
-    @Volatile private var activeId: String? = null
-    @Volatile private var activeCall: okhttp3.Call? = null
-    @Volatile private var streamHeaders: Map<String, String> = emptyMap()
+    private val sessions = ConcurrentHashMap<String, RecordingSession>()
+
+    private class RecordingSession {
+        lateinit var job: Job
+        @Volatile var activeCall: okhttp3.Call? = null
+        @Volatile var streamHeaders: Map<String, String> = emptyMap()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground(if (intent?.action == ACTION_STOP) "Finishing recording…" else "Recording…")
+        startAsForeground(
+            getString(
+                if (intent?.action == ACTION_STOP) R.string.rec_notification_finishing
+                else R.string.rec_notification_starting,
+            ),
+        )
         if (intent?.action == ACTION_STOP) {
             val id = intent.getStringExtra(EXTRA_ID)
             if (id != null) stopAndKeepRecording(id) else stopSelf(startId)
@@ -73,13 +83,10 @@ class RecordingService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val runningId = activeId
-        val running = job
-        if (running?.isActive == true && runningId == id) {
+        if (sessions[id]?.job?.isActive == true) {
             return START_NOT_STICKY
         }
-        if (running?.isActive == true && runningId != null && runningId != id) {
-            // Schedule already refuses overlap; never silently kill the first writer.
+        if (sessions.size >= RecordingCapacityPolicy.MAX_CONCURRENT) {
             scope.launch {
                 runCatching { repo.markFailedIfActive(id, RecordingFailureReason.CONFLICT) }
             }
@@ -87,26 +94,37 @@ class RecordingService : Service() {
         }
         cancelledIds.remove(id)
         stoppedIds.remove(id)
-        job = scope.launch { record(id) }
+        val session = RecordingSession()
+        session.job = scope.launch(start = CoroutineStart.LAZY) { record(id, session) }
+        val existing = sessions.putIfAbsent(id, session)
+        if (existing == null) {
+            session.job.start()
+            refreshForegroundOrStop()
+        } else {
+            session.job.cancel()
+        }
         return START_NOT_STICKY
     }
 
     private fun cancelRecording(id: String) {
         cancelledIds.add(id)
-        if (activeId == id) {
-            activeCall?.cancel()
-            job?.cancel()
-            job = null
+        val session = sessions[id]
+        if (session != null) {
+            session.activeCall?.cancel()
+            session.job.cancel()
+        } else {
+            cancelledIds.remove(id)
         }
-        stopSelf()
+        refreshForegroundOrStop()
     }
 
     private fun stopAndKeepRecording(id: String) {
-        stoppedIds.add(id)
-        if (activeId == id) {
+        val session = sessions[id]
+        if (session != null) {
+            stoppedIds.add(id)
             // Interrupt the HTTP read only. Cancelling [job] would also cancel
             // the COMPLETED write (Batch 5: finalize after the writer flushes).
-            activeCall?.cancel()
+            session.activeCall?.cancel()
         } else {
             scope.launch {
                 withContext(NonCancellable) {
@@ -120,31 +138,37 @@ class RecordingService : Service() {
                         }
                     }
                 }
-                stopSelf()
+                refreshForegroundOrStop()
             }
         }
     }
 
     override fun onDestroy() {
-        activeCall?.cancel()
+        sessions.values.forEach { it.activeCall?.cancel() }
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Timber.w("Recording foreground-service time limit reached id=%s type=%d", activeId, fgsType)
-        activeId?.let(::stopAndKeepRecording) ?: stopSelf(startId)
+        val ids = sessions.keys.toList()
+        Timber.w("Recording foreground-service time limit reached count=%d type=%d", ids.size, fgsType)
+        if (ids.isEmpty()) stopSelf(startId) else ids.forEach(::stopAndKeepRecording)
     }
 
     private fun shouldStop(id: String): Boolean =
         cancelledIds.contains(id) || stoppedIds.contains(id)
 
-    private suspend fun record(id: String) {
-        activeId = id
-        val rec = repo.get(id) ?: run {
-            if (activeId == id) activeId = null
-            return stopSelf()
+    private suspend fun record(id: String, session: RecordingSession) {
+        try {
+            recordSession(id, session)
+        } finally {
+            sessions.remove(id, session)
+            refreshForegroundOrStop()
         }
+    }
+
+    private suspend fun recordSession(id: String, session: RecordingSession) {
+        val rec = repo.get(id) ?: return
         // Recurring rules always keep one future alarm queued. Advancing here,
         // before opening the stream, makes the next occurrence independent of
         // whether this recording completes cleanly or the process later dies.
@@ -153,7 +177,7 @@ class RecordingService : Service() {
         val channel = playlists.getChannel(rec.channelId)
         val url = channel?.streamUrl.orEmpty()
         val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
-        streamHeaders = headersFor(
+        session.streamHeaders = headersFor(
             channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
             channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
         )
@@ -165,8 +189,6 @@ class RecordingService : Service() {
                     failedAtMs = System.currentTimeMillis(),
                 ),
             )
-            if (activeId == id) activeId = null
-            stopSelf()
             return
         }
         val tree = settings.settings.value.recTreeUri
@@ -179,8 +201,6 @@ class RecordingService : Service() {
                     failedAtMs = System.currentTimeMillis(),
                 ),
             )
-            if (activeId == id) activeId = null
-            stopSelf()
             return
         }
         var bytes = 0L
@@ -191,8 +211,8 @@ class RecordingService : Service() {
             val output = contentResolver.openOutputStream(outUri) ?: error("cannot open recording output")
             output.use { os: OutputStream ->
                 var directUrl: okhttp3.HttpUrl? = null
-                val sourceRequest = streamRequest(url)
-                executeWithActive(sourceRequest) { resp ->
+                val sourceRequest = streamRequest(session, url)
+                executeWithActive(session, sourceRequest) { resp ->
                     if (!resp.isSuccessful) error("stream HTTP ${resp.code}")
                     val body = resp.body ?: error("empty")
                     val isHls = url.contains(".m3u8", true) ||
@@ -200,7 +220,7 @@ class RecordingService : Service() {
                     if (isHls) {
                         val playlistText = body.string()
                         if (RecordingStorage.isEncryptedHls(playlistText)) error("encrypted")
-                        bytes = recordHls(id, resp.request.url, playlistText, os, deadline) { current ->
+                        bytes = recordHls(id, session, resp.request.url, playlistText, os, deadline) { current ->
                             bytes = current
                             repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, current)
                         }
@@ -222,7 +242,7 @@ class RecordingService : Service() {
                     delay(DIRECT_RECONNECT_MS)
                     if (shouldStop(id)) break
                     try {
-                        executeWithActive(streamRequest(directUrl!!.toString())) { resp ->
+                        executeWithActive(session, streamRequest(session, directUrl!!.toString())) { resp ->
                             if (!resp.isSuccessful) error("stream reconnect HTTP ${resp.code}")
                             val body = resp.body ?: error("empty reconnect body")
                             val base = bytes
@@ -282,17 +302,12 @@ class RecordingService : Service() {
                 )
             }
             if (t is kotlinx.coroutines.CancellationException) throw t
-        } finally {
-            if (activeId == id) {
-                activeId = null
-                job = null
-            }
         }
-        stopSelf()
     }
 
     private suspend fun recordHls(
         id: String,
+        session: RecordingSession,
         initialUrl: okhttp3.HttpUrl,
         initialText: String,
         output: OutputStream,
@@ -310,7 +325,7 @@ class RecordingService : Service() {
                 bandwidth to (mediaUrl.resolve(uri) ?: return@mapIndexedNotNull null)
             }
             mediaUrl = variants.maxByOrNull { it.first }?.second ?: error("HLS master has no variants")
-            playlist = fetchText(mediaUrl)
+            playlist = fetchText(session, mediaUrl)
         }
         if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
 
@@ -322,12 +337,12 @@ class RecordingService : Service() {
                 if (shouldStop(id)) return@forEach
                 val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: return@forEach
                 val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(id, resolved, output, deadline, written, onProgress)
+                if (seen.add(resolved.toString())) written += download(id, session, resolved, output, deadline, written, onProgress)
             }
             lines.filter { !it.startsWith('#') }.forEach { uri ->
                 if (shouldStop(id)) return@forEach
                 val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(id, resolved, output, deadline, written, onProgress)
+                if (seen.add(resolved.toString())) written += download(id, session, resolved, output, deadline, written, onProgress)
             }
             if (shouldStop(id) || lines.any { it == "#EXT-X-ENDLIST" }) break
             val targetSeconds = lines.firstNotNullOfOrNull {
@@ -335,13 +350,13 @@ class RecordingService : Service() {
             } ?: 4L
             delay((targetSeconds * 500L).coerceIn(1_000L, 10_000L))
             if (shouldStop(id)) break
-            playlist = fetchText(mediaUrl)
+            playlist = fetchText(session, mediaUrl)
         }
         return written
     }
 
-    private suspend fun fetchText(url: okhttp3.HttpUrl): String {
-        return executeWithActive(streamRequest(url.toString())) { response ->
+    private suspend fun fetchText(session: RecordingSession, url: okhttp3.HttpUrl): String {
+        return executeWithActive(session, streamRequest(session, url.toString())) { response ->
             if (!response.isSuccessful) error("HLS playlist HTTP ${response.code}")
             response.body?.string() ?: error("empty HLS playlist")
         }
@@ -349,13 +364,14 @@ class RecordingService : Service() {
 
     private suspend fun download(
         id: String,
+        session: RecordingSession,
         url: okhttp3.HttpUrl,
         output: OutputStream,
         deadline: Long,
         baseBytes: Long,
         onProgress: suspend (Long) -> Unit,
     ): Long {
-        return executeWithActive(streamRequest(url.toString())) { response ->
+        return executeWithActive(session, streamRequest(session, url.toString())) { response ->
             if (!response.isSuccessful) error("HLS segment HTTP ${response.code}")
             copyBody(id, response.body?.byteStream() ?: error("empty HLS segment"), output, deadline) { segmentBytes ->
                 onProgress(baseBytes + segmentBytes)
@@ -392,19 +408,23 @@ class RecordingService : Service() {
         return written
     }
 
-    private fun streamRequest(url: String): Request {
+    private fun streamRequest(session: RecordingSession, url: String): Request {
         val builder = Request.Builder().url(url)
-        StreamHeaders.applyTo(builder, streamHeaders)
+        StreamHeaders.applyTo(builder, session.streamHeaders)
         return builder.build()
     }
 
-    private suspend fun <T> executeWithActive(request: Request, block: suspend (Response) -> T): T {
+    private suspend fun <T> executeWithActive(
+        session: RecordingSession,
+        request: Request,
+        block: suspend (Response) -> T,
+    ): T {
         val call = client.newCall(request)
-        activeCall = call
+        session.activeCall = call
         return try {
             call.execute().use { response -> block(response) }
         } finally {
-            if (activeCall === call) activeCall = null
+            if (session.activeCall === call) session.activeCall = null
         }
     }
 
@@ -440,6 +460,16 @@ class RecordingService : Service() {
             f.parentFile?.mkdirs()
             Uri.fromFile(f)
         }
+    }
+
+    private fun refreshForegroundOrStop() {
+        val count = sessions.size
+        if (count == 0) {
+            stopSelf()
+            return
+        }
+        val text = resources.getQuantityString(R.plurals.rec_notification_active, count, count)
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notif(text))
     }
 
     private fun notif(text: String) = NotificationCompat.Builder(this, CH)
