@@ -598,11 +598,35 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE seriesId = :seriesId")
     suspend fun deleteForSeries(seriesId: String)
 
+    @Query("DELETE FROM episodes WHERE seriesId IN (:seriesIds)")
+    suspend fun deleteForSeriesIds(seriesIds: List<String>)
+
     @Query("DELETE FROM episodes WHERE seriesId IN (SELECT id FROM vod WHERE playlistId = :playlistId)")
     suspend fun deleteByPlaylist(playlistId: String)
 
     @Query("UPDATE episodes SET progress = :progress WHERE id = :id")
     suspend fun setProgress(id: String, progress: Float)
+
+    /**
+     * Applies one successful provider detail response as an exact episode snapshot.
+     * An empty list therefore clears stale rows, while callers that did not request
+     * episode details must not invoke this method. Existing local progress wins.
+     */
+    @Transaction
+    suspend fun replaceSeriesEpisodes(seriesId: String, items: List<EpisodeEntity>) {
+        val previous = bySeries(seriesId).associateBy { it.id }
+        deleteForSeries(seriesId)
+        items.distinctBy { it.id }
+            .map { incoming ->
+                incoming.copy(
+                    pk = 0,
+                    seriesId = seriesId,
+                    progress = maxOf(incoming.progress, previous[incoming.id]?.progress ?: 0f),
+                )
+            }
+            .chunked(SQL_BATCH_SIZE)
+            .forEach { upsertAll(it) }
+    }
 }
 
 @Dao

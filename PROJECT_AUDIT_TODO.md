@@ -12,8 +12,8 @@ Items are ordered by risk, not by visual prominence.
 
 - [x] Make playlist refresh/save atomic. `PlaylistRepository.saveImported()` now replaces the imported library inside one Room transaction.
 - [x] Make playlist deletion complete. `deletePlaylist()` removes playlist-owned catalog, EPG, overrides, history, episodes, and recording rows inside one transaction.
-- [ ] Handle empty provider responses safely. A successful Xtream response with an empty VOD/series list currently skips VOD replacement, which can preserve stale content. Distinguish “provider returned empty” from “request failed” and apply the selected policy consistently.
-- [ ] Reconcile stale episodes during refresh. Episodes for removed series or no-longer-returned episodes can remain in Room and appear after a later detail open.
+- [x] Handle empty provider responses safely. Successful Xtream Movies/Series responses are authoritative even when empty; a failed endpoint retains the last-known-good VOD catalog. A wholly empty import is rejected as unusable rather than destroying the entire local library.
+- [x] Reconcile stale episodes during refresh. Removed series lose their episode rows, and a successful series-detail response now replaces its episode snapshot exactly (including empty) while preserving local playback progress.
 - [x] Add recording recovery on process/device restart. `RecordingReconcileWorker` runs at startup and after reboot/package replacement.
 - [ ] Verify stop/cancel races. Test Stop, Cancel, app force-stop, provider EOF, and deadline completion concurrently; guarantee Stop keeps the file and Cancel removes it without a later service callback recreating the row.
 - [ ] Validate every completed recording before Play. If the URI is missing, inaccessible, zero bytes, or deleted externally, show a repair/delete action instead of entering a player error loop.

@@ -130,7 +130,8 @@ interface PlaylistRepository {
     suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
     suspend fun setWatchlist(id: String, flag: Boolean)
     suspend fun setRating(id: String, rating: Float)
-    suspend fun saveVodDetails(item: VodItem, episodes: List<Episode> = emptyList())
+    /** Null preserves cached episodes; a non-null list is an exact provider snapshot. */
+    suspend fun saveVodDetails(item: VodItem, episodes: List<Episode>? = null)
     suspend fun updateVodMetadataGenres(
         playlistId: String,
         kind: String,
@@ -790,6 +791,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         }.distinctBy { it.id }
         val movies = mergedVod.filter { it.kind == "MOVIE" }
         val series = mergedVod.filter { it.kind == "SERIES" }
+        val removedSeriesIds = CatalogRefreshPolicy.removedSeriesIds(
+            previousSeriesIds = prevVod.filter { it.kind == "SERIES" }.map { it.id },
+            incomingSeriesIds = series.map { it.id },
+            responseSucceeded = replaceVod,
+        )
         val liveTotal = dedupedChannels.size
         val movieTotal = movies.size
         val seriesTotal = series.size
@@ -805,6 +811,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
             report(liveTotal, 0, 0)
             if (replaceVod) {
+                removedSeriesIds.chunked(SAVE_BATCH).forEach { db.episodes().deleteForSeriesIds(it) }
                 db.vod().deleteByPlaylist(playlist.id)
                 movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
                     db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
@@ -818,8 +825,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             report(liveTotal, movieTotal, seriesTotal)
             if (storedEpisodes.isNotEmpty()) {
                 storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
-                    db.episodes().deleteForSeries(sid)
-                    db.episodes().upsertAll(eps.distinctBy { it.id }.map { EpisodeEntity.from(it) })
+                    db.episodes().replaceSeriesEpisodes(sid, eps.map { EpisodeEntity.from(it) })
                 }
             }
             db.diagnostics().upsert(
@@ -961,31 +967,34 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun setRating(id: String, rating: Float) = db.vod().setRating(id, rating)
 
-    override suspend fun saveVodDetails(item: VodItem, episodes: List<Episode>) {
+    override suspend fun saveVodDetails(item: VodItem, episodes: List<Episode>?) {
         val existing = db.vod().byId(item.id)
         val creds = loadCreds(item.playlistId)
         val storedItem = if (creds.xtream) {
             item.copy(streamUrl = XtreamUrls.redact(item.streamUrl, creds.user, creds.pass))
         } else item
-        val storedEpisodes = if (creds.xtream) {
-            episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, creds.user, creds.pass)) }
-        } else episodes
-        db.vod().upsertAll(
-            listOf(
-                VodEntity.from(storedItem).copy(
-                    pk = existing?.pk ?: 0,
-                    genresCsv = existing?.genresCsv ?: item.genresCsv,
-                    metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
-                    watchlist = existing?.watchlist ?: item.watchlist,
-                    localRating = existing?.localRating ?: item.localRating,
-                    addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
-                    releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
+        val storedEpisodes = episodes?.let { rows ->
+            if (creds.xtream) {
+                rows.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, creds.user, creds.pass)) }
+            } else rows
+        }
+        db.withTransaction {
+            db.vod().upsertAll(
+                listOf(
+                    VodEntity.from(storedItem).copy(
+                        pk = existing?.pk ?: 0,
+                        genresCsv = existing?.genresCsv ?: item.genresCsv,
+                        metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
+                        watchlist = existing?.watchlist ?: item.watchlist,
+                        localRating = existing?.localRating ?: item.localRating,
+                        addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
+                        releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
+                    ),
                 ),
-            ),
-        )
-        if (storedEpisodes.isNotEmpty()) {
-            db.episodes().deleteForSeries(item.id)
-            db.episodes().upsertAll(storedEpisodes.map { EpisodeEntity.from(it) })
+            )
+            storedEpisodes?.let { rows ->
+                db.episodes().replaceSeriesEpisodes(item.id, rows.map { EpisodeEntity.from(it) })
+            }
         }
     }
 

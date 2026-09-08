@@ -266,7 +266,9 @@ class PlaylistImporter @Inject constructor(
             val seriesOk = streamResults.third.isSuccess
             val vods = streamResults.second.getOrDefault(emptyList())
             val series = streamResults.third.getOrDefault(emptyList())
-            val replaceVod = moviesOk && seriesOk
+            // Success is authoritative even when the returned list is empty.
+            // A transport/API failure keeps the complete last-known-good VOD catalog.
+            val replaceVod = CatalogRefreshPolicy.shouldReplaceVod(moviesOk, seriesOk)
             if (!replaceVod) {
                 Timber.w("Xtream VOD list failed (moviesOk=%s seriesOk=%s) — keeping last catalog", moviesOk, seriesOk)
             }
