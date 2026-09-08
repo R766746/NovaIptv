@@ -69,6 +69,7 @@ import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.local.ParentalSettingsPolicy
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.remote.ArtworkEnrichment
@@ -422,9 +423,31 @@ class SettingsViewModel @Inject constructor(
     fun allowBackupExport(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_EXPORT)
 
     // Export is entry-gated. Import remains free so users can always recover their own data.
-    fun export(uri: Uri, omit: Boolean) = viewModelScope.launch { backup.export(uri, omit) }
+    fun export(uri: Uri) = viewModelScope.launch {
+        backup.export(uri).fold(
+            onSuccess = { showBackupMessage(R.string.backup_export_success) },
+            onFailure = { showBackupMessage(R.string.backup_export_failed) },
+        )
+    }
 
-    fun restore(uri: Uri) = viewModelScope.launch { backup.restore(uri) }
+    fun restore(uri: Uri) = viewModelScope.launch {
+        backup.restore(uri).fold(
+            onSuccess = { showBackupMessage(R.string.backup_restore_success) },
+            onFailure = { error ->
+                showBackupMessage(
+                    when (error.message) {
+                        "backup_too_large" -> R.string.backup_restore_too_large
+                        "unsupported_backup_version" -> R.string.backup_restore_unsupported
+                        else -> R.string.backup_restore_failed
+                    },
+                )
+            },
+        )
+    }
+
+    private fun showBackupMessage(messageRes: Int) {
+        android.widget.Toast.makeText(appContext, appContext.getString(messageRes), android.widget.Toast.LENGTH_LONG).show()
+    }
 
     fun setTheme(theme: ThemeName) {
         if (theme != ThemeName.MIDNIGHT && !premiumActionGate.allow(PremiumFeature.PREMIUM_THEMES)) return
@@ -671,7 +694,7 @@ fun SettingsScreen(
     onThemeChange: (ThemeName) -> Unit = {},
     onPin: (String) -> Unit,
     verifyPin: suspend (String) -> Boolean,
-    onExport: (Uri, Boolean) -> Unit,
+    onExport: (Uri) -> Unit,
     onRestore: (Uri) -> Unit,
     onBackupExportRequest: () -> Boolean = { true },
     onEpgNow: (Context) -> Unit,
@@ -697,7 +720,7 @@ fun SettingsScreen(
     var confirmClearFavorites by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri?.let { onExport(it, true) }
+        uri?.let(onExport)
     }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onRestore(it) }
@@ -760,7 +783,10 @@ fun SettingsScreen(
                             )
                             .clip(RoundedCornerShape(11.dp))
                             .dpadClickable {
-                                if (sec == SettingsSection.PARENTAL && settings.parentalEnabled && settings.lockSettings) {
+                                // Once a PIN exists, all parental configuration is
+                                // protected: disabling controls, changing the PIN,
+                                // and editing locked groups all live behind this gate.
+                                if (sec == SettingsSection.PARENTAL && ParentalSettingsPolicy.requiresPin(settings)) {
                                     pinGate = true
                                 } else section = sec
                             }
@@ -1152,7 +1178,6 @@ fun SettingsScreen(
                                 ),
                                 onClick = { setPinOpen = true },
                             )
-                            ToggleRow(stringResource(R.string.parental_lock_settings), settings.lockSettings) { onUpdate { s -> s.copy(lockSettings = it) } }
                             Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 12.sp)
                             groups.forEach { group ->
                                 ToggleRow(group, group in settings.lockedGroups) { locked ->

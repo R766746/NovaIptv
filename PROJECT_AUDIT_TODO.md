@@ -1,16 +1,20 @@
 # Nova IPTV — Full Project Audit TODO
 
+> Status refreshed 2026-09-07. See `AUDIT_RESPONSE_2026-09-07.md` for the
+> current-tree comparison and verification evidence. Checked items below are
+> implemented; unchecked items still require implementation or field validation.
+
 This is a fresh audit based on a repository-wide review of navigation, data ownership,
 playback, recordings, EPG, UI/focus, performance, security, and release configuration.
 Items are ordered by risk, not by visual prominence.
 
 ## P0 — Correctness and data safety
 
-- [ ] Make playlist refresh/save atomic. `PlaylistRepository.saveImported()` updates the playlist, channels, VOD, episodes, and diagnostics in separate operations. A crash or process kill can leave a mixed old/new library. Use one Room transaction (or a resumable sync state) and expose a recoverable failure state.
-- [ ] Make playlist deletion complete. `deletePlaylist()` currently removes channels, VOD, and the playlist, but must also remove that playlist's episodes, EPG sources/XMLTV mappings, programs associated with its channels, and any provider-owned stale sync rows. Decide explicitly whether watch history is retained or purged.
+- [x] Make playlist refresh/save atomic. `PlaylistRepository.saveImported()` now replaces the imported library inside one Room transaction.
+- [x] Make playlist deletion complete. `deletePlaylist()` removes playlist-owned catalog, EPG, overrides, history, episodes, and recording rows inside one transaction.
 - [ ] Handle empty provider responses safely. A successful Xtream response with an empty VOD/series list currently skips VOD replacement, which can preserve stale content. Distinguish “provider returned empty” from “request failed” and apply the selected policy consistently.
 - [ ] Reconcile stale episodes during refresh. Episodes for removed series or no-longer-returned episodes can remain in Room and appear after a later detail open.
-- [ ] Add recording recovery on process/device restart. Scan RECORDING rows at startup, detect orphan files, mark interrupted rows as COMPLETED/FAILED with accurate byte size, and avoid duplicate workers.
+- [x] Add recording recovery on process/device restart. `RecordingReconcileWorker` runs at startup and after reboot/package replacement.
 - [ ] Verify stop/cancel races. Test Stop, Cancel, app force-stop, provider EOF, and deadline completion concurrently; guarantee Stop keeps the file and Cancel removes it without a later service callback recreating the row.
 - [ ] Validate every completed recording before Play. If the URI is missing, inaccessible, zero bytes, or deleted externally, show a repair/delete action instead of entering a player error loop.
 
@@ -18,12 +22,12 @@ Items are ordered by risk, not by visual prominence.
 
 - [ ] Upgrade FTS4 entities to FTS5 (or document why FTS4 is retained). Current `ChannelFts`, `ProgramFts`, and `VodFts` use `@Fts4`; add prefix/tokenization configuration, migration, rebuild, and benchmark search on a 50k+ catalog.
 - [ ] Replace `LIKE '%query%'` paging filters with indexed FTS or a normalized search table. Measure first-result latency and allocation rate while typing on a low-RAM TV.
-- [ ] Remove or repurpose `HomeViewModel.contentFlow`, which is permanently an empty list while the UI uses separate Paging flows. Avoid maintaining duplicate state that can confuse diagnostics and future features.
+- [x] Remove or repurpose `HomeViewModel.contentFlow`, which was permanently empty while the UI used separate Paging flows. Paging is now the sole catalog source.
 - [ ] Verify Paging invalidation after playlist sync, delete, favorite/hide, watchlist, and sort changes. Ensure visible focus is retained when a page is invalidated.
 - [ ] Fix catalog ordering rules to preserve provider/category order by default, with explicit alphabetical/year/provider options. Add tests for M3U order and Xtream category order.
 - [ ] Normalize genre/category data. `genresCsv` is grouped as a whole string, so multi-genre items can become one combined folder; split normalized genre rows or document the intended behavior.
 - [ ] Make EPG source ownership explicit per playlist. Test deleting/replacing a playlist, two sources with overlapping channels, source failure, stale future-program pruning, and manual channel mapping.
-- [ ] Remove `runBlocking` from EPG parser callbacks or isolate it behind bounded IO writes; benchmark large XMLTV imports and confirm D-pad navigation never waits on ingestion.
+- [x] Remove `runBlocking` from EPG parser callbacks. No production `runBlocking` call remains.
 - [ ] Add EPG sync cancellation and progress phases for download, parse, match, write, and completion, including a visible error that preserves the last good cache.
 
 ## P1 — Navigation, focus, and feature links
@@ -51,7 +55,7 @@ Items are ordered by risk, not by visual prominence.
 
 ## P1 — Security and privacy
 
-- [ ] Disable or redact OkHttp request logging in release builds. Xtream credentials are embedded in API URLs and BASIC logging can expose them in logcat.
+- [x] Disable or redact OkHttp request logging. The request logging interceptor was removed from production code in all variants.
 - [ ] Audit all error/snackbar strings so URLs, usernames, passwords, tokens, and raw provider responses are never shown to users or diagnostics.
 - [ ] Verify password vault migration/fallback behavior and backup export: credentials must never be exported in plaintext unless explicitly chosen by the user.
 - [ ] Review cleartext traffic policy and per-playlist exceptions; allow HTTP IPTV streams only where required and show the security tradeoff.

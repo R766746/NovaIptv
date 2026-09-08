@@ -265,10 +265,7 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
-    implementation(libs.media3.ui.leanback)
     implementation(libs.media3.datasource.okhttp)
-    implementation(libs.media3.transformer)
-    implementation(libs.androidx.media)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

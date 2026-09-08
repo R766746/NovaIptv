@@ -85,6 +85,7 @@ interface PlaylistRepository {
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
     suspend fun countMissingPosters(playlistId: String): Int
     fun watchlistCount(playlistId: String, kind: String): Flow<Int>
+    suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String>
     suspend fun watchlistIds(playlistId: String): List<String>
     fun episodes(seriesId: String): Flow<List<Episode>>
     fun history(limit: Int = 20): Flow<List<WatchHistory>>
@@ -495,6 +496,9 @@ class PlaylistRepositoryImpl @Inject constructor(
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
         else db.vod().observeWatchlistCount(playlistId, kind)
+
+    override suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String> =
+        if (playlistId.isBlank()) emptyList() else db.channels().favoriteIdsIncludingHidden(playlistId)
 
     override suspend fun watchlistIds(playlistId: String): List<String> =
         if (playlistId.isBlank()) emptyList() else db.vod().watchlistIds(playlistId)

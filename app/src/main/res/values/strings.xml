@@ -87,6 +87,7 @@
     <string name="vod_pill">VOD</string>
     <string name="player_retry">Retry</string>
     <string name="player_external">Open external player</string>
+    <string name="player_external_unavailable">No compatible external player was found. Check the external player package in Settings.</string>
     <string name="player_error">Playback failed</string>
     <string name="player_no_timeshift">Provider does not support timeshift</string>
     <string name="player_start_over">Start over</string>
@@ -497,7 +498,12 @@
     <string name="startup_mode">Startup screen</string>
     <string name="backup_export">Backup to file</string>
     <string name="backup_import">Restore from file</string>
-    <string name="backup_omit_passwords">Omit passwords</string>
+    <string name="backup_export_success">Backup saved</string>
+    <string name="backup_export_failed">Could not save the backup</string>
+    <string name="backup_restore_success">Backup restored</string>
+    <string name="backup_restore_failed">Could not restore this backup</string>
+    <string name="backup_restore_too_large">This backup is too large to restore</string>
+    <string name="backup_restore_unsupported">This backup was created by a newer, unsupported Vesper version</string>
     <string name="clear_cache">Clear image + EPG cache</string>
     <string name="clear_favorites">Clear all favorites</string>
     <string name="clear_history">Clear recent history</string>

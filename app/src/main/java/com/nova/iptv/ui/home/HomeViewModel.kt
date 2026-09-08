@@ -24,7 +24,6 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.PlaylistType
-import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.monetization.PremiumFeature
@@ -33,12 +32,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
@@ -67,9 +64,7 @@ data class HomeUiState(
     val category: HomeCategory = HomeCategory.LIVE,
     val groupId: String = "all",
     val groups: List<GroupItem> = emptyList(),
-    val channels: List<Channel> = emptyList(),
     val nowNext: Map<String, NowNext> = emptyMap(),
-    val vod: List<VodItem> = emptyList(),
     val history: List<WatchHistory> = emptyList(),
     val focusedChannelId: String? = null,
     val previewChannel: Channel? = null,
@@ -269,14 +264,10 @@ class HomeViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val contentFlow: Flow<Pair<List<Channel>, List<VodItem>>> = category
-        .map { emptyList<Channel>() to emptyList<VodItem>() }
-        .distinctUntilChanged()
-
     val state: StateFlow<HomeUiState> = combine(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
         combine(nowNext, cachedHistory, focused, previewChannel, recordingActivity) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(groupsFlow, contentFlow, isLoading) { a, b, c -> listOf(a, b, c) }
+        combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings
         val pls = s1[1] as List<Playlist>
@@ -290,9 +281,8 @@ class HomeViewModel @Inject constructor(
         val preview = s2[3] as Channel?
         val recordingActivity = s2[4] as RecordingActivity
         
-        val groups = s3[0] as List<GroupItem>
-        val content = s3[1] as Pair<List<Channel>, List<VodItem>>
-        val loading = s3[2] as Boolean
+        val groups = s3.first
+        val loading = s3.second
 
         HomeUiState(
             settings = settings,
@@ -301,8 +291,6 @@ class HomeViewModel @Inject constructor(
             category = cat,
             groupId = gid,
             groups = groups,
-            channels = content.first,
-            vod = content.second,
             nowNext = nn,
             history = hist,
             focusedChannelId = foc,

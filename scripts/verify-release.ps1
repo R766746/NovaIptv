@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 
 $expectedPackage = 'studio.vesper.player'
 $expectedLauncherActivity = 'com.nova.iptv.MainActivity'
-$expectedVersionCode = '4'
-$expectedVersionName = '1.0.4'
+$expectedVersionCode = '5'
+$expectedVersionName = '1.0.5'
 $expectedCertificateSha256 = '1f7ab4e6797220a05facc0d5551a49647bdabc8e5445c9c9ec7a612f34be2162'
 
 $resolvedApk = (Resolve-Path -LiteralPath $ApkPath).Path

@@ -13,7 +13,6 @@
 }
 
 # Moshi
--keep class com.squareup.moshi.** { *; }
 -keep @com.squareup.moshi.JsonClass class * { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
@@ -24,7 +23,6 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn retrofit2.**
--keep class retrofit2.** { *; }
 -keepclasseswithmembers class * {
     @retrofit2.http.* <methods>;
 }
@@ -35,12 +33,9 @@
 -dontwarn androidx.room.paging.**
 
 # Media3 / ExoPlayer
--keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 
 # Hilt / Dagger
--keep class dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
 -keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper { *; }
 
 # Keep domain models used in navigation JSON
@@ -54,4 +49,3 @@
 
 # EncryptedSharedPreferences / Tink
 -dontwarn com.google.crypto.tink.**
--keep class com.google.crypto.tink.** { *; }

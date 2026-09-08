@@ -1,7 +1,9 @@
 package com.nova.iptv.data.backup
 
 import com.squareup.moshi.Moshi
+import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,5 +44,40 @@ class BackupPayloadCompatibilityTest {
         requireNotNull(payload)
         assertEquals(4, payload.version)
         assertEquals("DARK", payload.settings["theme"])
+    }
+
+    @Test
+    fun boundedReaderRejectsOversizedBackup() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            ByteArrayInputStream("12345".toByteArray()).readUtf8Limited(4)
+        }
+        assertEquals("backup_too_large", error.message)
+    }
+
+    @Test
+    fun boundedReaderAcceptsPayloadAtLimit() {
+        assertEquals(
+            "12345",
+            ByteArrayInputStream("12345".toByteArray()).readUtf8Limited(5),
+        )
+    }
+
+    @Test
+    fun futureBackupVersionIsRejectedBeforeRestore() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            BackupVersionPolicy.requireSupported(BackupManager.CURRENT_BACKUP_VERSION + 1)
+        }
+        assertEquals("unsupported_backup_version", error.message)
+    }
+
+    @Test
+    fun exactRestoreEnablesMissingAndDisablesExtraFlags() {
+        val changes = BackupReconcilePolicy.exact(
+            current = setOf("keep", "remove"),
+            desired = setOf("keep", "add"),
+        )
+
+        assertEquals(setOf("add"), changes.enable)
+        assertEquals(setOf("remove"), changes.disable)
     }
 }

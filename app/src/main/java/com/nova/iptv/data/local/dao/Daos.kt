@@ -138,8 +138,8 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND favorite = 1 AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeFavorites(playlistId: String): Flow<List<ChannelEntity>>
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND favorite = 1 AND hidden = 0 ORDER BY userOrder, number, name")
-    suspend fun favorites(playlistId: String): List<ChannelEntity>
+    @Query("SELECT id FROM channels WHERE playlistId = :playlistId AND favorite = 1")
+    suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String>
 
     @Query("SELECT * FROM channels WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): ChannelEntity?

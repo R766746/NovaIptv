@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.util.TypedValue
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -109,6 +110,7 @@ fun PlayerRoute(
     }
     val noTimeshift = stringResource(R.string.player_no_timeshift)
     val pictureInPictureUnavailable = stringResource(R.string.player_picture_in_picture_unavailable)
+    val externalPlayerUnavailable = stringResource(R.string.player_external_unavailable)
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
     LaunchedEffect(state.leaveAfterExternal) {
         if (state.leaveAfterExternal) onBack()
@@ -298,7 +300,13 @@ fun PlayerRoute(
         onRetry = vm::retry,
         onExternal = {
             val url = state.target?.url.orEmpty()
-            vm.playerManager.openExternal(url, vm.settings.settings.value.externalPlayerPackage.ifBlank { null })
+            if (!vm.playerManager.openExternal(
+                    url,
+                    vm.settings.settings.value.externalPlayerPackage.ifBlank { null },
+                )
+            ) {
+                Toast.makeText(context, externalPlayerUnavailable, Toast.LENGTH_LONG).show()
+            }
         },
         onCloseSheet = { vm.toggleSheet() },
         onTogglePlayback = vm::togglePlayback,

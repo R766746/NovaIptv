@@ -36,6 +36,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -284,11 +285,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val id = intent?.getStringExtra(ReminderRepository.KEY_REMINDER_ID).orEmpty()
         if (id.isBlank()) return
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        receiverScope.launch {
             try {
                 reminders.fire(id)
             } finally {
                 pending.finish()
+                receiverScope.cancel()
             }
         }
     }

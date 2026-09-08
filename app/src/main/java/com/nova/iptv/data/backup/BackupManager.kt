@@ -10,8 +10,13 @@ import com.nova.iptv.domain.model.AppSettings
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,7 +70,8 @@ class BackupManager @Inject constructor(
 ) {
     private val adapter = moshi.adapter(BackupPayload::class.java)
 
-    suspend fun export(uri: Uri, omitPasswords: Boolean): Result<Unit> = runCatching {
+    suspend fun export(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
         val pls = playlists.playlists().first().map { p ->
             BackupPlaylist(
                 id = p.id,
@@ -73,12 +79,14 @@ class BackupManager @Inject constructor(
                 type = p.type.name,
                 url = p.url,
                 username = p.username,
-                password = if (omitPasswords) null else vault.getPassword(p.id),
+                // Password export is intentionally unsupported. User-selected SAF
+                // destinations are not guaranteed to be private or encrypted.
+                password = null,
                 epgUrl = p.epgUrl,
                 userAgent = p.userAgent,
             )
         }
-        val favs = pls.flatMap { playlists.favorites(it.id).first().map { c -> c.id } }
+        val favs = pls.flatMap { playlists.favoriteIdsIncludingHidden(it.id) }
         val watchlist = pls.flatMap { playlists.watchlistIds(it.id) }
         val channelOverrides = pls.flatMap { playlist ->
             playlists.snapshotChannelOverrides(playlist.id).map { override ->
@@ -100,7 +108,7 @@ class BackupManager @Inject constructor(
                 )
             }
         }
-        val s = settings.settings.value
+        val s = settings.loadedSettings.filterNotNull().first()
         val payload = BackupPayload(
             playlists = pls,
             favorites = favs,
@@ -123,12 +131,15 @@ class BackupManager @Inject constructor(
         context.contentResolver.openOutputStream(uri)?.use { os ->
             os.write(adapter.toJson(payload).toByteArray())
         } ?: error("cannot write")
-    }.onFailure { Timber.e(it, "backup export") }
+        }.onFailure { Timber.e(it, "backup export") }
+    }
 
-    suspend fun restore(uri: Uri): Result<Unit> = runCatching {
-        val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+    suspend fun restore(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+        val json = context.contentResolver.openInputStream(uri)?.use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
             ?: error("cannot read")
         val payload = adapter.fromJson(json) ?: error("bad backup")
+        BackupVersionPolicy.requireSupported(payload.version)
         payload.playlists.forEach { bp ->
             if (!bp.password.isNullOrBlank()) {
                 check(vault.putPassword(bp.id, bp.password)) {
@@ -148,27 +159,45 @@ class BackupManager @Inject constructor(
             playlists.upsertPlaylist(pl)
             importer.refresh(pl).getOrThrow()
         }
-        payload.favorites.forEach { id ->
-            val channel = playlists.getChannel(id)
-            if (channel != null && !channel.favorite) playlists.toggleFavorite(id)
+        val restoredPlaylistIds = payload.playlists.mapTo(linkedSetOf(), BackupPlaylist::id)
+        val desiredFavorites = payload.favorites.toSet()
+        val currentFavorites = restoredPlaylistIds.flatMapTo(linkedSetOf()) { playlistId ->
+            playlists.favoriteIdsIncludingHidden(playlistId)
         }
-        payload.watchlist.forEach { id ->
-            if (playlists.getVod(id) != null) playlists.setWatchlist(id, true)
+        val favoriteChanges = BackupReconcilePolicy.exact(currentFavorites, desiredFavorites)
+        playlists.setChannelsFavorite(favoriteChanges.disable, false)
+        playlists.setChannelsFavorite(favoriteChanges.enable, true)
+
+        val desiredWatchlist = payload.watchlist.toSet()
+        val currentWatchlist = restoredPlaylistIds.flatMapTo(linkedSetOf()) { playlistId ->
+            playlists.watchlistIds(playlistId)
         }
+        val watchlistChanges = BackupReconcilePolicy.exact(currentWatchlist, desiredWatchlist)
+        watchlistChanges.disable.forEach { playlists.setWatchlist(it, false) }
+        watchlistChanges.enable.forEach { playlists.setWatchlist(it, true) }
         payload.channelOverrides.forEach { override ->
             if (playlists.getChannel(override.channelId) != null) {
                 playlists.renameChannel(override.channelId, override.displayName)
                 playlists.moveChannelToGroup(override.channelId, override.customGroupName)
             }
         }
-        playlists.setChannelsHidden(
-            payload.channelStates.filter(BackupChannelState::hidden).mapTo(linkedSetOf()) { it.channelId },
-            true,
-        )
-        playlists.setChannelsLocked(
-            payload.channelStates.filter(BackupChannelState::locked).mapTo(linkedSetOf()) { it.channelId },
-            true,
-        )
+        if (payload.version >= CHANNEL_STATE_BACKUP_VERSION) {
+            val currentStates = restoredPlaylistIds.flatMap { playlists.snapshotChannelStates(it) }
+            val desiredHidden = payload.channelStates
+                .filter(BackupChannelState::hidden)
+                .mapTo(linkedSetOf(), BackupChannelState::channelId)
+            val desiredLocked = payload.channelStates
+                .filter(BackupChannelState::locked)
+                .mapTo(linkedSetOf(), BackupChannelState::channelId)
+            val currentHidden = currentStates.filter { it.hidden }.mapTo(linkedSetOf()) { it.channelId }
+            val currentLocked = currentStates.filter { it.locked }.mapTo(linkedSetOf()) { it.channelId }
+            val hiddenChanges = BackupReconcilePolicy.exact(currentHidden, desiredHidden)
+            val lockedChanges = BackupReconcilePolicy.exact(currentLocked, desiredLocked)
+            playlists.setChannelsHidden(hiddenChanges.disable, false)
+            playlists.setChannelsLocked(lockedChanges.disable, false)
+            playlists.setChannelsHidden(hiddenChanges.enable, true)
+            playlists.setChannelsLocked(lockedChanges.enable, true)
+        }
         settings.update { current ->
             current.copy(
                 theme = payload.settings["theme"]?.let {
@@ -197,5 +226,48 @@ class BackupManager @Inject constructor(
                 } ?: current.remoteBlueAction,
             )
         }
-    }.onFailure { Timber.e(it, "backup restore") }
+        }.onFailure { Timber.e(it, "backup restore") }
+    }
+
+    companion object {
+        internal const val CURRENT_BACKUP_VERSION = 5
+        internal const val MIN_BACKUP_VERSION = 1
+        internal const val CHANNEL_STATE_BACKUP_VERSION = 5
+        internal const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
+    }
+}
+
+internal object BackupVersionPolicy {
+    fun requireSupported(version: Int) {
+        require(version in BackupManager.MIN_BACKUP_VERSION..BackupManager.CURRENT_BACKUP_VERSION) {
+            "unsupported_backup_version"
+        }
+    }
+}
+
+internal data class BackupSetChanges(
+    val enable: Set<String>,
+    val disable: Set<String>,
+)
+
+internal object BackupReconcilePolicy {
+    fun exact(current: Set<String>, desired: Set<String>): BackupSetChanges = BackupSetChanges(
+        enable = desired - current,
+        disable = current - desired,
+    )
+}
+
+internal fun InputStream.readUtf8Limited(maxBytes: Int): String {
+    require(maxBytes > 0)
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= maxBytes) { "backup_too_large" }
+        output.write(buffer, 0, count)
+    }
+    return output.toString(Charsets.UTF_8.name())
 }

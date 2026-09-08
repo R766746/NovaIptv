@@ -47,6 +47,7 @@ class SettingsRepository @Inject constructor(
 ) {
     private val store = context.settingsStore
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settingsWriteLock = Mutex()
     private val pinAttemptLock = Mutex()
     private var pinGuardInitialized = false
     private var pinGuard = PinGuardState()
@@ -71,17 +72,20 @@ class SettingsRepository @Inject constructor(
         }
         .stateIn(scope, SharingStarted.Eagerly, ProviderConnectionLimits())
 
-    suspend fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(settings.value)
-        if (next.openSubtitlesPassword.isBlank()) {
-            vault.deleteSecret(PasswordVault.OPENSUBTITLES)
-        } else {
-            check(
-                vault.getSecret(PasswordVault.OPENSUBTITLES) == next.openSubtitlesPassword ||
-                    vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword),
-            ) { "Secure credential storage is unavailable" }
-        }
+    suspend fun update(transform: (AppSettings) -> AppSettings) = settingsWriteLock.withLock {
+        // Read from the DataStore transaction itself. The public StateFlow starts
+        // with a UI placeholder and may lag a completed write, so it must never
+        // be the source for a read-modify-write operation.
         store.edit { p ->
+            val next = transform(p.toSettings())
+            if (next.openSubtitlesPassword.isBlank()) {
+                vault.deleteSecret(PasswordVault.OPENSUBTITLES)
+            } else {
+                check(
+                    vault.getSecret(PasswordVault.OPENSUBTITLES) == next.openSubtitlesPassword ||
+                        vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword),
+                ) { "Secure credential storage is unavailable" }
+            }
             p[Keys.theme] = next.theme.name
             p[Keys.accent] = next.accentArgb
             p[Keys.fontScale] = next.fontScale
@@ -158,6 +162,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.strip] = next.nameStripTokens
             p[Keys.debugEpg] = next.debugEpgTimes
         }
+        Unit
     }
 
     suspend fun setPin(pin: String) {
@@ -462,4 +467,9 @@ internal object PinGuardPolicy {
         }
         return PinGuardResult(false, next)
     }
+}
+
+internal object ParentalSettingsPolicy {
+    /** A configured PIN always protects its own configuration from replacement or bypass. */
+    fun requiresPin(settings: AppSettings): Boolean = settings.parentalPinHash.isNotBlank()
 }
