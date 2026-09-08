@@ -71,6 +71,23 @@ Items are ordered by risk, not by visual prominence.
 - [ ] Review top toolbar alignment across Live, Movies, Series, Search, and Multi-view; controls must share one focus row and consistent Back behavior.
 - [ ] Add empty/loading/error states for every browser, EPG, search, recordings, favorites, watchlist, and Multi-view path.
 
+## P2 — Playlist onboarding and source management
+
+- [ ] Design a Vesper-native "Add source" hub that can route to M3U file/URL, Xtream Codes,
+  single-stream URL, and local-media import. Evaluate Stalker/MAG Portal and 1-Stream Panel only
+  after compatibility, security, maintenance cost, and provider terms are researched.
+- [ ] Improve multi-playlist management: clearly list every source, show its type and last-update
+  state, and support enable/disable, refresh, edit, reorder, replace, and delete with TV-safe focus.
+- [ ] Let M3U setup explicitly choose local file or URL, name the source, validate it before save,
+  and preserve entered values when import fails.
+- [ ] Design mobile-assisted TV setup using a QR code or short pairing code. Prefer local-network
+  transfer with an expiring one-time token, explicit confirmation on the TV, encrypted transport,
+  rate limiting, and no credential retention by a Vesper cloud service.
+- [ ] Add threat-model and usability tests for pairing expiry, replay, wrong-device confirmation,
+  hostile LAN clients, interrupted transfer, screen-reader labels, and remote-only fallback.
+- [ ] Create an original Vesper layout and wording; the supplied IPTV Smarters screenshots are
+  functional references only and must not be copied visually or use their branding/assets.
+
 ## P2 — Performance and resilience
 
 - [ ] Benchmark cold start, first library render, group changes, poster focus changes, search typing, EPG refresh, and player launch on a 1.5 GB Android TV device.

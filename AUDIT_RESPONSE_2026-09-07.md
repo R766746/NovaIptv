@@ -122,8 +122,8 @@ unchanged because Baseline Profile generation requires unobfuscated method signa
 6,734,862 bytes and was independently inspected as package `studio.vesper.player.smoke`, label
 `Vesper Smoke`, version `1.0.5-smoke` (5), and Android debug-signed. It installed and launched on
 the Mi TV without replacing `studio.vesper.player`; its process and foreground activity remained
-alive after startup. The last manual gate is to import a test playlist into this isolated install
-and play a real HLS `.m3u8` channel for several minutes.
+alive after startup. The owner then imported an M3U8 playlist into this isolated install and
+confirmed that live playback worked. This field-clears the Media3/R8 HLS concern.
 
 The review's three smaller findings were corrected:
 
@@ -141,14 +141,14 @@ notification-observation race. All **18 instrumentation tests passed** on the di
 
 ## Recommended next plan
 
-1. In `Vesper Smoke` on the Mi TV, import a test playlist and play a real HLS `.m3u8` live channel
-   for at least 5-10 minutes. If successful, the Media3/R8 concern is field-cleared.
-2. Field-test the pending DVR failure/retry behavior and this audit-hardening branch before
+1. Field-test the pending DVR failure/retry behavior and this audit-hardening branch before
    promoting either to the preserved Play foundation.
-3. Run the new emulator instrumentation job after promotion to `main`; fix any test that has
+2. Run the new emulator instrumentation job after promotion to `main`; fix any test that has
    silently drifted.
-4. Implement FTS5 as an isolated v13 migration branch with query-plan and large-catalog tests.
-5. Generate and commit a baseline profile using the deterministic benchmark catalog.
-6. Complete the accessibility/content-description pass and remaining string extraction.
+3. Implement FTS5 as an isolated v13 migration branch with query-plan and large-catalog tests.
+4. Generate and commit a baseline profile using the deterministic benchmark catalog.
+5. Complete the accessibility/content-description pass and remaining string extraction.
+6. Design the unified source-import hub and secure mobile-assisted TV login recorded in
+   `PROJECT_AUDIT_TODO.md`; do not copy another product's branding or visual design.
 7. Configure RevenueCat/Play products only after the application foundation is stable; keep
    monetization enforcement off until the paywall, restore-purchase, and entitlement tests pass.
