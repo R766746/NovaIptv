@@ -112,7 +112,18 @@ assumed from a successful build. `mapping.txt` contains both
 `androidx.media3.exoplayer.dash.DashMediaSource$Factory` under their original reflective names,
 including their `DataSource.Factory` constructors. R8 did not remove or rename the reflective
 entry points, so restoring the 1.65 MB blanket Media3 keep rule would be counterproductive. A
-real minified-build `.m3u8` playback check remains a sensible final field test.
+real minified-build `.m3u8` playback check remains a sensible final field test. A dedicated
+`smoke` variant now provides release-equivalent R8/resource shrinking under the isolated
+`studio.vesper.player.smoke` package with a debug signature, so that check cannot overwrite the
+Play/internal installation or its data. The existing non-minified `benchmark` variant remains
+unchanged because Baseline Profile generation requires unobfuscated method signatures.
+
+`:app:assembleSmoke` passed with R8, resource shrinking, and release lint. The resulting APK is
+6,734,862 bytes and was independently inspected as package `studio.vesper.player.smoke`, label
+`Vesper Smoke`, version `1.0.5-smoke` (5), and Android debug-signed. It installed and launched on
+the Mi TV without replacing `studio.vesper.player`; its process and foreground activity remained
+alive after startup. The last manual gate is to import a test playlist into this isolated install
+and play a real HLS `.m3u8` channel for several minutes.
 
 The review's three smaller findings were corrected:
 
@@ -130,12 +141,14 @@ notification-observation race. All **18 instrumentation tests passed** on the di
 
 ## Recommended next plan
 
-1. Field-test the pending DVR failure/retry behavior and this audit-hardening branch before
+1. In `Vesper Smoke` on the Mi TV, import a test playlist and play a real HLS `.m3u8` live channel
+   for at least 5-10 minutes. If successful, the Media3/R8 concern is field-cleared.
+2. Field-test the pending DVR failure/retry behavior and this audit-hardening branch before
    promoting either to the preserved Play foundation.
-2. Run the new emulator instrumentation job after promotion to `main`; fix any test that has
+3. Run the new emulator instrumentation job after promotion to `main`; fix any test that has
    silently drifted.
-3. Implement FTS5 as an isolated v13 migration branch with query-plan and large-catalog tests.
-4. Generate and commit a baseline profile using the deterministic benchmark catalog.
-5. Complete the accessibility/content-description pass and remaining string extraction.
-6. Configure RevenueCat/Play products only after the application foundation is stable; keep
+4. Implement FTS5 as an isolated v13 migration branch with query-plan and large-catalog tests.
+5. Generate and commit a baseline profile using the deterministic benchmark catalog.
+6. Complete the accessibility/content-description pass and remaining string extraction.
+7. Configure RevenueCat/Play products only after the application foundation is stable; keep
    monetization enforcement off until the paywall, restore-purchase, and entitlement tests pass.

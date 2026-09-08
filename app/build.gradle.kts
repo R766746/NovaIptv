@@ -173,6 +173,15 @@ android {
                 "proguard-rules.pro",
             )
         }
+        create("smoke") {
+            // Release-equivalent R8/resource shrinking with an isolated package
+            // and debug signature for safe physical-device playback checks.
+            initWith(getByName("release"))
+            applicationIdSuffix = ".smoke"
+            versionNameSuffix = "-smoke"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
         create("benchmark") {
             initWith(getByName("release"))
             applicationIdSuffix = ".benchmark"
