@@ -78,6 +78,12 @@ Items are ordered by risk, not by visual prominence.
   after compatibility, security, maintenance cost, and provider terms are researched.
 - [ ] Improve multi-playlist management: clearly list every source, show its type and last-update
   state, and support enable/disable, refresh, edit, reorder, replace, and delete with TV-safe focus.
+- [ ] Add **Playlist Merge** as a virtual combined library. Let the user select two or more source
+  playlists, browse their Live/Movies/Series together, filter by source, and keep the underlying
+  playlists independent so refresh or deletion remains safe.
+- [ ] Define merge identity and conflict rules before implementation: duplicate channels/VOD,
+  same-name groups, channel numbering, EPG ownership, favorites/history, parental locks, recording
+  source selection, provider credentials, and deterministic ordering must never be guessed silently.
 - [ ] Let M3U setup explicitly choose local file or URL, name the source, validate it before save,
   and preserve entered values when import fails.
 - [ ] Design mobile-assisted TV setup using a QR code or short pairing code. Prefer local-network

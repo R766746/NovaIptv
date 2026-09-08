@@ -52,13 +52,7 @@ is the cleanest first concurrent test.
 - Updated `studio.vesper.player.smoke` installed successfully over the existing isolated Mi TV
   test installation; the Play-installed production package was not touched.
 
-## Field verification still required
+## Field verification
 
-1. With two playlists, choose **Use** on the inactive one, return Home, and confirm its catalog
-   loads. Restart Vesper Smoke and confirm the choice persists.
-2. Delete the active playlist and confirm the remaining playlist loads automatically without an
-   indefinite indexing/saving spinner.
-3. Schedule two overlapping programmes, preferably one from each provider. Confirm both become
-   Recording, both byte counters advance, and the notification reports two channels.
-4. Stop one recording and confirm the other continues. Then play both completed files.
-5. Attempt a third overlapping recording and confirm Vesper shows the two-recording limit message.
+The owner tested the updated Vesper Smoke build on the Mi TV and confirmed that playlist
+selection/deletion fallback and concurrent recording work. The two reported issues are closed.
