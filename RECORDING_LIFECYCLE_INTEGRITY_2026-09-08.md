@@ -15,6 +15,7 @@
 - Cancel deletes the database row first, interrupts the writer, and discards the output after the stream closes.
 - Cancel has priority if Stop and Cancel arrive together.
 - Stop interrupts the network read but preserves and validates the flushed output.
+- Short vendor HLS snapshots that contain `#EXT-X-ENDLIST` no longer end a live recording early; the scheduled programme deadline remains authoritative.
 - Natural deadline completion validates the closed file before marking Completed.
 - Zero-byte output becomes `STREAM_EMPTY`; missing or inaccessible output becomes `OUTPUT_MISSING`.
 - Startup reconciliation applies the same validation to recordings left active by process or device shutdown.
@@ -31,7 +32,7 @@ No Room schema migration is required. `OUTPUT_MISSING` is a new stable enum valu
 
 ## Verification
 
-- `:app:testDebugUnitTest` — **212 tests passed**
+- `:app:testDebugUnitTest` — **213 tests passed**
 - emulator instrumentation — **26 tests passed** on `emulator-5554`
 - `:app:lintDebug` — **passed**
 - Debug, Smoke/R8, Benchmark, Release/R8 — **all built successfully**

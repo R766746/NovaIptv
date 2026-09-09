@@ -11,6 +11,14 @@ object RecordingStorage {
     fun overlaps(existingStart: Long, existingEnd: Long, start: Long, end: Long): Boolean =
         existingStart < end && start < existingEnd
 
+    /** Live IPTV recording is bounded by its schedule, never by a vendor ENDLIST snapshot. */
+    internal fun shouldContinueLiveHls(
+        beforeDeadline: Boolean,
+        stopRequested: Boolean,
+        @Suppress("UNUSED_PARAMETER") vendorEndList: Boolean,
+    ): Boolean =
+        beforeDeadline && !stopRequested
+
     internal fun outputState(
         exists: Boolean,
         readable: Boolean,

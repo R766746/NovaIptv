@@ -9,6 +9,31 @@ import org.junit.Test
 
 class RecordingStorageTest {
     @Test
+    fun `vendor endlist does not end a scheduled live HLS recording`() {
+        assertTrue(
+            RecordingStorage.shouldContinueLiveHls(
+                beforeDeadline = true,
+                stopRequested = false,
+                vendorEndList = true,
+            ),
+        )
+        assertFalse(
+            RecordingStorage.shouldContinueLiveHls(
+                beforeDeadline = false,
+                stopRequested = false,
+                vendorEndList = true,
+            ),
+        )
+        assertFalse(
+            RecordingStorage.shouldContinueLiveHls(
+                beforeDeadline = true,
+                stopRequested = true,
+                vendorEndList = true,
+            ),
+        )
+    }
+
+    @Test
     fun encryptedHlsIsDetected() {
         assertTrue(RecordingStorage.isEncryptedHls("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.php\"\n"))
         assertFalse(RecordingStorage.isEncryptedHls("#EXTM3U\n#EXTINF:4,\nseg.ts\n"))

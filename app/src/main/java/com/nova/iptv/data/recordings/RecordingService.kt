@@ -311,7 +311,12 @@ class RecordingService : Service() {
 
         val seen = LinkedHashSet<String>()
         var written = 0L
-        while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
+        while (RecordingStorage.shouldContinueLiveHls(
+                beforeDeadline = System.currentTimeMillis() < deadline,
+                stopRequested = shouldStop(id),
+                vendorEndList = playlist.lineSequence().any { it.trim() == "#EXT-X-ENDLIST" },
+            )
+        ) {
             val lines = playlist.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
             lines.filter { it.startsWith("#EXT-X-MAP") }.forEach { line ->
                 if (shouldStop(id)) return@forEach
@@ -324,7 +329,12 @@ class RecordingService : Service() {
                 val resolved = mediaUrl.resolve(uri) ?: return@forEach
                 if (seen.add(resolved.toString())) written += download(id, session, resolved, output, deadline, written, onProgress)
             }
-            if (shouldStop(id) || lines.any { it == "#EXT-X-ENDLIST" }) break
+            if (shouldStop(id)) break
+            // A number of IPTV servers incorrectly publish each short live
+            // window as a complete VOD playlist with EXT-X-ENDLIST. Recording
+            // that marker as terminal stops after only the current 30-90 second
+            // window. This method records a scheduled live channel, so only the
+            // recording deadline or an explicit Stop/Cancel may end the loop.
             val targetSeconds = lines.firstNotNullOfOrNull {
                 it.removePrefix("#EXT-X-TARGETDURATION:").takeIf { _ -> it.startsWith("#EXT-X-TARGETDURATION:") }?.toLongOrNull()
             } ?: 4L
