@@ -19,6 +19,7 @@ import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
+import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
@@ -153,8 +154,16 @@ class PlayerViewModel @Inject constructor(
         }
         viewModelScope.launch {
             playerManager.completed.collect { target ->
-                if (target.kind.equals("RECORDING", true) && settings.settings.value.recDeleteWatched) {
-                    recordings.delete(target.id)
+                if (target.kind.equals("RECORDING", true)) {
+                    val recording = recordings.get(target.id)
+                    if (
+                        RecordingRetentionPolicy.shouldDeleteAfterPlayback(
+                            recording = recording,
+                            enabled = settings.settings.value.recDeleteWatched,
+                        )
+                    ) {
+                        recordings.delete(target.id)
+                    }
                 } else if (target.kind.equals("SERIES", true) && settings.settings.value.autoPlayNextEpisode) {
                     startNextEpisodeCountdown()
                 }

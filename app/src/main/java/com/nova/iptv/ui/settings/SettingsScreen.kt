@@ -1245,6 +1245,7 @@ fun SettingsScreen(
                             )
                             CycleRow(stringResource(R.string.rec_padding), listOf(0, 1, 3, 5, 10), settings.recPaddingMin) { onUpdate { s -> s.copy(recPaddingMin = it) } }
                             ToggleRow(stringResource(R.string.rec_delete_watched), settings.recDeleteWatched) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
+                            Text(stringResource(R.string.rec_delete_watched_summary), color = colors.muted, fontSize = 12.sp)
                             Text(stringResource(R.string.rec_quality_note), color = colors.muted, fontSize = 13.sp)
                             Text(stringResource(R.string.rec_concurrent_note), color = colors.muted, fontSize = 13.sp)
                         }

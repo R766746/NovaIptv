@@ -402,8 +402,9 @@
 
     <string name="rec_folder">Storage folder</string>
     <string name="rec_padding">Padding (minutes)</string>
-    <string name="rec_delete_watched">Delete watched</string>
-    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode. Only one recording at a time.</string>
+    <string name="rec_delete_watched">Delete completed after watching</string>
+    <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
+    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
     <string name="rec_busy">Recording limit reached. Vesper supports up to two simultaneous recordings.</string>
     <string name="rec_concurrent_note">Up to two channels can record simultaneously. Each recording uses a provider connection and the stream’s full bandwidth.</string>
     <string name="rec_notification_starting">Starting recording…</string>

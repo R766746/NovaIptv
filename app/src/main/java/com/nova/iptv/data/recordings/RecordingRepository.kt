@@ -901,6 +901,18 @@ internal object RecordingRetryPolicy {
     }
 }
 
+/**
+ * Destructive retention decisions live here so playback callbacks cannot
+ * accidentally remove an active, failed, partial, or disconnected recording.
+ */
+internal object RecordingRetentionPolicy {
+    fun shouldDeleteAfterPlayback(recording: Recording?, enabled: Boolean): Boolean =
+        enabled &&
+            recording?.status == RecordingStatus.COMPLETED &&
+            recording.fileUri.isNotBlank() &&
+            recording.bytes > 0L
+}
+
 internal object ManualRecordingPolicy {
     const val STEP_MINUTES = 5
     const val MIN_DURATION_MINUTES = 15
