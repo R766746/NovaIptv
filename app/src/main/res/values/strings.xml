@@ -443,6 +443,10 @@
     <string name="rec_play_partial">Play partial</string>
     <string name="rec_notification_failed_title">Recording stopped: %1$s</string>
     <string name="rec_notification_partial_saved">A partial recording was saved.</string>
+    <string name="rec_notification_interrupted_title">Recording interrupted: %1$s</string>
+    <string name="rec_notification_interrupted_body">Network or provider connection lost. Vesper is retrying automatically.</string>
+    <string name="rec_notification_resumed_title">Recording resumed: %1$s</string>
+    <string name="rec_notification_resumed_body">The stream is available and recording has resumed.</string>
     <string name="rec_notification_channel">Recordings</string>
     <string name="rec_notification_alert_channel">Recording alerts</string>
     <string name="rec_failure_unknown">The recording could not be completed.</string>

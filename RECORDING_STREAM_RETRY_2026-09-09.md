@@ -14,6 +14,8 @@
 - A failed segment is not appended twice. Bytes written before a read interruption are accounted for before the next segment or reconnect.
 - Output-write exceptions are separated from network-read exceptions, preventing storage failures from entering the network retry loop.
 - If automatic recovery is exhausted, the existing failure alert and partial-file preservation run. The Recordings screen exposes **Retry** while the original programme window is still open.
+- While a recording is active, loss of the device's default network posts a **Recording interrupted** alert immediately. A retryable provider/read failure also posts the same alert, covering outages where Android does not report a network transition.
+- **Recording resumed** replaces the interruption alert only after new bytes have been persisted. Repeated retry attempts do not spam duplicate alerts, and Stop/Cancel/completion clears the transient alert.
 
 ## Safety boundaries
 
@@ -24,15 +26,16 @@
 
 ## Verification
 
-- `:app:testDebugUnitTest`: passed, 227 tests.
+- `:app:testDebugUnitTest`: passed, 230 tests.
 - `:app:lintDebug`: passed.
 - `:app:assembleSmoke`: passed through R8 and resource shrinking.
-- Minified Smoke APK SHA-256: `C7CB2C74D670B15EF432BBB9956DAC156BAF2DD4EE25C2F403FD814E02BC019D`.
+- Minified Smoke APK SHA-256: `47521DEED4B7C41C4A53F0F8AFEDED26D4DC80BE0178706589B7AE32405F069C`.
 
 ## Field test
 
 1. Record an HLS channel for at least five minutes and confirm the file continues growing and completes normally.
 2. Record a direct/TS channel, if available, and confirm socket rotation does not end it early.
-3. During recording, interrupt the TV's network for 5–10 seconds, restore it, and confirm recording resumes.
-4. Use Stop during a network interruption and confirm it finishes promptly rather than waiting through backoff.
-5. If recovery is exhausted, confirm the failure alert appears, a non-empty partial file remains playable, and **Retry** appears before the programme deadline.
+3. During recording, interrupt the TV's network for 5–10 seconds and confirm a **Recording interrupted** notification appears.
+4. Restore the network and confirm **Recording resumed** appears only after the file begins growing again.
+5. Use Stop during a network interruption and confirm it finishes promptly, saves the partial recording, and clears the interruption alert.
+6. If recovery is exhausted, confirm the failure alert appears, a non-empty partial file remains playable, and **Retry** appears before the programme deadline.

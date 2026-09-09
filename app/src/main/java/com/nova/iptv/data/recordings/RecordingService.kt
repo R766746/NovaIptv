@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -37,6 +39,7 @@ import timber.log.Timber
 import java.io.OutputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 /**
@@ -55,11 +58,31 @@ class RecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val endRequests = ConcurrentHashMap<String, RecordingEndRequest>()
     private val sessions = ConcurrentHashMap<String, RecordingSession>()
+    private var networkCallbackRegistered = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) {
+            sessions.forEach { (id, session) -> markRecoveryStarted(id, session) }
+        }
+    }
 
     private class RecordingSession {
         lateinit var job: Job
         @Volatile var activeCall: okhttp3.Call? = null
         @Volatile var streamHeaders: Map<String, String> = emptyMap()
+        @Volatile var title: String = ""
+        val recoveryNotice = RecordingRecoveryNoticeState()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        networkCallbackRegistered = runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+            true
+        }.getOrElse { error ->
+            Timber.w(error, "recording connectivity observer unavailable")
+            false
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -150,6 +173,11 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         sessions.values.forEach { it.activeCall?.cancel() }
+        if (networkCallbackRegistered) {
+            runCatching {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+            }
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -166,15 +194,17 @@ class RecordingService : Service() {
         try {
             recordSession(id, session)
         } finally {
+            sessions.remove(id, session)
+            clearRecoveryNotification(id, session)
             sessionRegistry.markInactive(id)
             endRequests.remove(id)
-            sessions.remove(id, session)
             refreshForegroundOrStop()
         }
     }
 
     private suspend fun recordSession(id: String, session: RecordingSession) {
         val rec = repo.get(id) ?: return
+        session.title = rec.title
         // Recurring rules always keep one future alarm queued. Advancing here,
         // before opening the stream, makes the next occurrence independent of
         // whether this recording completes cleanly or the process later dies.
@@ -230,8 +260,10 @@ class RecordingService : Service() {
             val output = contentResolver.openOutputStream(outUri) ?: error("cannot open recording output")
             output.use { os: OutputStream ->
                 bytes = recordSource(id, session, url, os, deadline) { current ->
+                    val previous = bytes
                     bytes = current
                     persistProgress(id, outputUri, current)
+                    if (current > previous) markRecoveryFinished(id, session)
                 }
                 if (endRequests[id] != RecordingEndRequest.CANCEL) {
                     persistProgress(id, outputUri, bytes)
@@ -306,7 +338,7 @@ class RecordingService : Service() {
             } catch (error: Throwable) {
                 if (sourceAccepted) throw error
                 failures++
-                val waitMs = retryDelay(id, error, failures, deadline) ?: throw error
+                val waitMs = retryDelay(session, id, error, failures, deadline) ?: throw error
                 Timber.w(
                     error,
                     "recording source unavailable; retry %d/%d id=%s",
@@ -360,7 +392,7 @@ class RecordingService : Service() {
             if (failure != null || copied <= 0L) {
                 val retryError = failure ?: IllegalStateException("empty recording stream")
                 failures++
-                val waitMs = retryDelay(id, retryError, failures, deadline) ?: throw retryError
+                val waitMs = retryDelay(session, id, retryError, failures, deadline) ?: throw retryError
                 Timber.w(
                     retryError,
                     "recording stream interrupted; retry %d/%d id=%s",
@@ -426,7 +458,7 @@ class RecordingService : Service() {
                 val error = IllegalStateException(
                     if (media.isEmpty()) "empty HLS playlist" else "empty HLS progress window",
                 )
-                val waitMs = retryDelay(id, error, consecutiveFailures, deadline) ?: throw error
+                val waitMs = retryDelay(session, id, error, consecutiveFailures, deadline) ?: throw error
                 waitInterruptibly(id, waitMs)
                 waitedForStall = true
             }
@@ -442,6 +474,7 @@ class RecordingService : Service() {
                     written += error.copyBytesWritten()
                     consecutiveFailures++
                     val waitMs = retryDelay(
+                        session,
                         id,
                         error,
                         consecutiveFailures,
@@ -493,7 +526,7 @@ class RecordingService : Service() {
                 throw error
             } catch (error: Throwable) {
                 failures++
-                val waitMs = retryDelay(id, error, failures, deadline) ?: throw error
+                val waitMs = retryDelay(session, id, error, failures, deadline) ?: throw error
                 Timber.w(
                     error,
                     "HLS playlist unavailable; retry %d/%d id=%s",
@@ -598,6 +631,7 @@ class RecordingService : Service() {
     }
 
     private fun retryDelay(
+        session: RecordingSession,
         id: String,
         error: Throwable,
         failures: Int,
@@ -611,6 +645,7 @@ class RecordingService : Service() {
             stopRequested = shouldStop(id),
             allowExpiredHlsSegment = allowExpiredHlsSegment,
         ) ?: return null
+        markRecoveryStarted(id, session)
         return cappedDelay(delayMs, deadline)
     }
 
@@ -692,15 +727,7 @@ class RecordingService : Service() {
         reason: RecordingFailureReason,
         hasPartial: Boolean,
     ) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(
-                    RESULT_CH,
-                    getString(R.string.rec_notification_alert_channel),
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ),
-            )
-        }
+        ensureAlertChannel()
         val reasonText = getString(
             when (reason) {
                 RecordingFailureReason.STORAGE_FULL -> R.string.rec_failure_storage_full
@@ -743,6 +770,76 @@ class RecordingService : Service() {
         }
     }
 
+    private fun markRecoveryStarted(id: String, session: RecordingSession) {
+        if (!session.recoveryNotice.begin()) return
+        notifyRecoveryStatus(id, session.title, resumed = false)
+    }
+
+    private fun markRecoveryFinished(id: String, session: RecordingSession) {
+        if (!session.recoveryNotice.finishAfterProgress()) return
+        notifyRecoveryStatus(id, session.title, resumed = true)
+    }
+
+    private fun clearRecoveryNotification(id: String, session: RecordingSession) {
+        session.recoveryNotice.clear()
+        runCatching {
+            getSystemService(NotificationManager::class.java).cancel(recoveryNotificationId(id))
+        }
+    }
+
+    private fun notifyRecoveryStatus(id: String, rawTitle: String, resumed: Boolean) {
+        ensureAlertChannel()
+        val title = rawTitle.ifBlank { getString(R.string.app_name) }
+        val notification = NotificationCompat.Builder(this, RESULT_CH)
+            .setContentTitle(
+                getString(
+                    if (resumed) R.string.rec_notification_resumed_title
+                    else R.string.rec_notification_interrupted_title,
+                    title,
+                ),
+            )
+            .setContentText(
+                getString(
+                    if (resumed) R.string.rec_notification_resumed_body
+                    else R.string.rec_notification_interrupted_body,
+                ),
+            )
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(!resumed)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .apply {
+                packageManager.getLaunchIntentForPackage(packageName)?.let { launchIntent ->
+                    setContentIntent(
+                        PendingIntent.getActivity(
+                            this@RecordingService,
+                            id.hashCode(),
+                            launchIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                    )
+                }
+                if (resumed) setTimeoutAfter(RECOVERY_RESUMED_NOTICE_MS)
+            }
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(recoveryNotificationId(id), notification)
+        }
+    }
+
+    private fun ensureAlertChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(
+                    RESULT_CH,
+                    getString(R.string.rec_notification_alert_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+    }
+
     private fun startAsForeground(text: String) {
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
@@ -767,10 +864,15 @@ class RecordingService : Service() {
         private const val PROGRESS_MS = 5_000L
         private const val DIRECT_RECONNECT_MS = 1_000L
         private const val RETRY_STOP_POLL_MS = 250L
+        private const val RECOVERY_RESUMED_NOTICE_MS = 8_000L
         private const val RESULT_NOTIFICATION_BASE = 10_000
+        private const val RECOVERY_NOTIFICATION_BASE = 30_000
 
         private fun resultNotificationId(id: String): Int =
             RESULT_NOTIFICATION_BASE + (id.hashCode() and 0x3FFF)
+
+        private fun recoveryNotificationId(id: String): Int =
+            RECOVERY_NOTIFICATION_BASE + (id.hashCode() and 0x3FFF)
 
         fun startIntent(context: Context, id: String): Intent =
             Intent(context, RecordingService::class.java)
@@ -796,6 +898,18 @@ internal class RecordingOutputException(cause: Throwable) : IOException("recordi
 internal class RecordingStateException : IllegalStateException("recording row is no longer active")
 internal class RecordingStreamCopyException(val bytesWritten: Long, cause: Throwable) :
     IOException("recording stream copy interrupted", cause)
+
+internal class RecordingRecoveryNoticeState {
+    private val recovering = AtomicBoolean(false)
+
+    fun begin(): Boolean = recovering.compareAndSet(false, true)
+
+    fun finishAfterProgress(): Boolean = recovering.compareAndSet(true, false)
+
+    fun clear() {
+        recovering.set(false)
+    }
+}
 
 private fun Throwable.copyBytesWritten(): Long =
     generateSequence(this as Throwable?) { it.cause }
