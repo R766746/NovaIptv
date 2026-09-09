@@ -658,10 +658,17 @@ interface RecordingDao {
     @Query(
         "UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes, " +
             "failureReason = CASE WHEN :status = 'FAILED' THEN failureReason ELSE 'NONE' END, " +
-            "failedAtMs = CASE WHEN :status = 'FAILED' THEN failedAtMs ELSE 0 END " +
+            "failedAtMs = CASE WHEN :status = 'FAILED' THEN failedAtMs ELSE 0 END, " +
+            "lastProgressAtMs = :progressAtMs " +
             "WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')",
     )
-    suspend fun updateProgressIfActive(id: String, status: String, uri: String, bytes: Long): Int
+    suspend fun updateProgressIfActive(
+        id: String,
+        status: String,
+        uri: String,
+        bytes: Long,
+        progressAtMs: Long,
+    ): Int
 
     @Query(
         "UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes, " +

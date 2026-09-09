@@ -47,6 +47,7 @@ class RecordingService : Service() {
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var client: OkHttpClient
+    @Inject lateinit var sessionRegistry: RecordingSessionRegistry
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val endRequests = ConcurrentHashMap<String, RecordingEndRequest>()
@@ -95,6 +96,7 @@ class RecordingService : Service() {
         session.job = scope.launch(start = CoroutineStart.LAZY) { record(id, session) }
         val existing = sessions.putIfAbsent(id, session)
         if (existing == null) {
+            sessionRegistry.markActive(id)
             session.job.start()
             refreshForegroundOrStop()
         } else {
@@ -155,6 +157,7 @@ class RecordingService : Service() {
         try {
             recordSession(id, session)
         } finally {
+            sessionRegistry.markInactive(id)
             endRequests.remove(id)
             sessions.remove(id, session)
             refreshForegroundOrStop()

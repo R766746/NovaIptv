@@ -14,8 +14,8 @@ Items are ordered by risk, not by visual prominence.
 - [x] Make playlist deletion complete. `deletePlaylist()` removes playlist-owned catalog, EPG, overrides, history, episodes, and recording rows inside one transaction.
 - [x] Handle empty provider responses safely. Successful Xtream Movies/Series responses are authoritative even when empty; a failed endpoint retains the last-known-good VOD catalog. A wholly empty import is rejected as unusable rather than destroying the entire local library.
 - [x] Reconcile stale episodes during refresh. Removed series lose their episode rows, and a successful series-detail response now replaces its episode snapshot exactly (including empty) while preserving local playback progress.
-- [x] Add recording recovery on process/device restart. `RecordingReconcileWorker` runs at startup and after reboot/package replacement.
-- [x] Protect Stop/Cancel races. Active-only progress and terminal SQL transitions prevent late callbacks from reviving or recreating rows; Cancel wins and discards output, while Stop flushes and validates the partial file before completion. Process/service interruption remains covered by startup reconciliation.
+- [x] Add recording recovery on process/device restart. `RecordingReconcileWorker` runs at startup and after reboot/package replacement; a process-local owner registry plus persisted schema-v14 heartbeat prevents it from finalizing a live writer.
+- [x] Protect Stop/Cancel races. Active-only progress and terminal SQL transitions prevent late callbacks from reviving or recreating rows; Cancel wins and discards output, while Stop flushes and validates the partial file before completion. Only unowned recordings with a stale heartbeat are finalized by startup reconciliation.
 - [x] Validate completed recordings before Play. Missing, inaccessible, and zero-byte outputs are quarantined instead of opening the player; removable storage can be reconnected and checked again, or the entry can be deleted.
 
 ## P1 — Search, catalog, and EPG architecture

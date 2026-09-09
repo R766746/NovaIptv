@@ -166,7 +166,6 @@ class RecordingsViewModel @Inject constructor(
         _exactAlarmAccess.value = repo.hasExactAlarmAccess()
         _notificationsEnabled.value = reminderRepo.notificationsEnabled()
         viewModelScope.launch {
-            if (_exactAlarmAccess.value) repo.reconcileOrphans()
             reminderRepo.reconcile()
         }
     }

@@ -417,6 +417,7 @@ data class RecordingEntity(
     val failureReason: String = RecordingFailureReason.NONE.name,
     val retryCount: Int = 0,
     val failedAtMs: Long = 0L,
+    val lastProgressAtMs: Long = 0L,
 ) {
     fun toModel() = Recording(
         id, title, channelId, programId, startMs, endMs,
@@ -443,6 +444,7 @@ data class RecordingEntity(
             failureReason = m.failureReason.name,
             retryCount = m.retryCount,
             failedAtMs = m.failedAtMs,
+            lastProgressAtMs = 0L,
         )
     }
 }

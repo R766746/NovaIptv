@@ -64,6 +64,7 @@ object DatabaseModule {
                 NovaDatabase.MIGRATION_10_11,
                 NovaDatabase.MIGRATION_11_12,
                 NovaDatabase.MIGRATION_12_13,
+                NovaDatabase.MIGRATION_13_14,
             )
             .build()
 }

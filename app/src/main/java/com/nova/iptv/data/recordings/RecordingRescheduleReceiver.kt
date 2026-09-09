@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.delay
 import timber.log.Timber
 
 /** Restores exact recording alarms after reboot, app update, or alarm-access changes. */
@@ -34,7 +35,11 @@ class RecordingReconcileWorker @AssistedInject constructor(
     private val reminders: ReminderRepository,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        recordings.reconcileOrphans()
+        var retryAfterMs = recordings.reconcileOrphans()
+        while (retryAfterMs != null) {
+            delay(retryAfterMs)
+            retryAfterMs = recordings.reconcileOrphans()
+        }
         reminders.reconcile()
         Result.success()
     } catch (error: Exception) {

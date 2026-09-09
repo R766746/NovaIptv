@@ -69,6 +69,7 @@ private data class RecordingFinish(
 class RecordingRepository @Inject constructor(
     private val db: NovaDatabase,
     private val settings: SettingsRepository,
+    private val sessionRegistry: RecordingSessionRegistry,
     @ApplicationContext private val context: Context,
 ) {
     private val scheduleMutex = Mutex()
@@ -294,7 +295,13 @@ class RecordingRepository @Inject constructor(
     }
 
     suspend fun updateProgress(id: String, status: RecordingStatus, fileUri: String, bytes: Long): Boolean =
-        db.recordings().updateProgressIfActive(id, status.name, fileUri, bytes) > 0
+        db.recordings().updateProgressIfActive(
+            id = id,
+            status = status.name,
+            uri = fileUri,
+            bytes = bytes,
+            progressAtMs = System.currentTimeMillis(),
+        ) > 0
 
     /** Complete only an active row and only when its closed output is playable. */
     suspend fun completeIfActive(id: String, fileUri: String, reportedBytes: Long): Boolean {
@@ -449,15 +456,35 @@ class RecordingRepository @Inject constructor(
         }
     }
 
-    /** Repair recording rows after process death without disturbing valid future schedules. */
-    suspend fun reconcileOrphans() {
+    /**
+     * Finalizes only recording rows with neither a live writer nor a recent
+     * persisted heartbeat. Returns the delay until a fresh unowned row becomes
+     * safe to reconsider after process death.
+     */
+    suspend fun reconcileOrphans(): Long? {
+        val nowMs = System.currentTimeMillis()
+        var retryAfterMs: Long? = null
         val stale = db.recordings().byStatus(RecordingStatus.RECORDING.name)
         stale.forEach { rec ->
-            cancelScheduledTrigger(rec.id)
-            completeIfActive(rec.id, rec.fileUri, rec.bytes)
+            when (
+                RecordingOrphanPolicy.action(
+                    sessionActive = sessionRegistry.isActive(rec.id),
+                    lastProgressAtMs = rec.lastProgressAtMs,
+                    nowMs = nowMs,
+                )
+            ) {
+                RecordingOrphanAction.KEEP_ACTIVE -> Unit
+                RecordingOrphanAction.WAIT_FOR_STALE -> {
+                    val candidate = RecordingOrphanPolicy.retryAfterMs(rec.lastProgressAtMs, nowMs)
+                    retryAfterMs = retryAfterMs?.coerceAtMost(candidate) ?: candidate
+                }
+                RecordingOrphanAction.FINALIZE -> {
+                    cancelScheduledTrigger(rec.id)
+                    completeIfActive(rec.id, rec.fileUri, rec.bytes)
+                }
+            }
         }
 
-        val nowMs = System.currentTimeMillis()
         db.recordings().byStatus(RecordingStatus.SCHEDULED.name).forEach { entity ->
             val hasActiveTrigger = if (hasExactAlarmAccess()) {
                 hasExactAlarm(entity.id)
@@ -479,6 +506,7 @@ class RecordingRepository @Inject constructor(
         }
         reconcileRecurringRules()
         reconcileSeriesRules()
+        return retryAfterMs
     }
 
     suspend fun markFailedIfActive(

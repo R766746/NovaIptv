@@ -35,7 +35,7 @@ class RecordingLifecycleDaoTest {
     @Test
     fun lateProgressCannotReviveCompletedRecording() = runBlocking {
         database.recordings().upsert(recording())
-        assertEquals(1, database.recordings().updateProgressIfActive("rec", "RECORDING", FILE_URI, 100L))
+        assertEquals(1, database.recordings().updateProgressIfActive("rec", "RECORDING", FILE_URI, 100L, 2_000L))
         assertEquals(
             1,
             database.recordings().finishIfActive(
@@ -48,7 +48,7 @@ class RecordingLifecycleDaoTest {
             ),
         )
 
-        assertEquals(0, database.recordings().updateProgressIfActive("rec", "RECORDING", FILE_URI, 200L))
+        assertEquals(0, database.recordings().updateProgressIfActive("rec", "RECORDING", FILE_URI, 200L, 3_000L))
         val row = database.recordings().byId("rec")!!
         assertEquals(RecordingStatus.COMPLETED.name, row.status)
         assertEquals(100L, row.bytes)
@@ -71,6 +71,21 @@ class RecordingLifecycleDaoTest {
             ),
         )
         assertNull(database.recordings().byId("rec"))
+    }
+
+    @Test
+    fun progressHeartbeatIsPersistedWhileRecordingRemainsActive() = runBlocking {
+        database.recordings().upsert(recording(status = RecordingStatus.RECORDING))
+
+        assertEquals(
+            1,
+            database.recordings().updateProgressIfActive("rec", "RECORDING", FILE_URI, 250L, 9_000L),
+        )
+
+        val row = database.recordings().byId("rec")!!
+        assertEquals(RecordingStatus.RECORDING.name, row.status)
+        assertEquals(250L, row.bytes)
+        assertEquals(9_000L, row.lastProgressAtMs)
     }
 
     @Test
