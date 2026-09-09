@@ -2,6 +2,7 @@ package com.nova.iptv.data.recordings
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -33,6 +34,7 @@ import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 import java.io.OutputStream
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -87,7 +89,13 @@ class RecordingService : Service() {
         }
         if (sessions.size >= RecordingCapacityPolicy.MAX_CONCURRENT) {
             scope.launch {
-                runCatching { repo.markFailedIfActive(id, RecordingFailureReason.CONFLICT) }
+                runCatching {
+                    val recording = repo.get(id)
+                    val failed = repo.markFailedIfActive(id, RecordingFailureReason.CONFLICT)
+                    recording?.takeIf { failed }?.let {
+                        notifyRecordingFailure(it.id, it.title, RecordingFailureReason.CONFLICT, hasPartial = false)
+                    }
+                }
             }
             return START_NOT_STICKY
         }
@@ -179,23 +187,38 @@ class RecordingService : Service() {
             channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
         )
         if (url.isBlank()) {
-            repo.failIfActive(
+            val failed = repo.failIfActive(
                 id,
                 RecordingFailureReason.CHANNEL_UNAVAILABLE,
                 fileUri = "",
                 bytes = 0L,
             )
+            if (failed) {
+                notifyRecordingFailure(id, rec.title, RecordingFailureReason.CHANNEL_UNAVAILABLE, hasPartial = false)
+            }
             return
         }
         val tree = settings.settings.value.recTreeUri
-        val outUri = openOutput(tree, rec.title)
+        val outUri = try {
+            openOutput(tree, rec.title)
+        } catch (error: Throwable) {
+            val reason = RecordingFailureClassifier.classify(error)
+                .takeIf { it == RecordingFailureReason.STORAGE_FULL || it == RecordingFailureReason.STORAGE_PERMISSION }
+                ?: RecordingFailureReason.OUTPUT_UNAVAILABLE
+            val failed = repo.failIfActive(id, reason, fileUri = "", bytes = 0L)
+            if (failed) notifyRecordingFailure(id, rec.title, reason, hasPartial = false)
+            return
+        }
         if (outUri == null) {
-            repo.failIfActive(
+            val failed = repo.failIfActive(
                 id,
                 RecordingFailureReason.OUTPUT_UNAVAILABLE,
                 fileUri = "",
                 bytes = 0L,
             )
+            if (failed) {
+                notifyRecordingFailure(id, rec.title, RecordingFailureReason.OUTPUT_UNAVAILABLE, hasPartial = false)
+            }
             return
         }
         var bytes = 0L
@@ -275,12 +298,13 @@ class RecordingService : Service() {
                         val reason = RecordingFailureClassifier.classify(t)
                         val keepPartial = bytes > 0L && reason != RecordingFailureReason.ENCRYPTED_STREAM
                         if (!keepPartial) deleteOutput(outUri)
-                        repo.failIfActive(
+                        val failed = repo.failIfActive(
                             id = id,
                             reason = reason,
                             fileUri = outputUri.takeIf { keepPartial }.orEmpty(),
                             bytes = bytes.takeIf { keepPartial } ?: 0L,
                         )
+                        if (failed) notifyRecordingFailure(id, rec.title, reason, hasPartial = keepPartial)
                     }
                 }
             }
@@ -422,6 +446,9 @@ class RecordingService : Service() {
     }
 
     private suspend fun persistProgress(id: String, outputUri: String, bytes: Long) {
+        if (RecordingStorage.isCriticallyLow(repo.availableRecordingBytes())) {
+            throw RecordingStorageFullException()
+        }
         check(repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)) {
             "recording row is no longer active"
         }
@@ -473,10 +500,67 @@ class RecordingService : Service() {
         .also {
             if (Build.VERSION.SDK_INT >= 26) {
                 getSystemService(NotificationManager::class.java).createNotificationChannel(
-                    NotificationChannel(CH, "Recordings", NotificationManager.IMPORTANCE_LOW),
+                    NotificationChannel(CH, getString(R.string.rec_notification_channel), NotificationManager.IMPORTANCE_LOW),
                 )
             }
         }
+
+    private fun notifyRecordingFailure(
+        id: String,
+        title: String,
+        reason: RecordingFailureReason,
+        hasPartial: Boolean,
+    ) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(
+                    RESULT_CH,
+                    getString(R.string.rec_notification_alert_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+        val reasonText = getString(
+            when (reason) {
+                RecordingFailureReason.STORAGE_FULL -> R.string.rec_failure_storage_full
+                RecordingFailureReason.STORAGE_PERMISSION -> R.string.rec_failure_storage_permission
+                RecordingFailureReason.CHANNEL_UNAVAILABLE -> R.string.rec_failure_channel_unavailable
+                RecordingFailureReason.OUTPUT_UNAVAILABLE -> R.string.rec_failure_output_unavailable
+                RecordingFailureReason.ENCRYPTED_STREAM -> R.string.rec_failure_encrypted
+                RecordingFailureReason.STREAM_HTTP -> R.string.rec_failure_http
+                RecordingFailureReason.STREAM_EMPTY -> R.string.rec_failure_empty
+                RecordingFailureReason.STREAM_INTERRUPTED -> R.string.rec_failure_interrupted
+                RecordingFailureReason.CONFLICT -> R.string.rec_failure_conflict
+                else -> R.string.rec_failure_unknown
+            },
+        )
+        val text = if (hasPartial) {
+            "$reasonText ${getString(R.string.rec_notification_partial_saved)}"
+        } else {
+            reasonText
+        }
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val contentIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                this,
+                id.hashCode(),
+                it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val notification = NotificationCompat.Builder(this, RESULT_CH)
+            .setContentTitle(getString(R.string.rec_notification_failed_title, title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .apply { if (contentIntent != null) setContentIntent(contentIntent) }
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(resultNotificationId(id), notification)
+        }
+    }
 
     private fun startAsForeground(text: String) {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -492,6 +576,7 @@ class RecordingService : Service() {
 
     companion object {
         private const val CH = "nova_rec"
+        private const val RESULT_CH = "nova_rec_alerts"
         internal const val NOTIFICATION_ID = 99
         private const val EXTRA_ID = "id"
         private const val ACTION_START = "com.nova.iptv.action.START_RECORDING"
@@ -500,6 +585,10 @@ class RecordingService : Service() {
         private const val PROGRESS_BYTES = 2L * 1024L * 1024L
         private const val PROGRESS_MS = 5_000L
         private const val DIRECT_RECONNECT_MS = 1_000L
+        private const val RESULT_NOTIFICATION_BASE = 10_000
+
+        private fun resultNotificationId(id: String): Int =
+            RESULT_NOTIFICATION_BASE + (id.hashCode() and 0x3FFF)
 
         fun startIntent(context: Context, id: String): Intent =
             Intent(context, RecordingService::class.java)
@@ -519,14 +608,23 @@ class RecordingService : Service() {
     }
 }
 
+internal class RecordingStorageFullException : IOException("recording storage reserve reached")
+
 internal object RecordingFailureClassifier {
     /** Converts provider/network exceptions to a fixed code; raw messages never enter Room. */
     fun classify(error: Throwable): RecordingFailureReason {
-        val message = error.message.orEmpty().lowercase(java.util.Locale.ROOT)
+        val causes = generateSequence(error as Throwable?) { it.cause }.toList()
+        val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase(java.util.Locale.ROOT)
         return when {
-            error is java.io.IOException -> RecordingFailureReason.STREAM_INTERRUPTED
+            causes.any { it is RecordingStorageFullException } ||
+                "no space left" in message || "enospc" in message || "disk full" in message ->
+                RecordingFailureReason.STORAGE_FULL
+            causes.any { it is SecurityException } ||
+                "permission denied" in message || "eacces" in message || "read-only file system" in message ->
+                RecordingFailureReason.STORAGE_PERMISSION
             "encrypted" in message -> RecordingFailureReason.ENCRYPTED_STREAM
             "cannot open recording output" in message -> RecordingFailureReason.OUTPUT_UNAVAILABLE
+            causes.any { it is IOException } -> RecordingFailureReason.STREAM_INTERRUPTED
             "http" in message -> RecordingFailureReason.STREAM_HTTP
             "empty" in message || "no variants" in message -> RecordingFailureReason.STREAM_EMPTY
             else -> RecordingFailureReason.UNKNOWN

@@ -5,6 +5,8 @@ package com.nova.iptv.data.recordings
  * the Batch 5 rules without Robolectric.
  */
 object RecordingStorage {
+    const val MIN_RUNTIME_FREE_BYTES = 128L * 1024L * 1024L
+
     fun isEncryptedHls(playlist: String): Boolean =
         playlist.contains("#EXT-X-KEY", ignoreCase = true)
 
@@ -18,6 +20,9 @@ object RecordingStorage {
         @Suppress("UNUSED_PARAMETER") vendorEndList: Boolean,
     ): Boolean =
         beforeDeadline && !stopRequested
+
+    internal fun isCriticallyLow(freeBytes: Long?): Boolean =
+        freeBytes != null && freeBytes <= MIN_RUNTIME_FREE_BYTES
 
     internal fun outputState(
         exists: Boolean,

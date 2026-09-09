@@ -83,4 +83,12 @@ class RecordingStorageTest {
             RecordingStorage.outputState(true, true, null, recordedBytes = 0L),
         )
     }
+
+    @Test
+    fun runtimeReserveStopsKnownLowStorageButAllowsUnknownProviders() {
+        assertTrue(RecordingStorage.isCriticallyLow(RecordingStorage.MIN_RUNTIME_FREE_BYTES))
+        assertTrue(RecordingStorage.isCriticallyLow(1L))
+        assertFalse(RecordingStorage.isCriticallyLow(RecordingStorage.MIN_RUNTIME_FREE_BYTES + 1L))
+        assertFalse(RecordingStorage.isCriticallyLow(null))
+    }
 }

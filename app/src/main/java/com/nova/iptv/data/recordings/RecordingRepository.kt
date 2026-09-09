@@ -370,13 +370,18 @@ class RecordingRepository @Inject constructor(
     }
 
     /** Checks the output immediately before playback and quarantines a broken row. */
-    suspend fun playableCompleted(id: String): Recording? {
-        val recording = get(id)?.takeIf { it.status == RecordingStatus.COMPLETED } ?: return null
+    suspend fun playableOutput(id: String): Recording? {
+        val recording = get(id)?.takeIf {
+            it.status == RecordingStatus.COMPLETED ||
+                (it.status == RecordingStatus.FAILED && it.fileUri.isNotBlank() && it.bytes > 0L)
+        } ?: return null
         val output = inspectOutput(recording.fileUri, recording.bytes)
         if (output.state == RecordingOutputState.AVAILABLE) {
             return recording.copy(bytes = maxOf(recording.bytes, output.actualBytes ?: 0L))
         }
-        db.recordings().markOutputMissingIfCompleted(id, System.currentTimeMillis())
+        if (recording.status == RecordingStatus.COMPLETED) {
+            db.recordings().markOutputMissingIfCompleted(id, System.currentTimeMillis())
+        }
         return null
     }
 
@@ -512,10 +517,13 @@ class RecordingRepository @Inject constructor(
     suspend fun markFailedIfActive(
         id: String,
         reason: RecordingFailureReason = RecordingFailureReason.UNKNOWN,
-    ) {
-        db.recordings().markFailedIfActive(id, reason.name, System.currentTimeMillis())
-        reconcileRecurringRules()
-        reconcileSeriesRules()
+    ): Boolean {
+        val updated = db.recordings().markFailedIfActive(id, reason.name, System.currentTimeMillis()) > 0
+        if (updated) {
+            reconcileRecurringRules()
+            reconcileSeriesRules()
+        }
+        return updated
     }
 
     suspend fun delete(id: String) = controlMutex.withLock {
@@ -733,8 +741,10 @@ class RecordingRepository @Inject constructor(
 
     private fun hasSpace(need: Long): Boolean {
         val free = freeBytes() ?: return true
-        return free > (need * 3 / 2)
+        return free > maxOf(need * 3 / 2, RecordingStorage.MIN_RUNTIME_FREE_BYTES)
     }
+
+    internal fun availableRecordingBytes(): Long? = freeBytes()
 
     private fun freeBytes(): Long? {
         val tree = settings.settings.value.recTreeUri

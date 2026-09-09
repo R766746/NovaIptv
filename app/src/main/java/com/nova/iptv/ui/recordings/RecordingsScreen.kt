@@ -105,7 +105,7 @@ class RecordingsViewModel @Inject constructor(
         onReady: (Recording) -> Unit,
         onUnavailable: () -> Unit,
     ) = viewModelScope.launch {
-        repo.playableCompleted(id)?.let(onReady) ?: onUnavailable()
+        repo.playableOutput(id)?.let(onReady) ?: onUnavailable()
     }
     fun recheckOutput(id: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
         onResult(repo.recheckOutput(id))
@@ -707,6 +707,9 @@ private fun RecordingRow(
         if (rec.status == RecordingStatus.COMPLETED && rec.fileUri.isNotBlank()) {
             FocusButton(stringResource(R.string.play), onPlay)
         }
+        if (rec.status == RecordingStatus.FAILED && rec.fileUri.isNotBlank() && rec.bytes > 0L) {
+            FocusButton(stringResource(R.string.rec_play_partial), onPlay)
+        }
         if (rec.status == RecordingStatus.RECORDING) {
             FocusButton(stringResource(R.string.recording_stop_action), onStop)
         }
@@ -741,6 +744,8 @@ private fun recordingFailureMessage(reason: RecordingFailureReason): Int = when 
     RecordingFailureReason.CHANNEL_UNAVAILABLE -> R.string.rec_failure_channel_unavailable
     RecordingFailureReason.OUTPUT_UNAVAILABLE -> R.string.rec_failure_output_unavailable
     RecordingFailureReason.OUTPUT_MISSING -> R.string.rec_failure_output_missing
+    RecordingFailureReason.STORAGE_FULL -> R.string.rec_failure_storage_full
+    RecordingFailureReason.STORAGE_PERMISSION -> R.string.rec_failure_storage_permission
     RecordingFailureReason.ENCRYPTED_STREAM -> R.string.rec_failure_encrypted
     RecordingFailureReason.STREAM_HTTP -> R.string.rec_failure_http
     RecordingFailureReason.STREAM_EMPTY -> R.string.rec_failure_empty

@@ -428,6 +428,8 @@
     <string name="rec_failure_channel_unavailable">The channel is no longer available.</string>
     <string name="rec_failure_output_unavailable">Vesper could not write to the recording folder. Check storage access.</string>
     <string name="rec_failure_output_missing">The recording file is missing or unavailable. Reconnect its storage, check again, or delete this entry.</string>
+    <string name="rec_failure_storage_full">Recording stopped because storage became critically low.</string>
+    <string name="rec_failure_storage_permission">Recording stopped because access to the recording folder was lost.</string>
     <string name="rec_failure_encrypted">This stream is encrypted and cannot be recorded.</string>
     <string name="rec_failure_http">The provider rejected or could not serve the recording stream.</string>
     <string name="rec_failure_empty">The provider returned an empty recording stream.</string>
@@ -437,6 +439,11 @@
     <string name="rec_check_file">Check file</string>
     <string name="rec_file_restored">The recording file is available again.</string>
     <string name="rec_file_still_unavailable">The recording file is still unavailable.</string>
+    <string name="rec_play_partial">Play partial</string>
+    <string name="rec_notification_failed_title">Recording stopped: %1$s</string>
+    <string name="rec_notification_partial_saved">A partial recording was saved.</string>
+    <string name="rec_notification_channel">Recordings</string>
+    <string name="rec_notification_alert_channel">Recording alerts</string>
     <string name="rec_failure_unknown">The recording could not be completed.</string>
     <string name="rec_pick_folder">Choose folder</string>
     <string name="rec_use_app_folder">Use app storage</string>

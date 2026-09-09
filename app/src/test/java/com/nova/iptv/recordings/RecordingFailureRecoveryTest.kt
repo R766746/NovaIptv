@@ -2,6 +2,7 @@ package com.nova.iptv.recordings
 
 import com.nova.iptv.data.recordings.RecordingFailureClassifier
 import com.nova.iptv.data.recordings.RecordingRetryPolicy
+import com.nova.iptv.data.recordings.RecordingStorageFullException
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingStatus
@@ -69,6 +70,30 @@ class RecordingFailureRecoveryTest {
         assertEquals(
             RecordingFailureReason.STREAM_INTERRUPTED,
             RecordingFailureClassifier.classify(IOException("https://user:secret@example.invalid/live")),
+        )
+    }
+
+    @Test
+    fun classifierSeparatesStorageCapacityAndPermissionFailures() {
+        assertEquals(
+            RecordingFailureReason.STORAGE_FULL,
+            RecordingFailureClassifier.classify(RecordingStorageFullException()),
+        )
+        assertEquals(
+            RecordingFailureReason.STORAGE_FULL,
+            RecordingFailureClassifier.classify(IOException("ENOSPC: no space left on device")),
+        )
+        assertEquals(
+            RecordingFailureReason.STORAGE_PERMISSION,
+            RecordingFailureClassifier.classify(SecurityException("permission denied")),
+        )
+        assertEquals(
+            RecordingFailureReason.STORAGE_PERMISSION,
+            RecordingFailureClassifier.classify(IOException("read-only file system")),
+        )
+        assertEquals(
+            RecordingFailureReason.STORAGE_FULL,
+            RecordingFailureClassifier.classify(IllegalStateException("write failed", IOException("ENOSPC"))),
         )
     }
 

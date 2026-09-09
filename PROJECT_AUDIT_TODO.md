@@ -50,7 +50,7 @@ Items are ordered by risk, not by visual prominence.
 - [ ] Add explicit stream retry/backoff and a user-visible retry action for transient provider errors. Bound retries so a dead stream cannot spin indefinitely.
 - [ ] Verify SurfaceView/fullscreen/PiP lifecycle and release of preview/multiview decoders across rotation, Back, app background, and process recreation.
 - [ ] Verify simultaneous recording from EPG and Player shows one shared state, prevents duplicates, and keeps recording when navigating away.
-- [ ] Add storage quota handling during recording and a clear notification when disk space, permission, or provider read failure ends a recording.
+- [x] Add storage quota handling during recording and a clear notification when disk space, permission, or provider read failure ends a recording. Scheduling and runtime writes preserve a 128 MiB reserve where capacity is measurable; stable failure codes drive a separate Recording alert, and readable non-empty partial output can be played.
 - [ ] Decide and test retention policy for partial recordings, watched recordings, failed recordings, and recordings whose source file was externally removed.
 
 ## P1 — Security and privacy
