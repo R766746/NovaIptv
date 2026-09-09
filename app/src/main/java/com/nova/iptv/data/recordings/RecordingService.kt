@@ -33,7 +33,6 @@ import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 import java.io.OutputStream
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -50,8 +49,7 @@ class RecordingService : Service() {
     @Inject lateinit var client: OkHttpClient
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cancelledIds = Collections.synchronizedSet(mutableSetOf<String>())
-    private val stoppedIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val endRequests = ConcurrentHashMap<String, RecordingEndRequest>()
     private val sessions = ConcurrentHashMap<String, RecordingSession>()
 
     private class RecordingSession {
@@ -92,8 +90,7 @@ class RecordingService : Service() {
             }
             return START_NOT_STICKY
         }
-        cancelledIds.remove(id)
-        stoppedIds.remove(id)
+        endRequests.remove(id)
         val session = RecordingSession()
         session.job = scope.launch(start = CoroutineStart.LAZY) { record(id, session) }
         val existing = sessions.putIfAbsent(id, session)
@@ -107,13 +104,13 @@ class RecordingService : Service() {
     }
 
     private fun cancelRecording(id: String) {
-        cancelledIds.add(id)
         val session = sessions[id]
         if (session != null) {
+            endRequests[id] = RecordingEndRequest.CANCEL
             session.activeCall?.cancel()
             session.job.cancel()
         } else {
-            cancelledIds.remove(id)
+            endRequests.remove(id)
         }
         refreshForegroundOrStop()
     }
@@ -121,21 +118,18 @@ class RecordingService : Service() {
     private fun stopAndKeepRecording(id: String) {
         val session = sessions[id]
         if (session != null) {
-            stoppedIds.add(id)
+            endRequests.compute(id) { _, current ->
+                if (current == RecordingEndRequest.CANCEL) current else RecordingEndRequest.STOP
+            }
             // Interrupt the HTTP read only. Cancelling [job] would also cancel
-            // the COMPLETED write (Batch 5: finalize after the writer flushes).
+            // finalization after the writer flushes.
             session.activeCall?.cancel()
         } else {
             scope.launch {
                 withContext(NonCancellable) {
                     val rec = repo.get(id) ?: return@withContext
                     if (rec.status == RecordingStatus.RECORDING) {
-                        val keep = rec.bytes > 0L && rec.fileUri.isNotBlank()
-                        if (keep) {
-                            repo.updateProgress(id, RecordingStatus.COMPLETED, rec.fileUri, rec.bytes)
-                        } else {
-                            repo.markFailedIfActive(id, RecordingFailureReason.STREAM_INTERRUPTED)
-                        }
+                        repo.completeIfActive(id, rec.fileUri, rec.bytes)
                     }
                 }
                 refreshForegroundOrStop()
@@ -155,13 +149,13 @@ class RecordingService : Service() {
         if (ids.isEmpty()) stopSelf(startId) else ids.forEach(::stopAndKeepRecording)
     }
 
-    private fun shouldStop(id: String): Boolean =
-        cancelledIds.contains(id) || stoppedIds.contains(id)
+    private fun shouldStop(id: String): Boolean = endRequests.containsKey(id)
 
     private suspend fun record(id: String, session: RecordingSession) {
         try {
             recordSession(id, session)
         } finally {
+            endRequests.remove(id)
             sessions.remove(id, session)
             refreshForegroundOrStop()
         }
@@ -182,31 +176,29 @@ class RecordingService : Service() {
             channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
         )
         if (url.isBlank()) {
-            updateIfPresent(
-                rec.copy(
-                    status = RecordingStatus.FAILED,
-                    failureReason = RecordingFailureReason.CHANNEL_UNAVAILABLE,
-                    failedAtMs = System.currentTimeMillis(),
-                ),
+            repo.failIfActive(
+                id,
+                RecordingFailureReason.CHANNEL_UNAVAILABLE,
+                fileUri = "",
+                bytes = 0L,
             )
             return
         }
         val tree = settings.settings.value.recTreeUri
         val outUri = openOutput(tree, rec.title)
         if (outUri == null) {
-            updateIfPresent(
-                rec.copy(
-                    status = RecordingStatus.FAILED,
-                    failureReason = RecordingFailureReason.OUTPUT_UNAVAILABLE,
-                    failedAtMs = System.currentTimeMillis(),
-                ),
+            repo.failIfActive(
+                id,
+                RecordingFailureReason.OUTPUT_UNAVAILABLE,
+                fileUri = "",
+                bytes = 0L,
             )
             return
         }
         var bytes = 0L
         val outputUri = outUri.toString()
         try {
-            repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, 0L)
+            persistProgress(id, outputUri, 0L)
             val deadline = rec.endMs
             val output = contentResolver.openOutputStream(outUri) ?: error("cannot open recording output")
             output.use { os: OutputStream ->
@@ -222,14 +214,14 @@ class RecordingService : Service() {
                         if (RecordingStorage.isEncryptedHls(playlistText)) error("encrypted")
                         bytes = recordHls(id, session, resp.request.url, playlistText, os, deadline) { current ->
                             bytes = current
-                            repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, current)
+                            persistProgress(id, outputUri, current)
                         }
                     } else {
                         directUrl = sourceRequest.url
                         val base = bytes
                         val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
                             bytes = base + current
-                            repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
+                            persistProgress(id, outputUri, bytes)
                         }
                         bytes = maxOf(bytes, base + copied)
                     }
@@ -248,7 +240,7 @@ class RecordingService : Service() {
                             val base = bytes
                             val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
                                 bytes = base + current
-                                repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
+                                persistProgress(id, outputUri, bytes)
                             }
                             bytes = maxOf(bytes, base + copied)
                         }
@@ -257,49 +249,37 @@ class RecordingService : Service() {
                     } catch (t: Throwable) {
                         if (shouldStop(id)) break
                         Timber.w(t, "recording stream interrupted; retrying id=%s", id)
-                        repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
+                        persistProgress(id, outputUri, bytes)
                     }
                 }
-                if (!cancelledIds.contains(id)) {
-                    repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)
+                if (endRequests[id] != RecordingEndRequest.CANCEL) {
+                    persistProgress(id, outputUri, bytes)
                 }
                 os.flush()
             }
-            if (!cancelledIds.remove(id)) {
-                stoppedIds.remove(id)
-                updateIfPresent(
-                    rec.copy(
-                        status = RecordingStatus.COMPLETED,
-                        fileUri = outputUri,
-                        bytes = bytes,
-                        failureReason = RecordingFailureReason.NONE,
-                        failedAtMs = 0L,
-                    ),
-                )
+            when (RecordingTerminationPolicy.action(consumeEndRequest(id), streamFailed = false)) {
+                RecordingEndAction.DISCARD -> deleteOutput(outUri)
+                RecordingEndAction.COMPLETE -> repo.completeIfActive(id, outputUri, bytes)
+                RecordingEndAction.FAIL -> Unit
             }
         } catch (t: Throwable) {
-            if (stoppedIds.remove(id)) {
-                updateIfPresent(
-                    rec.copy(
-                        status = RecordingStatus.COMPLETED,
-                        fileUri = outputUri,
-                        bytes = bytes,
-                        failureReason = RecordingFailureReason.NONE,
-                        failedAtMs = 0L,
-                    ),
-                )
-            } else if (!cancelledIds.remove(id)) {
-                Timber.e(t, "record failed")
-                if (t.message == "encrypted" || bytes <= 0L) deleteOutput(outUri)
-                updateIfPresent(
-                    rec.copy(
-                        status = RecordingStatus.FAILED,
-                        fileUri = if (bytes > 0L) outputUri else "",
-                        bytes = bytes,
-                        failureReason = RecordingFailureClassifier.classify(t),
-                        failedAtMs = System.currentTimeMillis(),
-                    ),
-                )
+            withContext(NonCancellable) {
+                when (RecordingTerminationPolicy.action(consumeEndRequest(id), streamFailed = true)) {
+                    RecordingEndAction.DISCARD -> deleteOutput(outUri)
+                    RecordingEndAction.COMPLETE -> repo.completeIfActive(id, outputUri, bytes)
+                    RecordingEndAction.FAIL -> {
+                        Timber.e(t, "record failed")
+                        val reason = RecordingFailureClassifier.classify(t)
+                        val keepPartial = bytes > 0L && reason != RecordingFailureReason.ENCRYPTED_STREAM
+                        if (!keepPartial) deleteOutput(outUri)
+                        repo.failIfActive(
+                            id = id,
+                            reason = reason,
+                            fileUri = outputUri.takeIf { keepPartial }.orEmpty(),
+                            bytes = bytes.takeIf { keepPartial } ?: 0L,
+                        )
+                    }
+                }
             }
             if (t is kotlinx.coroutines.CancellationException) throw t
         }
@@ -428,15 +408,14 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun updateIfPresent(rec: com.nova.iptv.domain.model.Recording) {
-        withContext(NonCancellable) {
-            if (repo.get(rec.id) != null) repo.update(rec)
-            if (rec.status == RecordingStatus.COMPLETED || rec.status == RecordingStatus.FAILED) {
-                repo.reconcileRecurringRules()
-                repo.reconcileSeriesRules()
-            }
+    private suspend fun persistProgress(id: String, outputUri: String, bytes: Long) {
+        check(repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)) {
+            "recording row is no longer active"
         }
     }
+
+    private fun consumeEndRequest(id: String): RecordingEndRequest =
+        endRequests.remove(id) ?: RecordingEndRequest.NONE
 
     private fun deleteOutput(uri: Uri) {
         runCatching {

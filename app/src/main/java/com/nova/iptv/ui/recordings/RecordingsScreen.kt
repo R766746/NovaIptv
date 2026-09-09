@@ -100,6 +100,16 @@ class RecordingsViewModel @Inject constructor(
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
     fun stop(id: String) = viewModelScope.launch { repo.stop(id) }
+    fun play(
+        id: String,
+        onReady: (Recording) -> Unit,
+        onUnavailable: () -> Unit,
+    ) = viewModelScope.launch {
+        repo.playableCompleted(id)?.let(onReady) ?: onUnavailable()
+    }
+    fun recheckOutput(id: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        onResult(repo.recheckOutput(id))
+    }
     fun retry(id: String, onResult: (Result<Recording>) -> Unit) {
         if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
             onResult(Result.failure(IllegalStateException("premium")))
@@ -366,8 +376,34 @@ fun RecordingsRoute(
                         rec = rec,
                         clock24h = settings.clock24h,
                         nowMs = nowMs,
-                        onPlay = { onPlay(PlayTarget.recording(rec.id, rec.title, rec.fileUri)) },
+                        onPlay = {
+                            vm.play(
+                                rec.id,
+                                onReady = { ready ->
+                                    onPlay(PlayTarget.recording(ready.id, ready.title, ready.fileUri))
+                                },
+                                onUnavailable = {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.rec_file_unavailable),
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                },
+                            )
+                        },
                         onStop = { pendingStop = rec },
+                        onRecheck = {
+                            vm.recheckOutput(rec.id) { available ->
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (available) R.string.rec_file_restored
+                                        else R.string.rec_file_still_unavailable,
+                                    ),
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        },
                         onRetry = {
                             vm.retry(rec.id) { result ->
                                 val message = result.fold(
@@ -379,6 +415,7 @@ fun RecordingsRoute(
                                             "busy" -> context.getString(R.string.rec_busy)
                                             "no_space" -> context.getString(R.string.rec_no_space)
                                             "start_blocked" -> context.getString(R.string.rec_failure_start_blocked)
+                                            "output_missing" -> context.getString(R.string.rec_file_unavailable)
                                             "premium" -> context.getString(R.string.subscription_checking_action)
                                             else -> context.getString(R.string.rec_retry_failed)
                                         }
@@ -620,6 +657,7 @@ private fun RecordingRow(
     nowMs: Long,
     onPlay: () -> Unit,
     onStop: () -> Unit,
+    onRecheck: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -675,8 +713,16 @@ private fun RecordingRow(
         }
         if (
             rec.status == RecordingStatus.FAILED &&
+            rec.failureReason == RecordingFailureReason.OUTPUT_MISSING &&
+            rec.fileUri.isNotBlank()
+        ) {
+            FocusButton(stringResource(R.string.rec_check_file), onRecheck)
+        }
+        if (
+            rec.status == RecordingStatus.FAILED &&
             rec.endMs > nowMs &&
-            rec.failureReason != RecordingFailureReason.ENCRYPTED_STREAM
+            rec.failureReason != RecordingFailureReason.ENCRYPTED_STREAM &&
+            rec.failureReason != RecordingFailureReason.OUTPUT_MISSING
         ) {
             FocusButton(stringResource(R.string.rec_retry), onRetry)
         }
@@ -695,6 +741,7 @@ private fun recordingFailureMessage(reason: RecordingFailureReason): Int = when 
     RecordingFailureReason.START_BLOCKED -> R.string.rec_failure_start_blocked
     RecordingFailureReason.CHANNEL_UNAVAILABLE -> R.string.rec_failure_channel_unavailable
     RecordingFailureReason.OUTPUT_UNAVAILABLE -> R.string.rec_failure_output_unavailable
+    RecordingFailureReason.OUTPUT_MISSING -> R.string.rec_failure_output_missing
     RecordingFailureReason.ENCRYPTED_STREAM -> R.string.rec_failure_encrypted
     RecordingFailureReason.STREAM_HTTP -> R.string.rec_failure_http
     RecordingFailureReason.STREAM_EMPTY -> R.string.rec_failure_empty

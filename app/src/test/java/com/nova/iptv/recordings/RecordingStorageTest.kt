@@ -1,6 +1,7 @@
 package com.nova.iptv.recordings
 
 import com.nova.iptv.data.recordings.RecordingStorage
+import com.nova.iptv.data.recordings.RecordingOutputState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,5 +25,37 @@ class RecordingStorageTest {
     fun treeDocumentIdMapsToVolume() {
         assertEquals(RecordingStorage.PRIMARY, RecordingStorage.volumePathForTreeDocumentId("primary:Movies"))
         assertEquals("/storage/ABCD-1234", RecordingStorage.volumePathForTreeDocumentId("ABCD-1234:TV/Rec"))
+    }
+
+    @Test
+    fun outputMustExistBeReadableAndContainBytes() {
+        assertEquals(
+            RecordingOutputState.MISSING,
+            RecordingStorage.outputState(false, false, null, recordedBytes = 100L),
+        )
+        assertEquals(
+            RecordingOutputState.INACCESSIBLE,
+            RecordingStorage.outputState(true, false, 100L, recordedBytes = 100L),
+        )
+        assertEquals(
+            RecordingOutputState.EMPTY,
+            RecordingStorage.outputState(true, true, 0L, recordedBytes = 100L),
+        )
+        assertEquals(
+            RecordingOutputState.AVAILABLE,
+            RecordingStorage.outputState(true, true, 100L, recordedBytes = 0L),
+        )
+    }
+
+    @Test
+    fun unknownProviderSizeCanUsePersistedByteCount() {
+        assertEquals(
+            RecordingOutputState.AVAILABLE,
+            RecordingStorage.outputState(true, true, null, recordedBytes = 100L),
+        )
+        assertEquals(
+            RecordingOutputState.EMPTY,
+            RecordingStorage.outputState(true, true, null, recordedBytes = 0L),
+        )
     }
 }

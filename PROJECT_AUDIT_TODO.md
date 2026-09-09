@@ -15,8 +15,8 @@ Items are ordered by risk, not by visual prominence.
 - [x] Handle empty provider responses safely. Successful Xtream Movies/Series responses are authoritative even when empty; a failed endpoint retains the last-known-good VOD catalog. A wholly empty import is rejected as unusable rather than destroying the entire local library.
 - [x] Reconcile stale episodes during refresh. Removed series lose their episode rows, and a successful series-detail response now replaces its episode snapshot exactly (including empty) while preserving local playback progress.
 - [x] Add recording recovery on process/device restart. `RecordingReconcileWorker` runs at startup and after reboot/package replacement.
-- [ ] Verify stop/cancel races. Test Stop, Cancel, app force-stop, provider EOF, and deadline completion concurrently; guarantee Stop keeps the file and Cancel removes it without a later service callback recreating the row.
-- [ ] Validate every completed recording before Play. If the URI is missing, inaccessible, zero bytes, or deleted externally, show a repair/delete action instead of entering a player error loop.
+- [x] Protect Stop/Cancel races. Active-only progress and terminal SQL transitions prevent late callbacks from reviving or recreating rows; Cancel wins and discards output, while Stop flushes and validates the partial file before completion. Process/service interruption remains covered by startup reconciliation.
+- [x] Validate completed recordings before Play. Missing, inaccessible, and zero-byte outputs are quarantined instead of opening the player; removable storage can be reconnected and checked again, or the entry can be deleted.
 
 ## P1 — Search, catalog, and EPG architecture
 

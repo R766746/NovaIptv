@@ -38,6 +38,17 @@ class RecordingFailureRecoveryTest {
     }
 
     @Test
+    fun retryRejectsCompletedOutputThatWentMissing() {
+        assertEquals(
+            "output_missing",
+            RecordingRetryPolicy.validationError(
+                recording(failureReason = RecordingFailureReason.OUTPUT_MISSING),
+                2_000L,
+            ),
+        )
+    }
+
+    @Test
     fun classifierProducesOnlyStableSafeCodes() {
         assertEquals(
             RecordingFailureReason.ENCRYPTED_STREAM,

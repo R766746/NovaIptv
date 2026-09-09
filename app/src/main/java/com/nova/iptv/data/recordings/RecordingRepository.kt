@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.Instant
 import java.time.ZoneId
@@ -52,6 +53,18 @@ import javax.inject.Singleton
 
 private const val SERIES_PROGRAM_SCAN_LIMIT = 500
 
+private data class RecordingOutputCheck(
+    val state: RecordingOutputState,
+    val actualBytes: Long?,
+)
+
+private data class RecordingFinish(
+    val status: RecordingStatus,
+    val reason: RecordingFailureReason,
+    val fileUri: String,
+    val bytes: Long,
+)
+
 @Singleton
 class RecordingRepository @Inject constructor(
     private val db: NovaDatabase,
@@ -59,6 +72,7 @@ class RecordingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val scheduleMutex = Mutex()
+    private val controlMutex = Mutex()
     private val workManager by lazy { WorkManager.getInstance(context) }
     private val alarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
 
@@ -279,10 +293,97 @@ class RecordingRepository @Inject constructor(
         null
     }
 
-    suspend fun update(rec: Recording) = db.recordings().upsert(RecordingEntity.from(rec))
+    suspend fun updateProgress(id: String, status: RecordingStatus, fileUri: String, bytes: Long): Boolean =
+        db.recordings().updateProgressIfActive(id, status.name, fileUri, bytes) > 0
 
-    suspend fun updateProgress(id: String, status: RecordingStatus, fileUri: String, bytes: Long) {
-        db.recordings().updateProgress(id, status.name, fileUri, bytes)
+    /** Complete only an active row and only when its closed output is playable. */
+    suspend fun completeIfActive(id: String, fileUri: String, reportedBytes: Long): Boolean {
+        val output = inspectOutput(fileUri, reportedBytes)
+        val finalBytes = maxOf(reportedBytes, output.actualBytes ?: 0L)
+        val finish = when (output.state) {
+            RecordingOutputState.AVAILABLE -> RecordingFinish(
+                RecordingStatus.COMPLETED,
+                RecordingFailureReason.NONE,
+                fileUri,
+                finalBytes,
+            )
+            RecordingOutputState.EMPTY -> {
+                deleteRecordingOutput(fileUri)
+                RecordingFinish(
+                    RecordingStatus.FAILED,
+                    RecordingFailureReason.STREAM_EMPTY,
+                    "",
+                    0L,
+                )
+            }
+            RecordingOutputState.MISSING,
+            RecordingOutputState.INACCESSIBLE -> RecordingFinish(
+                RecordingStatus.FAILED,
+                RecordingFailureReason.OUTPUT_MISSING,
+                fileUri,
+                finalBytes,
+            )
+        }
+        val updated = db.recordings().finishIfActive(
+            id = id,
+            status = finish.status.name,
+            uri = finish.fileUri,
+            bytes = finish.bytes,
+            failureReason = finish.reason.name,
+            failedAtMs = if (finish.status == RecordingStatus.FAILED) System.currentTimeMillis() else 0L,
+        ) > 0
+        if (!updated && db.recordings().byId(id) == null) deleteRecordingOutput(fileUri)
+        if (updated) {
+            reconcileRecurringRules()
+            reconcileSeriesRules()
+        }
+        return updated && finish.status == RecordingStatus.COMPLETED
+    }
+
+    suspend fun failIfActive(
+        id: String,
+        reason: RecordingFailureReason,
+        fileUri: String,
+        bytes: Long,
+    ): Boolean {
+        val updated = db.recordings().finishIfActive(
+            id = id,
+            status = RecordingStatus.FAILED.name,
+            uri = fileUri,
+            bytes = bytes,
+            failureReason = reason.name,
+            failedAtMs = System.currentTimeMillis(),
+        ) > 0
+        if (!updated && db.recordings().byId(id) == null) deleteRecordingOutput(fileUri)
+        if (updated) {
+            reconcileRecurringRules()
+            reconcileSeriesRules()
+        }
+        return updated
+    }
+
+    /** Checks the output immediately before playback and quarantines a broken row. */
+    suspend fun playableCompleted(id: String): Recording? {
+        val recording = get(id)?.takeIf { it.status == RecordingStatus.COMPLETED } ?: return null
+        val output = inspectOutput(recording.fileUri, recording.bytes)
+        if (output.state == RecordingOutputState.AVAILABLE) {
+            return recording.copy(bytes = maxOf(recording.bytes, output.actualBytes ?: 0L))
+        }
+        db.recordings().markOutputMissingIfCompleted(id, System.currentTimeMillis())
+        return null
+    }
+
+    /** Lets removable/SAF storage be reconnected without losing the recording entry. */
+    suspend fun recheckOutput(id: String): Boolean {
+        val recording = get(id)?.takeIf {
+            it.status == RecordingStatus.FAILED &&
+                it.failureReason == RecordingFailureReason.OUTPUT_MISSING &&
+                it.fileUri.isNotBlank()
+        } ?: return false
+        val output = inspectOutput(recording.fileUri, recording.bytes)
+        if (output.state != RecordingOutputState.AVAILABLE) return false
+        val bytes = maxOf(recording.bytes, output.actualBytes ?: 0L)
+        return db.recordings().restoreCompletedIfOutputReturns(id, bytes) > 0
     }
 
     suspend fun retry(id: String): Result<Recording> = scheduleMutex.withLock {
@@ -336,8 +437,8 @@ class RecordingRepository @Inject constructor(
         }
     }
 
-    suspend fun stop(id: String) {
-        val recording = get(id) ?: return
+    suspend fun stop(id: String) = controlMutex.withLock {
+        val recording = get(id) ?: return@withLock
         cancelScheduledTrigger(id)
         if (recording.status == RecordingStatus.RECORDING) {
             // Service catch/finally marks COMPLETED after the writer flushes.
@@ -353,12 +454,7 @@ class RecordingRepository @Inject constructor(
         val stale = db.recordings().byStatus(RecordingStatus.RECORDING.name)
         stale.forEach { rec ->
             cancelScheduledTrigger(rec.id)
-            val keep = rec.bytes > 0L && fileExists(rec.fileUri)
-            if (keep) {
-                updateProgress(rec.id, RecordingStatus.COMPLETED, rec.fileUri, rec.bytes)
-            } else {
-                markFailedIfActive(rec.id, RecordingFailureReason.STREAM_INTERRUPTED)
-            }
+            completeIfActive(rec.id, rec.fileUri, rec.bytes)
         }
 
         val nowMs = System.currentTimeMillis()
@@ -394,15 +490,15 @@ class RecordingRepository @Inject constructor(
         reconcileSeriesRules()
     }
 
-    suspend fun delete(id: String) {
+    suspend fun delete(id: String) = controlMutex.withLock {
         val recording = get(id)
+        cancelScheduledTrigger(id)
+        db.recordings().delete(id)
         if (recording?.status == RecordingStatus.RECORDING) {
             runCatching { context.startService(RecordingService.cancelIntent(context, id)) }
                 .onFailure { Timber.w(it, "failed to stop active recording %s", id) }
         }
         recording?.fileUri?.let(::deleteRecordingOutput)
-        db.recordings().delete(id)
-        cancelScheduledTrigger(id)
         if (recording?.status == RecordingStatus.SCHEDULED) {
             scheduleMutex.withLock {
                 advanceRecurringLocked(recording.programId, System.currentTimeMillis())
@@ -636,19 +732,41 @@ class RecordingRepository @Inject constructor(
         return runCatching { StatFs(path).availableBytes }.getOrNull()
     }
 
-    private fun fileExists(raw: String): Boolean {
-        if (raw.isBlank()) return false
-        return runCatching {
-            val uri = Uri.parse(raw)
-            if (uri.scheme == "file") {
-                val file = java.io.File(uri.path ?: return@runCatching false)
-                file.exists() && file.length() > 0L
-            } else {
-                val doc = DocumentFile.fromSingleUri(context, uri)
-                doc?.exists() == true && doc.length() > 0L
+    private suspend fun inspectOutput(raw: String, recordedBytes: Long): RecordingOutputCheck =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (raw.isBlank()) {
+                return@withContext RecordingOutputCheck(RecordingOutputState.MISSING, null)
             }
-        }.getOrDefault(false)
-    }
+            val uri = runCatching { Uri.parse(raw) }.getOrNull()
+                ?: return@withContext RecordingOutputCheck(RecordingOutputState.MISSING, null)
+            if (uri.scheme == "file") {
+                val file = uri.path?.let { path -> java.io.File(path) }
+                    ?: return@withContext RecordingOutputCheck(RecordingOutputState.MISSING, null)
+                val exists = file.exists() && file.isFile
+                val bytes = file.length().takeIf { exists }
+                return@withContext RecordingOutputCheck(
+                    RecordingStorage.outputState(exists, exists && file.canRead(), bytes, recordedBytes),
+                    bytes,
+                )
+            }
+
+            val document = runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
+            val documentExists = runCatching { document?.exists() == true }.getOrDefault(false)
+            val documentBytes = runCatching { document?.length()?.takeIf { it >= 0L } }.getOrNull()
+            val descriptor = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+            val descriptorBytes = descriptor?.use { it.statSize.takeIf { size -> size >= 0L } }
+            val measuredBytes = listOfNotNull(documentBytes, descriptorBytes)
+            // Several SAF providers report 0/unknown length for a readable stream.
+            // In that case the byte count persisted by our writer is authoritative.
+            val actualBytes = measuredBytes.filter { it > 0L }.maxOrNull()
+                ?: 0L.takeIf { measuredBytes.isNotEmpty() && recordedBytes <= 0L }
+            val readable = descriptor != null
+            val exists = documentExists || readable
+            RecordingOutputCheck(
+                RecordingStorage.outputState(exists, readable, actualBytes, recordedBytes),
+                actualBytes,
+            )
+        }
 
     private fun deleteRecordingOutput(raw: String) {
         if (raw.isBlank()) return
@@ -740,6 +858,7 @@ internal object RecordingRetryPolicy {
         recording.status != RecordingStatus.FAILED -> "not_failed"
         recording.endMs <= nowMs -> "expired"
         recording.failureReason == RecordingFailureReason.ENCRYPTED_STREAM -> "unsupported"
+        recording.failureReason == RecordingFailureReason.OUTPUT_MISSING -> "output_missing"
         else -> null
     }
 }

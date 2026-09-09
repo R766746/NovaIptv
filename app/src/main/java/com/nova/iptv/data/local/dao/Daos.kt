@@ -658,15 +658,42 @@ interface RecordingDao {
     @Query(
         "UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes, " +
             "failureReason = CASE WHEN :status = 'FAILED' THEN failureReason ELSE 'NONE' END, " +
-            "failedAtMs = CASE WHEN :status = 'FAILED' THEN failedAtMs ELSE 0 END WHERE id = :id",
+            "failedAtMs = CASE WHEN :status = 'FAILED' THEN failedAtMs ELSE 0 END " +
+            "WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')",
     )
-    suspend fun updateProgress(id: String, status: String, uri: String, bytes: Long)
+    suspend fun updateProgressIfActive(id: String, status: String, uri: String, bytes: Long): Int
+
+    @Query(
+        "UPDATE recordings SET status = :status, fileUri = :uri, bytes = :bytes, " +
+            "failureReason = :failureReason, failedAtMs = :failedAtMs " +
+            "WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')",
+    )
+    suspend fun finishIfActive(
+        id: String,
+        status: String,
+        uri: String,
+        bytes: Long,
+        failureReason: String,
+        failedAtMs: Long,
+    ): Int
 
     @Query(
         "UPDATE recordings SET status = 'FAILED', failureReason = :reason, failedAtMs = :failedAtMs " +
             "WHERE id = :id AND status IN ('SCHEDULED', 'RECORDING')",
     )
     suspend fun markFailedIfActive(id: String, reason: String, failedAtMs: Long): Int
+
+    @Query(
+        "UPDATE recordings SET status = 'FAILED', failureReason = 'OUTPUT_MISSING', failedAtMs = :failedAtMs " +
+            "WHERE id = :id AND status = 'COMPLETED'",
+    )
+    suspend fun markOutputMissingIfCompleted(id: String, failedAtMs: Long): Int
+
+    @Query(
+        "UPDATE recordings SET status = 'COMPLETED', bytes = :bytes, failureReason = 'NONE', failedAtMs = 0 " +
+            "WHERE id = :id AND status = 'FAILED' AND failureReason = 'OUTPUT_MISSING'",
+    )
+    suspend fun restoreCompletedIfOutputReturns(id: String, bytes: Long): Int
 
     @Query("SELECT * FROM recordings WHERE programId LIKE :programPrefix || '%' AND status IN ('SCHEDULED', 'RECORDING') ORDER BY startMs")
     suspend fun activeForProgramPrefix(programPrefix: String): List<RecordingEntity>
