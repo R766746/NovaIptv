@@ -1,6 +1,8 @@
 package com.nova.iptv.recordings
 
 import com.nova.iptv.data.recordings.RecordingFailureClassifier
+import com.nova.iptv.data.recordings.RecordingHttpException
+import com.nova.iptv.data.recordings.RecordingOutputException
 import com.nova.iptv.data.recordings.RecordingRetryPolicy
 import com.nova.iptv.data.recordings.RecordingStorageFullException
 import com.nova.iptv.domain.model.Recording
@@ -94,6 +96,14 @@ class RecordingFailureRecoveryTest {
         assertEquals(
             RecordingFailureReason.STORAGE_FULL,
             RecordingFailureClassifier.classify(IllegalStateException("write failed", IOException("ENOSPC"))),
+        )
+        assertEquals(
+            RecordingFailureReason.STREAM_HTTP,
+            RecordingFailureClassifier.classify(RecordingHttpException(503)),
+        )
+        assertEquals(
+            RecordingFailureReason.OUTPUT_UNAVAILABLE,
+            RecordingFailureClassifier.classify(RecordingOutputException(IOException("I/O error"))),
         )
     }
 

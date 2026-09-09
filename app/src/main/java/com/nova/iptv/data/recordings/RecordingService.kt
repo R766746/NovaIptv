@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import timber.log.Timber
 import java.io.OutputStream
 import java.io.IOException
@@ -228,60 +229,14 @@ class RecordingService : Service() {
             val deadline = rec.endMs
             val output = contentResolver.openOutputStream(outUri) ?: error("cannot open recording output")
             output.use { os: OutputStream ->
-                var directUrl: okhttp3.HttpUrl? = null
-                val sourceRequest = streamRequest(session, url)
-                executeWithActive(session, sourceRequest) { resp ->
-                    if (!resp.isSuccessful) error("stream HTTP ${resp.code}")
-                    val body = resp.body ?: error("empty")
-                    val isHls = url.contains(".m3u8", true) ||
-                        resp.header("Content-Type").orEmpty().contains("mpegurl", true)
-                    if (isHls) {
-                        val playlistText = body.string()
-                        if (RecordingStorage.isEncryptedHls(playlistText)) error("encrypted")
-                        bytes = recordHls(id, session, resp.request.url, playlistText, os, deadline) { current ->
-                            bytes = current
-                            persistProgress(id, outputUri, current)
-                        }
-                    } else {
-                        directUrl = sourceRequest.url
-                        val base = bytes
-                        val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
-                            bytes = base + current
-                            persistProgress(id, outputUri, bytes)
-                        }
-                        bytes = maxOf(bytes, base + copied)
-                    }
-                }
-
-                // Many IPTV providers rotate or close long-running transport
-                // stream sockets. EOF is not completion for live TV: reconnect
-                // and append until the programme deadline or explicit cancel.
-                while (directUrl != null && System.currentTimeMillis() < deadline && !shouldStop(id)) {
-                    delay(DIRECT_RECONNECT_MS)
-                    if (shouldStop(id)) break
-                    try {
-                        executeWithActive(session, streamRequest(session, directUrl!!.toString())) { resp ->
-                            if (!resp.isSuccessful) error("stream reconnect HTTP ${resp.code}")
-                            val body = resp.body ?: error("empty reconnect body")
-                            val base = bytes
-                            val copied = copyBody(id, body.byteStream(), os, deadline) { current ->
-                                bytes = base + current
-                                persistProgress(id, outputUri, bytes)
-                            }
-                            bytes = maxOf(bytes, base + copied)
-                        }
-                    } catch (t: kotlinx.coroutines.CancellationException) {
-                        throw t
-                    } catch (t: Throwable) {
-                        if (shouldStop(id)) break
-                        Timber.w(t, "recording stream interrupted; retrying id=%s", id)
-                        persistProgress(id, outputUri, bytes)
-                    }
+                bytes = recordSource(id, session, url, os, deadline) { current ->
+                    bytes = current
+                    persistProgress(id, outputUri, current)
                 }
                 if (endRequests[id] != RecordingEndRequest.CANCEL) {
                     persistProgress(id, outputUri, bytes)
                 }
-                os.flush()
+                flushOutput(os)
             }
             when (RecordingTerminationPolicy.action(consumeEndRequest(id), streamFailed = false)) {
                 RecordingEndAction.DISCARD -> deleteOutput(outUri)
@@ -312,6 +267,116 @@ class RecordingService : Service() {
         }
     }
 
+    private suspend fun recordSource(
+        id: String,
+        session: RecordingSession,
+        url: String,
+        output: OutputStream,
+        deadline: Long,
+        onProgress: suspend (Long) -> Unit,
+    ): Long {
+        var failures = 0
+        while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
+            var sourceAccepted = false
+            try {
+                return executeWithActive(session, streamRequest(session, url)) { response ->
+                    if (!response.isSuccessful) throw RecordingHttpException(response.code)
+                    val body = response.body ?: error("empty recording stream")
+                    val isHls = url.contains(".m3u8", ignoreCase = true) ||
+                        response.header("Content-Type").orEmpty().contains("mpegurl", ignoreCase = true)
+                    sourceAccepted = true
+                    if (isHls) {
+                        val playlist = body.string()
+                        if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
+                        recordHls(id, session, response.request.url, playlist, output, deadline, onProgress)
+                    } else {
+                        recordDirect(
+                            id = id,
+                            session = session,
+                            url = response.request.url,
+                            initialBody = body,
+                            output = output,
+                            deadline = deadline,
+                            onProgress = onProgress,
+                        )
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (sourceAccepted) throw error
+                failures++
+                val waitMs = retryDelay(id, error, failures, deadline) ?: throw error
+                Timber.w(
+                    error,
+                    "recording source unavailable; retry %d/%d id=%s",
+                    failures,
+                    RecordingStreamRetryPolicy.MAX_CONSECUTIVE_FAILURES,
+                    id,
+                )
+                waitInterruptibly(id, waitMs)
+            }
+        }
+        return 0L
+    }
+
+    private suspend fun recordDirect(
+        id: String,
+        session: RecordingSession,
+        url: okhttp3.HttpUrl,
+        initialBody: ResponseBody,
+        output: OutputStream,
+        deadline: Long,
+        onProgress: suspend (Long) -> Unit,
+    ): Long {
+        var written = 0L
+        var pendingBody: ResponseBody? = initialBody
+        var failures = 0
+        while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
+            var failure: Throwable? = null
+            val copied = try {
+                val body = pendingBody.also { pendingBody = null }
+                if (body != null) {
+                    copyBody(id, body.byteStream(), output, deadline) { current ->
+                        onProgress(written + current)
+                    }
+                } else {
+                    executeWithActive(session, streamRequest(session, url.toString())) { response ->
+                        if (!response.isSuccessful) throw RecordingHttpException(response.code)
+                        val reconnectBody = response.body ?: error("empty recording stream")
+                        copyBody(id, reconnectBody.byteStream(), output, deadline) { current ->
+                            onProgress(written + current)
+                        }
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failure = error
+                error.copyBytesWritten()
+            }
+            written += copied
+            if (shouldStop(id) || System.currentTimeMillis() >= deadline) break
+            if (failure != null || copied <= 0L) {
+                val retryError = failure ?: IllegalStateException("empty recording stream")
+                failures++
+                val waitMs = retryDelay(id, retryError, failures, deadline) ?: throw retryError
+                Timber.w(
+                    retryError,
+                    "recording stream interrupted; retry %d/%d id=%s",
+                    failures,
+                    RecordingStreamRetryPolicy.MAX_CONSECUTIVE_FAILURES,
+                    id,
+                )
+                waitInterruptibly(id, waitMs)
+            } else {
+                failures = 0
+                waitInterruptibly(id, cappedDelay(DIRECT_RECONNECT_MS, deadline))
+            }
+        }
+        return written
+    }
+
     private suspend fun recordHls(
         id: String,
         session: RecordingSession,
@@ -332,12 +397,13 @@ class RecordingService : Service() {
                 bandwidth to (mediaUrl.resolve(uri) ?: return@mapIndexedNotNull null)
             }
             mediaUrl = variants.maxByOrNull { it.first }?.second ?: error("HLS master has no variants")
-            playlist = fetchText(session, mediaUrl)
+            playlist = fetchTextWithRetry(id, session, mediaUrl, deadline)
         }
         if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
 
         val seen = LinkedHashSet<String>()
         var written = 0L
+        var consecutiveFailures = 0
         while (RecordingStorage.shouldContinueLiveHls(
                 beforeDeadline = System.currentTimeMillis() < deadline,
                 stopRequested = shouldStop(id),
@@ -345,16 +411,52 @@ class RecordingService : Service() {
             )
         ) {
             val lines = playlist.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+            val media = mutableListOf<okhttp3.HttpUrl>()
             lines.filter { it.startsWith("#EXT-X-MAP") }.forEach { line ->
-                if (shouldStop(id)) return@forEach
                 val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: return@forEach
-                val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(id, session, resolved, output, deadline, written, onProgress)
+                mediaUrl.resolve(uri)?.let(media::add)
             }
             lines.filter { !it.startsWith('#') }.forEach { uri ->
+                mediaUrl.resolve(uri)?.let(media::add)
+            }
+            val unseen = media.filter { seen.add(it.toString()) }
+            var waitedForStall = false
+            if (unseen.isEmpty()) {
+                consecutiveFailures++
+                val error = IllegalStateException(
+                    if (media.isEmpty()) "empty HLS playlist" else "empty HLS progress window",
+                )
+                val waitMs = retryDelay(id, error, consecutiveFailures, deadline) ?: throw error
+                waitInterruptibly(id, waitMs)
+                waitedForStall = true
+            }
+            unseen.forEach { resolved ->
                 if (shouldStop(id)) return@forEach
-                val resolved = mediaUrl.resolve(uri) ?: return@forEach
-                if (seen.add(resolved.toString())) written += download(id, session, resolved, output, deadline, written, onProgress)
+                try {
+                    val copied = download(id, session, resolved, output, deadline, written, onProgress)
+                    written += copied
+                    if (copied > 0L) consecutiveFailures = 0
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    written += error.copyBytesWritten()
+                    consecutiveFailures++
+                    val waitMs = retryDelay(
+                        id,
+                        error,
+                        consecutiveFailures,
+                        deadline,
+                        allowExpiredHlsSegment = true,
+                    ) ?: throw error
+                    Timber.w(
+                        error,
+                        "HLS segment unavailable; retry %d/%d id=%s",
+                        consecutiveFailures,
+                        RecordingStreamRetryPolicy.MAX_CONSECUTIVE_FAILURES,
+                        id,
+                    )
+                    waitInterruptibly(id, waitMs)
+                }
             }
             if (shouldStop(id)) break
             // A number of IPTV servers incorrectly publish each short live
@@ -365,16 +467,48 @@ class RecordingService : Service() {
             val targetSeconds = lines.firstNotNullOfOrNull {
                 it.removePrefix("#EXT-X-TARGETDURATION:").takeIf { _ -> it.startsWith("#EXT-X-TARGETDURATION:") }?.toLongOrNull()
             } ?: 4L
-            delay((targetSeconds * 500L).coerceIn(1_000L, 10_000L))
+            if (!waitedForStall) {
+                waitInterruptibly(
+                    id,
+                    cappedDelay((targetSeconds * 500L).coerceIn(1_000L, 10_000L), deadline),
+                )
+            }
             if (shouldStop(id)) break
-            playlist = fetchText(session, mediaUrl)
+            playlist = fetchTextWithRetry(id, session, mediaUrl, deadline)
         }
         return written
     }
 
+    private suspend fun fetchTextWithRetry(
+        id: String,
+        session: RecordingSession,
+        url: okhttp3.HttpUrl,
+        deadline: Long,
+    ): String {
+        var failures = 0
+        while (true) {
+            try {
+                return fetchText(session, url)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failures++
+                val waitMs = retryDelay(id, error, failures, deadline) ?: throw error
+                Timber.w(
+                    error,
+                    "HLS playlist unavailable; retry %d/%d id=%s",
+                    failures,
+                    RecordingStreamRetryPolicy.MAX_CONSECUTIVE_FAILURES,
+                    id,
+                )
+                if (!waitInterruptibly(id, waitMs)) throw error
+            }
+        }
+    }
+
     private suspend fun fetchText(session: RecordingSession, url: okhttp3.HttpUrl): String {
         return executeWithActive(session, streamRequest(session, url.toString())) { response ->
-            if (!response.isSuccessful) error("HLS playlist HTTP ${response.code}")
+            if (!response.isSuccessful) throw RecordingHttpException(response.code)
             response.body?.string() ?: error("empty HLS playlist")
         }
     }
@@ -389,7 +523,7 @@ class RecordingService : Service() {
         onProgress: suspend (Long) -> Unit,
     ): Long {
         return executeWithActive(session, streamRequest(session, url.toString())) { response ->
-            if (!response.isSuccessful) error("HLS segment HTTP ${response.code}")
+            if (!response.isSuccessful) throw RecordingHttpException(response.code)
             copyBody(id, response.body?.byteStream() ?: error("empty HLS segment"), output, deadline) { segmentBytes ->
                 onProgress(baseBytes + segmentBytes)
             }
@@ -406,20 +540,31 @@ class RecordingService : Service() {
         var written = 0L
         var lastProgressAt = 0L
         var lastProgressBytes = 0L
-        input.use { source ->
-            val buffer = ByteArray(32 * 1024)
-            while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
-                val count = source.read(buffer)
-                if (count <= 0) break
-                output.write(buffer, 0, count)
-                written += count
-                val now = System.currentTimeMillis()
-                if (written - lastProgressBytes >= PROGRESS_BYTES || now - lastProgressAt >= PROGRESS_MS) {
-                    onProgress(written)
-                    lastProgressAt = now
-                    lastProgressBytes = written
+        try {
+            input.use { source ->
+                val buffer = ByteArray(32 * 1024)
+                while (System.currentTimeMillis() < deadline && !shouldStop(id)) {
+                    val count = source.read(buffer)
+                    if (count <= 0) break
+                    try {
+                        output.write(buffer, 0, count)
+                    } catch (error: Throwable) {
+                        throw RecordingOutputException(error)
+                    }
+                    written += count
+                    val now = System.currentTimeMillis()
+                    if (written - lastProgressBytes >= PROGRESS_BYTES || now - lastProgressAt >= PROGRESS_MS) {
+                        onProgress(written)
+                        lastProgressAt = now
+                        lastProgressBytes = written
+                    }
                 }
             }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            onProgress(written)
+            throw RecordingStreamCopyException(written, error)
         }
         onProgress(written)
         return written
@@ -449,8 +594,44 @@ class RecordingService : Service() {
         if (RecordingStorage.isCriticallyLow(repo.availableRecordingBytes())) {
             throw RecordingStorageFullException()
         }
-        check(repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)) {
-            "recording row is no longer active"
+        if (!repo.updateProgress(id, RecordingStatus.RECORDING, outputUri, bytes)) throw RecordingStateException()
+    }
+
+    private fun retryDelay(
+        id: String,
+        error: Throwable,
+        failures: Int,
+        deadline: Long,
+        allowExpiredHlsSegment: Boolean = false,
+    ): Long? {
+        val delayMs = RecordingStreamRetryPolicy.delayBeforeRetry(
+            error = error,
+            consecutiveFailures = failures,
+            beforeDeadline = System.currentTimeMillis() < deadline,
+            stopRequested = shouldStop(id),
+            allowExpiredHlsSegment = allowExpiredHlsSegment,
+        ) ?: return null
+        return cappedDelay(delayMs, deadline)
+    }
+
+    private fun cappedDelay(requestedMs: Long, deadline: Long): Long =
+        requestedMs.coerceAtMost((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+
+    private suspend fun waitInterruptibly(id: String, waitMs: Long): Boolean {
+        var remaining = waitMs
+        while (remaining > 0L && !shouldStop(id)) {
+            val slice = remaining.coerceAtMost(RETRY_STOP_POLL_MS)
+            delay(slice)
+            remaining -= slice
+        }
+        return !shouldStop(id)
+    }
+
+    private fun flushOutput(output: OutputStream) {
+        try {
+            output.flush()
+        } catch (error: Throwable) {
+            throw RecordingOutputException(error)
         }
     }
 
@@ -585,6 +766,7 @@ class RecordingService : Service() {
         private const val PROGRESS_BYTES = 2L * 1024L * 1024L
         private const val PROGRESS_MS = 5_000L
         private const val DIRECT_RECONNECT_MS = 1_000L
+        private const val RETRY_STOP_POLL_MS = 250L
         private const val RESULT_NOTIFICATION_BASE = 10_000
 
         private fun resultNotificationId(id: String): Int =
@@ -609,6 +791,18 @@ class RecordingService : Service() {
 }
 
 internal class RecordingStorageFullException : IOException("recording storage reserve reached")
+internal class RecordingHttpException(val code: Int) : IOException("recording HTTP $code")
+internal class RecordingOutputException(cause: Throwable) : IOException("recording output write failed", cause)
+internal class RecordingStateException : IllegalStateException("recording row is no longer active")
+internal class RecordingStreamCopyException(val bytesWritten: Long, cause: Throwable) :
+    IOException("recording stream copy interrupted", cause)
+
+private fun Throwable.copyBytesWritten(): Long =
+    generateSequence(this as Throwable?) { it.cause }
+        .filterIsInstance<RecordingStreamCopyException>()
+        .firstOrNull()
+        ?.bytesWritten
+        ?: 0L
 
 internal object RecordingFailureClassifier {
     /** Converts provider/network exceptions to a fixed code; raw messages never enter Room. */
@@ -622,8 +816,10 @@ internal object RecordingFailureClassifier {
             causes.any { it is SecurityException } ||
                 "permission denied" in message || "eacces" in message || "read-only file system" in message ->
                 RecordingFailureReason.STORAGE_PERMISSION
+            causes.any { it is RecordingOutputException } -> RecordingFailureReason.OUTPUT_UNAVAILABLE
             "encrypted" in message -> RecordingFailureReason.ENCRYPTED_STREAM
             "cannot open recording output" in message -> RecordingFailureReason.OUTPUT_UNAVAILABLE
+            causes.any { it is RecordingHttpException } -> RecordingFailureReason.STREAM_HTTP
             causes.any { it is IOException } -> RecordingFailureReason.STREAM_INTERRUPTED
             "http" in message -> RecordingFailureReason.STREAM_HTTP
             "empty" in message || "no variants" in message -> RecordingFailureReason.STREAM_EMPTY

@@ -47,7 +47,7 @@ Items are ordered by risk, not by visual prominence.
 - [ ] Test local recording playback for file URI, content URI, partial TS, completed TS, inaccessible file, and deletion while not playing.
 - [ ] Test Player controls at slow and fast OK presses, hold OK, transport seek, Back, Up/Down channel zap, subtitles, audio, video quality, next episode, and error recovery.
 - [ ] Ensure player control focus remains on the chosen action after one activation; prevent accidental reset-to-start or double Back behavior.
-- [ ] Add explicit stream retry/backoff and a user-visible retry action for transient provider errors. Bound retries so a dead stream cannot spin indefinitely.
+- [x] Add explicit stream retry/backoff and a user-visible retry action for transient provider errors. Initial, direct-stream, HLS-playlist, segment, empty, and stalled-window failures now share a six-step 1/2/4/8/15/30-second backoff. Permanent HTTP, storage, cancellation, and lifecycle failures never retry; the existing Retry action remains available while the programme window is open.
 - [ ] Verify SurfaceView/fullscreen/PiP lifecycle and release of preview/multiview decoders across rotation, Back, app background, and process recreation.
 - [ ] Verify simultaneous recording from EPG and Player shows one shared state, prevents duplicates, and keeps recording when navigating away.
 - [x] Add storage quota handling during recording and a clear notification when disk space, permission, or provider read failure ends a recording. Scheduling and runtime writes preserve a 128 MiB reserve where capacity is measurable; stable failure codes drive a separate Recording alert, and readable non-empty partial output can be played.

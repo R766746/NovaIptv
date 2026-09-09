@@ -901,6 +901,51 @@ internal object RecordingRetryPolicy {
     }
 }
 
+internal object RecordingStreamRetryPolicy {
+    private val delaysMs = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+
+    const val MAX_CONSECUTIVE_FAILURES = 6
+
+    fun delayBeforeRetry(
+        error: Throwable,
+        consecutiveFailures: Int,
+        beforeDeadline: Boolean,
+        stopRequested: Boolean,
+        allowExpiredHlsSegment: Boolean = false,
+    ): Long? {
+        if (!beforeDeadline || stopRequested || consecutiveFailures !in 1..MAX_CONSECUTIVE_FAILURES) return null
+        val causes = generateSequence(error as Throwable?) { it.cause }.toList()
+        if (
+            causes.any {
+                it is RecordingOutputException ||
+                    it is RecordingStorageFullException ||
+                    it is RecordingStateException ||
+                    it is kotlinx.coroutines.CancellationException
+            }
+        ) {
+            return null
+        }
+        val http = causes.filterIsInstance<RecordingHttpException>().firstOrNull()
+        if (
+            http != null &&
+            http.code !in setOf(408, 425, 429) &&
+            !(allowExpiredHlsSegment && http.code in setOf(404, 410)) &&
+            http.code < 500
+        ) {
+            return null
+        }
+        val reason = RecordingFailureClassifier.classify(error)
+        if (
+            reason != RecordingFailureReason.STREAM_INTERRUPTED &&
+            reason != RecordingFailureReason.STREAM_HTTP &&
+            reason != RecordingFailureReason.STREAM_EMPTY
+        ) {
+            return null
+        }
+        return delaysMs[consecutiveFailures - 1]
+    }
+}
+
 /**
  * Destructive retention decisions live here so playback callbacks cannot
  * accidentally remove an active, failed, partial, or disconnected recording.
