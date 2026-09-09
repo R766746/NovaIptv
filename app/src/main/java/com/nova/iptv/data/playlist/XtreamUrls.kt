@@ -5,6 +5,7 @@ import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.VodItem
 import java.net.URLEncoder
+import java.net.URI
 
 data class XtreamCreds(
     val xtream: Boolean,
@@ -118,15 +119,21 @@ object XtreamUrls {
         pass.isNotBlank() && url.contains(pass)
 
     fun logSafe(url: String): String {
-        var out = url
-        if (out.contains("xmltv.php", ignoreCase = true)) {
-            return out.substringBefore("xmltv.php") + "xmltv.php"
-        }
-        out = out.replace(Regex("""/(live|movie|series)/[^/]+/[^/]+/""")) { match ->
-            "/${match.groupValues[1]}/***/"
-        }
-        out = out.replace(Regex("""[?&](username|password)=[^&]*"""), "")
-        return out.trimEnd('?', '&')
+        val label = safeSourceLabel(url)
+        return if (label == SOURCE_CONFIGURED) "<redacted>" else label
+    }
+
+    /** Host-only label for UI/logging. Never returns user-info, path, query, or fragment. */
+    fun safeSourceLabel(raw: String): String {
+        if (raw.isBlank()) return SOURCE_CONFIGURED
+        val scheme = raw.substringBefore(':', "").lowercase()
+        if (scheme == "content" || scheme == "file") return LOCAL_FILE
+        return runCatching {
+            val parsed = URI(raw)
+            val host = parsed.host?.trim('[', ']')?.takeIf(String::isNotBlank)
+                ?: return@runCatching SOURCE_CONFIGURED
+            if (parsed.port >= 0) "$host:${parsed.port}" else host
+        }.getOrDefault(SOURCE_CONFIGURED)
     }
 
     fun playable(channel: Channel, creds: XtreamCreds, portal: String = ""): Channel {
@@ -194,4 +201,7 @@ object XtreamUrls {
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private const val LOCAL_FILE = "Local file"
+    private const val SOURCE_CONFIGURED = "Source configured"
 }

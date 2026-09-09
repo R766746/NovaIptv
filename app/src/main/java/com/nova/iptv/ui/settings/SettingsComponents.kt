@@ -1,6 +1,5 @@
 package com.nova.iptv.ui.settings
 
-import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -49,6 +48,7 @@ import androidx.activity.compose.BackHandler
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.ImportProgress
@@ -95,14 +95,11 @@ internal fun EpgSourceRow(
     onDelete: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
-    val uri = remember(source.url) { Uri.parse(source.url) }
-    val location = if (uri.scheme.equals("content", ignoreCase = true)) {
+    val localSource = remember(source.url) { source.url.startsWith("content://", ignoreCase = true) }
+    val location = if (localSource) {
         stringResource(R.string.epg_source_local)
     } else {
-        buildString {
-            append(uri.host.orEmpty())
-            uri.path?.takeIf { it.isNotBlank() && it != "/" }?.let(::append)
-        }.ifBlank { source.url.substringBefore('?') }
+        XtreamUrls.safeSourceLabel(source.url)
     }
     Row(
         Modifier
@@ -204,7 +201,7 @@ internal fun PlaylistsPane(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${pl.type}  ·  ${pl.url.take(48)}",
+                    "${pl.type}  ·  ${XtreamUrls.safeSourceLabel(pl.url)}",
                     color = colors.muted,
                     fontSize = 12.sp,
                     maxLines = 1,

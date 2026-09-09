@@ -33,7 +33,8 @@ class ProviderAccountRepository @Inject constructor(
                     checkedAtMs = System.currentTimeMillis(),
                 )
                 val authenticated = auth.userInfo?.auth == 1 || status.accountStatus.equals("Active", true)
-                check(authenticated) { auth.userInfo?.message?.takeIf(String::isNotBlank) ?: "Provider authentication failed" }
+                // Provider-supplied messages are untrusted and can echo credentials or request URLs.
+                check(authenticated) { "Provider authentication failed" }
                 rememberReportedLimit(playlist.id, auth)
                 status
             }
@@ -61,9 +62,7 @@ internal object ProviderAccountParser {
         val user = auth.userInfo
         return ProviderAccountStatus(
             playlistId = playlistId,
-            accountStatus = user?.status.orEmpty().ifBlank {
-                if (user?.auth == 1) "Active" else "Unknown"
-            },
+            accountStatus = safeStatus(user?.status, user?.auth == 1),
             expiresAtMs = positiveLong(user?.expDate)?.let { seconds ->
                 runCatching { Math.multiplyExact(seconds, 1_000L) }.getOrNull()
             },
@@ -76,9 +75,10 @@ internal object ProviderAccountParser {
             },
             allowedFormats = user?.allowedOutputFormats.orEmpty()
                 .map(String::trim)
-                .filter(String::isNotBlank)
+                .map(String::lowercase)
+                .filter { it in SAFE_OUTPUT_FORMATS }
                 .distinct(),
-            serverTimezone = auth.serverInfo?.timezone.orEmpty(),
+            serverTimezone = safeTimezone(auth.serverInfo?.timezone),
             latencyMs = latencyMs,
             checkedAtMs = checkedAtMs,
         )
@@ -86,7 +86,30 @@ internal object ProviderAccountParser {
 
     fun positiveInt(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it > 0 }
 
+    private fun safeStatus(raw: String?, authenticated: Boolean): String = when (raw?.trim()?.lowercase()) {
+        "active" -> "Active"
+        "expired" -> "Expired"
+        "disabled" -> "Disabled"
+        "banned" -> "Banned"
+        else -> if (authenticated) "Active" else "Unknown"
+    }
+
+    private fun safeTimezone(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        return value.takeIf {
+            it.length in 1..64 &&
+                SAFE_TIMEZONE.matches(it) &&
+                !it.contains("http", ignoreCase = true) &&
+                !it.contains("token", ignoreCase = true) &&
+                !it.contains("password", ignoreCase = true) &&
+                !it.contains("username", ignoreCase = true)
+        }.orEmpty()
+    }
+
     private fun nonNegativeInt(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
 
     private fun positiveLong(raw: String?): Long? = raw?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+
+    private val SAFE_OUTPUT_FORMATS = setOf("m3u8", "ts", "rtmp")
+    private val SAFE_TIMEZONE = Regex("""[A-Za-z0-9_+./:-]+""")
 }

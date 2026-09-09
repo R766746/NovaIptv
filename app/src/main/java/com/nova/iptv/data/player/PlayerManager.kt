@@ -154,7 +154,7 @@ class PlayerManager @Inject constructor(
             applyAfr(player)
         }.onFailure {
             Timber.e(it, "play failed")
-            _error.value = it.message ?: "Playback failed"
+            _error.value = context.getString(com.nova.iptv.R.string.player_error)
         }
     }
 
@@ -303,7 +303,7 @@ class PlayerManager @Inject constructor(
                     // viewer stopped after a transient network failure.
                     scheduleLiveRetry(player, LivePlayerRole.MAIN)
                 } else {
-                    _error.value = error.message ?: "Playback failed"
+                    _error.value = context.getString(com.nova.iptv.R.string.player_error)
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {

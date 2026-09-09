@@ -60,4 +60,27 @@ class ProviderAccountParserTest {
         assertTrue(status.trial!!)
         assertNull(ProviderAccountParser.positiveInt("not-a-number"))
     }
+
+    @Test
+    fun providerTextFieldsCannotEchoCredentialsOrUrls() {
+        val status = ProviderAccountParser.fromAuth(
+            playlistId = "playlist-3",
+            auth = XtreamAuth(
+                userInfo = XtreamUserInfo(
+                    status = "password=s3cret at https://example.test/player_api.php",
+                    auth = 0,
+                    allowedOutputFormats = listOf("m3u8", "token=abc123", "https://secret"),
+                ),
+                serverInfo = XtreamServerInfo(
+                    timezone = "https://example.test/?username=alice&password=s3cret",
+                ),
+            ),
+            latencyMs = 1L,
+            checkedAtMs = 3_000L,
+        )
+
+        assertEquals("Unknown", status.accountStatus)
+        assertEquals(listOf("m3u8"), status.allowedFormats)
+        assertEquals("", status.serverTimezone)
+    }
 }

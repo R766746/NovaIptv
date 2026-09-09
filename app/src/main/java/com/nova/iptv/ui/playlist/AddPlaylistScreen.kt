@@ -45,6 +45,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Text
 import com.nova.iptv.R
+import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.ImportException
 import com.nova.iptv.data.playlist.PlaylistImporter
@@ -106,14 +107,15 @@ class AddPlaylistViewModel @Inject constructor(
     }
 
     private fun map(t: Throwable): String {
-        val msg = (t as? ImportException)?.message ?: t.message.orEmpty()
-        return when {
-            msg.contains("unknown_host") -> "unknown_host"
-            msg.contains("401") || msg.contains("invalid credentials") -> "401"
-            msg.contains("empty") -> "empty"
-            msg.contains("ssl", true) -> "ssl"
-            else -> msg.ifBlank { t.javaClass.simpleName }
-        }
+        val imported = (t as? ImportException)?.message.orEmpty()
+        return imported.takeIf { it in SAFE_IMPORT_CODES } ?: UserErrorPolicy.classify(t).code
+    }
+
+    private companion object {
+        val SAFE_IMPORT_CODES = setOf(
+            "unknown_host", "unauthorized", "empty", "ssl", "timeout",
+            "network", "file_access", "provider", "cancelled", "unknown",
+        )
     }
 }
 
@@ -205,10 +207,15 @@ fun AddPlaylistRoute(
             vm.error?.let { err ->
                 val mapped = when (err) {
                     "unknown_host" -> stringResource(R.string.error_unknown_host)
-                    "401" -> stringResource(R.string.error_unauthorized)
+                    "unauthorized" -> stringResource(R.string.error_unauthorized)
                     "empty" -> stringResource(R.string.error_empty_playlist)
                     "ssl" -> stringResource(R.string.error_ssl)
-                    else -> stringResource(R.string.error_generic, err)
+                    "timeout" -> stringResource(R.string.error_timeout)
+                    "network" -> stringResource(R.string.error_network)
+                    "file_access" -> stringResource(R.string.error_file_access)
+                    "provider" -> stringResource(R.string.error_provider_unavailable)
+                    "cancelled" -> stringResource(R.string.action_cancelled)
+                    else -> stringResource(R.string.error_generic_safe)
                 }
                 Text(mapped, color = colors.danger, modifier = Modifier.padding(top = 18.dp))
             }

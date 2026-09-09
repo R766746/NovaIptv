@@ -57,7 +57,7 @@ Items are ordered by risk, not by visual prominence.
 ## P1 — Security and privacy
 
 - [x] Disable or redact OkHttp request logging. The request logging interceptor was removed from production code in all variants.
-- [ ] Audit all error/snackbar strings so URLs, usernames, passwords, tokens, and raw provider responses are never shown to users or diagnostics.
+- [x] Audit all error/snackbar strings so URLs, usernames, passwords, tokens, and raw provider responses are never shown to users or diagnostics. Import, provider-status, artwork, and playback failures now use a fixed safe vocabulary; source lists show host-only labels; provider account text is allow-listed; and the debug Timber tree redacts URLs and credential-like fields before Logcat output.
 - [ ] Verify password vault migration/fallback behavior and backup export: credentials must never be exported in plaintext unless explicitly chosen by the user.
 - [ ] Review cleartext traffic policy and per-playlist exceptions; allow HTTP IPTV streams only where required and show the security tradeoff.
 - [ ] Test exported activities/services, notification intents, file URIs, and provider headers for unintended exposure to other apps.

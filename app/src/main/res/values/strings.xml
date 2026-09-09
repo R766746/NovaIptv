@@ -77,6 +77,12 @@
     <string name="error_empty_playlist">The playlist contained no channels.</string>
     <string name="error_ssl">TLS handshake failed. The portal certificate may be invalid.</string>
     <string name="error_generic">Could not import playlist: %1$s</string>
+    <string name="error_timeout">The provider did not respond in time. Try again.</string>
+    <string name="error_network">Could not reach the provider. Check the network and try again.</string>
+    <string name="error_file_access">Vesper could not access the selected file.</string>
+    <string name="error_provider_unavailable">The provider is temporarily unavailable. Try again.</string>
+    <string name="error_generic_safe">Could not import the playlist. Check the details and try again.</string>
+    <string name="action_cancelled">Cancelled</string>
     <string name="error_expired_xtream">Xtream credentials are invalid or expired.</string>
     <string name="error_geo">This stream is not available in your region.</string>
     <string name="xtream_invalid">invalid credentials</string>

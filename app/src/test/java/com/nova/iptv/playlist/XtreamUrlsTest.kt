@@ -53,9 +53,30 @@ class XtreamUrlsTest {
 
     @Test
     fun logSafeHidesSecrets() {
-        val safe = XtreamUrls.logSafe("http://portal/live/alice/s3cret/55.ts")
+        val safe = XtreamUrls.logSafe(
+            "http://alice:s3cret@portal:8080/live/alice/s3cret/55.ts?token=abc123",
+        )
         assertFalse(safe.contains("s3cret"))
-        assertTrue(safe.contains("/live/"))
+        assertFalse(safe.contains("alice"))
+        assertFalse(safe.contains("abc123"))
+        assertEquals("portal:8080", safe)
+    }
+
+    @Test
+    fun safeSourceLabelNeverShowsPathQueryOrUserInfo() {
+        val safe = XtreamUrls.safeSourceLabel(
+            "https://alice:s3cret@example.test/private/list.m3u?token=abc123#secret",
+        )
+        assertEquals("example.test", safe)
+        assertFalse(safe.contains("private"))
+        assertFalse(safe.contains("token"))
+        assertFalse(safe.contains("alice"))
+    }
+
+    @Test
+    fun safeSourceLabelDescribesLocalAndMalformedSourcesWithoutEchoingThem() {
+        assertEquals("Local file", XtreamUrls.safeSourceLabel("content://private.provider/document/secret"))
+        assertEquals("Source configured", XtreamUrls.safeSourceLabel("not a valid uri?password=s3cret"))
     }
 
     @Test

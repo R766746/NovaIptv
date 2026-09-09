@@ -59,6 +59,7 @@ import com.nova.iptv.R
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.core.util.GroupOrder
+import com.nova.iptv.core.util.UserErrorPolicy
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
@@ -72,6 +73,7 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.ParentalSettingsPolicy
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.data.remote.ArtworkEnrichment
 import com.nova.iptv.data.remote.ArtworkEnrichStatus
 import com.nova.iptv.data.remote.ProviderAccountRepository
@@ -433,7 +435,7 @@ class SettingsViewModel @Inject constructor(
                 onFailure = { error ->
                     _providerStatus.value = ProviderStatusUi(
                         playlist = playlist,
-                        error = error.message.orEmpty().ifBlank { "Could not contact the provider" },
+                        error = UserErrorPolicy.safeMessage(error, "Could not contact the provider"),
                     )
                 },
             )
@@ -500,10 +502,8 @@ class SettingsViewModel @Inject constructor(
                 return@launch
             }
             val existing = epg.sources(playlistId).first().firstOrNull { it.url == url }
-            val parsed = Uri.parse(url)
             val label = sourceName.trim().ifBlank {
-                parsed.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                    ?: parsed.host?.takeIf { it.isNotBlank() }
+                XtreamUrls.safeSourceLabel(url).takeUnless { it == "Source configured" }
                     ?: "XMLTV source"
             }
             epg.upsertSource(

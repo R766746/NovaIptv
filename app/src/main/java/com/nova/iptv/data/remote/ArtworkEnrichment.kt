@@ -98,7 +98,7 @@ class ArtworkEnrichment @Inject constructor(
         } catch (t: Throwable) {
             Timber.e(t, "artwork enrich failed")
             return publish(
-                ArtworkEnrichStatus(message = "Poster lookup stopped: ${t.message ?: "unknown error"}"),
+                ArtworkEnrichStatus(message = "Poster lookup stopped. Check the connection and try again."),
             )
         } finally {
             mutex.unlock()

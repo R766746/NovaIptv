@@ -5,6 +5,7 @@ import android.net.Uri
 import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.util.ReleaseDates
+import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
@@ -42,10 +43,8 @@ import okhttp3.Request
 import okio.buffer
 import okio.source
 import timber.log.Timber
-import java.net.UnknownHostException
 import javax.inject.Inject
 import javax.inject.Singleton
-import javax.net.ssl.SSLException
 
 @Singleton
 class PlaylistImporter @Inject constructor(
@@ -123,7 +122,12 @@ class PlaylistImporter @Inject constructor(
                 onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
                 throw it
             }
-            onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
+            onProgress(
+                ImportProgress(
+                    ImportProgress.Stage.ERROR,
+                    message = UserErrorPolicy.safeMessage(it, "Playlist import failed"),
+                ),
+            )
             mapError(it)
         }
     }
@@ -164,7 +168,12 @@ class PlaylistImporter @Inject constructor(
                 onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
                 throw it
             }
-            onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
+            onProgress(
+                ImportProgress(
+                    ImportProgress.Stage.ERROR,
+                    message = UserErrorPolicy.safeMessage(it, "Playlist import failed"),
+                ),
+            )
             mapError(it)
         }
     }
@@ -395,7 +404,12 @@ class PlaylistImporter @Inject constructor(
                 onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
                 throw it
             }
-            onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = it.message.orEmpty()))
+            onProgress(
+                ImportProgress(
+                    ImportProgress.Stage.ERROR,
+                    message = UserErrorPolicy.safeMessage(it, "Playlist import failed"),
+                ),
+            )
             mapError(it)
         }
     }
@@ -522,12 +536,7 @@ class PlaylistImporter @Inject constructor(
 
     private fun mapError(t: Throwable): Playlist {
         Timber.e(t, "import failed")
-        val msg = when (t) {
-            is UnknownHostException -> "unknown_host"
-            is SSLException -> "ssl"
-            else -> t.message.orEmpty()
-        }
-        throw ImportException(msg, t)
+        throw ImportException(UserErrorPolicy.classify(t).code, t)
     }
 
     private fun hostOf(url: String): String = runCatching { Uri.parse(url).host ?: url }.getOrDefault(url)

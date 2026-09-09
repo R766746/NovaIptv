@@ -11,6 +11,7 @@ import coil.ImageLoaderFactory
 import com.nova.iptv.core.perf.CoilConfig
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.core.util.CredentialRedactor
 import com.nova.iptv.data.billing.BillingGateway
 import com.nova.iptv.data.discovery.TvWatchNextPublisher
 import com.nova.iptv.data.epg.EpgRefreshWorker
@@ -65,7 +66,7 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
         super.onCreate()
         LowRam.init(this)
         if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+            Timber.plant(RedactingDebugTree())
             installStrictMode()
         }
         billingGateway.initialize()
@@ -142,5 +143,13 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 .penaltyLog()
                 .build(),
         )
+    }
+
+    private class RedactingDebugTree : Timber.DebugTree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            // Timber has already appended any throwable stack trace to [message].
+            // Passing null prevents the original throwable message being appended again.
+            super.log(priority, tag, CredentialRedactor.redact(message), null)
+        }
     }
 }
