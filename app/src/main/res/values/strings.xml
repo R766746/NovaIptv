@@ -95,6 +95,7 @@
     <string name="player_external">Open external player</string>
     <string name="player_external_unavailable">No compatible external player was found. Check the external player package in Settings.</string>
     <string name="player_error">Playback failed</string>
+    <string name="player_error_provider_rejected">The provider rejected this stream. Check your credentials, subscription, and connection limit.</string>
     <string name="player_no_timeshift">Provider does not support timeshift</string>
     <string name="player_start_over">Start over</string>
     <string name="player_sleep_timer">Sleep timer</string>

@@ -62,14 +62,15 @@ object UserErrorPolicy {
         return when {
             text.contains("unknown_host") -> UserErrorKind.UNKNOWN_HOST
             text.contains("invalid credentials") ||
-                Regex("""\bhttp\s+(401|403)\b""").containsMatchIn(text) ||
+                Regex("""\b(?:http|response\s+code:?)\s*(401|403)\b""").containsMatchIn(text) ||
                 text == "401" || text == "403" -> UserErrorKind.UNAUTHORIZED
             text.contains("ssl") || text.contains("tls") || text.contains("certificate") -> UserErrorKind.TLS
             text.contains("timed out") || text.contains("timeout") -> UserErrorKind.TIMEOUT
             text.contains("could not open file") || text.contains("cannot read file") -> UserErrorKind.FILE_ACCESS
             text == "empty" || text.contains("empty playlist") || text.contains("empty response") ->
                 UserErrorKind.EMPTY_DATA
-            Regex("""\bhttp\s+[45]\d\d\b""").containsMatchIn(text) -> UserErrorKind.PROVIDER
+            Regex("""\b(?:http|response\s+code:?)\s*[45]\d\d\b""").containsMatchIn(text) ->
+                UserErrorKind.PROVIDER
             text.contains("unable to resolve host") || text.contains("failed to connect") -> UserErrorKind.NETWORK
             else -> UserErrorKind.UNKNOWN
         }

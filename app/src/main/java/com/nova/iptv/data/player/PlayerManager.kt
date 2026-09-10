@@ -26,6 +26,8 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.core.util.UserErrorKind
+import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.nav.PlayTarget
@@ -303,7 +305,15 @@ class PlayerManager @Inject constructor(
                     // viewer stopped after a transient network failure.
                     scheduleLiveRetry(player, LivePlayerRole.MAIN)
                 } else {
-                    _error.value = context.getString(com.nova.iptv.R.string.player_error)
+                    _error.value = when (UserErrorPolicy.classify(error)) {
+                        UserErrorKind.UNAUTHORIZED -> context.getString(
+                            com.nova.iptv.R.string.player_error_provider_rejected,
+                        )
+                        else -> UserErrorPolicy.safeMessage(
+                            error,
+                            context.getString(com.nova.iptv.R.string.player_error),
+                        )
+                    }
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {

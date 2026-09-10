@@ -18,7 +18,7 @@
 - `:app:testDebugUnitTest`: passed, 237 tests.
 - `:app:lintDebug`: passed.
 - `:app:assembleSmoke`: passed through R8 and resource shrinking.
-- Minified Smoke APK SHA-256: `6E9BF7CE30572E6E9566534ACD7B1C6DB07FB813B010F28CEAF6ABE0E5F86F44`.
+- Minified Smoke APK SHA-256: `A5EB90192AF38AB213C795A49001A52151A791A1377F929D6752D8A4D7B37593`.
 - Tests inject URLs containing user-info, password, username, token, path, query, and fragment data and assert none reaches safe UI/log output.
 
 ## Field test
@@ -27,5 +27,8 @@
 2. Enter a deliberately invalid M3U address containing a fake `password=` or `token=` value. The failure should be a useful generic/network message and must not echo the entered URL.
 3. Enter invalid Xtream credentials. The screen should say the provider rejected the credentials without showing either value.
 4. Open **Provider status** while offline. It should show a safe network/host/timeout message rather than a raw exception.
-5. Try an unavailable movie or episode. The player should show **Playback failed**, never the stream URL.
+5. Try a movie or episode whose provider request returns 401/403. The player should explain that the provider rejected the stream and suggest checking the credentials, subscription, and connection limit; it must never show the stream URL.
 
+## Field diagnosis
+
+The connected Mi TV reproduced a movie playback failure. Sanitized Android Media3 logs identified HTTP 403 from the provider. The security branch did not change URL construction, credential injection, request headers, or Media3 configuration, so this was a provider/account rejection rather than a playback regression. The generic playback dialog was improved to classify this response without exposing its URL.

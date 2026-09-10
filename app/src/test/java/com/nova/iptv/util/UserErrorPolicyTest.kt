@@ -44,7 +44,12 @@ class UserErrorPolicyTest {
         assertEquals(UserErrorKind.TIMEOUT, UserErrorPolicy.classify(SocketTimeoutException(secretUrl)))
         assertEquals(UserErrorKind.TLS, UserErrorPolicy.classify(SSLHandshakeException(secretUrl)))
         assertEquals(UserErrorKind.UNAUTHORIZED, UserErrorPolicy.classify(IllegalStateException("HTTP 401 $secretUrl")))
+        assertEquals(
+            UserErrorKind.UNAUTHORIZED,
+            UserErrorPolicy.classify(IOException("Response code: 403", IOException(secretUrl))),
+        )
         assertEquals(UserErrorKind.PROVIDER, UserErrorPolicy.classify(IllegalStateException("HTTP 503 $secretUrl")))
+        assertEquals(UserErrorKind.PROVIDER, UserErrorPolicy.classify(IOException("Response code: 503")))
         assertEquals(UserErrorKind.EMPTY_DATA, UserErrorPolicy.classify(IllegalStateException("empty playlist")))
     }
 
