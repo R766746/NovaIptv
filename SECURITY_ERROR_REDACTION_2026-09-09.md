@@ -15,10 +15,10 @@
 
 ## Verification
 
-- `:app:testDebugUnitTest`: passed, 237 tests.
+- `:app:testDebugUnitTest`: passed, 242 tests.
 - `:app:lintDebug`: passed.
 - `:app:assembleSmoke`: passed through R8 and resource shrinking.
-- Minified Smoke APK SHA-256: `A5EB90192AF38AB213C795A49001A52151A791A1377F929D6752D8A4D7B37593`.
+- Minified Smoke APK SHA-256: `D4F92A1C7D3605886F27467D86CDAAC1333977441F32C5F29A77A5F129690E70`.
 - Tests inject URLs containing user-info, password, username, token, path, query, and fragment data and assert none reaches safe UI/log output.
 
 ## Field test
@@ -32,3 +32,5 @@
 ## Field diagnosis
 
 The connected Mi TV reproduced a movie playback failure. Sanitized Android Media3 logs identified HTTP 403 from the provider. The security branch did not change URL construction, credential injection, request headers, or Media3 configuration, so this was a provider/account rejection rather than a playback regression. The generic playback dialog was improved to classify this response without exposing its URL.
+
+The same credentials then succeeded in another IPTV application while Vesper's Xtream import returned HTTP 403. Vesper was using a browser-style request profile, which some panels reject. Xtream API and stream requests now retry that specific 403 once with a conventional media-client profile. HTTP 401 is never retried, unrelated requests are excluded, and the retry cannot loop. Full `get.php` and `player_api.php` inputs are also normalized to the portal root. Import succeeded on the connected Mi TV after this change.

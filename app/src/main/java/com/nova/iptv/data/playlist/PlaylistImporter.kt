@@ -187,7 +187,7 @@ class PlaylistImporter @Inject constructor(
         onProgress: (ImportProgress) -> Unit,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
-        val normalizedPortal = portal.trim().trimEnd('/')
+        val normalizedPortal = XtreamUrls.portalRoot(portal)
         val matching = if (existingId == null) {
             repo.playlists().first().filter {
                 it.type == PlaylistType.XTREAM &&

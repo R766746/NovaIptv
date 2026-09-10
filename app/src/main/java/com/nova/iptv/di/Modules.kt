@@ -22,6 +22,7 @@ import com.nova.iptv.data.remote.TmdbApi
 import com.nova.iptv.data.remote.TvMazeApi
 import com.nova.iptv.data.remote.WikipediaApi
 import com.nova.iptv.data.remote.XtreamApi
+import com.nova.iptv.data.remote.XtreamCompatibilityInterceptor
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Binds
@@ -100,6 +101,7 @@ object NetworkModule {
                 }
                 chain.proceed(b.build())
             }
+            .addInterceptor(XtreamCompatibilityInterceptor())
             .build()
     }
 

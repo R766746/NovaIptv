@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XtreamUrlsTest {
+    @Test
+    fun `portal root accepts full provider endpoint urls`() {
+        assertEquals("http://provider.test:8080", XtreamUrls.portalRoot("http://provider.test:8080/player_api.php"))
+        assertEquals(
+            "http://provider.test:8080",
+            XtreamUrls.portalRoot("http://provider.test:8080/get.php?username=user&password=secret&type=m3u_plus"),
+        )
+    }
+
     private val creds = XtreamCreds(true, "alice", "s3cret")
 
     @Test
