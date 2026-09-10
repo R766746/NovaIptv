@@ -1,5 +1,10 @@
 # Nova IPTV — Safe-release implementation plan
 
+> **Historical implementation plan.** Branch names, branding, and several unchecked website/store
+> items below are superseded. Current authority is `STATUS.md` plus
+> `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md`. Retain this file for rationale and Console procedure,
+> not as the current work queue.
+
 **Branch:** `arena/01a01aa3-novaiptv` only.  
 **Source of truth for *why*:** `PRE_RELEASE_REVIEW.md`.  
 **This file is the *how*.** Work one batch at a time. After each batch: commit, `git push origin arena/01a01aa3-novaiptv`, user `git pull` and assemble on Windows.

@@ -1,5 +1,10 @@
 # Nova IPTV — Full Project Audit TODO
 
+> **Historical checklist:** this file is no longer a binary statement of current work. Several
+> unchecked items were implemented or partially verified on later commits. Use `STATUS.md` and
+> `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md` for current decisions. Keep this file as the detailed
+> issue catalogue until its remaining entries are migrated deliberately.
+
 > Status refreshed 2026-09-07. See `AUDIT_RESPONSE_2026-09-07.md` for the
 > current-tree comparison and verification evidence. Checked items below are
 > implemented; unchecked items still require implementation or field validation.

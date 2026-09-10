@@ -1,5 +1,10 @@
 # TV guide release readiness
 
+> **Final Guide regression template.** The Guide was implemented and field-tested after this file
+> was created, but its boxes were not maintained. Unchecked does not mean unimplemented. Use
+> `STATUS.md` and `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md` for current work, then complete this
+> checklist against the final release candidate.
+
 The next public APK is blocked until every gate in this document passes. Building a local debug APK is allowed for validation; changing the version, producing the signed release artifact, tagging, or publishing is not.
 
 ## Recommendation review

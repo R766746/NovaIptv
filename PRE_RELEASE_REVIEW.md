@@ -1,5 +1,9 @@
 # Nova IPTV — Final pre-release report
 
+> **Historical review.** This predates the Vesper Play identity and later security, recording,
+> accessibility, string-resource, and baseline-profile work. Do not count its unchecked boxes as
+> current tasks. See `STATUS.md` and `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md`.
+
 **Date:** 2026-08-24  
 **Branch:** `arena/01a01aa3-novaiptv`  
 **Package:** `studio.vesper.player` · minSdk 26 · **targetSdk 36** · compileSdk 36

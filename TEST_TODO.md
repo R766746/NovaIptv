@@ -1,5 +1,10 @@
 # NOVA IPTV — Test TODO
 
+> **Final regression template, not an implementation backlog.** Later branch reports contain field
+> and automated evidence for many unchecked scenarios. Use `STATUS.md` and the consolidated
+> 2026-09-10 audit to select targeted delta tests; complete this entire checklist once for the final
+> release candidate and record the exact device/build evidence.
+
 Use this checklist one item at a time. Do not combine fixes from different test items.
 
 For each test:

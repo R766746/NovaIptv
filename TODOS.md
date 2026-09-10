@@ -72,4 +72,4 @@ Tracked after the 15-prompt implementation. Paths are from the repo root.
 - [x] Instrumentation tests use a runner backed by `HiltTestApplication`.  
   `app/src/androidTest/`
 - [x] Add a deterministic benchmark-only 10k-channel catalog before relying on `ChannelScrollBenchmark` results.
-  `app/src/benchmark/java/com/nova/iptv/benchmark/BenchmarkCatalogReceiver.kt`
+  `app/src/baselineFixtures/java/com/nova/iptv/benchmark/BenchmarkCatalogReceiver.kt`

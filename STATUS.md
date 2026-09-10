@@ -1,52 +1,101 @@
-# Vesper current status — 2026-09-07
+# Vesper current status — 2026-09-10
 
-This is the living work list. Older audit and planning files are historical evidence and may describe work that is already complete.
+This is the single live project-status entry point. Do not derive current work from unchecked boxes
+in older audit/release documents.
 
-> Device-test safety: never run `connectedDebugAndroidTest` on a field-test TV
-> that contains user configuration. Gradle removes the debug target package
-> during cleanup, which can clear that package's sandbox. Use an emulator or a
-> disposable test device; normal `adb install -r` preserves field-test data.
+The complete reconciliation is in `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md`. An independent cloud
+review reproduced its Git reachability, patch-equivalence, feature-status, and test-gap findings with
+zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 
-## Recoverable Play baseline
+## Canonical state
 
-- Branch: `play-store-foundation`
-- Play identity: `studio.vesper.player`
-- Current internal-test candidate: `1.0.5 (5)`
-- Latest working baseline: `play-store-foundation-v1.0.5-dvr-series-safe` at `6961de6`
-- Earlier Play baseline: `play-store-foundation-v1.0.4-safe` at `2284cc9`
-- Monetization enforcement remains disabled; Play products and RevenueCat configuration are intentionally postponed.
+- Canonical source audited: `origin/main` at `0e85116`.
+- Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
+- Play identity: `studio.vesper.player`.
+- Current candidate: `1.0.5 (5)`.
+- Room schema: 14, with schemas 1–14 committed.
+- Monetization foundation exists; enforcement remains disabled.
+- Baseline and startup profiles are committed and packaged.
 
-## Field-verified app work
+## Verification state
 
-- Four-tile multiview, including optimized lower-quality feed selection
-- Background scheduled recording with the app closed
-- Reminder notification delivery and reminder list
-- Hidden-channel restore/editor flows
-- Sleep timer, Last Channel, explicit PiP, and remote shortcuts
-- Provider status plus advisory/manual connection limits
-- Android TV Continue Watching on a standard Android TV stick; Verizon Stream TV accepts the provider rows but its carrier launcher does not render them
-- Manual date/time recording with searchable channel selection and background start after Vesper exits
-- Daily and weekly recurring recordings, including pause/resume/delete and background rollover
-- EPG-driven series recordings, including Guide scheduling and rule pause/resume/delete
+At `0e85116`:
 
-## Current improvement slice
+- Forced JVM test run: 242 passed, 0 failed/errors/skipped.
+- Release lint: passed with zero reported issues.
+- Minified/R8 release APK and benchmark APK: assembled successfully.
+- Release verification: package, version, launchers, signer, and checksum passed.
+- Release baseline-profile generation and benchmark wiring passed on a disposable TV emulator.
+- Benchmark seed receiver is absent from shipping debug/smoke/release manifests.
 
-Recording failure explanations and safe retry are being implemented on
-`app-improvement-dvr-failure-recovery`. Room stores only fixed failure codes,
-never provider URLs or raw exception messages. A failed recording can be retried
-only while its programme window remains open; encrypted streams remain non-retryable.
-The verified rollback point is series-DVR commit `6961de6`.
+Never run `connectedDebugAndroidTest` on a configured field TV. It may remove/reset the debug
+package during cleanup. Use a disposable emulator or test device.
 
-## Next app work, in order
+## Work that is implemented — do not redo
 
-1. Field-test recording failure explanations and Retry while a programme is still live.
-2. Add per-channel EPG offsets and improve programme artwork/matching.
-3. Design local timeshift as a separate storage subsystem with quotas, crash cleanup, removable-storage handling, and recording/multiview resource limits.
-4. Add locale-ready resources and the first translated language after the English UI is fully string-backed.
-5. Consider encrypted user-controlled sync and Stalker/MAC support only after demand and support costs are clear.
+- Atomic M3U/Xtream import/delete, credential-safe Xtream URLs, password vault, and bounded
+  password-free backup/restore.
+- Provider snapshot/episode reconciliation and schema-13 indexed catalog search.
+- Provider/title/newest catalog sorts.
+- Guide, playlist-scoped EPG sources, catch-up, reminders, preview/fullscreen playback, tracks, AFR,
+  headers, and player retry.
+- 2/4 multi-view, quality matching, audio focus, and advisory provider connection limits.
+- Watch Next/Continue Watching. Verizon carrier-launcher non-rendering is an external limitation.
+- Manual, recurring, series, and simultaneous recording features.
+- Recording heartbeat/orphan recovery, deadlines, storage failure handling, retention, bounded
+  retry, and interruption/recovery notifications.
+- Safe user errors/log redaction and restrictive-Xtream-provider compatibility.
+- UI string-resource extraction, control accessibility semantics, smoke-build isolation, and
+  deterministic 10k baseline-profile generation.
+- Play identity, signed artifact pipeline, policy/site copy, store art, and disabled RevenueCat
+  foundation.
 
-## Separate release work
+## Current work, in order
 
-- Upload version `1.0.5 (5)` to Play Internal testing when convenient; its signed AAB passed the local release pipeline.
-- Finish Play closed-testing setup and the required tester period later.
-- Configure Play subscriptions and RevenueCat only when paid access work resumes.
+1. Field-validate only the recent recording reliability delta: lifecycle, Stop/Cancel, removable
+   storage failure/recovery, network interruption/resume, exhausted retry/partial playback,
+   retention, and reboot/orphan recovery.
+2. Run a compact current-candidate smoke pass on a clean Google TV device and a low-RAM
+   Play-compatible device: install/launch, Home, Guide, live, VOD/episode, and Watch Next.
+3. Add missing high-value automated coverage: migrations 1→2, 2→3, 3→4, 9→10, 10→11 and chained
+   1→14; import ordering; Paging invalidation/focus; local fake-provider integration; route
+   inventory; recording Stop/Cancel Compose behavior; exported-component security.
+4. Verify provider refresh failure/empty/removed-series behavior, Paging focus preservation, and
+   EPG multi-source failure/ownership/cancellation/progress behavior before changing those systems.
+5. Add per-channel EPG offsets and improve programme artwork/matching when the validation gates are
+   complete.
+6. Measure startup, catalog/database, image, frame, and memory behavior on real 1.5 GB-class TV
+   hardware before further performance tuning.
+7. Complete Play Console internal-test setup and declarations when a release upload is requested.
+
+## External Play work
+
+- Confirm the website feedback form reaches `vesper_player@proton.me`.
+- Create the Play app as Free and upload the signed `1.0.5 (5)` AAB to Internal testing.
+- Confirm Play accepts `studio.vesper.player` before configuring RevenueCat.
+- Complete Data Safety, policy links, Data Sync FGS video/declaration, exact alarm, App Access legal
+  M3U, content rating/audience/category/TV declarations, and takedown contact.
+- Test through Play on Google TV and low-RAM hardware and complete the account's required closed
+  testing period.
+- Configure subscriptions/RevenueCat and consider enabling enforcement only when paid access work
+  explicitly resumes.
+
+## Deferred product scope
+
+- Provider multi-genre normalization.
+- Unified source management, virtual Playlist Merge, and secure QR/short-code setup.
+- Local live ring-buffer timeshift.
+- First translated language.
+- Encrypted user-controlled sync and Stalker/MAC evaluation.
+- “For You” shelves. The old implementation exists only on an incompatible divergent branch and
+  must not be merged; reconsider it as a fresh product decision.
+
+## Document authority
+
+- `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md`: detailed evidence and no-repeat map.
+- `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`: independent verification result.
+- `STATUS.md`: live prioritized work list.
+- `TEST_TODO.md` and `TV_GUIDE_RELEASE_READINESS.md`: final regression templates, not evidence that
+  every unchecked feature is unimplemented.
+- `AGENT_HANDOFF.md`, `PROJECT_AUDIT_TODO.md`, `RELEASE_PLAN.md`, and `PRE_RELEASE_REVIEW.md`:
+  historical evidence only where they conflict with this status/audit.

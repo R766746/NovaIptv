@@ -1,5 +1,10 @@
 # Vesper project handoff
 
+> **Historical long-form memory.** Its release/version/current-work sections are stale. For all new
+> sessions, read `STATUS.md`, `CONSOLIDATED_PROJECT_AUDIT_2026-09-10.md`, and
+> `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md` first. Preserve this file only as detailed
+> historical evidence where it does not conflict with those documents.
+
 Read this file first in a new AI session. It is the current, non-secret source
 of truth for the Android app, public website, and release process. Verify git
 and GitHub state before relying on mutable details, then update this document
