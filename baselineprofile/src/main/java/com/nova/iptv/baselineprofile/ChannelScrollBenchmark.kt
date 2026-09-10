@@ -19,7 +19,7 @@ class ChannelScrollBenchmark {
     @Test
     fun scrollLargeChannelCatalog() {
         benchmarkRule.measureRepeated(
-            packageName = PACKAGE_NAME,
+            packageName = TARGET_PACKAGE_NAME,
             metrics = listOf(FrameTimingMetric()),
             compilationMode = CompilationMode.Partial(),
             startupMode = StartupMode.WARM,
@@ -27,7 +27,7 @@ class ChannelScrollBenchmark {
             setupBlock = {
                 val seedResult = device.executeShellCommand(
                     "am broadcast --include-stopped-packages -a $SEED_ACTION " +
-                        "-n $PACKAGE_NAME/$SEED_RECEIVER",
+                        "-n $TARGET_PACKAGE_NAME/$SEED_RECEIVER",
                 )
                 check("result=-1" in seedResult) { "Benchmark catalog seed failed: $seedResult" }
                 pressHome()
@@ -46,3 +46,4 @@ class ChannelScrollBenchmark {
 
 private const val SEED_ACTION = "studio.vesper.player.action.SEED_BENCHMARK_CATALOG"
 private const val SEED_RECEIVER = "com.nova.iptv.benchmark.BenchmarkCatalogReceiver"
+private const val TARGET_PACKAGE_NAME = "studio.vesper.player"

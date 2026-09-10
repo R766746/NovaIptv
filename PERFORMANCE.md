@@ -65,7 +65,17 @@ Debug only (`debugImplementation leakcanary`, `StrictMode` in `NovaApplication`)
 
 ## 11. Baseline Profile
 
-`app/src/main/baseline-prof.txt` covers Home + Player + ExoPlayer / Compose first frame.
+The committed release and startup profiles live under
+`app/src/release/generated/baselineProfiles/`. Generate them with
+`:app:generateReleaseBaselineProfile` on a disposable emulator or test device,
+never a configured field TV.
+
+Generation seeds a deterministic local 10,000-channel catalog, records cold
+startup separately for DEX layout, then exercises Home and the player path.
+The exported seed receiver exists only in the generated `nonMinifiedRelease`
+and `benchmarkRelease` targets (plus the isolated custom `benchmark` APK); it
+must remain absent from debug, smoke, and shipping release manifests. Benchmark
+1.4.1 or newer is required to parse Android 16 frame statistics correctly.
 
 ## 12. R8 full mode
 

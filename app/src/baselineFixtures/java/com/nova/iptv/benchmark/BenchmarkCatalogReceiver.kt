@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.room.withTransaction
-import com.nova.iptv.BuildConfig
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.entity.ChannelEntity
@@ -23,7 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Seeds stable local data for macrobenchmarks; this class is absent from release and debug APKs. */
+/** Seeds stable local data only in benchmark and baseline-profile target APKs. */
 @AndroidEntryPoint
 class BenchmarkCatalogReceiver : BroadcastReceiver() {
     @Inject lateinit var database: NovaDatabase
@@ -32,6 +31,9 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_SEED) return
 
+        // The shell broadcast waits for this pending result, so setup remains
+        // deterministic without blocking the receiver's main thread while the
+        // 10k-row transaction is written.
         val result = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { seedCatalog() }
@@ -45,9 +47,6 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
     }
 
     private suspend fun seedCatalog() {
-        val expectedCount = BuildConfig.QA_CHANNEL_COUNT
-        check(expectedCount > 0) { "QA_CHANNEL_COUNT must be positive" }
-
         database.withTransaction {
             database.playlists().upsert(
                 PlaylistEntity(
@@ -63,10 +62,10 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
                     updateIntervalHours = 24,
                 ),
             )
-            if (database.channels().count(PLAYLIST_ID) != expectedCount) {
+            if (database.channels().count(PLAYLIST_ID) != CHANNEL_COUNT) {
                 database.channels().replacePlaylistChannels(
                     PLAYLIST_ID,
-                    List(expectedCount) { offset -> benchmarkChannel(offset + 1) },
+                    List(CHANNEL_COUNT) { offset -> benchmarkChannel(offset + 1) },
                 )
             }
         }
@@ -111,5 +110,6 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SEED = "studio.vesper.player.action.SEED_BENCHMARK_CATALOG"
         const val PLAYLIST_ID = "benchmark-10k"
+        private const val CHANNEL_COUNT = 10_000
     }
 }

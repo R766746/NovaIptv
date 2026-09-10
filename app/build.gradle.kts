@@ -188,8 +188,17 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
-            buildConfigField("int", "QA_CHANNEL_COUNT", "10000")
             matchingFallbacks += listOf("release")
+        }
+    }
+
+    sourceSets {
+        getByName("benchmark").java.srcDir("src/baselineFixtures/java")
+        maybeCreate("benchmarkRelease").apply {
+            java.srcDir("src/baselineFixtures/java")
+        }
+        maybeCreate("nonMinifiedRelease").apply {
+            java.srcDir("src/baselineFixtures/java")
         }
     }
 
@@ -234,6 +243,16 @@ android {
 composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose_compiler")
     metricsDestination = layout.buildDirectory.dir("compose_compiler")
+}
+
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "benchmarkRelease" || variant.buildType == "nonMinifiedRelease") {
+            variant.sources.manifests.addStaticManifestFile(
+                "src/nonMinifiedRelease/AndroidManifest.xml",
+            )
+        }
+    }
 }
 
 ksp {
