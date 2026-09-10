@@ -648,10 +648,17 @@ fun PlayerScreen(
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                             Text(playerTime(shownPosition), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                             Spacer(Modifier.weight(1f))
-                            Text("−${playerTime((state.duration - shownPosition).coerceAtLeast(0L))}", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                            Text(
+                                stringResource(
+                                    R.string.player_time_remaining,
+                                    playerTime((state.duration - shownPosition).coerceAtLeast(0L)),
+                                ),
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                            )
                         }
                     } else if (state.isBuffering) {
-                        Text("BUFFERING…", color = colors.accent, fontSize = 10.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(stringResource(R.string.player_buffering), color = colors.accent, fontSize = 10.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(
@@ -659,11 +666,11 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlayerControlIcon(Icons.Default.SkipPrevious, "Previous", enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
+                        PlayerControlIcon(Icons.Default.SkipPrevious, stringResource(R.string.player_previous), enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
                         Spacer(Modifier.width(12.dp))
                         PlayerControlIcon(
                             Icons.Default.FastRewind,
-                            "Rewind",
+                            stringResource(R.string.player_rewind),
                             enabled = state.seekable && state.duration > 0L,
                             onClick = onSeekBack,
                             seekHoldForward = false,
@@ -672,7 +679,7 @@ fun PlayerScreen(
                         Spacer(Modifier.width(14.dp))
                         PlayerControlIcon(
                             icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            label = if (state.isPlaying) "Pause" else "Play",
+                            label = stringResource(if (state.isPlaying) R.string.player_pause else R.string.play),
                             onClick = onTogglePlayback,
                             modifier = Modifier
                                 .focusRequester(playFocus)
@@ -684,26 +691,26 @@ fun PlayerScreen(
                         Spacer(Modifier.width(14.dp))
                         PlayerControlIcon(
                             Icons.Default.FastForward,
-                            "Forward",
+                            stringResource(R.string.player_forward),
                             enabled = state.seekable && state.duration > 0L,
                             onClick = onSeekForward,
                             seekHoldForward = true,
                             onSeekHold = onSeekKey,
                         )
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.SkipNext, "Next", enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
+                        PlayerControlIcon(Icons.Default.SkipNext, stringResource(R.string.player_next), enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
                         Spacer(Modifier.width(28.dp))
-                        PlayerControlIcon(Icons.Default.Audiotrack, "Audio", onClick = {
+                        PlayerControlIcon(Icons.Default.Audiotrack, stringResource(R.string.overlay_audio), onClick = {
                             subMenu = "audio"
                             if (!state.sheet) onCloseSheet()
                         })
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.ClosedCaption, "Subtitles", onClick = {
+                        PlayerControlIcon(Icons.Default.ClosedCaption, stringResource(R.string.overlay_subtitles), onClick = {
                             subMenu = "sub"
                             if (!state.sheet) onCloseSheet()
                         })
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.MoreVert, "Options", onClick = {
+                        PlayerControlIcon(Icons.Default.MoreVert, stringResource(R.string.cd_menu), onClick = {
                             subMenu = null
                             if (!state.sheet) onCloseSheet()
                         })
@@ -746,13 +753,13 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        state.nowNext.now?.title ?: "No programme information",
+                        state.nowNext.now?.title ?: stringResource(R.string.guide_no_information),
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 14.sp,
                         maxLines = 1,
                     )
                     state.nowNext.next?.title?.takeIf { it.isNotBlank() }?.let { next ->
-                        Text("Next: $next", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1)
+                        Text(stringResource(R.string.next_program, next), color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }
@@ -783,11 +790,11 @@ fun PlayerScreen(
         state.nextEpisodeCountdown?.let { seconds ->
             GlassPanel(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 150.dp).width(360.dp)) {
                 Column(Modifier.padding(18.dp)) {
-                    Text("Next episode in $seconds", color = colors.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.player_next_episode_countdown, seconds), color = colors.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(state.nextEpisodeTitle, color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusButton(label = "Play now", onClick = onPlayNextNow)
-                        FocusButton(label = "Cancel", onClick = onCancelAutoNext)
+                        FocusButton(label = stringResource(R.string.player_play_now), onClick = onPlayNextNow)
+                        FocusButton(label = stringResource(R.string.action_cancel), onClick = onCancelAutoNext)
                     }
                 }
             }
@@ -818,7 +825,7 @@ fun PlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (subMenu == null) {
-                        Text("OPTIONS", color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                        Text(stringResource(R.string.player_options_header), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
                         FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())
                         if (state.isLive) {
                             FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
@@ -849,8 +856,12 @@ fun PlayerScreen(
                         }
                         FocusButton(label = stringResource(R.string.overlay_audio), onClick = { subMenu = "audio" }, modifier = Modifier.fillMaxWidth())
                         FocusButton(label = stringResource(R.string.overlay_subtitles), onClick = { subMenu = "sub" }, modifier = Modifier.fillMaxWidth())
-                        FocusButton(label = "Video quality", onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
-                        FocusButton(label = "Aspect: ${state.aspect.name.replace('_', ':')}", onClick = onCycleAspect, modifier = Modifier.fillMaxWidth())
+                            FocusButton(label = stringResource(R.string.player_video_quality), onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
+                            FocusButton(
+                                label = stringResource(R.string.player_aspect_value, state.aspect.name.replace('_', ':')),
+                                onClick = onCycleAspect,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         if (pictureInPictureSupported) {
                             FocusButton(
                                 label = stringResource(R.string.player_picture_in_picture),
@@ -875,10 +886,10 @@ fun PlayerScreen(
                         val isSleep = subMenu == "sleep"
                         Text(
                             when {
-                                isAudio -> "AUDIO"
-                                isVideo -> "VIDEO QUALITY"
+                                isAudio -> stringResource(R.string.overlay_audio).uppercase()
+                                isVideo -> stringResource(R.string.player_video_quality).uppercase()
                                 isSleep -> stringResource(R.string.player_sleep_timer).uppercase()
-                                else -> "SUBTITLES"
+                                else -> stringResource(R.string.overlay_subtitles).uppercase()
                             },
                             color = colors.muted,
                             fontSize = 11.sp,
@@ -921,7 +932,7 @@ fun PlayerScreen(
 
                             if (isVideo) {
                                 FocusButton(
-                                label = "Auto",
+                                label = stringResource(R.string.live_delay_auto),
                                 onClick = {
                                     playerManager.clearVideoOverride()
                                     onCloseSheet()
@@ -930,7 +941,7 @@ fun PlayerScreen(
                                 )
                             } else if (!isAudio) {
                                 FocusButton(
-                                label = "Off",
+                                label = stringResource(R.string.state_off),
                                 onClick = {
                                     playerManager.clearSubtitle()
                                     onCloseSheet()
@@ -939,7 +950,10 @@ fun PlayerScreen(
                                 )
                                 if (!state.isLive && !state.isCatchup) {
                                     FocusButton(
-                                    label = "Online language: ${SubtitleLangs.label(state.onlineSubtitleLang)}",
+                                    label = stringResource(
+                                        R.string.player_online_subtitle_language,
+                                        SubtitleLangs.label(state.onlineSubtitleLang),
+                                    ),
                                     onClick = onCycleSubtitleLang,
                                     modifier = Modifier.fillMaxWidth(),
                                     )
@@ -958,7 +972,7 @@ fun PlayerScreen(
                                     }
                                     state.onlineSubtitles.forEach { hit ->
                                         FocusButton(
-                                        label = "${hit.label}  ·  ${hit.downloads}",
+                                        label = stringResource(R.string.player_online_subtitle_result, hit.label, hit.downloads),
                                         onClick = { onPickOnlineSubtitle(hit) },
                                         modifier = Modifier.fillMaxWidth(),
                                         )
@@ -971,11 +985,13 @@ fun PlayerScreen(
                                     for (tIdx in 0 until group.length) {
                                         val format = group.getTrackFormat(tIdx)
                                         val name = if (isVideo && format.height > 0) {
-                                            "${format.height}p${format.bitrate.takeIf { it > 0 }?.let { "  ${it / 1_000} kbps" }.orEmpty()}"
-                                        } else format.label ?: format.language ?: "Track ${tIdx + 1}"
+                                            format.bitrate.takeIf { it > 0 }?.let { bitrate ->
+                                                stringResource(R.string.player_video_format_bitrate, format.height, bitrate / 1_000)
+                                            } ?: stringResource(R.string.player_video_format, format.height)
+                                        } else format.label ?: format.language ?: stringResource(R.string.player_track_number, tIdx + 1)
                                         val selected = group.isTrackSelected(tIdx)
                                         FocusButton(
-                                        label = if (selected) "● $name" else name,
+                                            label = if (selected) stringResource(R.string.player_selected_track, name) else name,
                                         onClick = {
                                             when {
                                                 isAudio -> playerManager.selectAudio(gIdx, tIdx)

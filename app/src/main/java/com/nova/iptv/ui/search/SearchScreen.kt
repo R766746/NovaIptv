@@ -181,7 +181,22 @@ fun SearchRoute(
                 TvLazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                     val groups = hits.groupBy { it.kind }
                     groups.forEach { (kind, list) ->
-                        item(contentType = "search-header") { Text(kind.uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) }
+                        item(contentType = "search-header") {
+                            val heading = when (kind) {
+                                "channel" -> stringResource(R.string.search_channels)
+                                "program" -> stringResource(R.string.search_programs)
+                                "movie" -> stringResource(R.string.search_movies)
+                                "series" -> stringResource(R.string.search_series)
+                                else -> kind.uppercase()
+                            }
+                            Text(
+                                heading,
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+                            )
+                        }
                         items(list, key = { it.kind + it.id }, contentType = { "search-${it.kind}" }) { hit ->
                             FocusButton(
                                 label = "${hit.title}  ${hit.subtitle}",

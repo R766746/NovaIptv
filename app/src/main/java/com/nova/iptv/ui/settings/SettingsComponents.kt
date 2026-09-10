@@ -173,9 +173,9 @@ internal fun PlaylistsPane(
                 )
                 if (playlistSync.hasKindCounts) {
                     Spacer(Modifier.height(4.dp))
-                    Text("Live TVs  ${playlistSync.liveDone}/${playlistSync.liveTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("Movies  ${playlistSync.moviesDone}/${playlistSync.moviesTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("Series  ${playlistSync.seriesDone}/${playlistSync.seriesTotal}", color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.playlist_progress_live, playlistSync.liveDone, playlistSync.liveTotal), color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.playlist_progress_movies, playlistSync.moviesDone, playlistSync.moviesTotal), color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.playlist_progress_series, playlistSync.seriesDone, playlistSync.seriesTotal), color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

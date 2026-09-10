@@ -132,7 +132,7 @@ import javax.inject.Inject
 
 enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, SUBSCRIPTION, ABOUT }
 
-data class EpgRefreshUi(val message: String = "Ready", val active: Boolean = false)
+data class EpgRefreshUi(val message: String = "", val active: Boolean = false)
 
 data class ProviderStatusUi(
     val playlist: Playlist? = null,
@@ -227,18 +227,19 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgRefresh = EpgRefreshWorker.observeNow(appContext).map { work ->
         when (work?.state) {
-            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> EpgRefreshUi("EPG refresh queued…", true)
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> EpgRefreshUi(appContext.getString(R.string.epg_refresh_queued_progress), true)
             WorkInfo.State.RUNNING -> EpgRefreshUi(
-                work.progress.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "Downloading and importing EPG…",
+                work.progress.getString(EpgRefreshWorker.KEY_MESSAGE) ?: appContext.getString(R.string.epg_refresh_downloading),
                 true,
             )
             WorkInfo.State.SUCCEEDED -> {
                 val count = work.outputData.getInt(EpgRefreshWorker.KEY_IMPORTED, 0)
-                val message = work.outputData.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "EPG refresh complete"
-                EpgRefreshUi(if (count > 0) "$message · $count programmes" else message)
+                val message = work.outputData.getString(EpgRefreshWorker.KEY_MESSAGE)
+                    ?: appContext.getString(R.string.epg_refresh_complete)
+                EpgRefreshUi(if (count > 0) appContext.getString(R.string.epg_refresh_program_count, message, count) else message)
             }
-            WorkInfo.State.FAILED -> EpgRefreshUi("EPG refresh failed. Check the source or provider.")
-            WorkInfo.State.CANCELLED -> EpgRefreshUi("EPG refresh cancelled")
+            WorkInfo.State.FAILED -> EpgRefreshUi(appContext.getString(R.string.epg_refresh_failed))
+            WorkInfo.State.CANCELLED -> EpgRefreshUi(appContext.getString(R.string.epg_refresh_cancelled))
             null -> EpgRefreshUi()
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), EpgRefreshUi())
@@ -440,7 +441,10 @@ class SettingsViewModel @Inject constructor(
                 onFailure = { error ->
                     _providerStatus.value = ProviderStatusUi(
                         playlist = playlist,
-                        error = UserErrorPolicy.safeMessage(error, "Could not contact the provider"),
+                        error = UserErrorPolicy.safeMessage(
+                            error,
+                            appContext.getString(R.string.provider_contact_failed),
+                        ),
                     )
                 },
             )
@@ -497,19 +501,19 @@ class SettingsViewModel @Inject constructor(
         val url = rawUrl.trim()
         val scheme = Uri.parse(url).scheme?.lowercase()
         if (scheme !in setOf("http", "https", "content")) {
-            epgSourceMessage.value = "Enter an HTTP(S) XMLTV URL or choose a local XML file."
+            epgSourceMessage.value = appContext.getString(R.string.epg_source_invalid)
             return
         }
         viewModelScope.launch {
             val playlistId = activePlaylistId.value
             if (playlistId.isBlank()) {
-                epgSourceMessage.value = "Add or select a playlist first."
+                epgSourceMessage.value = appContext.getString(R.string.epg_source_select_playlist)
                 return@launch
             }
             val existing = epg.sources(playlistId).first().firstOrNull { it.url == url }
             val label = sourceName.trim().ifBlank {
                 XtreamUrls.safeSourceLabel(url).takeUnless { it == "Source configured" }
-                    ?: "XMLTV source"
+                    ?: appContext.getString(R.string.epg_source_default_name)
             }
             epg.upsertSource(
                 EpgSource(
@@ -521,7 +525,7 @@ class SettingsViewModel @Inject constructor(
                     name = label,
                 ),
             )
-            epgSourceMessage.value = "$label added. Refresh queued."
+            epgSourceMessage.value = appContext.getString(R.string.epg_source_added, label)
             EpgRefreshWorker.enqueueNow(appContext)
         }
     }
@@ -529,13 +533,18 @@ class SettingsViewModel @Inject constructor(
     fun toggleEpgSource(source: EpgSource) = viewModelScope.launch {
         val enabled = !source.enabled
         epg.upsertSource(source.copy(enabled = enabled))
-        epgSourceMessage.value = "${source.name.ifBlank { "XMLTV source" }} ${if (enabled) "enabled" else "disabled"}."
+        val label = source.name.ifBlank { appContext.getString(R.string.epg_source_default_name) }
+        epgSourceMessage.value = appContext.getString(
+            if (enabled) R.string.epg_source_enabled_message else R.string.epg_source_disabled_message,
+            label,
+        )
         if (enabled) EpgRefreshWorker.enqueueNow(appContext)
     }
 
     fun deleteEpgSource(source: EpgSource) = viewModelScope.launch {
         epg.deleteSource(source.id)
-        epgSourceMessage.value = "${source.name.ifBlank { "XMLTV source" }} removed."
+        val label = source.name.ifBlank { appContext.getString(R.string.epg_source_default_name) }
+        epgSourceMessage.value = appContext.getString(R.string.epg_source_removed_message, label)
     }
 
     @OptIn(ExperimentalCoilApi::class)
@@ -765,6 +774,7 @@ fun SettingsScreen(
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onRestore(it) }
     }
+    val localEpgSourceLabel = stringResource(R.string.epg_source_local)
     val openEpgDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             runCatching {
@@ -774,7 +784,7 @@ fun SettingsScreen(
                 ctx.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
-            }.getOrNull().orEmpty().ifBlank { "Local XMLTV file" }
+            }.getOrNull().orEmpty().ifBlank { localEpgSourceLabel }
             onAddEpgSource(it.toString(), displayName)
         }
     }
@@ -1343,7 +1353,7 @@ fun SettingsScreen(
                             Spacer(Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    "Updating playlist",
+                                    stringResource(R.string.playlist_updating),
                                     color = colors.onBackground,
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1356,14 +1366,14 @@ fun SettingsScreen(
                             }
                         }
                         Spacer(Modifier.height(18.dp))
-                        KindCountRow("Live TVs", playlistSync?.liveDone ?: 0, playlistSync?.liveTotal ?: 0)
+                        KindCountRow(stringResource(R.string.cat_live), playlistSync?.liveDone ?: 0, playlistSync?.liveTotal ?: 0)
                         Spacer(Modifier.height(8.dp))
-                        KindCountRow("Movies", playlistSync?.moviesDone ?: 0, playlistSync?.moviesTotal ?: 0)
+                        KindCountRow(stringResource(R.string.cat_movies), playlistSync?.moviesDone ?: 0, playlistSync?.moviesTotal ?: 0)
                         Spacer(Modifier.height(8.dp))
-                        KindCountRow("Series", playlistSync?.seriesDone ?: 0, playlistSync?.seriesTotal ?: 0)
+                        KindCountRow(stringResource(R.string.cat_series), playlistSync?.seriesDone ?: 0, playlistSync?.seriesTotal ?: 0)
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            "Please wait — the library is being replaced.",
+                            stringResource(R.string.playlist_replacing_library),
                             color = colors.muted,
                             fontSize = 12.sp,
                         )
@@ -1433,7 +1443,7 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
     val colors = LocalNovaPalette.current
     Column(Modifier.fillMaxSize().background(colors.background).padding(28.dp)) {
         NovaTopBar(true)
-        Text("Diagnostics", color = colors.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.sec_diagnostics), color = colors.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.accent))
         Spacer(Modifier.height(16.dp))
@@ -1443,19 +1453,28 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
         } else {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
-                    DiagRow("Heap", "${s.heapUsedMb} / ${s.heapMaxMb} MB")
-                    DiagRow("Decoders", "${s.decoderCount}  ·  preview ${s.previewActive}  ·  multi ${s.multiViewActive}")
-                    DiagRow("Last EPG ingest", "${s.lastEpgDurationMs} ms")
-                    DiagRow("Channels", "${s.channelCount}")
-                    DiagRow("Movies · Series", "${s.movieCount} · ${s.seriesCount}")
-                    DiagRow("Database · Image cache", "${s.databaseMb} MB · ${s.imageCacheMb} MB")
-                    DiagRow("Physical RAM · Heap class", "${s.physicalRamMb} MB · ${s.heapClassMb} MB")
-                    DiagRow("Low-RAM device", "${s.lowRam}")
+                    DiagRow(stringResource(R.string.diag_heap), stringResource(R.string.diag_heap_value, s.heapUsedMb, s.heapMaxMb))
+                    DiagRow(
+                        stringResource(R.string.diag_decoders),
+                        stringResource(R.string.diag_decoders_value, s.decoderCount, s.previewActive, s.multiViewActive),
+                    )
+                    DiagRow(stringResource(R.string.diag_epg), stringResource(R.string.diag_duration_ms, s.lastEpgDurationMs))
+                    DiagRow(stringResource(R.string.diag_channels), s.channelCount.toString())
+                    DiagRow(stringResource(R.string.diag_movies_series), stringResource(R.string.diag_pair_value, s.movieCount, s.seriesCount))
+                    DiagRow(
+                        stringResource(R.string.diag_database_image_cache),
+                        stringResource(R.string.diag_pair_mb_value, s.databaseMb, s.imageCacheMb),
+                    )
+                    DiagRow(
+                        stringResource(R.string.diag_physical_ram_heap),
+                        stringResource(R.string.diag_pair_mb_value, s.physicalRamMb, s.heapClassMb),
+                    )
+                    DiagRow(stringResource(R.string.diag_low_ram), s.lowRam.toString())
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
-        FocusButton(label = "Refresh", onClick = { refresh++ })
-        FocusButton(label = "Back", onClick = onBack)
+        FocusButton(label = stringResource(R.string.action_refresh), onClick = { refresh++ })
+        FocusButton(label = stringResource(R.string.cd_back), onClick = onBack)
     }
 }

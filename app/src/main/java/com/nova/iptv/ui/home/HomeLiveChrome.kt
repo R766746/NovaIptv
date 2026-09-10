@@ -173,23 +173,28 @@ internal fun LiveProgramDialog(
                     Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(TimeFmt.range(program.startMs, program.endMs, clock24h), color = colors.muted, fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
-                    Text(program.description.ifBlank { "No programme description available." }, color = colors.onBackground, fontSize = 14.sp, maxLines = 5)
+                    Text(
+                        program.description.ifBlank { stringResource(R.string.guide_no_description) },
+                        color = colors.onBackground,
+                        fontSize = 14.sp,
+                        maxLines = 5,
+                    )
                     Spacer(Modifier.height(18.dp))
                     Row {
-                        FocusButton("Watch live", onWatch)
+            FocusButton(stringResource(R.string.watch_live), onWatch)
                         if (program.isPast(System.currentTimeMillis()) && channel.catchup) {
                             Spacer(Modifier.width(10.dp))
-                            FocusButton("Play catch-up", onCatchup)
+                FocusButton(stringResource(R.string.play_catchup), onCatchup)
                         }
                         Spacer(Modifier.width(10.dp))
                         FocusButton(
-                            if (recording) "Stop recording" else "Record",
+                    stringResource(if (recording) R.string.overlay_stop_recording else R.string.overlay_record),
                             if (recording) ({ confirmStopRecording = true }) else onRecord,
                         )
                         Spacer(Modifier.width(10.dp))
-                        FocusButton("Remind", onRemind)
+                FocusButton(stringResource(R.string.remind), onRemind)
                         Spacer(Modifier.width(10.dp))
-                        FocusButton("Close", onDismiss)
+            FocusButton(stringResource(R.string.cd_close), onDismiss)
                     }
                 }
             }
@@ -224,7 +229,7 @@ internal fun LiveGuideHeader(clock24h: Boolean) {
         Modifier.fillMaxWidth().height(38.dp).padding(end = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("CHANNEL", color = colors.muted, fontSize = 10.sp, letterSpacing = 1.1.sp, modifier = Modifier.weight(0.42f).padding(start = 18.dp))
+        Text(stringResource(R.string.guide_channel_header), color = colors.muted, fontSize = 10.sp, letterSpacing = 1.1.sp, modifier = Modifier.weight(0.42f).padding(start = 18.dp))
         Box(Modifier.weight(0.34f).fillMaxHeight()) {
             Text(TimeFmt.clock(halfHour, clock24h), color = colors.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopStart))
             Text(TimeFmt.clock(halfHour + 30 * 60_000L, clock24h), color = colors.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopEnd))
@@ -243,5 +248,3 @@ internal fun LiveGuideHeader(clock24h: Boolean) {
         )
     }
 }
-
-

@@ -1,6 +1,7 @@
 package com.nova.iptv.ui.home
 
 import android.view.KeyEvent
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,8 +61,10 @@ import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.delay
 
-internal enum class VodSort(val label: String) {
-    PROVIDER("Provider"), TITLE("A–Z"), NEWEST("Newest")
+internal enum class VodSort(@StringRes val labelRes: Int) {
+    PROVIDER(R.string.sort_provider),
+    TITLE(R.string.sort_title_az),
+    NEWEST(R.string.sort_newest),
 }
 
 
@@ -245,7 +248,10 @@ internal fun VodToolbar(
             Spacer(Modifier.width(8.dp))
             ToolbarIconButton(
                 icon = Icons.Default.MoreVert,
-                description = stringResource(R.string.sort_posters, if (liveMode && sort == VodSort.NEWEST) "Channel number" else sort.label),
+                description = stringResource(
+                    R.string.sort_posters,
+                    stringResource(if (liveMode && sort == VodSort.NEWEST) R.string.sort_channel_number else sort.labelRes),
+                ),
                 active = sortOpen,
                 onClick = { sortOpen = !sortOpen },
                 focusEnabled = toolbarFocusEnabled,
@@ -279,7 +285,9 @@ internal fun VodToolbar(
                     Column(Modifier.padding(8.dp)) {
                         VodSort.entries.forEachIndexed { index, option ->
                             SortMenuItem(
-                                label = if (liveMode && option == VodSort.NEWEST) "Channel number" else option.label,
+                                label = stringResource(
+                                    if (liveMode && option == VodSort.NEWEST) R.string.sort_channel_number else option.labelRes,
+                                ),
                                 selected = option == sort,
                                 onClick = {
                                     onSort(option)

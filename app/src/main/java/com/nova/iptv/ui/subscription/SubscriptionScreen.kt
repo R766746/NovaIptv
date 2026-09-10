@@ -44,6 +44,7 @@ import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +55,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SubscriptionViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     val settings: SettingsRepository,
     private val billing: BillingGateway,
     val config: MonetizationConfig,
@@ -77,7 +79,7 @@ class SubscriptionViewModel @Inject constructor(
         billing.purchase(activity, packageId)
     }
 
-    fun restore() = runAction(successMessage = "Purchase restoration complete.") {
+    fun restore() = runAction(successMessage = context.getString(R.string.subscription_restore_complete)) {
         billing.restoreFromUserAction()
     }
 

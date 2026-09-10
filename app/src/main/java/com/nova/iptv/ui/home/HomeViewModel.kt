@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
+import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.ActivePlaylistPolicy
 import com.nova.iptv.data.epg.EpgRepository
@@ -185,9 +186,9 @@ class HomeViewModel @Inject constructor(
         val (all, favs, recent) = counts.second
         val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid).toSet()
         val built = buildList {
-            add(GroupItem("favorites", "Favorites", favs))
-            add(GroupItem("all", "All Channels", all))
-            add(GroupItem("recent", "Recently Watched", recent))
+            add(GroupItem("favorites", context.getString(R.string.group_favorites), favs))
+            add(GroupItem("all", context.getString(R.string.group_all_channels), all))
+            add(GroupItem("recent", context.getString(R.string.group_recent), recent))
             groups.forEach { group ->
                 val id = "g:${group.name}"
                 add(GroupItem(id, group.name, group.count, pinned = id in pinnedIds))
@@ -222,9 +223,9 @@ class HomeViewModel @Inject constructor(
                 val built = buildList {
                     // Total from vodCount, not the sum of folders: titles with a
                     // blank category were missing from "All" but still shown.
-                    add(GroupItem("all", "All", movieTotal))
-                    add(GroupItem("watchlist", "Watchlist", snap.watchlist.first))
-                    add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
+                    add(GroupItem("all", context.getString(R.string.group_all), movieTotal))
+                    add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.first))
+                    add(GroupItem("continue", context.getString(R.string.group_continue), snap.hist.count { it.kind.name == kind }))
                     snap.movies.forEach {
                         val id = "genre:${it.name}"
                         add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
@@ -242,9 +243,9 @@ class HomeViewModel @Inject constructor(
                 pid,
             ).toSet()
             val built = buildList {
-                add(GroupItem("all", "All", seriesTotal))
-                add(GroupItem("watchlist", "Watchlist", snap.watchlist.second))
-                add(GroupItem("continue", "Continue Watching", snap.hist.count { it.kind.name == kind }))
+                add(GroupItem("all", context.getString(R.string.group_all), seriesTotal))
+                add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.second))
+                add(GroupItem("continue", context.getString(R.string.group_continue), snap.hist.count { it.kind.name == kind }))
                 snap.series.forEach {
                     val id = "genre:${it.name}"
                     add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
@@ -538,7 +539,7 @@ class HomeViewModel @Inject constructor(
                 Program(
                     id = "xtream:${channel.id}:$start",
                     channelId = channel.id,
-                    title = decodeXtreamEpgText(listing.title).ifBlank { "Programme" },
+                    title = decodeXtreamEpgText(listing.title).ifBlank { context.getString(R.string.program_info) },
                     description = decodeXtreamEpgText(listing.description),
                     startMs = start,
                     endMs = end,

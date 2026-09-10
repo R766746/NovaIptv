@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import com.nova.iptv.R
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.billing.PremiumActionGate
@@ -299,7 +300,7 @@ class PlayerViewModel @Inject constructor(
             )
             restoreSleepTimer(s.sleepTimerEndAtMs)
             if (url.isNullOrBlank()) {
-                _state.value = _state.value.copy(error = "No playable URL")
+                    _state.value = _state.value.copy(error = context.getString(R.string.player_no_playable_url))
             } else {
                 playerManager.play(play, headers)
                 // Apply a saved resume point before the first frame: ExoPlayer
@@ -525,7 +526,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val previous = playlists.getChannel(previousId)
             if (previous == null || previous.hidden) {
-                showTemporaryMessage("Previous channel is no longer available")
+                    showTemporaryMessage(context.getString(R.string.player_previous_channel_unavailable))
                 return@launch
             }
             pendingZapDelta = 0
@@ -760,9 +761,9 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleSubtitles() {
         val message = when (playerManager.toggleSubtitle()) {
-            true -> "Subtitles on"
-            false -> "Subtitles off"
-            null -> "No subtitles available"
+            true -> context.getString(R.string.player_subtitles_on)
+            false -> context.getString(R.string.player_subtitles_off)
+            null -> context.getString(R.string.player_subtitles_unavailable)
         }
         showTemporaryMessage(message)
     }
@@ -920,7 +921,10 @@ class PlayerViewModel @Inject constructor(
         val play = _state.value.target ?: return emptyList()
         if (!play.kind.equals("MOVIE", true) && !play.kind.equals("SERIES", true)) return emptyList()
         if (_state.value.onlineSubtitleBusy) return _state.value.onlineSubtitles
-        _state.value = _state.value.copy(onlineSubtitleBusy = true, onlineSubtitleStatus = "Searching…")
+        _state.value = _state.value.copy(
+            onlineSubtitleBusy = true,
+            onlineSubtitleStatus = context.getString(R.string.player_subtitles_searching),
+        )
         val query = subtitleQuery(play)
         val result = openSubtitles.search(
             title = query.title,
@@ -935,7 +939,11 @@ class PlayerViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     onlineSubtitles = hits,
                     onlineSubtitleBusy = false,
-                    onlineSubtitleStatus = if (hits.isEmpty()) "No online subtitles found" else "${hits.size} found",
+                    onlineSubtitleStatus = if (hits.isEmpty()) {
+                        context.getString(R.string.player_subtitles_none_found)
+                    } else {
+                        context.getString(R.string.player_subtitles_found, hits.size)
+                    },
                 )
                 hits
             },
@@ -943,8 +951,8 @@ class PlayerViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     onlineSubtitleBusy = false,
                     onlineSubtitleStatus = if (it.message == "missing_key") {
-                        "No OpenSubtitles key. Paste it in Settings → Player"
-                    } else "Subtitle search failed",
+                        context.getString(R.string.player_subtitles_missing_key)
+                    } else context.getString(R.string.player_subtitles_search_failed),
                 )
                 emptyList()
             },
@@ -973,7 +981,10 @@ class PlayerViewModel @Inject constructor(
     private fun applyOnlineSubtitleNow(hit: OnlineSubtitleHit) {
         if (_state.value.onlineSubtitleBusy) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(onlineSubtitleBusy = true, onlineSubtitleStatus = "Downloading…")
+            _state.value = _state.value.copy(
+                onlineSubtitleBusy = true,
+                onlineSubtitleStatus = context.getString(R.string.player_subtitles_downloading),
+            )
             val result = openSubtitles.download(hit)
             result.fold(
                 onSuccess = { file ->
@@ -984,16 +995,24 @@ class PlayerViewModel @Inject constructor(
                     )
                     _state.value = _state.value.copy(
                         onlineSubtitleBusy = false,
-                        onlineSubtitleStatus = if (ok) "On · ${SubtitleLangs.label(hit.language)}" else "Could not apply subtitle",
+                        onlineSubtitleStatus = if (ok) {
+                            context.getString(R.string.player_subtitles_active_language, SubtitleLangs.label(hit.language))
+                        } else {
+                            context.getString(R.string.player_subtitles_apply_failed)
+                        },
                     )
-                    if (ok) showTemporaryMessage("Subtitles: ${SubtitleLangs.label(hit.language)}")
+                    if (ok) {
+                        showTemporaryMessage(
+                            context.getString(R.string.player_subtitles_language, SubtitleLangs.label(hit.language)),
+                        )
+                    }
                 },
                 onFailure = {
                     _state.value = _state.value.copy(
                         onlineSubtitleBusy = false,
                     onlineSubtitleStatus = if (it.message == "missing_key") {
-                        "No OpenSubtitles key. Paste it in Settings → Player"
-                    } else "Download failed or daily limit reached",
+                        context.getString(R.string.player_subtitles_missing_key)
+                    } else context.getString(R.string.player_subtitles_download_failed),
                     )
                 },
             )
@@ -1035,14 +1054,14 @@ class PlayerViewModel @Inject constructor(
         if (current.recordingActionPending || !current.isLive) return@launch
         val channel = current.channel ?: return@launch
         val program = current.nowNext.now
-            ?: return@launch showTemporaryMessage("No programme information available")
+            ?: return@launch showTemporaryMessage(context.getString(R.string.player_no_programme_available))
 
         _state.value = current.copy(recordingActionPending = true)
         try {
             val active = recordings.activeFor(channel.id, program.id)
             if (active != null) {
                 _state.value = _state.value.copy(activeRecordingId = active.id)
-                showTemporaryMessage("Already recording")
+                showTemporaryMessage(context.getString(R.string.player_already_recording))
             } else {
                 recordings.schedule(program, channel.id, program.title)
                     .onSuccess { recording ->
@@ -1050,7 +1069,7 @@ class PlayerViewModel @Inject constructor(
                         val exactAccess = recordings.hasExactAlarmAccess()
                         showTemporaryMessage(
                             if (exactAccess) {
-                                "Recording scheduled"
+                                context.getString(R.string.player_recording_scheduled)
                             } else {
                                 context.getString(com.nova.iptv.R.string.rec_schedule_best_effort)
                             },
@@ -1064,9 +1083,9 @@ class PlayerViewModel @Inject constructor(
                     .onFailure {
                         showTemporaryMessage(
                             when (it.message) {
-                                "no_space" -> "Not enough storage for this recording"
-                        "busy" -> "Recording limit reached. Vesper supports up to two simultaneous recordings."
-                                else -> "Could not start recording"
+                                "no_space" -> context.getString(R.string.rec_no_space)
+                                "busy" -> context.getString(R.string.rec_busy)
+                                else -> context.getString(R.string.player_recording_start_failed)
                             },
                         )
                     }
@@ -1086,7 +1105,7 @@ class PlayerViewModel @Inject constructor(
             val active = recordings.activeFor(channel.id, program.id) ?: return@launch
             recordings.stop(active.id)
             _state.value = _state.value.copy(activeRecordingId = null)
-            showTemporaryMessage("Recording stopped")
+            showTemporaryMessage(context.getString(R.string.player_recording_stopped))
         } finally {
             _state.value = _state.value.copy(recordingActionPending = false)
         }

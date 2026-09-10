@@ -323,7 +323,7 @@ fun ChannelRow(
             }
         }
         if (recording) {
-            Text("● REC", color = Color(0xFFFF4D4D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.player_recording_badge), color = Color(0xFFFF4D4D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
         }
         if (now != null && style == ListStyle.LIST && !simpleRow) {
@@ -490,7 +490,7 @@ fun PosterCard(
                         .background(Color.Black.copy(alpha = 0.58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text("★ $rating", color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.rating_badge, rating), color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -850,12 +850,12 @@ private fun LiveGuideChannelRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (recording) {
-                    Text("● REC", color = Color(0xFFFF4D4D), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.player_recording_badge), color = Color(0xFFFF4D4D), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
         GuideCell(
-            title = now?.title ?: "No programme information",
+            title = now?.title ?: stringResource(R.string.guide_no_information),
             time = now?.let { TimeFmt.range(it.startMs, it.endMs, clock24h) }.orEmpty(),
             progress = now?.progress(nowMs),
             active = focused && selectedCell == 1,
@@ -863,7 +863,7 @@ private fun LiveGuideChannelRow(
         )
         Spacer(Modifier.width(3.dp))
         GuideCell(
-            title = next?.title ?: "No information",
+            title = next?.title ?: stringResource(R.string.guide_no_information),
             time = next?.let { TimeFmt.range(it.startMs, it.endMs, clock24h) }.orEmpty(),
             progress = null,
             active = focused && selectedCell == 2,

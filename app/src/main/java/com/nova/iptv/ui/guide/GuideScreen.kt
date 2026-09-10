@@ -695,7 +695,13 @@ private fun ProgramInfoDialog(
                     if (catchupAvailable && expiresAt != null && expiresAt != Long.MAX_VALUE) {
                         Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accent, fontSize = 11.sp)
                     }
-                    if (debug) Text("raw ${program.startMs} → ${program.endMs}", color = colors.muted, fontSize = 11.sp)
+                    if (debug) {
+                        Text(
+                            stringResource(R.string.guide_debug_raw_times, program.startMs, program.endMs),
+                            color = colors.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         program.description.ifBlank { stringResource(R.string.guide_no_description) },

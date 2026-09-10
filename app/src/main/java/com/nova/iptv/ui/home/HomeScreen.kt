@@ -476,7 +476,7 @@ fun HomeScreen(
                             CenteredProgressIndicator(Modifier.size(22.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                artworkStatus.message.ifBlank { "Finding posters…" },
+                            artworkStatus.message.ifBlank { stringResource(R.string.artwork_finding_posters) },
                                 color = colors.muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -1516,11 +1516,11 @@ private fun PreviewPane(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(7.dp).background(colors.live, CircleShape))
                         Spacer(Modifier.width(7.dp))
-                        Text("LIVE", color = colors.live, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                        Text(stringResource(R.string.live_pill), color = colors.live, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        channel?.name ?: "Press OK on a channel to preview",
+                        channel?.name ?: stringResource(R.string.preview_select_channel),
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1551,11 +1551,11 @@ private fun PreviewPane(
             }
         } else if (channel != null) {
             Spacer(Modifier.height(10.dp))
-            Text("No programme information", color = colors.muted, fontSize = 13.sp)
+            Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 13.sp)
         }
         nowNext?.next?.title?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(6.dp))
-            Text("Next: $it", color = colors.onBackground.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1)
+            Text(stringResource(R.string.next_program, it), color = colors.onBackground.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1)
         }
     }
 }
@@ -1607,7 +1607,11 @@ private fun PagedVodPane(
         return
     }
     if (items.loadState.refresh is LoadState.Error && items.itemCount == 0) {
-        EmptyState("Could not load movies", "Try this category again.", modifier.fillMaxSize())
+        EmptyState(
+            stringResource(R.string.vod_load_failed),
+            stringResource(R.string.vod_load_retry_hint),
+            modifier.fillMaxSize(),
+        )
         return
     }
     if (items.loadState.refresh is LoadState.NotLoading && items.itemCount == 0) {

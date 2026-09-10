@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
+import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
@@ -206,11 +207,13 @@ class GuideViewModel @Inject constructor(
         if (work?.state == WorkInfo.State.SUCCEEDED) lastEpgAt.value = epg.lastIngestAtMs()
     }.map { work ->
         val message = when (work?.state) {
-            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "EPG refresh queued"
-            WorkInfo.State.RUNNING -> work.progress.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "Refreshing EPG"
-            WorkInfo.State.SUCCEEDED -> work.outputData.getString(EpgRefreshWorker.KEY_MESSAGE) ?: "EPG refresh complete"
-            WorkInfo.State.FAILED -> "EPG refresh failed"
-            WorkInfo.State.CANCELLED -> "EPG refresh cancelled"
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> context.getString(R.string.epg_refresh_queued)
+            WorkInfo.State.RUNNING -> work.progress.getString(EpgRefreshWorker.KEY_MESSAGE)
+                ?: context.getString(R.string.epg_refresh_running)
+            WorkInfo.State.SUCCEEDED -> work.outputData.getString(EpgRefreshWorker.KEY_MESSAGE)
+                ?: context.getString(R.string.epg_refresh_complete)
+            WorkInfo.State.FAILED -> context.getString(R.string.epg_refresh_failed_short)
+            WorkInfo.State.CANCELLED -> context.getString(R.string.epg_refresh_cancelled)
             null -> ""
         }
         message to (work?.state == WorkInfo.State.ENQUEUED || work?.state == WorkInfo.State.BLOCKED || work?.state == WorkInfo.State.RUNNING)

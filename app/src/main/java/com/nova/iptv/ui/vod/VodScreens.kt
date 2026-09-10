@@ -197,7 +197,9 @@ class DetailViewModel @Inject constructor(
                             seriesId = vod.id,
                             season = ep.season ?: seasonKey.toIntOrNull() ?: 0,
                             episode = ep.episodeNum ?: index + 1,
-                            title = ep.title.orEmpty().ifBlank { "Episode ${index + 1}" },
+                            title = ep.title.orEmpty().ifBlank {
+                                appContext.getString(R.string.episode_default_title, index + 1)
+                            },
                             durationMin = durationMinutes(ep.resolvedDuration()),
                             description = ep.resolvedPlot(),
                             streamUrl = XtreamUrls.seriesStored(base, episodeId, ext),
@@ -436,7 +438,7 @@ fun DetailRoute(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))))
         }
         if (item == null) {
-            EmptyState("Loading", "")
+            EmptyState(stringResource(R.string.loading), "")
             return
         }
         val history = vm.history
@@ -782,7 +784,7 @@ private fun EpisodeRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (episode.airMs > System.currentTimeMillis()) {
-                        "Upcoming · ${TimeFmt.day(episode.airMs)}"
+                        stringResource(R.string.episode_upcoming, TimeFmt.day(episode.airMs))
                     } else {
                         TimeFmt.day(episode.airMs)
                     },
@@ -792,12 +794,12 @@ private fun EpisodeRow(
                 )
             } else if (episode.durationMin > 0) {
                 Spacer(Modifier.width(8.dp))
-                Text("${episode.durationMin} min", color = colors.muted, fontSize = 11.sp)
+                Text(stringResource(R.string.runtime_min, episode.durationMin), color = colors.muted, fontSize = 11.sp)
             }
             when {
                 watched -> {
                     Spacer(Modifier.width(8.dp))
-                    Text("✓ ${stringResource(R.string.watched_label)}", color = colors.muted, fontSize = 11.sp)
+                    Text(stringResource(R.string.watched_badge), color = colors.muted, fontSize = 11.sp)
                 }
                 partial -> {
                     Spacer(Modifier.width(8.dp))
@@ -866,7 +868,7 @@ private fun EpisodeInfoPanel(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (episode.airMs > System.currentTimeMillis()) {
-                        "Upcoming · ${TimeFmt.day(episode.airMs)}"
+                        stringResource(R.string.episode_upcoming, TimeFmt.day(episode.airMs))
                     } else {
                         TimeFmt.day(episode.airMs)
                     },

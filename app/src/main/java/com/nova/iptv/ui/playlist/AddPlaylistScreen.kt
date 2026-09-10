@@ -128,6 +128,7 @@ fun AddPlaylistRoute(
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
     var mode by rememberSaveable { mutableStateOf(AddMode.PICK) }
+    val filePlaylistName = stringResource(R.string.playlist_file_default_name)
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let {
             // OpenDocument grants a temporary read permission by default. Persist it
@@ -138,7 +139,7 @@ fun AddPlaylistRoute(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            vm.importFile("File playlist", it.toString(), onDone)
+            vm.importFile(filePlaylistName, it.toString(), onDone)
         }
     }
 
@@ -196,7 +197,15 @@ fun AddPlaylistRoute(
                 )
                 if (p.hasKindCounts) {
                     Text(
-                        "Live TVs ${p.liveDone}/${p.liveTotal}   Movies ${p.moviesDone}/${p.moviesTotal}   Series ${p.seriesDone}/${p.seriesTotal}",
+                        stringResource(
+                            R.string.playlist_progress_summary,
+                            p.liveDone,
+                            p.liveTotal,
+                            p.moviesDone,
+                            p.moviesTotal,
+                            p.seriesDone,
+                            p.seriesTotal,
+                        ),
                         color = colors.onBackground,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,

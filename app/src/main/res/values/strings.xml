@@ -32,6 +32,8 @@
     <string name="empty_search_none">No matches for “%1$s”.</string>
     <string name="empty_recordings">No recordings scheduled. Open the guide and press Record on a programme.</string>
     <string name="empty_epg">No programme data. Add an XMLTV source in Settings → EPG.</string>
+    <string name="vod_load_failed">Could not load movies</string>
+    <string name="vod_load_retry_hint">Try this category again.</string>
     <string name="cd_app_mark">Vesper home</string>
     <string name="cd_back">Back</string>
     <string name="cd_logo">Channel logo</string>
@@ -57,6 +59,7 @@
     <string name="add_m3u_url">M3U URL</string>
     <string name="add_xtream">Xtream Codes</string>
     <string name="add_file">Local file</string>
+    <string name="playlist_file_default_name">File playlist</string>
     <string name="field_name">Name</string>
     <string name="field_url">Playlist URL</string>
     <string name="field_epg_url">EPG URL (optional)</string>
@@ -69,10 +72,12 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_save">Save</string>
     <string name="action_retry">Retry</string>
+    <string name="action_refresh">Refresh</string>
     <string name="progress_connecting">Connecting…</string>
     <string name="progress_downloading">Downloading %1$d KB…</string>
     <string name="progress_parsing">Parsing %1$d / %2$d…</string>
     <string name="progress_saving">Saving to library…</string>
+    <string name="playlist_progress_summary">Live TV %1$d/%2$d   Movies %3$d/%4$d   Series %5$d/%6$d</string>
     <string name="error_unknown_host">Could not resolve host. Check the URL and your network.</string>
     <string name="error_unauthorized">Invalid credentials (401).</string>
     <string name="error_empty_playlist">The playlist contained no channels.</string>
@@ -82,6 +87,7 @@
     <string name="error_network">Could not reach the provider. Check the network and try again.</string>
     <string name="error_file_access">Vesper could not access the selected file.</string>
     <string name="error_provider_unavailable">The provider is temporarily unavailable. Try again.</string>
+    <string name="provider_contact_failed">Could not contact the provider</string>
     <string name="error_generic_safe">Could not import the playlist. Check the details and try again.</string>
     <string name="action_cancelled">Cancelled</string>
     <string name="error_expired_xtream">Xtream credentials are invalid or expired.</string>
@@ -111,6 +117,44 @@
     <string name="overlay_record">Record</string>
     <string name="overlay_stop_recording">Stop recording</string>
     <string name="player_recording_badge">● REC</string>
+    <string name="player_time_remaining">−%1$s</string>
+    <string name="player_buffering">BUFFERING…</string>
+    <string name="player_previous">Previous</string>
+    <string name="player_rewind">Rewind</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_forward">Forward</string>
+    <string name="player_next">Next</string>
+    <string name="player_next_episode_countdown">Next episode in %1$d</string>
+    <string name="player_play_now">Play now</string>
+    <string name="player_options_header">OPTIONS</string>
+    <string name="player_video_quality">Video quality</string>
+    <string name="player_aspect_value">Aspect: %1$s</string>
+    <string name="player_track_number">Track %1$d</string>
+    <string name="player_selected_track">● %1$s</string>
+    <string name="player_online_subtitle_language">Online language: %1$s</string>
+    <string name="player_online_subtitle_result">%1$s · %2$d</string>
+    <string name="player_video_format">%1$dp</string>
+    <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
+    <string name="player_no_playable_url">No playable URL</string>
+    <string name="player_previous_channel_unavailable">Previous channel is no longer available</string>
+    <string name="player_subtitles_on">Subtitles on</string>
+    <string name="player_subtitles_off">Subtitles off</string>
+    <string name="player_subtitles_unavailable">No subtitles available</string>
+    <string name="player_subtitles_searching">Searching…</string>
+    <string name="player_subtitles_none_found">No online subtitles found</string>
+    <string name="player_subtitles_found">%1$d found</string>
+    <string name="player_subtitles_missing_key">No OpenSubtitles key. Paste it in Settings → Player</string>
+    <string name="player_subtitles_search_failed">Subtitle search failed</string>
+    <string name="player_subtitles_downloading">Downloading…</string>
+    <string name="player_subtitles_active_language">On · %1$s</string>
+    <string name="player_subtitles_apply_failed">Could not apply subtitle</string>
+    <string name="player_subtitles_language">Subtitles: %1$s</string>
+    <string name="player_subtitles_download_failed">Download failed or daily limit reached</string>
+    <string name="player_no_programme_available">No programme information available</string>
+    <string name="player_already_recording">Already recording</string>
+    <string name="player_recording_scheduled">Recording scheduled</string>
+    <string name="player_recording_start_failed">Could not start recording</string>
+    <string name="player_recording_stopped">Recording stopped</string>
     <string name="overlay_audio">Audio</string>
     <string name="overlay_subtitles">Subtitles</string>
     <string name="overlay_aspect">Aspect</string>
@@ -150,6 +194,9 @@
     <string name="more_like_this">More like this</string>
     <string name="season">Season %1$d</string>
     <string name="episode_n">E%1$02d  %2$s</string>
+    <string name="episode_default_title">Episode %1$d</string>
+    <string name="episode_upcoming">Upcoming · %1$s</string>
+    <string name="loading">Loading</string>
     <string name="resume">Resume</string>
     <string name="state_on">On</string>
     <string name="tmdb_key">TMDB API key</string>
@@ -168,10 +215,14 @@
     <string name="state_off">Off</string>
     <string name="play_from_start">Play from start</string>
     <string name="watched_label">Watched</string>
+    <string name="watched_badge">✓ Watched</string>
     <string name="episode_resume">Resume</string>
     <string name="select_season">Season</string>
     <string name="runtime_min">%1$d min</string>
     <string name="year_rating">%1$d  ·  %2$s</string>
+    <string name="rating_badge">★ %1$s</string>
+    <string name="artwork_finding_posters">Finding posters…</string>
+    <string name="preview_select_channel">Press OK on a channel to preview</string>
 
     <!-- Settings sections -->
     <string name="settings_title">Settings</string>
@@ -188,6 +239,11 @@
 
     <string name="playlist_updated">Updated %1$s</string>
     <string name="playlist_never_updated">Not updated yet</string>
+    <string name="playlist_progress_live">Live TV  %1$d/%2$d</string>
+    <string name="playlist_progress_movies">Movies  %1$d/%2$d</string>
+    <string name="playlist_progress_series">Series  %1$d/%2$d</string>
+    <string name="playlist_updating">Updating playlist</string>
+    <string name="playlist_replacing_library">Please wait — the library is being replaced.</string>
     <string name="next_episode_on">Next episode  ·  S%1$d:E%2$02d  ·  %3$s</string>
     <string name="playlists_add">Add playlist</string>
     <string name="playlists_update_now">Update now</string>
@@ -304,6 +360,12 @@
     <string name="epg_source_enable">Enable</string>
     <string name="epg_source_disable">Disable</string>
     <string name="epg_source_delete">Delete</string>
+    <string name="epg_source_invalid">Enter an HTTP(S) XMLTV URL or choose a local XML file.</string>
+    <string name="epg_source_select_playlist">Add or select a playlist first.</string>
+    <string name="epg_source_added">%1$s added. Refresh queued.</string>
+    <string name="epg_source_enabled_message">%1$s enabled.</string>
+    <string name="epg_source_disabled_message">%1$s disabled.</string>
+    <string name="epg_source_removed_message">%1$s removed.</string>
 
     <string name="theme_midnight">Midnight</string>
     <string name="theme_dark">Dark</string>
@@ -315,6 +377,10 @@
     <string name="poster_size">Poster size</string>
     <string name="search_posters_hint">Search movies or series…</string>
     <string name="sort_posters">Sort: %1$s</string>
+    <string name="sort_provider">Provider</string>
+    <string name="sort_title_az">A–Z</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_channel_number">Channel number</string>
     <string name="list_style">List style</string>
     <string name="logo_size">Logo size</string>
     <string name="show_numbers">Channel numbers</string>
@@ -339,6 +405,17 @@
     <string name="guide_never_refreshed">never</string>
     <string name="guide_health">EPG in this window: %1$d/%2$d channels (%3$d%%) · Last refresh: %4$s</string>
     <string name="guide_no_information">No programme information</string>
+    <string name="guide_channel_header">CHANNEL</string>
+    <string name="guide_debug_raw_times">raw %1$d → %2$d</string>
+    <string name="epg_refresh_queued">EPG refresh queued</string>
+    <string name="epg_refresh_queued_progress">EPG refresh queued…</string>
+    <string name="epg_refresh_running">Refreshing EPG</string>
+    <string name="epg_refresh_downloading">Downloading and importing EPG…</string>
+    <string name="epg_refresh_complete">EPG refresh complete</string>
+    <string name="epg_refresh_program_count">%1$s · %2$d programmes</string>
+    <string name="epg_refresh_failed">EPG refresh failed. Check the source or provider.</string>
+    <string name="epg_refresh_failed_short">EPG refresh failed</string>
+    <string name="epg_refresh_cancelled">EPG refresh cancelled</string>
     <string name="player_open_guide_for_epg">Open TV Guide to refresh or assign EPG.</string>
     <string name="guide_hold_assign">Hold OK or press MENU to assign EPG</string>
     <string name="guide_preview_paused">Preview paused</string>
@@ -567,6 +644,7 @@
     <string name="subscription_no_plans">No eligible plans are available. Check Google Play and try again.</string>
     <string name="subscription_disclosure">Any free trial and the recurring price are confirmed by Google Play before purchase. Subscriptions auto-renew until cancelled. Cancel anytime in Google Play.</string>
     <string name="subscription_restore">Restore purchase</string>
+    <string name="subscription_restore_complete">Purchase restoration complete.</string>
     <string name="subscription_retry">Retry</string>
     <string name="subscription_manage">Manage subscription</string>
     <string name="subscription_back">Back</string>
@@ -589,9 +667,19 @@
     <string name="feedback_url">https://r766746.github.io/vesper-website/feedback.html</string>
 
     <string name="diag_heap">Heap</string>
-    <string name="diag_decoders">Decoder count</string>
-    <string name="diag_epg">Last EPG duration</string>
+    <string name="diag_decoders">Decoders</string>
+    <string name="diag_epg">Last EPG ingest</string>
     <string name="diag_playlist">Playlist size</string>
+    <string name="diag_channels">Channels</string>
+    <string name="diag_movies_series">Movies · Series</string>
+    <string name="diag_database_image_cache">Database · Image cache</string>
+    <string name="diag_physical_ram_heap">Physical RAM · Heap class</string>
+    <string name="diag_low_ram">Low-RAM device</string>
+    <string name="diag_heap_value">%1$d / %2$d MB</string>
+    <string name="diag_decoders_value">%1$d · preview %2$b · multi %3$b</string>
+    <string name="diag_duration_ms">%1$d ms</string>
+    <string name="diag_pair_value">%1$d · %2$d</string>
+    <string name="diag_pair_mb_value">%1$d MB · %2$d MB</string>
 
     <string name="multiview_lowram">This device is low on RAM. 9-up is disabled; using 4 tiles.</string>
     <string name="multiview_pick">Pick a channel</string>
