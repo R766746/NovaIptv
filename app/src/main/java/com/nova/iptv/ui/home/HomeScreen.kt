@@ -1453,6 +1453,7 @@ private fun PreviewPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
+    val previewDescription = stringResource(R.string.cd_preview)
     val nowMs by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
             delay(30_000)
@@ -1484,6 +1485,7 @@ private fun PreviewPane(
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
+                            contentDescription = previewDescription
                             useController = false
                             isFocusable = false
                             isFocusableInTouchMode = false
@@ -1493,6 +1495,7 @@ private fun PreviewPane(
                         }
                     },
                     update = { view ->
+                        view.contentDescription = previewDescription
                         view.player = if (previewAlive) {
                             playerManager.currentPreviewPlayer() ?: previewPlayer
                         } else {
@@ -1885,7 +1888,11 @@ fun AssignEpgDialog(
                             textStyle = androidx.compose.ui.text.TextStyle(color = colors.onBackground, fontSize = 14.sp),
                         )
                         if (q.isNotEmpty()) {
-                            ToolbarIconButton(Icons.Default.Close, "Clear search", onClick = { q = "" })
+                            ToolbarIconButton(
+                                Icons.Default.Close,
+                                stringResource(R.string.clear_search),
+                                onClick = { q = "" },
+                            )
                         }
                     }
                     TvLazyColumn(Modifier.weight(1f)) {

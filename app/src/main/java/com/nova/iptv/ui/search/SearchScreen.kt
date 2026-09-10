@@ -36,6 +36,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -101,6 +105,7 @@ fun SearchRoute(
     val focus = remember { FocusRequester() }
     val ctx = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val clearSearchDescription = stringResource(R.string.clear_search)
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
@@ -154,10 +159,16 @@ fun SearchRoute(
                     }
                     if (text.isNotEmpty()) {
                         Box(
-                            Modifier.size(36.dp).dpadClickable { vm.query.value = "" },
+                            Modifier
+                                .size(36.dp)
+                                .semantics {
+                                    contentDescription = clearSearchDescription
+                                    role = Role.Button
+                                }
+                                .dpadClickable { vm.query.value = "" },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = colors.onBackground)
+                            Icon(Icons.Default.Close, contentDescription = null, tint = colors.onBackground)
                         }
                     }
                 }

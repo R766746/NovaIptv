@@ -580,6 +580,7 @@ private fun GuidePreview(
     autoPlay: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val previewDescription = stringResource(R.string.cd_preview)
     var preview by remember { mutableStateOf<ExoPlayer?>(null) }
     LaunchedEffect(channel?.id, autoPlay) {
         if (channel == null) {
@@ -597,8 +598,8 @@ private fun GuidePreview(
     DisposableEffect(Unit) { onDispose { playerManager.releasePreview() } }
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
         AndroidView(
-            factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; player = preview } },
-            update = { it.player = preview },
+            factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; player = preview; contentDescription = previewDescription } },
+            update = { it.player = preview; it.contentDescription = previewDescription },
             modifier = Modifier.fillMaxSize(),
         )
         if (!autoPlay) {

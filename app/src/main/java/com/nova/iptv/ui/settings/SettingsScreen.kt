@@ -40,6 +40,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -975,12 +980,21 @@ fun SettingsScreen(
                             Text(stringResource(R.string.accent_color), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
                             Row {
                                 AccentSwatches.forEach { argb ->
+                                    val accentDescription = stringResource(
+                                        R.string.cd_accent_color,
+                                        "#%06X".format(argb and 0xFFFFFF),
+                                    )
                                     Box(
                                         Modifier
                                             .padding(6.dp)
                                             .size(28.dp)
                                             .clip(CircleShape)
                                             .background(Color(argb))
+                                            .semantics {
+                                                contentDescription = accentDescription
+                                                role = Role.RadioButton
+                                                selected = settings.accentArgb == argb
+                                            }
                                             .glowBorderOnFocus(radius = 14.dp)
                                             .dpadClickable { onUpdate { s -> s.copy(accentArgb = argb) } },
                                     )

@@ -40,6 +40,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -201,7 +205,7 @@ internal fun VodToolbar(
                     Spacer(Modifier.width(4.dp))
                     ToolbarIconButton(
                         icon = Icons.Default.Close,
-                        description = "Clear search",
+                        description = stringResource(R.string.clear_search),
                         onClick = {
                             onQueryChange("")
                             searchOpen = false
@@ -217,7 +221,7 @@ internal fun VodToolbar(
             }
             ToolbarIconButton(
                 icon = Icons.Default.Search,
-                description = "Search",
+                description = stringResource(R.string.cd_search),
                 active = searchOpen,
                 onClick = {
                     if (searchOpen) {
@@ -307,6 +311,10 @@ internal fun ToolbarIconButton(
     Box(
         modifier
             .size(42.dp)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
             .focusProperties { canFocus = focusEnabled }
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
@@ -321,7 +329,7 @@ internal fun ToolbarIconButton(
     ) {
         Icon(
             icon,
-            contentDescription = description,
+            contentDescription = null,
             tint = if (focused) onTint else colors.onBackground,
             modifier = Modifier.size(22.dp),
         )
@@ -357,4 +365,3 @@ internal fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit,
         )
     }
 }
-

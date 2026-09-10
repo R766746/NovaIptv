@@ -42,6 +42,7 @@
     <string name="cd_search">Search</string>
     <string name="cd_close">Close</string>
     <string name="cd_preview">Live preview</string>
+    <string name="cd_accent_color">Accent color %1$s</string>
 
     <!-- First run -->
     <string name="first_run_title">Welcome to Vesper</string>

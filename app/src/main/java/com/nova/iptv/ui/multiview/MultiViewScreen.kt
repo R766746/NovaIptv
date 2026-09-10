@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -108,7 +111,11 @@ private fun MultiViewLayoutIcon(
         modifier
             .width(76.dp)
             .height(54.dp)
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                role = Role.RadioButton
+                this.selected = selected
+            }
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) colors.surface2 else androidx.compose.ui.graphics.Color.Transparent)
             .glowBorderOnFocus(radius = 0.dp)
@@ -715,15 +722,23 @@ fun MultiViewRoute(
                                 },
                             )
                             if (pickerQuery.isNotEmpty()) {
+                                val clearSearchDescription = stringResource(R.string.clear_search)
                                 Box(
-                                    Modifier.padding(start = 8.dp).dpadClickable {
-                                        vm.setPickerQuery("")
-                                        pickerSearchEditing = false
-                                        keyboard?.hide()
-                                    }.padding(8.dp),
+                                    Modifier
+                                        .padding(start = 8.dp)
+                                        .semantics {
+                                            contentDescription = clearSearchDescription
+                                            role = Role.Button
+                                        }
+                                        .dpadClickable {
+                                            vm.setPickerQuery("")
+                                            pickerSearchEditing = false
+                                            keyboard?.hide()
+                                        }
+                                        .padding(8.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear_search), tint = colors.onBackground)
+                                    Icon(Icons.Default.Close, contentDescription = null, tint = colors.onBackground)
                                 }
                             }
                         }
