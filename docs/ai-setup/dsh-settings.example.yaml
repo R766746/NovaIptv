@@ -1,0 +1,137 @@
+# Example DeepSeek Harness user settings for the NovaIptv/Vesper workflow.
+#
+# Target location:  $DSH_HOME/settings.yaml   (DSH_HOME defaults to ~/.dsh)
+#   Windows:        %USERPROFILE%\.dsh\settings.yaml
+#
+# This is a TEMPLATE. Copy the `llm-pi-ai` block into your real settings.yaml
+# (Settings -> "Open configuration file" in the dsh Web UI writes this same
+# document). Do NOT paste an API key here — apiKeyEnv names an environment
+# variable or harness credential reference, so no secret enters the file.
+#
+# Field names verified against the generated plugin configuration catalog
+# (docs/config-catalog.md, section @deepseek-ai/dsh-llm-pi-ai) on 2026-09-11:
+#   provider level: apiKeyEnv, displayName, api, baseURL, defaultContextWindow,
+#                   defaultMaxTokens, defaultInput, modelOverrides, retryPolicy
+#   model level:    id, displayName, contextWindow, input, reasoningEfforts
+#
+# IMPORTANT: dsh is a developer preview. Its own README states
+# "THERE WILL BE COMPATIBILITY-BREAKING CHANGES." Re-check field names after
+# any dsh upgrade.
+
+llm-pi-ai:
+  providers:
+
+    # ---------------------------------------------------------------------
+    # One provider = one API protocol. Cheaper Inference serves both an
+    # OpenAI-compatible endpoint and an Anthropic-compatible one; they are
+    # separate base URLs, so if you need both, declare two providers.
+    # ---------------------------------------------------------------------
+    cheaper:
+      displayName: Cheaper Inference
+      api: openai-completions
+      baseURL: https://api.cheaperinference.com/v1
+      apiKeyEnv: CHEAPER_INFERENCE_API_KEY
+
+      # Retry hard. The default is "normal mode with five retries"; raising
+      # maxRetries is what turns a transient "AI offline" into a pause
+      # instead of a dead turn.
+      retryPolicy:
+        mode: normal
+        maxRetries: 8
+
+      # Fallbacks for models the catalog does not describe.
+      defaultContextWindow: 262144
+      defaultMaxTokens: 16384
+      defaultInput: [text]
+
+      models:
+        # --- Tier 1: hard reasoning. Player/recording concurrency, decoder
+        #     ownership, lifecycle bugs, pre-commit diff review.
+        - id: gpt-5.6-sol
+          displayName: GPT-5.6 Sol (reasoning)
+          contextWindow: 272000          # confirm against the live catalog
+          # Hand-entered models declare no reasoning levels, so the Effort
+          # menu stays empty unless you declare them. Each key is a level the
+          # menu offers; its value is the literal sent on the wire as
+          # `reasoning_effort`, so `high: xhigh` renames a level.
+          #
+          # QUOTE "off". Unquoted `off` is a YAML 1.1 boolean, so it parses as
+          # the key `false` instead of the string "off". dsh's own docs show it
+          # unquoted; quoting is strictly safer and parses identically as a
+          # string key. An empty "off" sends nothing, which only stops a model
+          # that thinks on request.
+          reasoningEfforts:
+            "off":
+            medium: medium
+            high: high
+
+        # --- Tier 2: default workhorse. M3U/Xtream parsing, EPG, Room/DAO,
+        #     Moshi JSON, ordinary refactors.
+        - id: gpt-5.6-luna
+          displayName: GPT-5.6 Luna
+          contextWindow: 272000
+
+        # --- Tier 2b: 1M window + images. Whole-file Compose edits on the
+        #     big screens, screenshot -> layout diffs.
+        - id: gemini-3.7-flash
+          displayName: Gemini 3.7 Flash
+          contextWindow: 1048576
+          # Required: a hand-entered model is treated as text-only until it
+          # says otherwise. Image attaches are refused before sending without
+          # this line.
+          input: [text, image]
+
+        # --- Tier 3: bulk/mechanical. String extraction, renames, test
+        #     scaffolding, doc updates.
+        - id: deepseek-v4-flash-0731
+          displayName: DeepSeek V4 Flash 0731
+          contextWindow: 131072
+
+        - id: deepseek-v4-flash
+          displayName: DeepSeek V4 Flash
+          contextWindow: 131072
+
+        # --- Mid tier, only if you specifically want DeepSeek reasoning
+        #     above Luna's price point.
+        - id: deepseek-v4.1-flash
+          displayName: DeepSeek V4.1 Flash
+          contextWindow: 131072
+
+        - id: glm-5.3-flash
+          displayName: GLM 5.3 Flash
+          contextWindow: 131072
+
+# ---------------------------------------------------------------------------
+# Search-result caps. The defaults are generous to a fault: the raw ripgrep
+# stdout cap defaults to 20,000,000 bytes, which is how a single grep of a
+# build directory eats a whole context window.
+#
+# NOTE: whether these are user-settings namespaces or composition-only config
+# depends on your dsh build. If a key is rejected here, put it in the profile
+# patch instead (see dsh-cordis-patch.example.yml in this directory).
+# ---------------------------------------------------------------------------
+tool-fs-search:
+  globMaxResults: 200
+  grepMaxMatches: 150
+  grepMaxLineBytes: 800
+  rawOutputMaxBytes: 2000000     # 2 MB, down from the 20 MB default
+
+tool-fs:
+  readLimit: 400                 # lines per read call
+  readMaxLineLength: 2000
+
+# ---------------------------------------------------------------------------
+# Compaction: fires automatically at 80% of the model's context window and
+# keeps the most recent 16%. The single highest-leverage cost lever is routing
+# the *summarization* call to the cheapest model — it runs on its own, on every
+# long session, and its output quality bar is low.
+# ---------------------------------------------------------------------------
+compaction-basic:
+  auto: true
+  thresholdRatio: 0.75           # compact a little earlier than the 0.8 default
+  retainRatio: 0.16
+  summarizationProvider: cheaper
+  summarizationModel: deepseek-v4-flash-0731
+  maxTokens: 8192
+  compactionRetries: 1
+  maxOverflowRetries: 1

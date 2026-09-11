@@ -1,0 +1,49 @@
+# IDE-side AI context exclusions.
+#
+# SCOPE — read this before relying on it:
+#   * Honored by IDE-side assistants that read .aiexclude (Gemini Code Assist /
+#     Android Studio's built-in assistant) when they gather context or index.
+#   * NOT honored by DeepSeek Harness. dsh's `glob` and `grep` tools are
+#     documented to "include hidden and ignored files while excluding VCS
+#     metadata", so neither .gitignore nor this file keeps build output out of
+#     a dsh search. For dsh, use a clean git worktree (see AGENTS.md section 6)
+#     and the `include` argument on grep.
+#
+# Syntax: gitignore-style globs, one per line.
+
+# Build output
+.gradle/
+**/build/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+app/release/
+app/debug/
+
+# Binaries and artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+*.log
+output.json
+
+# Image and font assets
+**/mipmap-*/**
+**/drawable-*/**
+app/src/main/res/font/**
+
+# Secrets — never send these to a model
+local.properties
+keystore.properties
+*.jks
+*.keystore
+google-services.json
+
+# IDE state
+.idea/
+*.iml
+.navigation/
