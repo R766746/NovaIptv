@@ -108,7 +108,7 @@ class ArtworkEnrichment @Inject constructor(
     private suspend fun resolvePlaylistId(): String {
         val last = settings.settings.value.lastPlaylistId
         if (last.isNotBlank()) return last
-        return playlists.playlists().first().firstOrNull()?.id.orEmpty()
+        return playlists.enabledPlaylists().first().firstOrNull()?.id.orEmpty()
     }
 
     private fun publish(status: ArtworkEnrichStatus): ArtworkEnrichStatus {

@@ -293,15 +293,16 @@ class MultiViewViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
-    private val playlistId = settings.settings
-        .map { it.lastPlaylistId }
+    private val playlistId = combine(settings.settings, playlists.enabledPlaylists()) { current, available ->
+        com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
+    }
         .distinctUntilChanged()
     private val pickerQuery = MutableStateFlow("")
     val pickerQueryState = pickerQuery
     private val pickerGroup = MutableStateFlow("all")
     val pickerGroupState = pickerGroup
-    val favorites = settings.settings.flatMapLatest {
-        playlists.favorites(it.lastPlaylistId)
+    val favorites = playlistId.flatMapLatest {
+        playlists.favorites(it)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val _tileChannels = MutableStateFlow<List<Channel?>>(List(4) { null })
     val tileChannels = _tileChannels
@@ -326,11 +327,12 @@ class MultiViewViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val saved = settings.settings.first()
+            val activeId = playlistId.first()
             _layout.value = ProviderConnectionPolicy.layoutFor(
                 requested = saved.multiViewLayout,
-                enforcedLimit = settings.providerConnectionLimits.value.enforcedFor(saved.lastPlaylistId),
+                enforcedLimit = settings.providerConnectionLimits.value.enforcedFor(activeId),
             )
-            val savedIds = if (saved.multiViewPlaylistId == saved.lastPlaylistId) {
+            val savedIds = if (saved.multiViewPlaylistId == activeId) {
                 listOf(
                     saved.multiViewChannel1Id,
                     saved.multiViewChannel2Id,

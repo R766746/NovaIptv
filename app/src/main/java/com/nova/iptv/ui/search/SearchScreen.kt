@@ -55,6 +55,7 @@ import androidx.tv.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import com.nova.iptv.R
+import com.nova.iptv.core.util.ActivePlaylistPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.SearchHit
@@ -71,6 +72,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -82,12 +84,19 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     search: SearchCatalogUseCase,
     settings: SettingsRepository,
+    playlists: PlaylistRepository,
 ) : ViewModel() {
     val query = MutableStateFlow("")
     val clock24h = settings.settings
-    val results = query.debounce(120).distinctUntilChanged().flatMapLatest { q ->
-        if (q.isBlank()) flowOf(emptyList())
-        else search.query(settings.settings.value.lastPlaylistId, q)
+    val results = combine(
+        query.debounce(120).distinctUntilChanged(),
+        settings.settings,
+        playlists.enabledPlaylists(),
+    ) { q, current, available ->
+        q to ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
+    }.flatMapLatest { (q, playlistId) ->
+        if (q.isBlank() || playlistId.isBlank()) flowOf(emptyList())
+        else search.query(playlistId, q)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
 }
 

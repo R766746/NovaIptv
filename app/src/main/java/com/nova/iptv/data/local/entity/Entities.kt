@@ -39,6 +39,8 @@ data class PlaylistEntity(
     val lastUpdate: Long,
     val autoUpdate: Boolean,
     val updateIntervalHours: Int,
+    val enabled: Boolean,
+    val sortOrder: Int,
 ) {
     fun toModel() = Playlist(
         id = id,
@@ -53,6 +55,8 @@ data class PlaylistEntity(
         lastUpdate = lastUpdate,
         autoUpdate = autoUpdate,
         updateIntervalHours = updateIntervalHours,
+        enabled = enabled,
+        sortOrder = sortOrder,
         portal = if (type == PlaylistType.XTREAM.name) url else "",
     )
 
@@ -69,6 +73,8 @@ data class PlaylistEntity(
             lastUpdate = m.lastUpdate,
             autoUpdate = m.autoUpdate,
             updateIntervalHours = m.updateIntervalHours,
+            enabled = m.enabled,
+            sortOrder = m.sortOrder,
         )
     }
 }

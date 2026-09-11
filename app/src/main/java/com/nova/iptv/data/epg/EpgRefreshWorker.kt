@@ -53,7 +53,7 @@ class EpgRefreshWorker @AssistedInject constructor(
         var attempted = 0
         var failed = 0
         var imported = 0
-        playlists.playlists().first().forEach { pl ->
+        playlists.enabledPlaylists().first().forEach { pl ->
             val sources = epg.sources(pl.id).first()
             val password = playlists.resolvedPassword(pl)
             val defaultUrl = when {

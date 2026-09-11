@@ -39,6 +39,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +62,18 @@ import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.theme.LocalNovaPalette
+
+data class PlaylistSourceDraft(
+    val name: String,
+    val url: String,
+    val username: String,
+    val password: String = "",
+    val epgUrl: String,
+    val userAgent: String,
+    val autoUpdate: Boolean,
+    val updateIntervalHours: Int,
+    val enabled: Boolean,
+)
 
 @Composable
 internal fun KindCountRow(label: String, done: Int, total: Int) {
@@ -146,6 +160,8 @@ internal fun PlaylistsPane(
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
+    onSaveSource: (Playlist, PlaylistSourceDraft) -> Unit,
+    onMoveSource: (String, Int) -> Unit,
     onSelect: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit,
     onChannelEditor: (Playlist) -> Unit,
@@ -153,6 +169,7 @@ internal fun PlaylistsPane(
 ) {
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
+    var editingSource by remember { mutableStateOf<Playlist?>(null) }
     FocusButton(label = stringResource(R.string.playlists_add), onClick = onAdd)
     Spacer(Modifier.height(12.dp))
     if (playlistSync != null) {
@@ -182,16 +199,16 @@ internal fun PlaylistsPane(
     }
     playlists.forEach { pl ->
         val active = pl.id == activePlaylistId
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surface2.copy(alpha = 0.30f))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                 Text(
                     pl.name,
                     color = colors.onBackground,
@@ -201,7 +218,8 @@ internal fun PlaylistsPane(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${pl.type}  ·  ${XtreamUrls.safeSourceLabel(pl.url)}",
+                    "${pl.type}  ·  ${XtreamUrls.safeSourceLabel(pl.url)}  ·  " +
+                        stringResource(if (pl.enabled) R.string.playlist_source_enabled else R.string.playlist_source_disabled),
                     color = colors.muted,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -238,28 +256,44 @@ internal fun PlaylistsPane(
                         maxLines = 1,
                     )
                 }
+                }
+                if (active) {
+                    Text(
+                        stringResource(R.string.playlist_active),
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else if (pl.enabled) {
+                    FocusButton(label = stringResource(R.string.playlist_use), onClick = { onSelect(pl.id) })
+                }
             }
-            if (active) {
-                Text(
-                    stringResource(R.string.playlist_active),
-                    color = colors.accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            } else {
-                FocusButton(label = stringResource(R.string.playlist_use), onClick = { onSelect(pl.id) })
-            }
-            Spacer(Modifier.width(8.dp))
-            FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
-            Spacer(Modifier.width(8.dp))
-            if (pl.type == PlaylistType.XTREAM) {
-                FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
                 Spacer(Modifier.width(8.dp))
+                FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
+                Spacer(Modifier.width(8.dp))
+                if (pl.type == PlaylistType.XTREAM) {
+                    FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
+                    Spacer(Modifier.width(8.dp))
+                }
+                FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                Spacer(Modifier.weight(1f))
+                FocusButton(label = stringResource(R.string.playlists_delete), onClick = { pendingDelete = pl })
             }
-            FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
-            Spacer(Modifier.width(8.dp))
-            FocusButton(label = stringResource(R.string.playlists_delete), onClick = { pendingDelete = pl })
         }
+    }
+    editingSource?.let { playlist ->
+        PlaylistSourceDialog(
+            playlist = playlist,
+            onSave = { draft ->
+                editingSource = null
+                onSaveSource(playlist, draft)
+            },
+            onMove = { direction -> onMoveSource(playlist.id, direction) },
+            onDismiss = { editingSource = null },
+        )
     }
     pendingDelete?.let { playlist ->
         ConfirmDialog(
@@ -272,6 +306,119 @@ internal fun PlaylistsPane(
             },
             onDismiss = { pendingDelete = null },
         )
+    }
+}
+
+@Composable
+internal fun PlaylistSourceDialog(
+    playlist: Playlist,
+    onSave: (PlaylistSourceDraft) -> Unit,
+    onMove: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    var name by remember(playlist.id) { mutableStateOf(playlist.name) }
+    var url by remember(playlist.id) { mutableStateOf(playlist.url) }
+    var username by remember(playlist.id) { mutableStateOf(playlist.username) }
+    var password by remember(playlist.id) { mutableStateOf("") }
+    var epgUrl by remember(playlist.id) { mutableStateOf(playlist.epgUrl) }
+    var userAgent by remember(playlist.id) { mutableStateOf(playlist.userAgent) }
+    var autoUpdate by remember(playlist.id) { mutableStateOf(playlist.autoUpdate) }
+    var interval by remember(playlist.id) { mutableStateOf(playlist.updateIntervalHours.coerceIn(1, 168)) }
+    var enabled by remember(playlist.id) { mutableStateOf(playlist.enabled) }
+    val intervalOptions = remember(interval) {
+        (listOf(1, 3, 6, 12, 24, 48, 72, 168) + interval).distinct().sorted()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(680.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface2)
+                    .padding(24.dp),
+            ) {
+                Text(
+                    stringResource(R.string.playlist_source_edit_title),
+                    color = colors.onBackground,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(playlist.type.name, color = colors.muted, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                KeyRow(stringResource(R.string.field_name), name, { name = it })
+                when (playlist.type) {
+                    PlaylistType.M3U -> {
+                        KeyRow(stringResource(R.string.field_url), url, { url = it })
+                        KeyRow(stringResource(R.string.field_epg_url), epgUrl, { epgUrl = it })
+                        KeyRow(stringResource(R.string.field_user_agent), userAgent, { userAgent = it })
+                    }
+                    PlaylistType.XTREAM -> {
+                        KeyRow(stringResource(R.string.field_portal), url, { url = it })
+                        KeyRow(stringResource(R.string.field_username), username, { username = it })
+                        KeyRow(
+                            stringResource(R.string.field_password),
+                            password,
+                            { password = it },
+                            placeholder = stringResource(R.string.playlist_password_unchanged),
+                            secret = true,
+                        )
+                    }
+                    PlaylistType.FILE -> Text(
+                        XtreamUrls.safeSourceLabel(playlist.url),
+                        color = colors.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ToggleRow(stringResource(R.string.playlist_source_browsing), enabled) { enabled = it }
+                ToggleRow(stringResource(R.string.playlist_source_auto_update), autoUpdate) { autoUpdate = it }
+                if (autoUpdate) {
+                    CycleRow(
+                        stringResource(R.string.playlists_interval),
+                        intervalOptions,
+                        interval,
+                        onChange = { interval = it },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    FocusButton(stringResource(R.string.playlist_source_move_up), { onMove(-1) })
+                    Spacer(Modifier.width(8.dp))
+                    FocusButton(stringResource(R.string.playlist_source_move_down), { onMove(1) })
+                    Spacer(Modifier.weight(1f))
+                    FocusButton(stringResource(R.string.action_cancel), onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    FocusButton(
+                        stringResource(R.string.action_save),
+                        {
+                            onSave(
+                                PlaylistSourceDraft(
+                                    name = name,
+                                    url = url,
+                                    username = username,
+                                    password = password,
+                                    epgUrl = epgUrl,
+                                    userAgent = userAgent,
+                                    autoUpdate = autoUpdate,
+                                    updateIntervalHours = interval,
+                                    enabled = enabled,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -447,7 +594,13 @@ internal fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Uni
 }
 
 @Composable
-internal fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
+internal fun KeyRow(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String = "",
+    secret: Boolean = false,
+) {
     val colors = LocalNovaPalette.current
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember { mutableStateOf(false) }
@@ -487,7 +640,8 @@ internal fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Text(
-                    value.ifBlank { stringResource(R.string.key_press_ok) },
+                    if (value.isBlank()) placeholder.ifBlank { stringResource(R.string.key_press_ok) }
+                    else if (secret) "•".repeat(value.length.coerceAtMost(16)) else value,
                     color = if (value.isBlank()) colors.muted else colors.onBackground,
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -501,6 +655,7 @@ internal fun KeyRow(label: String, value: String, onChange: (String) -> Unit) {
                 singleLine = true,
                 textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
                 cursorBrush = SolidColor(colors.accent),
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
                     onDone = {

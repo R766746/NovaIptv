@@ -4,17 +4,21 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import androidx.core.app.NotificationCompat
 import com.nova.iptv.R
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
@@ -27,15 +31,50 @@ class PlaylistUpdateWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val now = System.currentTimeMillis()
+        val force = inputData.getBoolean(INPUT_FORCE, false)
+        val forceRequestedAt = inputData.getLong(INPUT_FORCE_REQUESTED_AT, 0L)
+        val scope = inputData.getString(INPUT_SCOPE)
+            ?.let { value -> runCatching { PlaylistRefreshScope.valueOf(value) }.getOrNull() }
+            ?: PlaylistRefreshScope.REMOTE
+        val due = repo.playlists().first().filter { playlist ->
+            val forcedForThisAttempt = PlaylistRefreshPolicy.isForcedForAttempt(
+                force = force,
+                runAttemptCount = runAttemptCount,
+                lastUpdate = playlist.lastUpdate,
+                forceRequestedAt = forceRequestedAt,
+            )
+            playlist.enabled &&
+                PlaylistRefreshPolicy.matchesScope(playlist, scope) &&
+                playlist.autoUpdate &&
+                (forcedForThisAttempt || PlaylistRefreshPolicy.isDue(playlist, now))
+        }
+        if (due.isEmpty()) return Result.success()
+
         setForeground(notification("Updating playlists"))
-        val all = repo.playlists().first() // keep import-free
-        val list = repo.playlists().first()
-        all.filter { it.autoUpdate }
-            .forEach { pl ->
-                runCatching { importer.refresh(pl) }
-                    .onFailure { Timber.e(it, "playlist refresh failed %s", pl.id) }
+        var failures = 0
+        due.forEach { playlist ->
+            val refresh = try {
+                importer.refresh(playlist)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                kotlin.Result.failure(error)
             }
-        return Result.success()
+            refresh.onFailure { error ->
+                failures += 1
+                Timber.e(error, "playlist refresh failed %s", playlist.id)
+            }
+        }
+
+        return if (PlaylistRefreshPolicy.shouldRetry(failures, runAttemptCount)) {
+            Result.retry()
+        } else {
+            if (failures > 0) {
+                Timber.w("playlist refresh stopped after %d attempt(s); %d source(s) failed", runAttemptCount + 1, failures)
+            }
+            Result.success()
+        }
     }
 
     private fun notification(text: String): ForegroundInfo {
@@ -55,21 +94,72 @@ class PlaylistUpdateWorker @AssistedInject constructor(
 
     companion object {
         private const val UNIQUE = "nova-playlist-update"
+        private const val UNIQUE_LOCAL = "nova-playlist-update-local"
+        private const val UNIQUE_STARTUP = "nova-playlist-update-startup"
+        private const val UNIQUE_STARTUP_LOCAL = "nova-playlist-update-startup-local"
         private const val CHANNEL = "nova_updates"
+        private const val INPUT_FORCE = "force"
+        private const val INPUT_FORCE_REQUESTED_AT = "force_requested_at"
+        private const val INPUT_SCOPE = "scope"
 
         fun schedule(context: Context, alsoNow: Boolean) {
             ensureChannel(context)
-            val req = PeriodicWorkRequestBuilder<PlaylistUpdateWorker>(12, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val remote = PeriodicWorkRequestBuilder<PlaylistUpdateWorker>(
+                PlaylistRefreshPolicy.COORDINATOR_INTERVAL_HOURS,
+                TimeUnit.HOURS,
+            )
+                .setConstraints(constraints)
+                .setInputData(workDataOf(INPUT_SCOPE to PlaylistRefreshScope.REMOTE.name))
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE,
                 ExistingPeriodicWorkPolicy.UPDATE,
-                req,
+                remote,
+            )
+            val local = PeriodicWorkRequestBuilder<PlaylistUpdateWorker>(
+                PlaylistRefreshPolicy.COORDINATOR_INTERVAL_HOURS,
+                TimeUnit.HOURS,
+            )
+                .setInputData(workDataOf(INPUT_SCOPE to PlaylistRefreshScope.LOCAL.name))
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_LOCAL,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                local,
             )
             if (alsoNow) {
-                WorkManager.getInstance(context).enqueue(
-                    androidx.work.OneTimeWorkRequestBuilder<PlaylistUpdateWorker>().build(),
+                val requestedAt = System.currentTimeMillis()
+                val remoteStartup = OneTimeWorkRequestBuilder<PlaylistUpdateWorker>()
+                    .setConstraints(constraints)
+                    .setInputData(
+                        workDataOf(
+                            INPUT_FORCE to true,
+                            INPUT_FORCE_REQUESTED_AT to requestedAt,
+                            INPUT_SCOPE to PlaylistRefreshScope.REMOTE.name,
+                        ),
+                    )
+                    .build()
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    UNIQUE_STARTUP,
+                    ExistingWorkPolicy.KEEP,
+                    remoteStartup,
+                )
+                val localStartup = OneTimeWorkRequestBuilder<PlaylistUpdateWorker>()
+                    .setInputData(
+                        workDataOf(
+                            INPUT_FORCE to true,
+                            INPUT_FORCE_REQUESTED_AT to requestedAt,
+                            INPUT_SCOPE to PlaylistRefreshScope.LOCAL.name,
+                        ),
+                    )
+                    .build()
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    UNIQUE_STARTUP_LOCAL,
+                    ExistingWorkPolicy.KEEP,
+                    localStartup,
                 )
             }
         }

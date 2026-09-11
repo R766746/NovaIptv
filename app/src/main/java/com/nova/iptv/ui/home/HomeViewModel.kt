@@ -273,7 +273,8 @@ class HomeViewModel @Inject constructor(
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings
-        val pls = s1[1] as List<Playlist>
+        val configuredPlaylists = s1[1] as List<Playlist>
+        val pls = configuredPlaylists.filter(Playlist::enabled)
         val cat = s1[2] as HomeCategory
         val gid = s1[3] as String
         val pid = s1[4] as String
@@ -300,7 +301,7 @@ class HomeViewModel @Inject constructor(
             previewChannel = preview,
             activeRecordingProgramIds = recordingActivity.programIds,
             recordingInProgress = recordingActivity.recordingNow,
-            firstRun = pls.isEmpty() && !loading,
+            firstRun = configuredPlaylists.isEmpty() && !loading,
             isLoading = loading
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
@@ -324,7 +325,7 @@ class HomeViewModel @Inject constructor(
 
             combine(
                 settingsRepo.loadedSettings.filterNotNull(),
-                playlists.playlists(),
+                playlists.enabledPlaylists(),
             ) { current, available ->
                 current.lastPlaylistId to available.map(Playlist::id)
             }

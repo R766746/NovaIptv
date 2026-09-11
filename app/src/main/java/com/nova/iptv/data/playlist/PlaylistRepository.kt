@@ -51,6 +51,7 @@ private const val SAVE_BATCH = 500
 
 interface PlaylistRepository {
     fun playlists(): Flow<List<Playlist>>
+    fun enabledPlaylists(): Flow<List<Playlist>>
     fun channels(playlistId: String): Flow<List<Channel>>
     fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>>
     fun pagedChannels(
@@ -102,6 +103,7 @@ interface PlaylistRepository {
     suspend fun getVod(id: String): VodItem?
     suspend fun getEpisode(id: String): Episode?
     suspend fun upsertPlaylist(playlist: Playlist)
+    suspend fun movePlaylist(id: String, direction: Int)
     suspend fun deletePlaylist(id: String)
     suspend fun saveImported(
         playlist: Playlist,
@@ -191,6 +193,9 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun playlists(): Flow<List<Playlist>> =
         db.playlists().observeAll().map { it.map { e -> e.toModel() } }
+
+    override fun enabledPlaylists(): Flow<List<Playlist>> =
+        playlists().map { rows -> rows.filter(Playlist::enabled) }
 
     override fun channels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
@@ -670,6 +675,21 @@ class PlaylistRepositoryImpl @Inject constructor(
         db.playlists().upsert(PlaylistEntity.from(playlist))
     }
 
+    override suspend fun movePlaylist(id: String, direction: Int) {
+        if (direction == 0) return
+        db.withTransaction {
+            val ordered = db.playlists().all()
+            val from = ordered.indexOfFirst { it.id == id }
+            if (from < 0) return@withTransaction
+            val to = (from + direction.coerceIn(-1, 1)).coerceIn(0, ordered.lastIndex)
+            if (from == to) return@withTransaction
+            val moved = ordered.toMutableList().apply { add(to, removeAt(from)) }
+            moved.forEachIndexed { index, playlist ->
+                db.playlists().updateSortOrder(playlist.id, index)
+            }
+        }
+    }
+
     override suspend fun deletePlaylist(id: String) {
         val scheduledRecordings = db.recordings().byPlaylist(id)
         val recurringRules = db.recordingRules().byPlaylist(id)
@@ -698,7 +718,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         vault.deletePassword(id)
         settings.clearProviderConnectionLimits(id)
         scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
-        val remaining = db.playlists().all().firstOrNull()?.id.orEmpty()
+        val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
         settings.update { s ->
             s.copy(
                 lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
@@ -725,6 +745,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         // Refresh reconciliation must include hidden rows; otherwise a refresh
         // silently unhides them and loses their preserved local state.
         val existing = db.channels().allByPlaylist(playlist.id)
+        val existingPlaylist = db.playlists().byId(playlist.id)?.toModel()
         val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
         if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM && pass.isNotBlank()) {
             check(
@@ -741,12 +762,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedEpisodes = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
-        val storedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+        val importedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
             playlist.copy(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
                 resolvedPassword = "",
             )
         } else playlist
+        val storedPlaylist = PlaylistImportSettingsPolicy.preserve(importedPlaylist, existingPlaylist)
         val byId = existing.associateBy { it.id }
         val byKey = existing.associateBy { XtreamUrls.redact(it.streamUrl, playlist.username, pass) + "|" + it.name }
         val overrideMoves = linkedSetOf<Pair<String, String>>()

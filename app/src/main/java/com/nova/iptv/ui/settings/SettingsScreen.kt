@@ -217,7 +217,8 @@ class SettingsViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
-        lists.firstOrNull { it.id == current.lastPlaylistId }?.id ?: lists.firstOrNull()?.id.orEmpty()
+        val enabled = lists.filter(Playlist::enabled)
+        enabled.firstOrNull { it.id == current.lastPlaylistId }?.id ?: enabled.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
     val epgSources = activePlaylistId.flatMapLatest { playlistId ->
         if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
@@ -283,8 +284,92 @@ class SettingsViewModel @Inject constructor(
         playlists.deletePlaylist(id)
     }
 
+    fun savePlaylistSource(original: Playlist, draft: PlaylistSourceDraft) {
+        if (refreshJobs[original.id]?.isActive == true) return
+        lateinit var saveJob: Job
+        saveJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val desired = original.copy(
+                    name = draft.name.trim().ifBlank { original.name },
+                    url = draft.url.trim(),
+                    username = draft.username.trim(),
+                    epgUrl = draft.epgUrl.trim(),
+                    userAgent = draft.userAgent.trim().ifBlank { Playlist.DEFAULT_UA },
+                    autoUpdate = draft.autoUpdate,
+                    updateIntervalHours = draft.updateIntervalHours.coerceIn(1, 168),
+                    enabled = draft.enabled,
+                )
+                val endpointChanged = when (original.type) {
+                    com.nova.iptv.domain.model.PlaylistType.M3U -> desired.url != original.url
+                    com.nova.iptv.domain.model.PlaylistType.XTREAM ->
+                        desired.url.trimEnd('/') != original.url.trimEnd('/') ||
+                            desired.username != original.username || draft.password.isNotBlank()
+                    com.nova.iptv.domain.model.PlaylistType.FILE -> false
+                }
+                if (!endpointChanged) {
+                    playlists.upsertPlaylist(desired)
+                    reconcileActiveSource(desired)
+                    return@launch
+                }
+
+                val imported = when (original.type) {
+                    com.nova.iptv.domain.model.PlaylistType.M3U -> importer.importRemoteM3u(
+                        name = desired.name,
+                        url = desired.url,
+                        epgUrl = desired.epgUrl,
+                        userAgent = desired.userAgent,
+                        existingId = original.id,
+                        onProgress = {},
+                    )
+                    com.nova.iptv.domain.model.PlaylistType.XTREAM -> importer.importXtream(
+                        name = desired.name,
+                        portal = desired.url,
+                        username = desired.username,
+                        password = draft.password.ifBlank { playlists.resolvedPassword(original) },
+                        existingId = original.id,
+                        onProgress = {},
+                    )
+                    com.nova.iptv.domain.model.PlaylistType.FILE -> error("Local source endpoint cannot be edited")
+                }
+                imported.onSuccess { refreshed ->
+                    val persisted = playlists.getPlaylist(original.id) ?: refreshed
+                    playlists.upsertPlaylist(
+                        persisted.copy(
+                            name = desired.name,
+                            autoUpdate = desired.autoUpdate,
+                            updateIntervalHours = desired.updateIntervalHours,
+                            enabled = desired.enabled,
+                            sortOrder = original.sortOrder,
+                        ),
+                    )
+                    reconcileActiveSource(desired)
+                }
+            } finally {
+                if (refreshJobs[original.id] === saveJob) refreshJobs.remove(original.id)
+            }
+        }
+        refreshJobs[original.id] = saveJob
+        saveJob.start()
+    }
+
+    private suspend fun reconcileActiveSource(source: Playlist) {
+        if (source.enabled || settings.settings.value.lastPlaylistId != source.id) return
+        val replacement = playlists.enabledPlaylists().first().firstOrNull()?.id.orEmpty()
+        settings.update { current ->
+            if (current.lastPlaylistId != source.id) current else current.copy(
+                lastPlaylistId = replacement,
+                lastChannelId = "",
+                lastGroup = "all",
+            )
+        }
+    }
+
+    fun movePlaylist(id: String, direction: Int) = viewModelScope.launch {
+        playlists.movePlaylist(id, direction)
+    }
+
     fun selectPlaylist(id: String) = viewModelScope.launch {
-        if (playlists.getPlaylist(id) == null) return@launch
+        if (playlists.getPlaylist(id)?.enabled != true) return@launch
         settings.update { current ->
             current.copy(
                 firstRunDone = true,
@@ -643,6 +728,8 @@ fun SettingsRoute(
         onAdd = onAddPlaylist,
         onRefresh = vm::refresh,
         onDelete = vm::delete,
+        onSavePlaylistSource = vm::savePlaylistSource,
+        onMovePlaylist = vm::movePlaylist,
         onSelectPlaylist = vm::selectPlaylist,
         onProviderStatus = vm::checkProviderStatus,
         onChannelEditor = vm::showChannelEditor,
@@ -737,6 +824,8 @@ fun SettingsScreen(
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
     onDelete: (String) -> Unit,
+    onSavePlaylistSource: (Playlist, PlaylistSourceDraft) -> Unit = { _, _ -> },
+    onMovePlaylist: (String, Int) -> Unit = { _, _ -> },
     onSelectPlaylist: (String) -> Unit = {},
     onProviderStatus: (Playlist) -> Unit = {},
     onChannelEditor: (Playlist) -> Unit = {},
@@ -894,6 +983,8 @@ fun SettingsScreen(
                             onAdd = onAdd,
                             onRefresh = onRefresh,
                             onDelete = onDelete,
+                            onSaveSource = onSavePlaylistSource,
+                            onMoveSource = onMovePlaylist,
                             onSelect = onSelectPlaylist,
                             onProviderStatus = onProviderStatus,
                             onChannelEditor = onChannelEditor,

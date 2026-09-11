@@ -21,7 +21,7 @@ class BackupPayloadCompatibilityTest {
     }
 
     @Test
-    fun versionFiveRoundTripKeepsHiddenLockedAndRemoteState() {
+    fun currentRoundTripKeepsHiddenLockedAndRemoteState() {
         val source = BackupPayload(
             channelStates = listOf(
                 BackupChannelState("channel", "playlist", hidden = true, locked = true),
@@ -30,9 +30,22 @@ class BackupPayloadCompatibilityTest {
         )
 
         val restored = requireNotNull(adapter.fromJson(adapter.toJson(source)))
-        assertEquals(5, restored.version)
+        assertEquals(6, restored.version)
         assertEquals(source.channelStates, restored.channelStates)
         assertEquals("GUIDE", restored.settings["remoteRedAction"])
+    }
+
+    @Test
+    fun `version five playlist defaults to enabled automatic source`() {
+        val payload = adapter.fromJson(
+            """{"version":5,"playlists":[{"id":"p","name":"P","type":"M3U","url":"https://example.test/list","username":"","password":null,"epgUrl":"","userAgent":"ua"}],"favorites":[],"watchlist":[],"channelOverrides":[],"channelStates":[],"settings":{}}""",
+        )
+
+        val source = requireNotNull(payload).playlists.single()
+        assertTrue(source.enabled)
+        assertTrue(source.autoUpdate)
+        assertEquals(12, source.updateIntervalHours)
+        assertEquals(Int.MAX_VALUE, source.sortOrder)
     }
 
     @Test

@@ -22,7 +22,7 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 5,
+    val version: Int = 6,
     val playlists: List<BackupPlaylist> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
@@ -57,6 +57,10 @@ data class BackupPlaylist(
     val password: String?,
     val epgUrl: String,
     val userAgent: String,
+    val autoUpdate: Boolean = true,
+    val updateIntervalHours: Int = 12,
+    val enabled: Boolean = true,
+    val sortOrder: Int = Int.MAX_VALUE,
 )
 
 @Singleton
@@ -84,6 +88,10 @@ class BackupManager @Inject constructor(
                 password = null,
                 epgUrl = p.epgUrl,
                 userAgent = p.userAgent,
+                autoUpdate = p.autoUpdate,
+                updateIntervalHours = p.updateIntervalHours,
+                enabled = p.enabled,
+                sortOrder = p.sortOrder,
             )
         }
         val favs = pls.flatMap { playlists.favoriteIdsIncludingHidden(it.id) }
@@ -155,6 +163,10 @@ class BackupManager @Inject constructor(
                 username = bp.username,
                 epgUrl = bp.epgUrl,
                 userAgent = bp.userAgent,
+                autoUpdate = bp.autoUpdate,
+                updateIntervalHours = bp.updateIntervalHours,
+                enabled = bp.enabled,
+                sortOrder = bp.sortOrder,
             )
             playlists.upsertPlaylist(pl)
             importer.refresh(pl).getOrThrow()
@@ -230,7 +242,7 @@ class BackupManager @Inject constructor(
     }
 
     companion object {
-        internal const val CURRENT_BACKUP_VERSION = 5
+        internal const val CURRENT_BACKUP_VERSION = 6
         internal const val MIN_BACKUP_VERSION = 1
         internal const val CHANNEL_STATE_BACKUP_VERSION = 5
         internal const val MAX_BACKUP_BYTES = 16 * 1024 * 1024

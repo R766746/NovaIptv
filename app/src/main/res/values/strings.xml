@@ -255,6 +255,15 @@
     <string name="playlists_user_agent">User-Agent</string>
     <string name="playlists_epg_sources">Assigned EPG sources</string>
     <string name="playlists_interval">Auto-update interval (hours)</string>
+    <string name="playlist_source_edit">Edit</string>
+    <string name="playlist_source_edit_title">Edit playlist source</string>
+    <string name="playlist_source_enabled">Included</string>
+    <string name="playlist_source_disabled">Not included</string>
+    <string name="playlist_source_browsing">Include in browsing</string>
+    <string name="playlist_source_auto_update">Automatic updates</string>
+    <string name="playlist_source_move_up">Move up</string>
+    <string name="playlist_source_move_down">Move down</string>
+    <string name="playlist_password_unchanged">Leave blank to keep current password</string>
     <string name="provider_status_action">Provider status</string>
     <string name="provider_status_title">Provider account</string>
     <string name="provider_status_checking">Checking account status…</string>

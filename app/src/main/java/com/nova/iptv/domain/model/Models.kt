@@ -73,6 +73,8 @@ data class Playlist(
     val lastUpdate: Long = 0L,
     val autoUpdate: Boolean = true,
     val updateIntervalHours: Int = 12,
+    val enabled: Boolean = true,
+    val sortOrder: Int = Int.MAX_VALUE,
     val portal: String = "",
 ) {
     companion object {

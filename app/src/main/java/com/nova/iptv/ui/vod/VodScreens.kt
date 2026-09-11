@@ -82,6 +82,8 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -95,12 +97,16 @@ class VodGridViewModel @Inject constructor(
     private val repo: PlaylistRepository,
     settings: SettingsRepository,
 ) : ViewModel() {
-    val movies: StateFlow<List<VodItem>> = settings.settings.flatMapLatest {
-        repo.vod(it.lastPlaylistId, VodKind.MOVIE.name)
+    private val activePlaylistId = combine(settings.settings, repo.enabledPlaylists()) { current, available ->
+        com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
+    }.distinctUntilChanged()
+
+    val movies: StateFlow<List<VodItem>> = activePlaylistId.flatMapLatest {
+        repo.vod(it, VodKind.MOVIE.name)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
 
-    val series: StateFlow<List<VodItem>> = settings.settings.flatMapLatest {
-        repo.vod(it.lastPlaylistId, VodKind.SERIES.name)
+    val series: StateFlow<List<VodItem>> = activePlaylistId.flatMapLatest {
+        repo.vod(it, VodKind.SERIES.name)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
 
     val clock24h = settings.settings

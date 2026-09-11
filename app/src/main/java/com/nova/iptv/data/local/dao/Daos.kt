@@ -27,10 +27,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PlaylistDao {
-    @Query("SELECT * FROM playlists ORDER BY name")
+    @Query("SELECT * FROM playlists ORDER BY sortOrder, name")
     fun observeAll(): Flow<List<PlaylistEntity>>
 
-    @Query("SELECT * FROM playlists ORDER BY name")
+    @Query("SELECT * FROM playlists ORDER BY sortOrder, name")
     suspend fun all(): List<PlaylistEntity>
 
     @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
@@ -38,6 +38,9 @@ interface PlaylistDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PlaylistEntity)
+
+    @Query("UPDATE playlists SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: String, sortOrder: Int)
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: String)

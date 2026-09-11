@@ -56,7 +56,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -340,6 +340,15 @@ abstract class NovaDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE recordings ADD COLUMN lastProgressAtMs INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlists ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    "ALTER TABLE playlists ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 2147483647",
                 )
             }
         }

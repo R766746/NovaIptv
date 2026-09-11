@@ -113,7 +113,7 @@ class GuideViewModel @Inject constructor(
     private val focusedProgramId = MutableStateFlow<String?>(null)
     private val lastEpgAt = MutableStateFlow(0L)
 
-    private val activePlaylistId = combine(settingsRepo.settings, playlists.playlists()) { settings, list ->
+    private val activePlaylistId = combine(settingsRepo.settings, playlists.enabledPlaylists()) { settings, list ->
         list.firstOrNull { it.id == settings.lastPlaylistId }?.id ?: list.firstOrNull()?.id.orEmpty()
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
