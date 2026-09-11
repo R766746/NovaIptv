@@ -2,6 +2,8 @@ package com.nova.iptv.ui.settings
 
 import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +58,8 @@ import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
+import com.nova.iptv.domain.model.PlaylistLibrary
+import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.nav.dpadClickable
@@ -153,6 +158,7 @@ internal fun EpgSourceRow(
 @Composable
 internal fun PlaylistsPane(
     playlists: List<Playlist>,
+    libraries: List<PlaylistLibrary>,
     activePlaylistId: String,
     playlistSync: ImportProgress?,
     clock24h: Boolean,
@@ -162,6 +168,8 @@ internal fun PlaylistsPane(
     onDelete: (String) -> Unit,
     onSaveSource: (Playlist, PlaylistSourceDraft) -> Unit,
     onMoveSource: (String, Int) -> Unit,
+    onSaveLibrary: (PlaylistLibrary?, String, List<String>) -> Unit,
+    onDeleteLibrary: (String) -> Unit,
     onSelect: (String) -> Unit,
     onProviderStatus: (Playlist) -> Unit,
     onChannelEditor: (Playlist) -> Unit,
@@ -170,6 +178,9 @@ internal fun PlaylistsPane(
     val colors = LocalNovaPalette.current
     var pendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var editingSource by remember { mutableStateOf<Playlist?>(null) }
+    var editingLibrary by remember { mutableStateOf<PlaylistLibrary?>(null) }
+    var creatingLibrary by remember { mutableStateOf(false) }
+    var pendingLibraryDelete by remember { mutableStateOf<PlaylistLibrary?>(null) }
     FocusButton(label = stringResource(R.string.playlists_add), onClick = onAdd)
     Spacer(Modifier.height(12.dp))
     if (playlistSync != null) {
@@ -306,6 +317,171 @@ internal fun PlaylistsPane(
             },
             onDismiss = { pendingDelete = null },
         )
+    }
+    Spacer(Modifier.height(18.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.playlist_libraries_title),
+            color = colors.onBackground,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        FocusButton(
+            label = stringResource(R.string.playlist_library_create),
+            onClick = { creatingLibrary = true },
+        )
+    }
+    Text(stringResource(R.string.playlist_libraries_hint), color = colors.muted, fontSize = 12.sp)
+    libraries.forEach { library ->
+        val scopeId = BrowsingScopeId.library(library.id)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 5.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface2.copy(alpha = 0.30f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(library.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    stringResource(R.string.playlist_library_source_count, library.playlistIds.size),
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                )
+            }
+            if (activePlaylistId == scopeId) {
+                Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            } else {
+                FocusButton(stringResource(R.string.playlist_use), { onSelect(scopeId) })
+            }
+            Spacer(Modifier.width(8.dp))
+            FocusButton(stringResource(R.string.playlist_source_edit), { editingLibrary = library })
+            Spacer(Modifier.width(8.dp))
+            FocusButton(stringResource(R.string.playlists_delete), { pendingLibraryDelete = library })
+        }
+    }
+    if (creatingLibrary || editingLibrary != null) {
+        PlaylistLibraryDialog(
+            library = editingLibrary,
+            playlists = playlists,
+            onSave = { name, ids ->
+                onSaveLibrary(editingLibrary, name, ids)
+                creatingLibrary = false
+                editingLibrary = null
+            },
+            onDismiss = {
+                creatingLibrary = false
+                editingLibrary = null
+            },
+        )
+    }
+    pendingLibraryDelete?.let { library ->
+        ConfirmDialog(
+            title = stringResource(R.string.playlist_library_delete_title),
+            body = stringResource(R.string.playlist_library_delete_body, library.name),
+            confirmLabel = stringResource(R.string.playlists_delete),
+            onConfirm = {
+                pendingLibraryDelete = null
+                onDeleteLibrary(library.id)
+            },
+            onDismiss = { pendingLibraryDelete = null },
+        )
+    }
+}
+
+@Composable
+internal fun PlaylistLibraryDialog(
+    library: PlaylistLibrary?,
+    playlists: List<Playlist>,
+    onSave: (String, List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    var name by remember(library?.id) { mutableStateOf(library?.name.orEmpty()) }
+    var selectedIds by remember(library?.id) { mutableStateOf(library?.playlistIds.orEmpty()) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(680.dp)
+                    .heightIn(max = 680.dp)
+                    .verticalScroll(rememberScrollState())
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface2)
+                    .padding(24.dp),
+            ) {
+                Text(
+                    stringResource(if (library == null) R.string.playlist_library_create_title else R.string.playlist_library_edit_title),
+                    color = colors.onBackground,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(10.dp))
+                KeyRow(stringResource(R.string.field_name), name, { name = it })
+                Text(stringResource(R.string.playlist_library_sources_label), color = colors.muted, fontSize = 12.sp)
+                playlists.forEach { playlist ->
+                    val selected = playlist.id in selectedIds
+                    val selectedIndex = selectedIds.indexOf(playlist.id)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(playlist.name, color = colors.onBackground, fontSize = 14.sp)
+                            Text(
+                                stringResource(if (playlist.enabled) R.string.playlist_source_enabled else R.string.playlist_source_disabled),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (selected) {
+                            FocusButton(stringResource(R.string.playlist_source_move_up), {
+                                if (selectedIndex > 0) {
+                                    selectedIds = selectedIds.toMutableList().apply {
+                                        add(selectedIndex - 1, removeAt(selectedIndex))
+                                    }
+                                }
+                            })
+                            Spacer(Modifier.width(6.dp))
+                            FocusButton(stringResource(R.string.playlist_source_move_down), {
+                                if (selectedIndex in 0 until selectedIds.lastIndex) {
+                                    selectedIds = selectedIds.toMutableList().apply {
+                                        add(selectedIndex + 1, removeAt(selectedIndex))
+                                    }
+                                }
+                            })
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        FocusButton(
+                            stringResource(if (selected) R.string.playlist_library_remove else R.string.playlist_library_include),
+                            {
+                                selectedIds = if (selected) selectedIds - playlist.id else selectedIds + playlist.id
+                            },
+                        )
+                    }
+                }
+                if (selectedIds.isEmpty()) {
+                    Text(stringResource(R.string.playlist_library_source_required), color = colors.danger, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.weight(1f))
+                    FocusButton(stringResource(R.string.action_cancel), onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    FocusButton(stringResource(R.string.action_save), {
+                        if (name.isNotBlank() && selectedIds.isNotEmpty()) onSave(name, selectedIds)
+                    })
+                }
+            }
+        }
     }
 }
 

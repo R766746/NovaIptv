@@ -22,8 +22,9 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 6,
+    val version: Int = 7,
     val playlists: List<BackupPlaylist> = emptyList(),
+    val libraries: List<BackupLibrary> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
     val channelOverrides: List<BackupChannelOverride> = emptyList(),
@@ -61,6 +62,13 @@ data class BackupPlaylist(
     val updateIntervalHours: Int = 12,
     val enabled: Boolean = true,
     val sortOrder: Int = Int.MAX_VALUE,
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupLibrary(
+    val id: String,
+    val name: String,
+    val playlistIds: List<String> = emptyList(),
 )
 
 @Singleton
@@ -119,6 +127,9 @@ class BackupManager @Inject constructor(
         val s = settings.loadedSettings.filterNotNull().first()
         val payload = BackupPayload(
             playlists = pls,
+            libraries = playlists.libraries().first().map { library ->
+                BackupLibrary(library.id, library.name, library.playlistIds)
+            },
             favorites = favs,
             watchlist = watchlist,
             channelOverrides = channelOverrides,
@@ -170,6 +181,9 @@ class BackupManager @Inject constructor(
             )
             playlists.upsertPlaylist(pl)
             importer.refresh(pl).getOrThrow()
+        }
+        payload.libraries.forEach { library ->
+            playlists.saveLibrary(library.id, library.name, library.playlistIds)
         }
         val restoredPlaylistIds = payload.playlists.mapTo(linkedSetOf(), BackupPlaylist::id)
         val desiredFavorites = payload.favorites.toSet()
@@ -242,7 +256,7 @@ class BackupManager @Inject constructor(
     }
 
     companion object {
-        internal const val CURRENT_BACKUP_VERSION = 6
+        internal const val CURRENT_BACKUP_VERSION = 7
         internal const val MIN_BACKUP_VERSION = 1
         internal const val CHANNEL_STATE_BACKUP_VERSION = 5
         internal const val MAX_BACKUP_BYTES = 16 * 1024 * 1024

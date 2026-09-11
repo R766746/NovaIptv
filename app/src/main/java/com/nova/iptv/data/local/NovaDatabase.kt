@@ -11,6 +11,7 @@ import com.nova.iptv.data.local.dao.EpgSourceDao
 import com.nova.iptv.data.local.dao.EpisodeDao
 import com.nova.iptv.data.local.dao.HistoryDao
 import com.nova.iptv.data.local.dao.PlaylistDao
+import com.nova.iptv.data.local.dao.PlaylistLibraryDao
 import com.nova.iptv.data.local.dao.ProgramDao
 import com.nova.iptv.data.local.dao.RecordingDao
 import com.nova.iptv.data.local.dao.RecordingRuleDao
@@ -25,6 +26,8 @@ import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
+import com.nova.iptv.data.local.entity.PlaylistLibraryEntity
+import com.nova.iptv.data.local.entity.PlaylistLibrarySourceEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.ProgramFts
 import com.nova.iptv.data.local.entity.RecordingEntity
@@ -39,6 +42,8 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
 @Database(
     entities = [
         PlaylistEntity::class,
+        PlaylistLibraryEntity::class,
+        PlaylistLibrarySourceEntity::class,
         ChannelEntity::class,
         ChannelFts::class,
         ChannelOverrideEntity::class,
@@ -56,11 +61,12 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
+    abstract fun playlistLibraries(): PlaylistLibraryDao
     abstract fun channels(): ChannelDao
     abstract fun channelOverrides(): ChannelOverrideDao
     abstract fun programs(): ProgramDao
@@ -349,6 +355,39 @@ abstract class NovaDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE playlists ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
                 db.execSQL(
                     "ALTER TABLE playlists ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 2147483647",
+                )
+            }
+        }
+
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_libraries (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_library_sources (
+                        libraryId TEXT NOT NULL,
+                        playlistId TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        PRIMARY KEY(libraryId, playlistId),
+                        FOREIGN KEY(libraryId) REFERENCES playlist_libraries(id) ON DELETE CASCADE,
+                        FOREIGN KEY(playlistId) REFERENCES playlists(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_playlist_library_sources_playlistId " +
+                        "ON playlist_library_sources(playlistId)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_playlist_library_sources_libraryId_position " +
+                        "ON playlist_library_sources(libraryId, position)",
                 )
             }
         }

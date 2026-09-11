@@ -88,7 +88,7 @@ class RecordingsViewModel @Inject constructor(
     private val _notificationsEnabled = MutableStateFlow(reminderRepo.notificationsEnabled())
     val notificationsEnabled = _notificationsEnabled.asStateFlow()
     private val manualQuery = MutableStateFlow("")
-    private val activePlaylistId = combine(settings.settings, playlists.enabledPlaylists()) { current, available ->
+    private val activePlaylistId = combine(settings.settings, playlists.browsingScopes()) { current, available ->
         available.firstOrNull { it.id == current.lastPlaylistId }?.id ?: available.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
     val manualChannels = combine(activePlaylistId, manualQuery) { playlistId, query -> playlistId to query }

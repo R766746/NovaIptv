@@ -325,9 +325,9 @@ class HomeViewModel @Inject constructor(
 
             combine(
                 settingsRepo.loadedSettings.filterNotNull(),
-                playlists.enabledPlaylists(),
+                playlists.browsingScopes(),
             ) { current, available ->
-                current.lastPlaylistId to available.map(Playlist::id)
+                current.lastPlaylistId to available.map { it.id }
             }
                 .distinctUntilChanged()
                 .collect { (preferredId, availableIds) ->

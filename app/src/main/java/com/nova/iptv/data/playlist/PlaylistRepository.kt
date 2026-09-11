@@ -25,6 +25,9 @@ import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.CatalogGroup
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.Playlist
+import com.nova.iptv.domain.model.PlaylistLibrary
+import com.nova.iptv.domain.model.BrowsingScope
+import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.WatchHistory
@@ -37,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -52,6 +56,8 @@ private const val SAVE_BATCH = 500
 interface PlaylistRepository {
     fun playlists(): Flow<List<Playlist>>
     fun enabledPlaylists(): Flow<List<Playlist>>
+    fun libraries(): Flow<List<PlaylistLibrary>>
+    fun browsingScopes(): Flow<List<BrowsingScope>>
     fun channels(playlistId: String): Flow<List<Channel>>
     fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>>
     fun pagedChannels(
@@ -104,6 +110,8 @@ interface PlaylistRepository {
     suspend fun getEpisode(id: String): Episode?
     suspend fun upsertPlaylist(playlist: Playlist)
     suspend fun movePlaylist(id: String, direction: Int)
+    suspend fun saveLibrary(id: String?, name: String, playlistIds: List<String>): String
+    suspend fun deleteLibrary(id: String)
     suspend fun deletePlaylist(id: String)
     suspend fun saveImported(
         playlist: Playlist,
@@ -197,48 +205,167 @@ class PlaylistRepositoryImpl @Inject constructor(
     override fun enabledPlaylists(): Flow<List<Playlist>> =
         playlists().map { rows -> rows.filter(Playlist::enabled) }
 
+    override fun libraries(): Flow<List<PlaylistLibrary>> = combine(
+        db.playlistLibraries().observeAll(),
+        db.playlistLibraries().observeAllMemberships(),
+    ) { libraries, memberships ->
+        val byLibrary = memberships.groupBy { it.libraryId }
+        libraries.map { library ->
+            PlaylistLibrary(
+                id = library.id,
+                name = library.name,
+                playlistIds = byLibrary[library.id].orEmpty()
+                    .sortedBy { it.position }
+                    .map { it.playlistId },
+            )
+        }
+    }
+
+    override fun browsingScopes(): Flow<List<BrowsingScope>> = combine(
+        enabledPlaylists(),
+        libraries(),
+    ) { playlists, libraries ->
+        val enabledIds = playlists.mapTo(linkedSetOf(), Playlist::id)
+        playlists.map { source ->
+            BrowsingScope(source.id, source.name, library = false, sourceCount = 1)
+        } + libraries.mapNotNull { library ->
+            val count = library.playlistIds.count(enabledIds::contains)
+            if (count == 0) null else BrowsingScope(
+                id = BrowsingScopeId.library(library.id),
+                name = library.name,
+                library = true,
+                sourceCount = count,
+            )
+        }
+    }
+
+    private fun scopePlaylists(scopeId: String): Flow<List<Playlist>> {
+        val libraryId = BrowsingScopeId.libraryId(scopeId)
+        return if (libraryId == null) {
+            playlists().map { rows -> rows.filter { it.id == scopeId && it.enabled } }
+        } else {
+            db.playlistLibraries().observeEnabledSources(libraryId).map { rows -> rows.map { it.toModel() } }
+        }
+    }
+
+    private fun <T> mergeScopeLists(
+        scopeId: String,
+        source: (String) -> Flow<List<T>>,
+    ): Flow<List<T>> = scopePlaylists(scopeId).flatMapLatest { playlists ->
+        val flows = playlists.map { source(it.id) }
+        if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+        else combine(flows) { values -> values.flatMap { it } }
+    }
+
+    private fun singleChannels(playlistId: String): Flow<List<Channel>> = combine(
+        db.channels().observeByPlaylist(playlistId),
+        overrideFlow(playlistId),
+        credsFlow(playlistId),
+    ) { rows, overrides, creds ->
+        rows.map { resolvedChannel(it, overrides, creds) }
+    }
+
+    private data class ScopeResolution(
+        val overrides: Map<String, ChannelOverrideEntity>,
+        val credentials: Map<String, XtreamCreds>,
+    )
+
+    private fun scopeResolution(sources: List<Playlist>): Flow<ScopeResolution> {
+        val flows = sources.map { source ->
+            combine(overrideFlow(source.id), credsFlow(source.id)) { overrides, credentials ->
+                Triple(source.id, overrides, credentials)
+            }
+        }
+        return if (flows.isEmpty()) {
+            kotlinx.coroutines.flow.flowOf(ScopeResolution(emptyMap(), emptyMap()))
+        } else {
+            combine(flows) { values ->
+                ScopeResolution(
+                    overrides = values.flatMap { it.second.values }.associateBy(ChannelOverrideEntity::channelId),
+                    credentials = values.associate { it.first to it.third },
+                )
+            }
+        }
+    }
+
+    private fun channelScopeClause(scopeId: String): Pair<String, List<Any>> {
+        val libraryId = BrowsingScopeId.libraryId(scopeId)
+        return if (libraryId == null) {
+            "c.playlistId = ?" to listOf(scopeId)
+        } else {
+            """c.playlistId IN (
+                SELECT s.playlistId FROM playlist_library_sources s
+                INNER JOIN playlists p ON p.id = s.playlistId
+                WHERE s.libraryId = ? AND p.enabled = 1
+            )""".trimIndent() to listOf(libraryId)
+        }
+    }
+
     override fun channels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else combine(
-            db.channels().observeByPlaylist(playlistId),
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { rows, overrides, creds ->
-            rows.map { resolvedChannel(it, overrides, creds) }
-        }
+        else mergeScopeLists(playlistId, ::singleChannels)
 
     override fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else combine(
-            db.channels().observeByGroup(playlistId, group),
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { rows, overrides, creds ->
-            rows.map { resolvedChannel(it, overrides, creds) }
+        else mergeScopeLists(playlistId) { sourceId ->
+            combine(
+                db.channels().observeByGroup(sourceId, group),
+                overrideFlow(sourceId),
+                credsFlow(sourceId),
+            ) { rows, overrides, creds -> rows.map { resolvedChannel(it, overrides, creds) } }
         }
 
     override fun pagedChannels(playlistId: String, groupId: String, query: String, sort: CatalogSort): Flow<PagingData<Channel>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
-        val effectiveName = "COALESCE(NULLIF(o.displayName, ''), c.name)"
-        val effectiveGroup = "COALESCE(NULLIF(o.customGroupName, ''), c.groupName)"
-        if (groupId == "recent") {
-            val search = channelSearchClause(query, playlistId, includeGroups = false)
-            val args = mutableListOf<Any>(playlistId)
-            args.addAll(search.args)
-            val order = when (sort) {
-                CatalogSort.PROVIDER -> "h.atMs DESC"
-                CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, h.atMs DESC"
-                CatalogSort.NEWEST -> "c.number, $effectiveName COLLATE NOCASE"
+        return scopePlaylists(playlistId).flatMapLatest { sources ->
+            if (sources.isEmpty()) return@flatMapLatest kotlinx.coroutines.flow.flowOf(PagingData.empty())
+            val effectiveName = "COALESCE(NULLIF(o.displayName, ''), c.name)"
+            val effectiveGroup = "COALESCE(NULLIF(o.customGroupName, ''), c.groupName)"
+            val (scopeClause, scopeArgs) = channelScopeClause(playlistId)
+            val args = scopeArgs.toMutableList()
+            val search = channelSearchClause(query, includeGroups = false)
+            val sql = if (groupId == "recent") {
+                args.addAll(search.args)
+                val order = when (sort) {
+                    CatalogSort.PROVIDER -> "h.atMs DESC"
+                    CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, h.atMs DESC"
+                    CatalogSort.NEWEST -> "c.number, $effectiveName COLLATE NOCASE"
+                }
+                """
+                    SELECT c.* FROM channels c
+                    INNER JOIN watch_history h ON h.refId = c.id
+                    LEFT JOIN channel_overrides o ON o.channelId = c.id
+                    WHERE $scopeClause AND c.hidden = 0 AND h.kind = 'LIVE'
+                    ${search.sql}
+                    ORDER BY $order
+                """.trimIndent()
+            } else {
+                val filter = when {
+                    groupId == "favorites" -> "AND c.favorite = 1"
+                    groupId.startsWith("g:") -> {
+                        args += groupId.removePrefix("g:")
+                        "AND $effectiveGroup = ?"
+                    }
+                    else -> ""
+                }
+                args.addAll(search.args)
+                val sourceOrder = BrowsingScopeId.libraryId(playlistId)?.let {
+                    "(SELECT position FROM playlist_library_sources WHERE libraryId = ? AND playlistId = c.playlistId), "
+                }.orEmpty()
+                if (sourceOrder.isNotEmpty()) args += BrowsingScopeId.libraryId(playlistId)!!
+                val order = when (sort) {
+                    CatalogSort.PROVIDER -> "$sourceOrder c.userOrder, c.number, $effectiveName"
+                    CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, $sourceOrder c.userOrder"
+                    CatalogSort.NEWEST -> "c.number, $effectiveName COLLATE NOCASE, $sourceOrder c.userOrder"
+                }
+                """
+                    SELECT c.* FROM channels c
+                    LEFT JOIN channel_overrides o ON o.channelId = c.id
+                    WHERE $scopeClause AND c.hidden = 0 $filter ${search.sql}
+                    ORDER BY $order
+                """.trimIndent()
             }
-            val sql = """
-                SELECT c.* FROM channels c
-                INNER JOIN watch_history h ON h.refId = c.id
-                LEFT JOIN channel_overrides o ON o.channelId = c.id
-                WHERE c.playlistId = ? AND c.hidden = 0 AND h.kind = 'LIVE'
-                ${search.sql}
-                ORDER BY $order
-            """.trimIndent()
-            return combine(
+            combine(
                 Pager(
                     PagingConfig(
                         pageSize = 80,
@@ -248,45 +375,17 @@ class PlaylistRepositoryImpl @Inject constructor(
                         maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
                     ),
                 ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-                overrideFlow(playlistId),
-                credsFlow(playlistId),
-            ) { page, overrides, creds -> page.map { resolvedChannel(it, overrides, creds) } }
-        }
-        val args = mutableListOf<Any>(playlistId)
-        val filter = when {
-            groupId == "favorites" -> "AND c.favorite = 1"
-            groupId.startsWith("g:") -> {
-                args += groupId.removePrefix("g:")
-                "AND $effectiveGroup = ?"
+                scopeResolution(sources),
+            ) { page, resolution ->
+                page.map { row ->
+                    resolvedChannel(
+                        row,
+                        resolution.overrides,
+                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                    )
+                }
             }
-            else -> ""
         }
-        val search = channelSearchClause(query, playlistId, includeGroups = false)
-        args.addAll(search.args)
-        val order = when (sort) {
-            CatalogSort.PROVIDER -> "c.userOrder, c.number, $effectiveName"
-            CatalogSort.TITLE -> "$effectiveName COLLATE NOCASE, c.userOrder"
-            CatalogSort.NEWEST -> "c.number, $effectiveName COLLATE NOCASE"
-        }
-        val sql = """
-            SELECT c.* FROM channels c
-            LEFT JOIN channel_overrides o ON o.channelId = c.id
-            WHERE c.playlistId = ? AND c.hidden = 0 $filter ${search.sql}
-            ORDER BY $order
-        """.trimIndent()
-        return combine(
-            Pager(
-                PagingConfig(
-                    pageSize = 80,
-                    initialLoadSize = 160,
-                    prefetchDistance = 80,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { page, overrides, creds -> page.map { resolvedChannel(it, overrides, creds) } }
     }
 
     override fun editableChannels(
@@ -301,7 +400,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             ChannelEditorFilter.VISIBLE -> "AND c.hidden = 0"
             ChannelEditorFilter.HIDDEN -> "AND c.hidden = 1"
         }
-        val search = channelSearchClause(query, playlistId, includeGroups = true)
+        val search = channelSearchClause(query, includeGroups = true)
         args.addAll(search.args)
         val sql = """
             SELECT c.* FROM channels c
@@ -337,35 +436,53 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun favorites(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else combine(
-            db.channels().observeFavorites(playlistId),
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { rows, overrides, creds ->
-            rows.map { resolvedChannel(it, overrides, creds) }
+        else mergeScopeLists(playlistId) { sourceId ->
+            combine(
+                db.channels().observeFavorites(sourceId),
+                overrideFlow(sourceId),
+                credsFlow(sourceId),
+            ) { rows, overrides, creds -> rows.map { resolvedChannel(it, overrides, creds) } }
         }
 
     override fun groups(playlistId: String): Flow<List<String>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.channels().observeGroups(playlistId)
+        else mergeScopeLists(playlistId, db.channels()::observeGroups).map { it.distinct() }
 
     override fun channelGroups(playlistId: String): Flow<List<CatalogGroup>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.channels().observeGroupCounts(playlistId).map { rows -> rows.map { CatalogGroup(it.name, it.count) } }
+        else mergeScopeLists(playlistId) { sourceId ->
+            db.channels().observeGroupCounts(sourceId).map { rows -> rows.map { CatalogGroup(it.name, it.count) } }
+        }.map { groups ->
+            groups.groupBy(CatalogGroup::name).map { (name, rows) -> CatalogGroup(name, rows.sumOf { it.count }) }
+        }
 
     override fun channelCount(playlistId: String): Flow<Int> =
-        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0) else db.channels().observeCount(playlistId)
+        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
+        else scopePlaylists(playlistId).flatMapLatest { sources ->
+            val flows = sources.map { db.channels().observeCount(it.id) }
+            if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
+        }
 
     override fun favoriteCount(playlistId: String): Flow<Int> =
-        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0) else db.channels().observeFavoriteCount(playlistId)
+        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
+        else scopePlaylists(playlistId).flatMapLatest { sources ->
+            val flows = sources.map { db.channels().observeFavoriteCount(it.id) }
+            if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
+        }
 
     override fun recentChannelCount(playlistId: String): Flow<Int> =
-        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0) else db.channels().observeRecentCount(playlistId)
+        if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
+        else scopePlaylists(playlistId).flatMapLatest { sources ->
+            val flows = sources.map { db.channels().observeRecentCount(it.id) }
+            if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
+        }
 
     override fun vod(playlistId: String, kind: String): Flow<List<VodItem>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else combine(db.vod().observe(playlistId, kind), credsFlow(playlistId)) { rows, creds ->
-            rows.map { XtreamUrls.playable(it.toModel(), creds) }
+        else mergeScopeLists(playlistId) { sourceId ->
+            combine(db.vod().observe(sourceId, kind), credsFlow(sourceId)) { rows, creds ->
+                rows.map { XtreamUrls.playable(it.toModel(), creds) }
+            }
         // Large Xtream catalogs can contain tens of thousands of rows. Room
         // delivers the rows off-main, but combine executes this URL/model
         // transformation in the collector context unless it is shifted here.
@@ -381,72 +498,102 @@ class PlaylistRepositoryImpl @Inject constructor(
         sort: CatalogSort,
     ): Flow<PagingData<VodItem>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
-        val clauses = mutableListOf("playlistId = ?", "kind = ?")
-        val args = mutableListOf<Any>(playlistId, kind)
-        genre?.takeIf(String::isNotBlank)?.let {
-            // Exact folder match. LIKE '%Tamil 2026%' also pulled
-            // "Tamil 2026 Cam" into the parent folder.
-            clauses += "TRIM(genresCsv) = ?"
-            args += it.trim()
-        }
-        if (continueWatching) {
-            if (kind == "SERIES") {
-                // History refId is the episode id, not the series vod id.
-                clauses += """id IN (
-                    SELECT refId FROM watch_history WHERE kind = ?
-                    UNION
-                    SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
-                )"""
-                args += kind
-                args += kind
+        return scopePlaylists(playlistId).flatMapLatest { sources ->
+            if (sources.isEmpty()) return@flatMapLatest kotlinx.coroutines.flow.flowOf(PagingData.empty())
+            val libraryId = BrowsingScopeId.libraryId(playlistId)
+            val clauses = mutableListOf<String>()
+            val args = mutableListOf<Any>()
+            if (libraryId == null) {
+                clauses += "v.playlistId = ?"
+                args += playlistId
             } else {
-                clauses += "id IN (SELECT refId FROM watch_history WHERE kind = ?)"
-                args += kind
+                clauses += """v.playlistId IN (
+                    SELECT s.playlistId FROM playlist_library_sources s
+                    INNER JOIN playlists p ON p.id = s.playlistId
+                    WHERE s.libraryId = ? AND p.enabled = 1
+                )""".trimIndent()
+                args += libraryId
+            }
+            clauses += "v.kind = ?"
+            args += kind
+            genre?.takeIf(String::isNotBlank)?.let {
+                clauses += "TRIM(v.genresCsv) = ?"
+                args += it.trim()
+            }
+            if (continueWatching) {
+                if (kind == "SERIES") {
+                    clauses += """v.id IN (
+                        SELECT refId FROM watch_history WHERE kind = ?
+                        UNION
+                        SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
+                    )"""
+                    args += kind
+                    args += kind
+                } else {
+                    clauses += "v.id IN (SELECT refId FROM watch_history WHERE kind = ?)"
+                    args += kind
+                }
+            }
+            if (watchlist) clauses += "v.watchlist = 1"
+            query.trim().takeIf(String::isNotBlank)?.let {
+                val fts = FtsSearchQuery.prefix(it)
+                if (fts.isBlank()) {
+                    clauses += "0"
+                } else {
+                    clauses += "v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)"
+                    args += fts
+                }
+            }
+            val sourceOrder = libraryId?.let {
+                "(SELECT position FROM playlist_library_sources WHERE libraryId = ? AND playlistId = v.playlistId), "
+            }.orEmpty()
+            val order = when (sort) {
+                CatalogSort.PROVIDER -> "${sourceOrder}v.pk"
+                CatalogSort.TITLE -> "${sourceOrder}v.title COLLATE NOCASE, v.pk"
+                CatalogSort.NEWEST ->
+                    "${sourceOrder}v.addedMs DESC, CASE WHEN v.xtreamId GLOB '[0-9]*' " +
+                        "THEN CAST(v.xtreamId AS INTEGER) ELSE 0 END DESC, v.pk DESC"
+            }
+            if (libraryId != null) args += libraryId
+            val sql = "SELECT v.* FROM vod v WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
+            combine(
+                Pager(
+                    PagingConfig(
+                        pageSize = 160,
+                        initialLoadSize = 320,
+                        prefetchDistance = 160,
+                        enablePlaceholders = false,
+                        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                    ),
+                ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
+                scopeResolution(sources),
+            ) { page, resolution ->
+                page.map { row ->
+                    XtreamUrls.playable(
+                        row.toModel(),
+                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                    )
+                }
             }
         }
-        if (watchlist) clauses += "watchlist = 1"
-        query.trim().takeIf(String::isNotBlank)?.let {
-            val fts = FtsSearchQuery.prefix(it)
-            if (fts.isBlank()) {
-                clauses += "0"
-            } else {
-                clauses += "pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)"
-                args += fts
-            }
-        }
-        val order = when (sort) {
-            CatalogSort.PROVIDER -> "pk"
-            CatalogSort.TITLE -> "title COLLATE NOCASE, pk"
-            // Recently added first. addedMs is the provider timestamp when
-            // known; Xtream stream ids climb over time so they break ties
-            // (and cover libraries imported before addedMs existed).
-            CatalogSort.NEWEST ->
-                "addedMs DESC, CASE WHEN xtreamId GLOB '[0-9]*' THEN CAST(xtreamId AS INTEGER) ELSE 0 END DESC, pk DESC"
-        }
-        val sql = "SELECT * FROM vod WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
-        return combine(
-            Pager(
-                PagingConfig(
-                    pageSize = 160,
-                    initialLoadSize = 320,
-                    prefetchDistance = 160,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-            credsFlow(playlistId),
-        ) { page, creds -> page.map { XtreamUrls.playable(it.toModel(), creds) } }
     }
 
     override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else db.vod().observeGroupCounts(playlistId, kind).map { groups ->
-            groups.map { CatalogGroup(it.name, it.count) }
+        else mergeScopeLists(playlistId) { sourceId ->
+            db.vod().observeGroupCounts(sourceId, kind).map { groups ->
+                groups.map { CatalogGroup(it.name, it.count) }
+            }
+        }.map { groups ->
+            groups.groupBy(CatalogGroup::name).map { (name, rows) -> CatalogGroup(name, rows.sumOf { it.count }) }
         }
 
     override fun vodCount(playlistId: String, kind: String): Flow<Int> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
-        else db.vod().observeCount(playlistId, kind)
+        else scopePlaylists(playlistId).flatMapLatest { sources ->
+            val flows = sources.map { db.vod().observeCount(it.id, kind) }
+            if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
+        }
 
     override suspend fun similarVod(item: VodItem, limit: Int): List<VodItem> {
         if (item.playlistId.isBlank() || limit <= 0) return emptyList()
@@ -493,7 +640,10 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(0)
-        else db.vod().observeWatchlistCount(playlistId, kind)
+        else scopePlaylists(playlistId).flatMapLatest { sources ->
+            val flows = sources.map { db.vod().observeWatchlistCount(it.id, kind) }
+            if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
+        }
 
     override suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String> =
         if (playlistId.isBlank()) emptyList() else db.channels().favoriteIdsIncludingHidden(playlistId)
@@ -508,7 +658,6 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     private fun channelSearchClause(
         rawQuery: String,
-        playlistId: String,
         includeGroups: Boolean,
     ): SearchClause {
         val trimmed = rawQuery.trim()
@@ -532,13 +681,12 @@ class PlaylistRepositoryImpl @Inject constructor(
                     c.pk IN (SELECT rowid FROM channel_fts WHERE $ftsTarget MATCH ?)
                     OR c.id IN (
                         SELECT channelId FROM channel_overrides
-                        WHERE playlistId = ? AND ($overrideCondition)
+                        WHERE ($overrideCondition)
                     )
                 )
             """.trimIndent(),
             args = buildList {
                 add(fts)
-                add(playlistId)
                 add(like)
                 if (includeGroups) add(like)
             },
@@ -561,71 +709,92 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override fun recentChannels(playlistId: String): Flow<List<Channel>> =
         if (playlistId.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-        else combine(
-            db.history().observeRecentChannels(playlistId),
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { rows, overrides, creds ->
-            rows.map { resolvedChannel(it, overrides, creds) }
+        else mergeScopeLists(playlistId) { sourceId ->
+            combine(
+                db.history().observeRecentChannels(sourceId),
+                overrideFlow(sourceId),
+                credsFlow(sourceId),
+            ) { rows, overrides, creds -> rows.map { resolvedChannel(it, overrides, creds) } }
         }
 
-    override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>> = flow {
-        if (playlistId.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-        val q = FtsSearchQuery.prefix(query)
-        if (q.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-        val now = System.currentTimeMillis()
-        val hits = coroutineScope {
-            val overrides = overrideMap(playlistId)
-            val channels = async {
-                db.channels().searchResolved(
-                    playlistId = playlistId,
-                    ftsQuery = q,
-                    likeQuery = "%${escapeLike(query.trim())}%",
-                )
-            }
-            val programs = async { db.programs().searchTitles(q, now - 8 * 3600_000L, now + 8 * 3600_000L) }
-            val vod = async { db.vod().search(playlistId, q) }
-            buildList {
-                channels.await().forEach { row ->
-                    val channel = overrides[row.id]?.applyTo(row.toModel()) ?: row.toModel()
-                    add(
-                        SearchHit(
-                            "channel",
-                            channel.id,
-                            channel.name,
-                            channel.groupName,
-                            channel.logoUrl,
-                            channel.logoColor,
-                        ),
-                    )
+    override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>> {
+        if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return scopePlaylists(playlistId).flatMapLatest { sources ->
+            flow {
+                val q = FtsSearchQuery.prefix(query)
+                if (q.isBlank() || sources.isEmpty()) {
+                    emit(emptyList())
+                    return@flow
                 }
-                programs.await().forEach {
-                    add(SearchHit("program", it.id, it.title, it.channelId))
+                val sourceIds = sources.map(Playlist::id)
+                val now = System.currentTimeMillis()
+                val hits = coroutineScope {
+                    val overrides = sourceIds.map { sourceId -> async { overrideMap(sourceId) } }
+                    val channels = sourceIds.map { sourceId ->
+                        async {
+                            db.channels().searchResolved(
+                                playlistId = sourceId,
+                                ftsQuery = q,
+                                likeQuery = "%${escapeLike(query.trim())}%",
+                            )
+                        }
+                    }
+                    val programs = async {
+                        db.programs().searchTitlesInPlaylists(
+                            sourceIds,
+                            q,
+                            now - 8 * 3600_000L,
+                            now + 8 * 3600_000L,
+                        )
+                    }
+                    val vod = sourceIds.map { sourceId -> async { db.vod().search(sourceId, q) } }
+                    val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
+                    buildList {
+                        channels.flatMap { it.await() }.forEach { row ->
+                            val channel = overrideRows[row.id]?.applyTo(row.toModel()) ?: row.toModel()
+                            add(
+                                SearchHit(
+                                    "channel",
+                                    channel.id,
+                                    channel.name,
+                                    channel.groupName,
+                                    channel.logoUrl,
+                                    channel.logoColor,
+                                ),
+                            )
+                        }
+                        programs.await().forEach {
+                            add(SearchHit("program", it.id, it.title, it.channelId))
+                        }
+                        vod.flatMap { it.await() }.forEach {
+                            add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
+                        }
+                    }.distinctBy { it.kind to it.id }.take(150)
                 }
-                vod.await().forEach {
-                    add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
-                }
-            }.distinctBy { it.kind to it.id }.take(150)
+                emit(hits)
+            }.flowOn(Dispatchers.IO)
         }
-        emit(hits)
-    }.flowOn(Dispatchers.IO)
+    }
 
     override suspend fun snapshotChannels(playlistId: String): List<Channel> {
-        val creds = loadCreds(playlistId)
-        val overrides = overrideMap(playlistId)
-        return db.channels().byPlaylist(playlistId).map { resolvedChannel(it, overrides, creds) }
+        return scopePlaylists(playlistId).first().flatMap { source ->
+            val creds = loadCreds(source.id)
+            val overrides = overrideMap(source.id)
+            db.channels().byPlaylist(source.id).map { resolvedChannel(it, overrides, creds) }
+        }
     }
 
     override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel> {
-        val creds = loadCreds(playlistId)
-        val overrides = overrideMap(playlistId)
-        return db.channels().byPlaylistLimited(playlistId, limit).map { resolvedChannel(it, overrides, creds) }
+        if (limit <= 0) return emptyList()
+        val result = ArrayList<Channel>(limit)
+        scopePlaylists(playlistId).first().forEach { source ->
+            if (result.size >= limit) return@forEach
+            val creds = loadCreds(source.id)
+            val overrides = overrideMap(source.id)
+            db.channels().byPlaylistLimited(source.id, limit - result.size)
+                .mapTo(result) { resolvedChannel(it, overrides, creds) }
+        }
+        return result
     }
 
     override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.toModel()
@@ -687,6 +856,44 @@ class PlaylistRepositoryImpl @Inject constructor(
             moved.forEachIndexed { index, playlist ->
                 db.playlists().updateSortOrder(playlist.id, index)
             }
+        }
+    }
+
+    override suspend fun saveLibrary(id: String?, name: String, playlistIds: List<String>): String {
+        val libraryId = id?.takeIf(String::isNotBlank) ?: newId()
+        val cleanName = name.trim().take(80)
+        require(cleanName.isNotBlank()) { "library_name_required" }
+        val existingIds = db.playlists().all().mapTo(hashSetOf()) { it.id }
+        val members = playlistIds.distinct().filter(existingIds::contains)
+        require(members.isNotEmpty()) { "library_source_required" }
+        db.withTransaction {
+            db.playlistLibraries().upsertLibrary(
+                com.nova.iptv.data.local.entity.PlaylistLibraryEntity(libraryId, cleanName),
+            )
+            db.playlistLibraries().deleteSources(libraryId)
+            db.playlistLibraries().insertSources(
+                members.mapIndexed { index, playlistId ->
+                    com.nova.iptv.data.local.entity.PlaylistLibrarySourceEntity(
+                        libraryId = libraryId,
+                        playlistId = playlistId,
+                        position = index,
+                    )
+                },
+            )
+        }
+        return libraryId
+    }
+
+    override suspend fun deleteLibrary(id: String) {
+        db.playlistLibraries().deleteLibrary(id)
+        val scopeId = BrowsingScopeId.library(id)
+        val fallback = enabledPlaylists().first().firstOrNull()?.id.orEmpty()
+        settings.update { current ->
+            if (current.lastPlaylistId != scopeId) current else current.copy(
+                lastPlaylistId = fallback,
+                lastChannelId = "",
+                lastGroup = "all",
+            )
         }
     }
 

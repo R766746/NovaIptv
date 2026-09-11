@@ -97,7 +97,7 @@ class VodGridViewModel @Inject constructor(
     private val repo: PlaylistRepository,
     settings: SettingsRepository,
 ) : ViewModel() {
-    private val activePlaylistId = combine(settings.settings, repo.enabledPlaylists()) { current, available ->
+    private val activePlaylistId = combine(settings.settings, repo.browsingScopes()) { current, available ->
         com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
     }.distinctUntilChanged()
 

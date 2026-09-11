@@ -30,7 +30,7 @@ class BackupPayloadCompatibilityTest {
         )
 
         val restored = requireNotNull(adapter.fromJson(adapter.toJson(source)))
-        assertEquals(6, restored.version)
+        assertEquals(7, restored.version)
         assertEquals(source.channelStates, restored.channelStates)
         assertEquals("GUIDE", restored.settings["remoteRedAction"])
     }
@@ -46,6 +46,15 @@ class BackupPayloadCompatibilityTest {
         assertTrue(source.autoUpdate)
         assertEquals(12, source.updateIntervalHours)
         assertEquals(Int.MAX_VALUE, source.sortOrder)
+    }
+
+    @Test
+    fun `version six backup defaults to no combined libraries`() {
+        val payload = adapter.fromJson(
+            """{"version":6,"playlists":[],"favorites":[],"watchlist":[],"channelOverrides":[],"channelStates":[],"settings":{}}""",
+        )
+
+        assertTrue(requireNotNull(payload).libraries.isEmpty())
     }
 
     @Test

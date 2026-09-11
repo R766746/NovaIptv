@@ -91,7 +91,7 @@ class SearchViewModel @Inject constructor(
     val results = combine(
         query.debounce(120).distinctUntilChanged(),
         settings.settings,
-        playlists.enabledPlaylists(),
+        playlists.browsingScopes(),
     ) { q, current, available ->
         q to ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
     }.flatMapLatest { (q, playlistId) ->

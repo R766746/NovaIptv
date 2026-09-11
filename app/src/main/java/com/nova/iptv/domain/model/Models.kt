@@ -84,6 +84,29 @@ data class Playlist(
 }
 
 @Immutable
+data class PlaylistLibrary(
+    val id: String,
+    val name: String,
+    val playlistIds: List<String>,
+)
+
+@Immutable
+data class BrowsingScope(
+    val id: String,
+    val name: String,
+    val library: Boolean,
+    val sourceCount: Int,
+)
+
+object BrowsingScopeId {
+    private const val LIBRARY_PREFIX = "library:"
+
+    fun library(libraryId: String): String = "$LIBRARY_PREFIX$libraryId"
+    fun libraryId(scopeId: String): String? =
+        scopeId.removePrefix(LIBRARY_PREFIX).takeIf { scopeId.startsWith(LIBRARY_PREFIX) && it.isNotBlank() }
+}
+
+@Immutable
 data class ProviderConnectionLimits(
     val reported: Map<String, Int> = emptyMap(),
     val manual: Map<String, Int> = emptyMap(),

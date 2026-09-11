@@ -97,6 +97,7 @@ import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
+import com.nova.iptv.domain.model.PlaylistLibrary
 import com.nova.iptv.domain.model.ProviderAccountStatus
 import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.domain.model.RemoteButtonAction
@@ -172,6 +173,7 @@ class SettingsViewModel @Inject constructor(
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val librariesFlow = playlists.libraries().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val _channelEditorPlaylistId = MutableStateFlow("")
     val channelEditorPlaylistId: StateFlow<String> = _channelEditorPlaylistId
     private val _channelEditorQuery = MutableStateFlow("")
@@ -216,9 +218,8 @@ class SettingsViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    val activePlaylistId = combine(settings.settings, playlistsFlow) { current, lists ->
-        val enabled = lists.filter(Playlist::enabled)
-        enabled.firstOrNull { it.id == current.lastPlaylistId }?.id ?: enabled.firstOrNull()?.id.orEmpty()
+    val activePlaylistId = combine(settings.settings, playlists.browsingScopes()) { current, scopes ->
+        scopes.firstOrNull { it.id == current.lastPlaylistId }?.id ?: scopes.firstOrNull()?.id.orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), "")
     val epgSources = activePlaylistId.flatMapLatest { playlistId ->
         if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
@@ -368,8 +369,16 @@ class SettingsViewModel @Inject constructor(
         playlists.movePlaylist(id, direction)
     }
 
+    fun saveLibrary(library: PlaylistLibrary?, name: String, playlistIds: List<String>) = viewModelScope.launch {
+        playlists.saveLibrary(library?.id, name, playlistIds)
+    }
+
+    fun deleteLibrary(id: String) = viewModelScope.launch {
+        playlists.deleteLibrary(id)
+    }
+
     fun selectPlaylist(id: String) = viewModelScope.launch {
-        if (playlists.getPlaylist(id)?.enabled != true) return@launch
+        if (playlists.browsingScopes().first().none { it.id == id }) return@launch
         settings.update { current ->
             current.copy(
                 firstRunDone = true,
@@ -697,6 +706,7 @@ fun SettingsRoute(
         return
     }
     val lists by vm.playlistsFlow.collectAsStateWithLifecycle()
+    val libraries by vm.librariesFlow.collectAsStateWithLifecycle()
     val activePlaylistId by vm.activePlaylistId.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val epgSources by vm.epgSources.collectAsStateWithLifecycle()
@@ -715,6 +725,7 @@ fun SettingsRoute(
     SettingsScreen(
         settings = settings,
         playlists = lists,
+        libraries = libraries,
         activePlaylistId = activePlaylistId,
         groups = groups,
         epgSources = epgSources,
@@ -730,6 +741,8 @@ fun SettingsRoute(
         onDelete = vm::delete,
         onSavePlaylistSource = vm::savePlaylistSource,
         onMovePlaylist = vm::movePlaylist,
+        onSaveLibrary = vm::saveLibrary,
+        onDeleteLibrary = vm::deleteLibrary,
         onSelectPlaylist = vm::selectPlaylist,
         onProviderStatus = vm::checkProviderStatus,
         onChannelEditor = vm::showChannelEditor,
@@ -811,6 +824,7 @@ private fun sectionLabel(sec: SettingsSection): String = when (sec) {
 fun SettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist>,
+    libraries: List<PlaylistLibrary> = emptyList(),
     activePlaylistId: String = "",
     groups: List<String>,
     epgSources: List<EpgSource> = emptyList(),
@@ -826,6 +840,8 @@ fun SettingsScreen(
     onDelete: (String) -> Unit,
     onSavePlaylistSource: (Playlist, PlaylistSourceDraft) -> Unit = { _, _ -> },
     onMovePlaylist: (String, Int) -> Unit = { _, _ -> },
+    onSaveLibrary: (PlaylistLibrary?, String, List<String>) -> Unit = { _, _, _ -> },
+    onDeleteLibrary: (String) -> Unit = {},
     onSelectPlaylist: (String) -> Unit = {},
     onProviderStatus: (Playlist) -> Unit = {},
     onChannelEditor: (Playlist) -> Unit = {},
@@ -976,6 +992,7 @@ fun SettingsScreen(
                     when (section) {
                         SettingsSection.PLAYLISTS -> PlaylistsPane(
                             playlists = playlists,
+                            libraries = libraries,
                             activePlaylistId = activePlaylistId,
                             playlistSync = playlistSync,
                             clock24h = settings.clock24h,
@@ -985,6 +1002,8 @@ fun SettingsScreen(
                             onDelete = onDelete,
                             onSaveSource = onSavePlaylistSource,
                             onMoveSource = onMovePlaylist,
+                            onSaveLibrary = onSaveLibrary,
+                            onDeleteLibrary = onDeleteLibrary,
                             onSelect = onSelectPlaylist,
                             onProviderStatus = onProviderStatus,
                             onChannelEditor = onChannelEditor,

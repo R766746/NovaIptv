@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.FtsOptions
 import androidx.room.Index
+import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.ChannelOverride
@@ -78,6 +79,37 @@ data class PlaylistEntity(
         )
     }
 }
+
+@Entity(tableName = "playlist_libraries")
+data class PlaylistLibraryEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+)
+
+@Entity(
+    tableName = "playlist_library_sources",
+    primaryKeys = ["libraryId", "playlistId"],
+    indices = [Index("playlistId"), Index(value = ["libraryId", "position"], unique = true)],
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistLibraryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["libraryId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class PlaylistLibrarySourceEntity(
+    val libraryId: String,
+    val playlistId: String,
+    val position: Int,
+)
 
 @Entity(
     tableName = "channels",

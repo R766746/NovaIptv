@@ -293,7 +293,7 @@ class MultiViewViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
-    private val playlistId = combine(settings.settings, playlists.enabledPlaylists()) { current, available ->
+    private val playlistId = combine(settings.settings, playlists.browsingScopes()) { current, available ->
         com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
     }
         .distinctUntilChanged()

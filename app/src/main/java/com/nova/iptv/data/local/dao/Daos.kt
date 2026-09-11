@@ -15,6 +15,8 @@ import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
+import com.nova.iptv.data.local.entity.PlaylistLibraryEntity
+import com.nova.iptv.data.local.entity.PlaylistLibrarySourceEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
@@ -36,8 +38,19 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): PlaylistEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: PlaylistEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(entity: PlaylistEntity): Long
+
+    @Update
+    suspend fun update(entity: PlaylistEntity)
+
+    @Transaction
+    suspend fun upsert(entity: PlaylistEntity) {
+        if (insert(entity) == -1L) {
+            val existing = byId(entity.id) ?: return
+            update(entity.copy(pk = existing.pk))
+        }
+    }
 
     @Query("UPDATE playlists SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateSortOrder(id: String, sortOrder: Int)
@@ -413,6 +426,23 @@ interface ProgramDao {
     )
     suspend fun searchTitles(q: String, fromMs: Long, toMs: Long): List<ProgramEntity>
 
+    @Query(
+        """
+        SELECT p.* FROM programs p
+        JOIN program_fts fts ON p.pk = fts.rowid
+        JOIN channels c ON c.id = p.channelId
+        WHERE c.playlistId IN (:playlistIds) AND program_fts MATCH :q
+          AND p.startMs < :toMs AND p.endMs > :fromMs
+        LIMIT 80
+        """,
+    )
+    suspend fun searchTitlesInPlaylists(
+        playlistIds: List<String>,
+        q: String,
+        fromMs: Long,
+        toMs: Long,
+    ): List<ProgramEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ProgramEntity>)
 
@@ -630,6 +660,37 @@ interface EpisodeDao {
             .chunked(SQL_BATCH_SIZE)
             .forEach { upsertAll(it) }
     }
+}
+
+@Dao
+interface PlaylistLibraryDao {
+    @Query("SELECT * FROM playlist_libraries ORDER BY name COLLATE NOCASE, id")
+    fun observeAll(): Flow<List<PlaylistLibraryEntity>>
+
+    @Query("SELECT * FROM playlist_library_sources ORDER BY libraryId, position")
+    fun observeAllMemberships(): Flow<List<PlaylistLibrarySourceEntity>>
+
+    @Query(
+        """
+        SELECT p.* FROM playlists p
+        INNER JOIN playlist_library_sources s ON s.playlistId = p.id
+        WHERE s.libraryId = :libraryId AND p.enabled = 1
+        ORDER BY s.position
+        """,
+    )
+    fun observeEnabledSources(libraryId: String): Flow<List<PlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLibrary(entity: PlaylistLibraryEntity)
+
+    @Query("DELETE FROM playlist_library_sources WHERE libraryId = :libraryId")
+    suspend fun deleteSources(libraryId: String)
+
+    @Insert
+    suspend fun insertSources(entities: List<PlaylistLibrarySourceEntity>)
+
+    @Query("DELETE FROM playlist_libraries WHERE id = :id")
+    suspend fun deleteLibrary(id: String)
 }
 
 @Dao
