@@ -1,0 +1,59 @@
+# Example dsh profile patch — composition-layer plugin config.
+#
+# Target location: $DSH_HOME/profiles/web/cordis.patch.yml
+#   Windows: %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml
+#   dsh creates this file on first run containing `[]`. Replace the `[]`
+#   with the array below. Do NOT overwrite an unrelated existing file.
+#
+# ============================================================================
+# VERIFIED CAVEAT (dsh 0.1.5-rc.1, inspected 2026-09-11)
+#
+# In the shipped `web` profile the rows `tool-fs`, `tool-fs-search`,
+# `compaction-basic` and `command-compact` carry `disabled: true`, because
+# dsh-web-app disables them in the HOST plane and "lets each session mount a
+# preset instead" (comment in @deepseek-ai/dsh-web-app/cordis.patch.yml).
+# The live instances are mounted per session by the `agent-presets` row.
+#
+# Consequence: an id-targeted override here edits the DISABLED host row and may
+# never reach the instance your session actually uses. Confirm before trusting:
+#
+#   dsh --profile web --dump-config
+#
+# and check that your values appear on an ENABLED row. If they do not, the
+# override belongs on the preset's row instead. Treat everything below as
+# optional tuning — none of it is required to get dsh working.
+#
+# By contrast, the `llm-pi-ai` provider block belongs in settings.yaml, which
+# Settings -> Models writes and re-reads per request. That path is documented
+# and has a dedicated Settings card; prefer it.
+# ============================================================================
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+  config:
+    globMaxResults: 200
+    grepMaxMatches: 150
+    grepMaxLineBytes: 800
+    rawOutputMaxBytes: 2000000
+
+- id: compaction-basic
+  name: '@deepseek-ai/dsh-compaction-basic'
+  config:
+    auto: true
+    thresholdRatio: 0.75
+    retainRatio: 0.16
+    summarizationProvider: cheaper
+    summarizationModel: deepseek-v4-flash-0731
+    maxTokens: 8192
+
+# Uncomment to add community plugins. Both are third-party, MIT, and neither
+# is published or endorsed by DeepSeek. Pin a version: dsh is a preview and
+# these track it.
+#
+# - id: undo
+#   name: dsh-undo-plugin@0.1.0-rc.8      # requires dsh >= 0.1.0-rc.6
+#   config: {}
+#
+# - id: mnemon
+#   name: dsh-mnemon@0.5.7
+#   config: {}
