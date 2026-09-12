@@ -112,5 +112,6 @@ package during cleanup. Use a disposable emulator or test device.
 - Fixed `ONE_STREAM` persistence through Xtream import and M3U+ fallback, duplicate matching, Room round-trip portal handling, and all Xtream-like gates.
 - Hardened Stalker HTTP calls with IO dispatching, response validation, response closing, local timezone cookies, `ffrt2` parsing, cleaned `create_link`, and disabled unsupported archive affordance.
 - Added lazy Stalker stream resolution at playback with ViewModel session caching; added MAC redaction, route IDs, WatchKind values, radio semantics, extracted UI strings, and mobile-login placeholder labeling.
-- Verification: `compileDebugKotlin`, playlist-scoped `testDebugUnitTest`, `lintDebug`, and `:app:assembleDebug` passed on commit `37475ae`.
+- Follow-up `a7bb9eb`: Stalker bind failures now surface a localized error without playback, Retry invalidates and re-resolves links/tokens, sessions have bounded TTL and one re-authentication attempt, profile `js:null` is rejected, and resolved URLs require a non-local host.
+- Verification tied to `a7bb9eb`: `compileDebugKotlin`, playlist-scoped `testDebugUnitTest`, `lintDebug`, and `:app:assembleDebug` passed.
 
