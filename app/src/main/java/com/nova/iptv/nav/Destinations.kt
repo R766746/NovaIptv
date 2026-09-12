@@ -27,8 +27,11 @@ object Routes {
     fun player(target: PlayTarget, moshi: Moshi = PlayTarget.moshi): String {
         // Stream URLs are rebuilt in bind() from Room + vault. Putting the
         // injected user/pass path in the route made the encoded JSON huge and
-        // could crash Navigation. Keep only recording file URIs.
-        val safe = if (target.kind.equals("RECORDING", true)) target else target.copy(url = null)
+        // could crash Navigation. Keep only recording, standalone stream, and local file URIs.
+        val keepUrl = target.kind.equals("RECORDING", true) ||
+            target.kind.equals("STREAM", true) ||
+            target.kind.equals("LOCAL_MEDIA", true)
+        val safe = if (keepUrl) target else target.copy(url = null)
         val json = moshi.adapter(PlayTarget::class.java).toJson(safe)
         return "player/${Uri.encode(json)}"
     }
@@ -85,5 +88,21 @@ data class PlayTarget(
 
         fun recording(id: String, title: String?, url: String?) =
             PlayTarget(kind = "RECORDING", id = id, title = title, url = url)
+
+        fun stream(url: String, title: String? = null) =
+            PlayTarget(
+                kind = "STREAM",
+                id = "stream_${System.currentTimeMillis()}",
+                title = title ?: "Single Stream",
+                url = url,
+            )
+
+        fun localMedia(uri: String, title: String? = null) =
+            PlayTarget(
+                kind = "LOCAL_MEDIA",
+                id = "local_${System.currentTimeMillis()}",
+                title = title ?: "Local Media",
+                url = uri,
+            )
     }
 }

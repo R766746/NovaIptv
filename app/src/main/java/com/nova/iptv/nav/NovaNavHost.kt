@@ -360,6 +360,8 @@ fun NovaNav(
                                 nav.navigate(Routes.Home) { popUpTo(0) { inclusive = true } }
                             }
                         },
+                        onPlayTarget = { target -> nav.navigate(Routes.player(target)) },
+                        onListPlaylists = { nav.navigate(Routes.Settings) },
                     )
                 }
                 composable(Routes.MultiView) {

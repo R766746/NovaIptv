@@ -240,7 +240,9 @@ class PlayerViewModel @Inject constructor(
                     url = catchupBuilder.build(channel, program, resolved) ?: url
                 }
             }
-            if (target.kind.equals("RECORDING", true) && url.isNullOrBlank()) {
+            if ((target.kind.equals("RECORDING", true) ||
+                    target.kind.equals("STREAM", true) ||
+                    target.kind.equals("LOCAL_MEDIA", true)) && url.isNullOrBlank()) {
                 url = target.url
             }
             val nn = channel?.let { epg.nowAndNext(it.id) } ?: NowNext(null, null)

@@ -14,6 +14,7 @@ import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.data.remote.ProviderAccountRepository
+import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.ImportProgress
@@ -55,6 +56,7 @@ class PlaylistImporter @Inject constructor(
     private val epg: EpgRepository,
     private val settings: SettingsRepository,
     private val providerAccounts: ProviderAccountRepository,
+    private val stalkerClient: StalkerPortalClient,
 ) {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _syncProgress = MutableStateFlow<ImportProgress?>(null)
@@ -441,6 +443,86 @@ class PlaylistImporter @Inject constructor(
         }
     }
 
+    suspend fun import1Stream(
+        name: String,
+        portal: String,
+        username: String,
+        password: String,
+        existingId: String? = null,
+        onProgress: (ImportProgress) -> Unit,
+    ): Result<Playlist> = withContext(Dispatchers.IO) {
+        importXtream(name, portal, username, password, existingId, onProgress).map { pl ->
+            pl.copy(type = PlaylistType.ONE_STREAM)
+        }
+    }
+
+    suspend fun importStalker(
+        name: String,
+        portal: String,
+        macAddress: String,
+        existingId: String? = null,
+        onProgress: (ImportProgress) -> Unit,
+    ): Result<Playlist> = withContext(Dispatchers.IO) {
+        val onProgress = tracked(onProgress)
+        val endpoint = StalkerPortalClient.resolvePortalEndpoint(portal)
+        val mac = StalkerPortalClient.normalizeMac(macAddress)
+        val id = existingId ?: newId()
+        runCatching {
+            onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
+            val session = stalkerClient.authenticate(endpoint, mac).getOrThrow()
+            onProgress(ImportProgress(ImportProgress.Stage.DOWNLOADING))
+            val genres = stalkerClient.getGenres(session)
+            val genreMap = genres.associate { it.id to it.title }
+            onProgress(ImportProgress(ImportProgress.Stage.PARSING))
+            val stalkerChannels = stalkerClient.getAllChannels(session)
+            if (stalkerChannels.isEmpty()) {
+                error("No channels found in Stalker portal")
+            }
+            val channels = stalkerChannels.mapIndexed { index, sc ->
+                val streamUrl = StalkerPortalClient.extractStreamUrlFromCmd(sc.cmd.orEmpty())
+                val title = sc.name.ifBlank { "Channel ${index + 1}" }
+                Channel(
+                    id = "$id:stk:${sc.id}",
+                    playlistId = id,
+                    number = sc.number?.toIntOrNull() ?: (index + 1),
+                    name = title,
+                    groupName = genreMap[sc.tvGenreId.orEmpty()].orEmpty().ifBlank { "General" },
+                    logoUrl = sc.logo.orEmpty(),
+                    logoText = logoInitials(title),
+                    logoColor = colorFromName(title),
+                    streamUrl = streamUrl,
+                    epgId = "",
+                    catchup = (sc.archive ?: 0) == 1,
+                    userOrder = index,
+                )
+            }
+            persist(
+                Playlist(
+                    id = id,
+                    name = name.ifBlank { hostOf(endpoint) },
+                    type = PlaylistType.STALKER,
+                    url = endpoint,
+                    username = mac,
+                ),
+                channels,
+                emptyList(),
+                onProgress,
+            )
+        }.recoverCatching {
+            if (it is CancellationException) {
+                onProgress(ImportProgress(ImportProgress.Stage.ERROR, message = "Cancelled"))
+                throw it
+            }
+            onProgress(
+                ImportProgress(
+                    ImportProgress.Stage.ERROR,
+                    message = UserErrorPolicy.safeMessage(it, "Stalker import failed"),
+                ),
+            )
+            mapError(it)
+        }
+    }
+
     suspend fun refresh(playlist: Playlist, onProgress: (ImportProgress) -> Unit = {}): Result<Playlist> {
         return when (playlist.type) {
             PlaylistType.M3U -> importRemoteM3u(
@@ -454,6 +536,19 @@ class PlaylistImporter @Inject constructor(
                 val pass = repo.resolvedPassword(playlist)
                 importXtream(
                     playlist.name, playlist.url, playlist.username, pass,
+                    existingId = playlist.id, onProgress = onProgress,
+                )
+            }
+            PlaylistType.ONE_STREAM -> {
+                val pass = repo.resolvedPassword(playlist)
+                import1Stream(
+                    playlist.name, playlist.url, playlist.username, pass,
+                    existingId = playlist.id, onProgress = onProgress,
+                )
+            }
+            PlaylistType.STALKER -> {
+                importStalker(
+                    playlist.name, playlist.url, playlist.username,
                     existingId = playlist.id, onProgress = onProgress,
                 )
             }

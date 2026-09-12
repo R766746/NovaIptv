@@ -99,3 +99,11 @@ package during cleanup. Use a disposable emulator or test device.
   every unchecked feature is unimplemented.
 - `AGENT_HANDOFF.md`, `PROJECT_AUDIT_TODO.md`, `RELEASE_PLAN.md`, and `PRE_RELEASE_REVIEW.md`:
   historical evidence only where they conflict with this status/audit.
+
+## 2026-09-11: Playlist Source Management & Smarters-Style Multi-Tile UI
+
+- Added Stalker/MAG portal integration (`StalkerPortalClient.kt`), 1Stream panel integration (`ONE_STREAM`), Play Single Stream direct launcher, and Local Audio/Video data document picker.
+- Redesigned `AddPlaylistScreen.kt` with modern 6-card TV grid, D-pad focus, and List Playlists navigation.
+- Files changed/added: `AddPlaylistScreen.kt`, `StalkerPortalClient.kt`, `PlaylistImporter.kt`, `PlaylistRepository.kt`, `Models.kt`, `Destinations.kt`, `NovaNavHost.kt`, `PlayerViewModel.kt`, `SettingsScreen.kt`, `SettingsComponents.kt`, `strings.xml`, `StalkerPortalClientTest.kt`.
+- Verified: `compileDebugKotlin` / `compileDebugUnitTestKotlin` green, `testDebugUnitTest` 33/33 playlist tests passed, `lintDebug` 0 errors, `:app:assembleDebug` passed.
+

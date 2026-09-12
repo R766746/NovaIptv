@@ -537,7 +537,8 @@ internal fun PlaylistSourceDialog(
                         KeyRow(stringResource(R.string.field_epg_url), epgUrl, { epgUrl = it })
                         KeyRow(stringResource(R.string.field_user_agent), userAgent, { userAgent = it })
                     }
-                    PlaylistType.XTREAM -> {
+                    PlaylistType.XTREAM,
+                    PlaylistType.ONE_STREAM -> {
                         KeyRow(stringResource(R.string.field_portal), url, { url = it })
                         KeyRow(stringResource(R.string.field_username), username, { username = it })
                         KeyRow(
@@ -547,6 +548,10 @@ internal fun PlaylistSourceDialog(
                             placeholder = stringResource(R.string.playlist_password_unchanged),
                             secret = true,
                         )
+                    }
+                    PlaylistType.STALKER -> {
+                        KeyRow(stringResource(R.string.field_portal), url, { url = it })
+                        KeyRow(stringResource(R.string.field_mac_address), username, { username = it })
                     }
                     PlaylistType.FILE -> Text(
                         XtreamUrls.safeSourceLabel(playlist.url),

@@ -5,7 +5,7 @@ import androidx.compose.runtime.Immutable
 /**
  * Domain models for NovaIptv. These are UI/use-case facing copies of Room rows.
  */
-enum class PlaylistType { M3U, XTREAM, FILE }
+enum class PlaylistType { M3U, XTREAM, FILE, STALKER, ONE_STREAM }
 
 enum class VodKind { MOVIE, SERIES }
 

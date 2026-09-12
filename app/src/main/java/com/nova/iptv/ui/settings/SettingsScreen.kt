@@ -302,9 +302,13 @@ class SettingsViewModel @Inject constructor(
                 )
                 val endpointChanged = when (original.type) {
                     com.nova.iptv.domain.model.PlaylistType.M3U -> desired.url != original.url
-                    com.nova.iptv.domain.model.PlaylistType.XTREAM ->
+                    com.nova.iptv.domain.model.PlaylistType.XTREAM,
+                    com.nova.iptv.domain.model.PlaylistType.ONE_STREAM ->
                         desired.url.trimEnd('/') != original.url.trimEnd('/') ||
                             desired.username != original.username || draft.password.isNotBlank()
+                    com.nova.iptv.domain.model.PlaylistType.STALKER ->
+                        desired.url.trimEnd('/') != original.url.trimEnd('/') ||
+                            desired.username != original.username
                     com.nova.iptv.domain.model.PlaylistType.FILE -> false
                 }
                 if (!endpointChanged) {
@@ -327,6 +331,21 @@ class SettingsViewModel @Inject constructor(
                         portal = desired.url,
                         username = desired.username,
                         password = draft.password.ifBlank { playlists.resolvedPassword(original) },
+                        existingId = original.id,
+                        onProgress = {},
+                    )
+                    com.nova.iptv.domain.model.PlaylistType.ONE_STREAM -> importer.import1Stream(
+                        name = desired.name,
+                        portal = desired.url,
+                        username = desired.username,
+                        password = draft.password.ifBlank { playlists.resolvedPassword(original) },
+                        existingId = original.id,
+                        onProgress = {},
+                    )
+                    com.nova.iptv.domain.model.PlaylistType.STALKER -> importer.importStalker(
+                        name = desired.name,
+                        portal = desired.url,
+                        macAddress = desired.username,
                         existingId = original.id,
                         onProgress = {},
                     )

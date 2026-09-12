@@ -954,22 +954,23 @@ class PlaylistRepositoryImpl @Inject constructor(
         val existing = db.channels().allByPlaylist(playlist.id)
         val existingPlaylist = db.playlists().byId(playlist.id)?.toModel()
         val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
-        if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM && pass.isNotBlank()) {
+        val isXtreamLike = playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM || playlist.type == com.nova.iptv.domain.model.PlaylistType.ONE_STREAM
+        if (isXtreamLike && pass.isNotBlank()) {
             check(
                 vault.getPassword(playlist.id) == pass ||
                     (vault.putPassword(playlist.id, pass) && vault.getPassword(playlist.id) == pass),
             ) { "Secure credential storage is unavailable" }
         }
-        val storedChannels = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+        val storedChannels = if (isXtreamLike) {
             channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else channels
-        val storedVod = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+        val storedVod = if (isXtreamLike) {
             vod.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else vod
-        val storedEpisodes = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+        val storedEpisodes = if (isXtreamLike) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
-        val importedPlaylist = if (playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM) {
+        val importedPlaylist = if (isXtreamLike) {
             playlist.copy(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
                 resolvedPassword = "",
