@@ -123,3 +123,4 @@ package during cleanup. Use a disposable emulator or test device.
 - Added 11 retry-policy and 6 URL-policy regression tests. Targeted local Gradle execution is blocked before compilation: JAVA_HOME/java unavailable; Maven/Android SDK download hosts are inaccessible here. No local build/test pass is claimed.
 - Implementation and verification details: `docs/PLAYLIST_RETRY_LOOPBACK_FIX_2026-09-12.md`. GitHub verification is pending; no Room schema, credentials, APKs or release assets changed.
 - Cloud run `34715831602` reached Android runners but both jobs stopped before Gradle with exit 126: the inherited `gradlew` file was not executable. Corrected its Git executable bit; rerun required.
+- Cloud run `34715996990` compiled the updated debug Kotlin sources but hit an inherited benchmark fixture error: missing `PlaylistEntity.enabled` / `sortOrder`. Added explicit seeded-source values in `BenchmarkCatalogReceiver`; no schema change. Full checks must rerun.

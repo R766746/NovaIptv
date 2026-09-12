@@ -60,6 +60,8 @@ class BenchmarkCatalogReceiver : BroadcastReceiver() {
                     lastUpdate = 0L,
                     autoUpdate = false,
                     updateIntervalHours = 24,
+                    enabled = true,
+                    sortOrder = 0,
                 ),
             )
             if (database.channels().count(PLAYLIST_ID) != CHANNEL_COUNT) {

@@ -87,3 +87,5 @@ Out of scope: moving all Stalker resolution into a shared preview/multiview/reco
 PR: https://github.com/R766746/NovaIptv/pull/2
 
 Run `34715831602` on source commit `22a6390` reached both Android runners, but failed before compilation because `./gradlew` was not executable (exit 126 / Permission denied). Fixed the inherited Git file mode from 100644 to 100755; no wrapper contents changed. This was an infrastructure failure, not a test result. A rerun is required.
+
+Run `34715996990` on `7e16983` successfully compiled the updated debug Kotlin sources. The overall assemble step failed at `compileBenchmarkKotlin`: the inherited `BenchmarkCatalogReceiver` constructed `PlaylistEntity` without the required `enabled` and `sortOrder` fields introduced by source management. Added `enabled = true`, `sortOrder = 0` for the deterministic seeded source, without changing the database schema. This failure prevented that job's JVM-test/lint steps from running; no pass is claimed for them yet.
