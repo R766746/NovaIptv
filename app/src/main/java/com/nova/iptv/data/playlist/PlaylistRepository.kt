@@ -23,6 +23,7 @@ import com.nova.iptv.domain.model.ChannelOverride
 import com.nova.iptv.domain.model.ChannelLocalState
 import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.CatalogGroup
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistLibrary
@@ -954,7 +955,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val existing = db.channels().allByPlaylist(playlist.id)
         val existingPlaylist = db.playlists().byId(playlist.id)?.toModel()
         val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
-        val isXtreamLike = playlist.type == com.nova.iptv.domain.model.PlaylistType.XTREAM || playlist.type == com.nova.iptv.domain.model.PlaylistType.ONE_STREAM
+        val isXtreamLike = playlist.type.isXtreamLike
         if (isXtreamLike && pass.isNotBlank()) {
             check(
                 vault.getPassword(playlist.id) == pass ||

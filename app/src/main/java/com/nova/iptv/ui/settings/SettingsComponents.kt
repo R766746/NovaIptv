@@ -61,6 +61,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistLibrary
 import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
@@ -247,7 +248,7 @@ internal fun PlaylistsPane(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
-                if (pl.type == PlaylistType.XTREAM) {
+                if (pl.type.isXtreamLike) {
                     val limit = providerConnectionLimits.effectiveFor(pl.id)
                     Text(
                         if (limit == null) {
@@ -285,7 +286,7 @@ internal fun PlaylistsPane(
                 Spacer(Modifier.width(8.dp))
                 FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
                 Spacer(Modifier.width(8.dp))
-                if (pl.type == PlaylistType.XTREAM) {
+                if (pl.type.isXtreamLike) {
                     FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
                     Spacer(Modifier.width(8.dp))
                 }

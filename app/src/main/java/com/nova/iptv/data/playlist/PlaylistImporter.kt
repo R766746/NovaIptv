@@ -20,6 +20,7 @@ import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
@@ -187,12 +188,13 @@ class PlaylistImporter @Inject constructor(
         password: String,
         existingId: String? = null,
         onProgress: (ImportProgress) -> Unit,
+        type: PlaylistType = PlaylistType.XTREAM,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
         val normalizedPortal = XtreamUrls.portalRoot(portal)
         val matching = if (existingId == null) {
             repo.playlists().first().filter {
-                it.type == PlaylistType.XTREAM &&
+                it.type.isXtreamLike &&
                     it.url.trim().trimEnd('/').equals(normalizedPortal, ignoreCase = true) &&
                     it.username == username
             }
@@ -271,7 +273,7 @@ class PlaylistImporter @Inject constructor(
 
             val live = streamResults.first.getOrElse {
                 Timber.w(it, "live streams failed, trying m3u_plus fallback")
-                return@runCatching importM3uPlus(id, name, base, username, password, onProgress)
+                return@runCatching importM3uPlus(id, name, base, username, password, onProgress, type = type)
             }
             val moviesOk = streamResults.second.isSuccess
             val seriesOk = streamResults.third.isSuccess
@@ -382,7 +384,7 @@ class PlaylistImporter @Inject constructor(
                 Playlist(
                     id = id,
                     name = name.ifBlank { username },
-                    type = PlaylistType.XTREAM,
+                    type = type,
                     url = base,
                     username = username,
                     resolvedPassword = "",
@@ -423,6 +425,7 @@ class PlaylistImporter @Inject constructor(
         user: String,
         pass: String,
         onProgress: (ImportProgress) -> Unit,
+        type: PlaylistType = PlaylistType.XTREAM,
     ): Playlist {
         val url = "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
         val req = Request.Builder().url(url).build()
@@ -434,7 +437,7 @@ class PlaylistImporter @Inject constructor(
                 onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n))
             }
             return persist(
-                Playlist(id = id, name = name, type = PlaylistType.XTREAM, url = base, username = user),
+                Playlist(id = id, name = name, type = type, url = base, username = user),
                 parsed.channels,
                 parsed.vod,
                 onProgress,
@@ -451,9 +454,7 @@ class PlaylistImporter @Inject constructor(
         existingId: String? = null,
         onProgress: (ImportProgress) -> Unit,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
-        importXtream(name, portal, username, password, existingId, onProgress).map { pl ->
-            pl.copy(type = PlaylistType.ONE_STREAM)
-        }
+        importXtream(name, portal, username, password, existingId, onProgress, type = PlaylistType.ONE_STREAM)
     }
 
     suspend fun importStalker(
@@ -492,7 +493,7 @@ class PlaylistImporter @Inject constructor(
                     logoColor = colorFromName(title),
                     streamUrl = streamUrl,
                     epgId = "",
-                    catchup = (sc.archive ?: 0) == 1,
+                    catchup = false, // Stalker archive URLs are not yet implemented; enabled only when create_link archive cmd is supported
                     userOrder = index,
                 )
             }
@@ -618,7 +619,7 @@ class PlaylistImporter @Inject constructor(
                 val xmltv = epg.ingestUrl(playlist.id, playlist.epgUrl, shiftHours)
                 xmltv.onFailure { failure ->
                     Timber.w(failure, "XMLTV background ingest failed")
-                    if (playlist.type == PlaylistType.XTREAM && password.isNotBlank()) {
+                    if (playlist.type.isXtreamLike && password.isNotBlank()) {
                         val api = "${playlist.url.trimEnd('/')}/player_api.php"
                         runCatching { ingestXtreamEpg(api, playlist.username, password, unique) }
                             .onFailure { Timber.w(it, "Xtream short EPG fallback failed") }

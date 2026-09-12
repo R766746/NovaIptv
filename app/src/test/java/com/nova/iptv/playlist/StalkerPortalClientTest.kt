@@ -2,6 +2,7 @@ package com.nova.iptv.playlist
 
 import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.nav.PlayTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -57,6 +58,10 @@ class StalkerPortalClientTest {
         )
         assertEquals(
             "http://stream.example.com/live/123.ts",
+            StalkerPortalClient.extractStreamUrlFromCmd("ffrt2 http://stream.example.com/live/123.ts"),
+        )
+        assertEquals(
+            "http://stream.example.com/live/123.ts",
             StalkerPortalClient.extractStreamUrlFromCmd("http://stream.example.com/live/123.ts"),
         )
     }
@@ -67,6 +72,13 @@ class StalkerPortalClientTest {
         val oneStream = PlaylistType.valueOf("ONE_STREAM")
         assertNotNull(stalker)
         assertNotNull(oneStream)
+    }
+
+    @Test
+    fun playlistType_xtreamLikeIncludesOneStreamOnly() {
+        assertTrue(PlaylistType.XTREAM.isXtreamLike)
+        assertTrue(PlaylistType.ONE_STREAM.isXtreamLike)
+        assertTrue(!PlaylistType.STALKER.isXtreamLike)
     }
 
     @Test

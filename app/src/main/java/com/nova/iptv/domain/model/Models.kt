@@ -7,6 +7,8 @@ import androidx.compose.runtime.Immutable
  */
 enum class PlaylistType { M3U, XTREAM, FILE, STALKER, ONE_STREAM }
 
+val PlaylistType.isXtreamLike: Boolean get() = this == PlaylistType.XTREAM || this == PlaylistType.ONE_STREAM
+
 enum class VodKind { MOVIE, SERIES }
 
 enum class CatalogSort { PROVIDER, TITLE, NEWEST }
@@ -36,7 +38,7 @@ enum class RecordingFailureReason {
 
 enum class RecordingRecurrence { DAILY, WEEKLY }
 
-enum class WatchKind { LIVE, MOVIE, SERIES, CATCHUP, RECORDING }
+enum class WatchKind { LIVE, MOVIE, SERIES, CATCHUP, RECORDING, STREAM, LOCAL_MEDIA }
 
 enum class ListStyle { LIST, COMPACT, LOGOS }
 

@@ -26,6 +26,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.monetization.PremiumFeature
@@ -524,7 +525,7 @@ class HomeViewModel @Inject constructor(
         shortEpgPermits.withPermit {
             val channel = playlists.getChannel(channelId) ?: return@withPermit
             val streamId = channel.xtreamStreamId.takeIf { it.isNotBlank() } ?: return@withPermit
-            val playlist = playlists.getPlaylist(channel.playlistId)?.takeIf { it.type == PlaylistType.XTREAM }
+            val playlist = playlists.getPlaylist(channel.playlistId)?.takeIf { it.type.isXtreamLike }
                 ?: return@withPermit
             val password = playlists.resolvedPassword(playlist).takeIf { it.isNotBlank() } ?: return@withPermit
             val api = "${playlist.url.trim().trimEnd('/')}/player_api.php"

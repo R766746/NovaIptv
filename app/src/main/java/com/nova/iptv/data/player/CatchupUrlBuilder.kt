@@ -4,6 +4,7 @@ import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.Program
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -16,7 +17,7 @@ import javax.inject.Singleton
 class CatchupUrlBuilder @Inject constructor() {
 
     fun build(channel: Channel, program: Program, playlist: Playlist?, allowInProgress: Boolean = false): String? {
-        if (!channel.catchup && channel.catchupSource.isBlank() && playlist?.type != PlaylistType.XTREAM) {
+        if (!channel.catchup && channel.catchupSource.isBlank() && playlist?.type?.isXtreamLike != true) {
             return null
         }
         val now = System.currentTimeMillis()
@@ -28,7 +29,7 @@ class CatchupUrlBuilder @Inject constructor() {
         val durationMin = ((program.endMs - program.startMs) / 60000L).coerceAtLeast(1)
         val startToken = TimeFmt.xtreamStart(program.startMs)
 
-        if (playlist?.type == PlaylistType.XTREAM) {
+        if (playlist?.type?.isXtreamLike == true) {
             val portal = playlist.url.trimEnd('/')
             val user = playlist.username
             val pass = playlist.resolvedPassword

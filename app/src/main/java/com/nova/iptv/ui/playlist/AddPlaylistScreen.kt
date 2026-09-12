@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,7 +118,7 @@ class AddPlaylistViewModel @Inject constructor(
     fun importXtream(name: String, portal: String, user: String, pass: String, onDone: () -> Unit) {
         viewModelScope.launch {
             error = null
-            importer.importXtream(name, portal, user, pass) { progress = it }
+            importer.importXtream(name, portal, user, pass, onProgress = { progress = it })
                 .onSuccess {
                     settings.update { s -> s.copy(firstRunDone = true, lastPlaylistId = it.id) }
                     onDone()
@@ -355,7 +357,7 @@ fun AddPlaylistRoute(
                             onBack = { mode = AddMode.PICK },
                         )
 
-                        AddMode.LOCAL_MEDIA -> Unit
+                        AddMode.LOCAL_MEDIA -> mode = AddMode.SINGLE_STREAM
 
                         AddMode.MOBILE_LOGIN -> MobileLoginForm(
                             onBack = { mode = AddMode.PICK },
@@ -624,11 +626,11 @@ private fun M3uForm(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("PLAYLIST TYPE", color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.playlist_type_label), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { isFileMode = false },
+                modifier = Modifier.toggleable(value = !isFileMode, role = Role.RadioButton) { isFileMode = false },
             ) {
                 Box(
                     Modifier
@@ -638,12 +640,12 @@ private fun M3uForm(
                         .background(if (!isFileMode) colors.accent else Color.Transparent, CircleShape),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("M3U URL", color = colors.onBackground, fontSize = 14.sp)
+                Text(stringResource(R.string.playlist_m3u_url), color = colors.onBackground, fontSize = 14.sp)
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { isFileMode = true },
+                modifier = Modifier.toggleable(value = isFileMode, role = Role.RadioButton) { isFileMode = true },
             ) {
                 Box(
                     Modifier
@@ -653,7 +655,7 @@ private fun M3uForm(
                         .background(if (isFileMode) colors.accent else Color.Transparent, CircleShape),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("FILE", color = colors.onBackground, fontSize = 14.sp)
+                Text(stringResource(R.string.playlist_file_label), color = colors.onBackground, fontSize = 14.sp)
             }
         }
 
@@ -664,7 +666,7 @@ private fun M3uForm(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FocusButton(
-                    label = "BROWSE FILE",
+                    label = stringResource(R.string.action_browse_file),
                     onClick = onPickFile,
                     modifier = Modifier.weight(1f),
                 )
@@ -934,14 +936,14 @@ private fun MobileLoginForm(onBack: () -> Unit) {
         ) {
             Icon(
                 imageVector = Icons.Default.QrCode,
-                contentDescription = "QR Code",
+                contentDescription = stringResource(R.string.mobile_login_coming_soon),
                 tint = colors.accent,
                 modifier = Modifier.size(100.dp),
             )
         }
 
         Text(
-            "Quick Connect Ready — Open Mobile App to Pair",
+            stringResource(R.string.mobile_login_coming_soon),
             color = colors.accent,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,

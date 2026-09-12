@@ -11,6 +11,7 @@ import com.nova.iptv.domain.model.ChannelOverride
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingFailureReason
@@ -58,7 +59,7 @@ data class PlaylistEntity(
         updateIntervalHours = updateIntervalHours,
         enabled = enabled,
         sortOrder = sortOrder,
-        portal = if (type == PlaylistType.XTREAM.name) url else "",
+        portal = if (runCatching { PlaylistType.valueOf(type) }.getOrDefault(PlaylistType.M3U).isXtreamLike) url else "",
     )
 
     companion object {

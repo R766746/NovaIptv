@@ -1,6 +1,7 @@
 package com.nova.iptv.nav
 
 import android.net.Uri
+import com.nova.iptv.core.util.newId
 import com.nova.iptv.domain.model.WatchKind
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -92,7 +93,7 @@ data class PlayTarget(
         fun stream(url: String, title: String? = null) =
             PlayTarget(
                 kind = "STREAM",
-                id = "stream_${System.currentTimeMillis()}",
+                id = "stream_${newId()}",
                 title = title ?: "Single Stream",
                 url = url,
             )
@@ -100,7 +101,7 @@ data class PlayTarget(
         fun localMedia(uri: String, title: String? = null) =
             PlayTarget(
                 kind = "LOCAL_MEDIA",
-                id = "local_${System.currentTimeMillis()}",
+                id = "local_${newId()}",
                 title = title ?: "Local Media",
                 url = uri,
             )

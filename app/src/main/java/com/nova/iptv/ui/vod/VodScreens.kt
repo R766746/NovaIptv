@@ -67,6 +67,7 @@ import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.dpadClickable
@@ -157,7 +158,7 @@ class DetailViewModel @Inject constructor(
     private suspend fun enrichFromXtream(vod: VodItem) {
         if (vod.xtreamId.isBlank()) return
         val playlist = repo.getPlaylist(vod.playlistId) ?: return
-        if (playlist.type != PlaylistType.XTREAM) return
+        if (!playlist.type.isXtreamLike) return
         val password = repo.resolvedPassword(playlist)
         if (password.isBlank()) return
         val base = playlist.url.trimEnd('/')
@@ -223,7 +224,7 @@ class DetailViewModel @Inject constructor(
     private suspend fun hydrateCatalogGenres(vod: VodItem) {
         if (vod.xtreamId.isBlank()) return
         val playlist = repo.getPlaylist(vod.playlistId) ?: return
-        if (playlist.type != PlaylistType.XTREAM) return
+        if (!playlist.type.isXtreamLike) return
         val password = repo.resolvedPassword(playlist)
         if (password.isBlank()) return
         val api = "${playlist.url.trimEnd('/')}/player_api.php"

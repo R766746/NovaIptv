@@ -3,6 +3,7 @@ package com.nova.iptv.data.playlist
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.VodItem
 import java.net.URLEncoder
 import java.net.URI
@@ -193,7 +194,7 @@ object XtreamUrls {
     }
 
     fun creds(type: String, user: String, pass: String, portal: String = ""): XtreamCreds {
-        val xtream = type.equals(PlaylistType.XTREAM.name, true)
+        val xtream = runCatching { PlaylistType.valueOf(type.uppercase()) }.getOrDefault(PlaylistType.M3U).isXtreamLike
         return if (!xtream) XtreamCreds.None else XtreamCreds(true, user, pass, portalRoot(portal))
     }
 

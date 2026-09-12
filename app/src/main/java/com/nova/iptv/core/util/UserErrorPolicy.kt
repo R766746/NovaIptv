@@ -80,7 +80,7 @@ object UserErrorPolicy {
 object CredentialRedactor {
     private val URI = Regex("""(?i)\b(?:https?|content)://[^\s\])}>\"']+""")
     private val SECRET_FIELD = Regex(
-        """(?i)\b(password|passwd|pwd|username|user|token|api[_-]?key|authorization|auth|signature|sig)\s*[=:]\s*[^\s,;&]+""",
+        """(?i)\b(password|passwd|pwd|username|user|mac|token|api[_-]?key|authorization|auth|signature|sig)\s*[=:]\s*[^\s,;&]+""",
     )
 
     fun redact(text: String): String = text

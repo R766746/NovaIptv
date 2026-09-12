@@ -19,9 +19,12 @@ import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Episode
@@ -35,12 +38,15 @@ import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 
 data class PlayerUiState(
@@ -120,6 +126,7 @@ class PlayerViewModel @Inject constructor(
     private val recordings: RecordingRepository,
     private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
+    private val stalkerClient: com.nova.iptv.data.playlist.stalker.StalkerPortalClient,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -140,6 +147,7 @@ class PlayerViewModel @Inject constructor(
     private var scrubJob: Job? = null
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
+    private var stalkerSessionCache = mutableMapOf<String, String>()
     private var sleepTimerJob: Job? = null
 
     init {
@@ -264,6 +272,32 @@ class PlayerViewModel @Inject constructor(
                 }
                 .orEmpty()
             val playlist = playlists.getPlaylist(playlistId)
+            if (channel != null && playlist?.type == PlaylistType.STALKER) {
+                val cmd = channel.streamUrl
+                if (!cmd.isNullOrBlank() && !(cmd.startsWith("http://", true) || cmd.startsWith("https://", true))) {
+                    val resolved = stalkerSessionCache.get(cmd)
+                    if (resolved != null) {
+                        url = resolved
+                    } else {
+                        try {
+                            val session = withContext(Dispatchers.IO) {
+                                stalkerClient.authenticate(playlist.url, playlist.username).getOrNull()
+                            }
+                            if (session != null) {
+                                val resolvedUrl = withContext(Dispatchers.IO) {
+                                    stalkerClient.resolveStreamUrl(session, cmd)
+                                }
+                                if (resolvedUrl.isNotBlank() && resolvedUrl.startsWith("http")) {
+                                    url = resolvedUrl
+                                    stalkerSessionCache[cmd] = resolvedUrl
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Timber.w(e, "Lazy Stalker resolve failed")
+                        }
+                    }
+                }
+            }
             val headers = headersFor(
                 channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
                 channel?.referrer?.ifBlank { null } ?: playlist?.referrer,

@@ -22,6 +22,7 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
@@ -61,7 +62,7 @@ class EpgRefreshWorker @AssistedInject constructor(
                     pl.epgUrl,
                     XtreamUrls.creds(pl.type.name, pl.username, password),
                 )
-                pl.type == PlaylistType.XTREAM && password.isNotBlank() ->
+                pl.type.isXtreamLike && password.isNotBlank() ->
                     XtreamUrls.xmltv(pl.url, pl.username, password)
                 else -> ""
             }
@@ -70,7 +71,7 @@ class EpgRefreshWorker @AssistedInject constructor(
                 setProgress(workDataOf(KEY_MESSAGE to "Syncing ${pl.name}", KEY_ATTEMPTED to attempted))
                 epg.ingestUrl(pl.id, defaultUrl, s.epgTimeShiftHours).onSuccess { count ->
                     imported += count
-                    if (pl.epgUrl.isBlank() && pl.type == PlaylistType.XTREAM) {
+                    if (pl.epgUrl.isBlank() && pl.type.isXtreamLike) {
                         playlists.upsertPlaylist(pl.copy(epgUrl = XtreamUrls.xmltvStored(pl.url)))
                     }
                 }.onFailure {

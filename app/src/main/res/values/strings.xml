@@ -71,7 +71,12 @@
     <string name="play_single_stream_desc">Enter any HLS, MPEG-TS, or video stream URL to play directly.</string>
     <string name="play_now">Play Now</string>
     <string name="login_through_mobile">LOGIN THROUGH MOBILE APP</string>
-    <string name="mobile_login_desc">Scan the QR code with your phone or visit the local setup page to add playlists easily.</string>
+    <string name="mobile_login_desc">Mobile login is coming soon. Use one of the playlist forms below to add a source.</string>
+    <string name="playlist_type_label">PLAYLIST TYPE</string>
+    <string name="playlist_m3u_url">M3U URL</string>
+    <string name="playlist_file_label">FILE</string>
+    <string name="action_browse_file">BROWSE FILE</string>
+    <string name="mobile_login_coming_soon">Coming soon</string>
     <string name="add_playlist">Add playlist</string>
     <string name="add_m3u_url">M3U URL</string>
     <string name="add_xtream">Xtream Codes</string>

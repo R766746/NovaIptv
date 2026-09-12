@@ -107,3 +107,10 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed/added: `AddPlaylistScreen.kt`, `StalkerPortalClient.kt`, `PlaylistImporter.kt`, `PlaylistRepository.kt`, `Models.kt`, `Destinations.kt`, `NovaNavHost.kt`, `PlayerViewModel.kt`, `SettingsScreen.kt`, `SettingsComponents.kt`, `strings.xml`, `StalkerPortalClientTest.kt`.
 - Verified: `compileDebugKotlin` / `compileDebugUnitTestKotlin` green, `testDebugUnitTest` 33/33 playlist tests passed, `lintDebug` 0 errors, `:app:assembleDebug` passed.
 
+## 2026-09-12: Playlist Source Defect Fixes
+
+- Fixed `ONE_STREAM` persistence through Xtream import and M3U+ fallback, duplicate matching, Room round-trip portal handling, and all Xtream-like gates.
+- Hardened Stalker HTTP calls with IO dispatching, response validation, response closing, local timezone cookies, `ffrt2` parsing, cleaned `create_link`, and disabled unsupported archive affordance.
+- Added lazy Stalker stream resolution at playback with ViewModel session caching; added MAC redaction, route IDs, WatchKind values, radio semantics, extracted UI strings, and mobile-login placeholder labeling.
+- Verification: `compileDebugKotlin` and playlist-scoped `testDebugUnitTest` passed (including updated Stalker tests). Full lint/assemble still remain to be run.
+

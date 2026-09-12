@@ -9,6 +9,9 @@ import okhttp3.Request
 import timber.log.Timber
 import java.net.URLEncoder
 import java.util.Random
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -125,12 +128,14 @@ class StalkerPortalClient @Inject constructor(
 
         fun extractStreamUrlFromCmd(cmd: String): String {
             var s = cmd.trim()
-            val prefixes = listOf("ffmpeg ", "auto ", "ffrt3 ", "ffrt ")
+            val prefixes = listOf("ffmpeg ", "auto ", "ffrt3 ", "ffrt2 ", "ffrt ", "ffmpeg:", "auto:")
             for (p in prefixes) {
                 if (s.startsWith(p, ignoreCase = true)) {
                     s = s.substring(p.length).trim()
                 }
             }
+            // Second-round link id form: resolve it via create_link if needed.
+            // If the cleaned value is a bare link id (no http/s prefix) we keep it for resolveStreamUrl.
             return s
         }
     }
@@ -138,7 +143,7 @@ class StalkerPortalClient @Inject constructor(
     private fun newRequestBuilder(endpoint: String, mac: String, token: String? = null): Request.Builder {
         val cookieHeader = buildString {
             append("mac=").append(mac)
-            append("; stb_lang=en; timezone=Europe%2FLondon;")
+            append("; stb_lang=en; timezone=").append(TimeZone.getDefault().id.replace("/", "%2F")).append(";")
             if (!token.isNullOrBlank()) {
                 append(" token=").append(token).append(";")
             }
@@ -153,128 +158,148 @@ class StalkerPortalClient @Inject constructor(
         return builder
     }
 
-    suspend fun authenticate(portalUrl: String, macAddress: String): Result<StalkerAuthSession> {
-        val endpoint = resolvePortalEndpoint(portalUrl)
-        val mac = normalizeMac(macAddress)
-        return runCatching {
-            val handshakeUrl = "$endpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml"
-            val req = newRequestBuilder(endpoint, mac).url(handshakeUrl).build()
-            val resp = client.newCall(req).execute()
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Handshake HTTP ${resp.code}")
-            }
-            val body = resp.body?.string().orEmpty()
-            val adapter = moshi.adapter(StalkerHandshakeResponse::class.java)
-            val handshake = adapter.fromJson(body)
-            val token = handshake?.js?.token ?: throw IllegalStateException("No token returned from Stalker portal")
+    suspend fun authenticate(portalUrl: String, macAddress: String): Result<StalkerAuthSession> =
+        withContext(Dispatchers.IO) {
+            val endpoint = resolvePortalEndpoint(portalUrl)
+            val mac = normalizeMac(macAddress)
+            runCatching {
+                val handshakeUrl = "$endpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml"
+                val req = newRequestBuilder(endpoint, mac).url(handshakeUrl).build()
+                val resp = client.newCall(req).execute()
+                resp.use {
+                    if (!it.isSuccessful) {
+                        throw IllegalStateException("Handshake HTTP ${it.code}")
+                    }
+                    val body = it.body?.string().orEmpty()
+                    if (body.isBlank()) {
+                        throw IllegalStateException("Stalker handshake empty response (401/403 or invalid MAC?)")
+                    }
+                    val adapter = moshi.adapter(StalkerHandshakeResponse::class.java)
+                    val handshake = adapter.fromJson(body)
+                    val token = handshake?.js?.token
+                    if (token.isNullOrBlank()) {
+                        throw IllegalStateException("Stalker handshake: no token (invalid MAC or portal rejected request). Response: $body")
+                    }
 
-            // Fetch profile
-            val profileUrl = "$endpoint?type=stb&action=get_profile&JsHttpRequest=1-xml"
-            val profileReq = newRequestBuilder(endpoint, mac, token).url(profileUrl).build()
-            val profileResp = client.newCall(profileReq).execute()
-            val profileBody = profileResp.body?.string().orEmpty()
-            val profileAdapter = moshi.adapter(StalkerProfileResponse::class.java)
-            val profile = profileAdapter.fromJson(profileBody)?.js
-
-            StalkerAuthSession(
-                portalEndpoint = endpoint,
-                mac = mac,
-                token = token,
-                profile = profile,
-            )
-        }
-    }
-
-    suspend fun getGenres(session: StalkerAuthSession): List<StalkerGenre> {
-        val url = "${session.portalEndpoint}?type=itv&action=get_genres&JsHttpRequest=1-xml"
-        val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
-        val resp = client.newCall(req).execute()
-        if (!resp.isSuccessful) return emptyList()
-        val body = resp.body?.string().orEmpty()
-        return try {
-            val json = org.json.JSONObject(body)
-            val jsArray = json.optJSONArray("js") ?: return emptyList()
-            val list = mutableListOf<StalkerGenre>()
-            for (i in 0 until jsArray.length()) {
-                val item = jsArray.optJSONObject(i) ?: continue
-                val id = item.optString("id", "")
-                val title = item.optString("title", "")
-                if (id.isNotBlank() && title.isNotBlank()) {
-                    list.add(StalkerGenre(id = id, title = title, alias = item.optString("alias", null)))
-                }
-            }
-            list
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to parse Stalker genres")
-            emptyList()
-        }
-    }
-
-    suspend fun getAllChannels(session: StalkerAuthSession): List<StalkerChannelItem> {
-        val url = "${session.portalEndpoint}?type=itv&action=get_all_channels&JsHttpRequest=1-xml"
-        val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
-        val resp = client.newCall(req).execute()
-        if (!resp.isSuccessful) return emptyList()
-        val body = resp.body?.string().orEmpty()
-        return try {
-            val json = org.json.JSONObject(body)
-            val jsObj = json.opt("js")
-            val channelsArray = when (jsObj) {
-                is org.json.JSONObject -> jsObj.optJSONArray("data")
-                is org.json.JSONArray -> jsObj
-                else -> null
-            } ?: return emptyList()
-
-            val list = mutableListOf<StalkerChannelItem>()
-            for (i in 0 until channelsArray.length()) {
-                val obj = channelsArray.optJSONObject(i) ?: continue
-                val id = obj.optString("id", "")
-                val name = obj.optString("name", "")
-                if (id.isNotBlank() && name.isNotBlank()) {
-                    list.add(
-                        StalkerChannelItem(
-                            id = id,
-                            name = name,
-                            number = obj.optString("number", "").takeIf { it.isNotBlank() },
-                            cmd = obj.optString("cmd", "").takeIf { it.isNotBlank() },
-                            tvGenreId = obj.optString("tv_genre_id", "").takeIf { it.isNotBlank() },
-                            logo = obj.optString("logo", "").takeIf { it.isNotBlank() },
-                            archive = obj.optInt("archive", 0),
-                            curPlaying = obj.optString("cur_playing", "").takeIf { it.isNotBlank() },
+                    // Fetch profile
+                    val profileUrl = "$endpoint?type=stb&action=get_profile&JsHttpRequest=1-xml"
+                    val profileReq = newRequestBuilder(endpoint, mac, token).url(profileUrl).build()
+                    val profileResp = client.newCall(profileReq).execute()
+                    profileResp.use { pr ->
+                        val profileBody = pr.body?.string().orEmpty()
+                        if (!pr.isSuccessful) {
+                            throw IllegalStateException("Profile HTTP ${pr.code} (MAC may be rejected or expired)")
+                        }
+                        val profileAdapter = moshi.adapter(StalkerProfileResponse::class.java)
+                        val profile = profileAdapter.fromJson(profileBody)?.js
+                        StalkerAuthSession(
+                            portalEndpoint = endpoint,
+                            mac = mac,
+                            token = token,
+                            profile = profile,
                         )
-                    )
+                    }
                 }
             }
-            list
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to parse Stalker channels")
-            emptyList()
         }
-    }
 
-    suspend fun resolveStreamUrl(session: StalkerAuthSession, cmd: String): String {
-        val cleaned = extractStreamUrlFromCmd(cmd)
-        if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
-            return cleaned
-        }
-        return try {
-            val encodedCmd = URLEncoder.encode(cmd, "UTF-8")
-            val url = "${session.portalEndpoint}?type=itv&action=create_link&type=itv&cmd=$encodedCmd&JsHttpRequest=1-xml"
+    suspend fun getGenres(session: StalkerAuthSession): List<StalkerGenre> =
+        withContext(Dispatchers.IO) {
+            val url = "${session.portalEndpoint}?type=itv&action=get_genres&JsHttpRequest=1-xml"
             val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
-            val resp = client.newCall(req).execute()
-            if (!resp.isSuccessful) return cleaned
-            val body = resp.body?.string().orEmpty()
-            val adapter = moshi.adapter(StalkerLinkResponse::class.java)
-            val linkResp = adapter.fromJson(body)
-            val resolvedCmd = linkResp?.js?.cmd
-            if (!resolvedCmd.isNullOrBlank()) {
-                extractStreamUrlFromCmd(resolvedCmd)
-            } else {
-                cleaned
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val body = resp.body?.string().orEmpty()
+                try {
+                    val json = org.json.JSONObject(body)
+                    val jsArray = json.optJSONArray("js") ?: return@withContext emptyList()
+                    val list = mutableListOf<StalkerGenre>()
+                    for (i in 0 until jsArray.length()) {
+                        val item = jsArray.optJSONObject(i) ?: continue
+                        val id = item.optString("id", "")
+                        val title = item.optString("title", "")
+                        if (id.isNotBlank() && title.isNotBlank()) {
+                            list.add(StalkerGenre(id = id, title = title, alias = item.optString("alias", null)))
+                        }
+                    }
+                    list
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to parse Stalker genres")
+                    emptyList()
+                }
             }
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to resolve Stalker stream link")
-            cleaned
         }
-    }
+
+    suspend fun getAllChannels(session: StalkerAuthSession): List<StalkerChannelItem> =
+        withContext(Dispatchers.IO) {
+            val url = "${session.portalEndpoint}?type=itv&action=get_all_channels&JsHttpRequest=1-xml"
+            val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val body = resp.body?.string().orEmpty()
+                try {
+                    val json = org.json.JSONObject(body)
+                    val jsObj = json.opt("js")
+                    val channelsArray = when (jsObj) {
+                        is org.json.JSONObject -> jsObj.optJSONArray("data")
+                        is org.json.JSONArray -> jsObj
+                        else -> null
+                    } ?: return@withContext emptyList()
+
+                    val list = mutableListOf<StalkerChannelItem>()
+                    for (i in 0 until channelsArray.length()) {
+                        val obj = channelsArray.optJSONObject(i) ?: continue
+                        val id = obj.optString("id", "")
+                        val name = obj.optString("name", "")
+                        if (id.isNotBlank() && name.isNotBlank()) {
+                            list.add(
+                                StalkerChannelItem(
+                                    id = id,
+                                    name = name,
+                                    number = obj.optString("number", "").takeIf { it.isNotBlank() },
+                                    cmd = obj.optString("cmd", "").takeIf { it.isNotBlank() },
+                                    tvGenreId = obj.optString("tv_genre_id", "").takeIf { it.isNotBlank() },
+                                    logo = obj.optString("logo", "").takeIf { it.isNotBlank() },
+                                    archive = obj.optInt("archive", 0),
+                                    curPlaying = obj.optString("cur_playing", "").takeIf { it.isNotBlank() },
+                                )
+                            )
+                        }
+                    }
+                    list
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to parse Stalker channels")
+                    emptyList()
+                }
+            }
+        }
+
+    suspend fun resolveStreamUrl(session: StalkerAuthSession, cmd: String): String =
+        withContext(Dispatchers.IO) {
+            val cleaned = extractStreamUrlFromCmd(cmd)
+            if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
+                cleaned
+            } else {
+                try {
+                    val encodedCmd = URLEncoder.encode(cmd, "UTF-8")
+                    val url = "${session.portalEndpoint}?type=itv&action=create_link&cmd=$encodedCmd&forced_storage=0&disable_ad=0&JsHttpRequest=1-xml"
+                    val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext cleaned
+                        val body = resp.body?.string().orEmpty()
+                        val adapter = moshi.adapter(StalkerLinkResponse::class.java)
+                        val linkResp = adapter.fromJson(body)
+                        val resolvedCmd = linkResp?.js?.cmd
+                        if (!resolvedCmd.isNullOrBlank()) {
+                            extractStreamUrlFromCmd(resolvedCmd)
+                        } else {
+                            cleaned
+                        }
+                    }
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to resolve Stalker stream link")
+                    cleaned
+                }
+            }
+        }
 }

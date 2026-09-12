@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.ProviderAccountStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +19,7 @@ class ProviderAccountRepository @Inject constructor(
     suspend fun check(playlist: Playlist, password: String): Result<ProviderAccountStatus> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(playlist.type == PlaylistType.XTREAM) { "Provider status is available for Xtream playlists" }
+                require(playlist.type.isXtreamLike) { "Provider status is available for Xtream playlists" }
                 require(playlist.url.isNotBlank() && playlist.username.isNotBlank() && password.isNotBlank()) {
                     "Provider credentials are incomplete"
                 }
