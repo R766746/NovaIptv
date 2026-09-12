@@ -24,8 +24,8 @@ import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
-import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Episode
@@ -39,14 +39,13 @@ import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -149,11 +148,13 @@ class PlayerViewModel @Inject constructor(
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
     private data class CachedStalkerUrl(val url: String, val expiresAtMs: Long)
+    private data class CachedStalkerSession(val session: StalkerAuthSession, val expiresAtMs: Long)
 
     private val stalkerUrlCache = mutableMapOf<String, CachedStalkerUrl>()
-    private val stalkerSessionCache = mutableMapOf<String, StalkerAuthSession>()
+    private val stalkerSessionCache = mutableMapOf<String, CachedStalkerSession>()
     private companion object {
         const val STALKER_URL_CACHE_TTL_MS = 5 * 60 * 1000L
+        const val STALKER_SESSION_CACHE_TTL_MS = 10 * 60 * 1000L
     }
     private var sleepTimerJob: Job? = null
 
@@ -274,24 +275,18 @@ class PlayerViewModel @Inject constructor(
             if (channel != null && playlist?.type == PlaylistType.STALKER) {
                 val cmd = channel.streamUrl.orEmpty()
                 if (cmd.isNotBlank()) {
-                    val cacheKey = "${playlist.id}|${playlist.url}|${playlist.username}|$cmd"
-                    val now = System.currentTimeMillis()
-                    val cached = stalkerUrlCache[cacheKey]
-                    if (cached != null && cached.expiresAtMs > now) {
-                        url = cached.url
-                    } else {
-                        stalkerUrlCache.remove(cacheKey)
-                        val sessionKey = "${playlist.id}|${playlist.url}|${playlist.username}"
-                        val session = stalkerSessionCache[sessionKey]
-                            ?: stalkerClient.authenticate(playlist.url, playlist.username).getOrElse { failure ->
-                                throw IllegalStateException("Stalker authentication failed", failure)
-                            }.also { stalkerSessionCache[sessionKey] = it }
-                        val resolvedUrl = stalkerClient.resolveStreamUrl(session, cmd)
-                        url = resolvedUrl
-                        stalkerUrlCache[cacheKey] = CachedStalkerUrl(
-                            url = resolvedUrl,
-                            expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
+                    url = try {
+                        resolveStalkerUrl(playlist, cmd)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Timber.w(failure, "Stalker playback URL resolution failed")
+                        invalidateStalkerCaches(playlist)
+                        _state.value = _state.value.copy(
+                            error = context.getString(R.string.player_error_stalker_resolution),
+                            isBuffering = false,
                         )
+                        return@launch
                     }
                 }
             }
@@ -384,6 +379,61 @@ class PlayerViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    private suspend fun resolveStalkerUrl(playlist: Playlist, cmd: String): String {
+        val now = System.currentTimeMillis()
+        val sourceKey = stalkerSourceKey(playlist)
+        val linkKey = "$sourceKey|$cmd"
+        stalkerUrlCache[linkKey]?.takeIf { it.expiresAtMs > now }?.let { return it.url }
+        stalkerUrlCache.remove(linkKey)
+
+        val cachedSession = stalkerSessionCache[sourceKey]?.takeIf { it.expiresAtMs > now }
+        val session = cachedSession?.session ?: stalkerClient.authenticate(playlist.url, playlist.username)
+            .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
+            .also {
+                stalkerSessionCache[sourceKey] = CachedStalkerSession(
+                    session = it,
+                    expiresAtMs = now + STALKER_SESSION_CACHE_TTL_MS,
+                )
+            }
+
+        return try {
+            stalkerClient.resolveStreamUrl(session, cmd).also { resolved ->
+                stalkerUrlCache[linkKey] = CachedStalkerUrl(
+                    url = resolved,
+                    expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (firstFailure: Exception) {
+            // The portal may invalidate MAG tokens before our bounded cache expires.
+            // Re-authenticate once, then surface a safe error to the UI if it still fails.
+            stalkerSessionCache.remove(sourceKey)
+            stalkerUrlCache.remove(linkKey)
+            val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
+                .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
+            stalkerSessionCache[sourceKey] = CachedStalkerSession(
+                session = freshSession,
+                expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
+            )
+            stalkerClient.resolveStreamUrl(freshSession, cmd).also { resolved ->
+                stalkerUrlCache[linkKey] = CachedStalkerUrl(
+                    url = resolved,
+                    expiresAtMs = System.currentTimeMillis() + STALKER_URL_CACHE_TTL_MS,
+                )
+            }
+        }
+    }
+
+    private fun stalkerSourceKey(playlist: Playlist): String =
+        "${playlist.id}|${playlist.url}|${playlist.username}"
+
+    private fun invalidateStalkerCaches(playlist: Playlist) {
+        val sourceKey = stalkerSourceKey(playlist)
+        stalkerSessionCache.remove(sourceKey)
+        stalkerUrlCache.keys.removeAll { it.startsWith("$sourceKey|") }
     }
 
     fun bumpOverlay() {
@@ -944,7 +994,23 @@ class PlayerViewModel @Inject constructor(
         _state.value.channel?.id?.let { playlists.toggleFavorite(it) }
     }
 
-    fun retry() = playerManager.retry()
+    fun retry() {
+        val current = _state.value
+        val playlistId = current.channel?.playlistId
+        if (playlistId.isNullOrBlank()) {
+            playerManager.retry()
+            return
+        }
+        viewModelScope.launch {
+            val playlist = playlists.getPlaylist(playlistId)
+            if (playlist?.type == PlaylistType.STALKER && current.target != null) {
+                invalidateStalkerCaches(playlist)
+                bind(current.target, fromZap = false)
+            } else {
+                playerManager.retry()
+            }
+        }
+    }
 
 
     fun cycleOnlineSubtitleLang() {

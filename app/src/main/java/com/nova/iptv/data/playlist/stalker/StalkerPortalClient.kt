@@ -7,6 +7,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
+import java.net.URI
 import java.net.URLEncoder
 import java.util.Random
 import java.util.TimeZone
@@ -134,10 +135,18 @@ class StalkerPortalClient @Inject constructor(
                     s = s.substring(p.length).trim()
                 }
             }
-            // Second-round link id form: resolve it via create_link if needed.
-            // If the cleaned value is a bare link id (no http/s prefix) we keep it for resolveStreamUrl.
             return s
         }
+
+        fun isValidResolvedStreamUrl(raw: String): Boolean = runCatching {
+            val uri = URI(raw.trim())
+            val host = uri.host.orEmpty()
+            (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+                host.isNotBlank() &&
+                !host.equals("localhost", true) &&
+                host != "127.0.0.1" &&
+                host != "::1"
+        }.getOrDefault(false)
     }
 
     private fun newRequestBuilder(endpoint: String, mac: String, token: String? = null): Request.Builder {
@@ -192,6 +201,7 @@ class StalkerPortalClient @Inject constructor(
                         }
                         val profileAdapter = moshi.adapter(StalkerProfileResponse::class.java)
                         val profile = profileAdapter.fromJson(profileBody)?.js
+                            ?: throw IllegalStateException("Stalker profile was rejected or unavailable")
                         StalkerAuthSession(
                             portalEndpoint = endpoint,
                             mac = mac,
@@ -288,7 +298,7 @@ class StalkerPortalClient @Inject constructor(
                 val resolvedCmd = moshi.adapter(StalkerLinkResponse::class.java).fromJson(body)?.js?.cmd
                     ?: throw IllegalStateException("Stalker create_link returned no stream link")
                 val resolved = extractStreamUrlFromCmd(resolvedCmd)
-                if (!resolved.startsWith("http://", true) && !resolved.startsWith("https://", true)) {
+                if (!isValidResolvedStreamUrl(resolved)) {
                     throw IllegalStateException("Stalker create_link returned an invalid stream link")
                 }
                 resolved

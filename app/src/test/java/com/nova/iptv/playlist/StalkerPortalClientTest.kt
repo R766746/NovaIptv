@@ -67,6 +67,14 @@ class StalkerPortalClientTest {
     }
 
     @Test
+    fun resolvedStreamUrl_requiresHttpHost() {
+        assertTrue(StalkerPortalClient.isValidResolvedStreamUrl("https://stream.example.com/live/123.ts"))
+        assertTrue(!StalkerPortalClient.isValidResolvedStreamUrl("http://"))
+        assertTrue(!StalkerPortalClient.isValidResolvedStreamUrl("http://localhost/ch/123"))
+        assertTrue(!StalkerPortalClient.isValidResolvedStreamUrl("ffmpeg http://stream.example.com/live/123.ts"))
+    }
+
+    @Test
     fun playlistType_containsStalkerAndOneStream() {
         val stalker = PlaylistType.valueOf("STALKER")
         val oneStream = PlaylistType.valueOf("ONE_STREAM")
