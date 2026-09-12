@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
@@ -783,7 +784,7 @@ private fun OneStreamForm(
             fontWeight = FontWeight.Bold,
         )
         Field(stringResource(R.string.field_name), name) { name = it }
-        Field("1STREAM SERVER / HOST", portal) { portal = it }
+        Field(stringResource(R.string.field_1stream_server), portal) { portal = it }
         Field(stringResource(R.string.field_username), user) { user = it }
         Field(stringResource(R.string.field_password), pass, secret = true) { pass = it }
 
@@ -825,7 +826,7 @@ private fun StalkerForm(
             fontWeight = FontWeight.Bold,
         )
         Field(stringResource(R.string.field_name), name) { name = it }
-        Field("PORTAL URL (e.g. http://example.com/c/)", portal) { portal = it }
+        Field(stringResource(R.string.field_stalker_portal_hint), portal) { portal = it }
         Field(stringResource(R.string.field_mac_address), mac) { mac = it }
 
         Row(
@@ -879,8 +880,8 @@ private fun SingleStreamForm(
             color = colors.muted,
             fontSize = 13.sp,
         )
-        Field("STREAM URL (HLS / TS / MP4 / MKV)", streamUrl) { streamUrl = it }
-        Field("STREAM TITLE (OPTIONAL)", streamName) { streamName = it }
+        Field(stringResource(R.string.field_stream_url_hint), streamUrl) { streamUrl = it }
+        Field(stringResource(R.string.field_stream_title_optional), streamName) { streamName = it }
 
         Spacer(Modifier.height(8.dp))
 
@@ -984,6 +985,7 @@ private fun Field(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
             cursorBrush = SolidColor(colors.accent),
+            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             singleLine = true,
         )
     }

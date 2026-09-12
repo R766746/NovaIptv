@@ -19,6 +19,7 @@ import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.stalker.StalkerAuthSession
 import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
@@ -126,7 +127,7 @@ class PlayerViewModel @Inject constructor(
     private val recordings: RecordingRepository,
     private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
-    private val stalkerClient: com.nova.iptv.data.playlist.stalker.StalkerPortalClient,
+    private val stalkerClient: StalkerPortalClient,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -147,7 +148,13 @@ class PlayerViewModel @Inject constructor(
     private var scrubJob: Job? = null
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
-    private var stalkerSessionCache = mutableMapOf<String, String>()
+    private data class CachedStalkerUrl(val url: String, val expiresAtMs: Long)
+
+    private val stalkerUrlCache = mutableMapOf<String, CachedStalkerUrl>()
+    private val stalkerSessionCache = mutableMapOf<String, StalkerAuthSession>()
+    private companion object {
+        const val STALKER_URL_CACHE_TTL_MS = 5 * 60 * 1000L
+    }
     private var sleepTimerJob: Job? = null
 
     init {
@@ -255,14 +262,6 @@ class PlayerViewModel @Inject constructor(
             }
             val nn = channel?.let { epg.nowAndNext(it.id) } ?: NowNext(null, null)
             if (!fromZap || zapCursorChannel == null) zapCursorChannel = channel
-            val play = target.copy(url = url, title = target.title ?: channel?.name)
-            if (ExternalPlayerPolicy.shouldHandOff(play.kind, s.externalPlayerVodOnly) && !url.isNullOrBlank()) {
-                val opened = playerManager.openExternal(url, s.externalPlayerPackage.ifBlank { null })
-                if (opened) {
-                    _state.value = _state.value.copy(target = play, leaveAfterExternal = true)
-                    return@launch
-                }
-            }
             val playlistId = channel?.playlistId
                 ?: when {
                     target.kind.equals("MOVIE", true) -> playlists.getVod(target.id)?.playlistId
@@ -273,29 +272,35 @@ class PlayerViewModel @Inject constructor(
                 .orEmpty()
             val playlist = playlists.getPlaylist(playlistId)
             if (channel != null && playlist?.type == PlaylistType.STALKER) {
-                val cmd = channel.streamUrl
-                if (!cmd.isNullOrBlank() && !(cmd.startsWith("http://", true) || cmd.startsWith("https://", true))) {
-                    val resolved = stalkerSessionCache.get(cmd)
-                    if (resolved != null) {
-                        url = resolved
+                val cmd = channel.streamUrl.orEmpty()
+                if (cmd.isNotBlank()) {
+                    val cacheKey = "${playlist.id}|${playlist.url}|${playlist.username}|$cmd"
+                    val now = System.currentTimeMillis()
+                    val cached = stalkerUrlCache[cacheKey]
+                    if (cached != null && cached.expiresAtMs > now) {
+                        url = cached.url
                     } else {
-                        try {
-                            val session = withContext(Dispatchers.IO) {
-                                stalkerClient.authenticate(playlist.url, playlist.username).getOrNull()
-                            }
-                            if (session != null) {
-                                val resolvedUrl = withContext(Dispatchers.IO) {
-                                    stalkerClient.resolveStreamUrl(session, cmd)
-                                }
-                                if (resolvedUrl.isNotBlank() && resolvedUrl.startsWith("http")) {
-                                    url = resolvedUrl
-                                    stalkerSessionCache[cmd] = resolvedUrl
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Timber.w(e, "Lazy Stalker resolve failed")
-                        }
+                        stalkerUrlCache.remove(cacheKey)
+                        val sessionKey = "${playlist.id}|${playlist.url}|${playlist.username}"
+                        val session = stalkerSessionCache[sessionKey]
+                            ?: stalkerClient.authenticate(playlist.url, playlist.username).getOrElse { failure ->
+                                throw IllegalStateException("Stalker authentication failed", failure)
+                            }.also { stalkerSessionCache[sessionKey] = it }
+                        val resolvedUrl = stalkerClient.resolveStreamUrl(session, cmd)
+                        url = resolvedUrl
+                        stalkerUrlCache[cacheKey] = CachedStalkerUrl(
+                            url = resolvedUrl,
+                            expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
+                        )
                     }
+                }
+            }
+            val play = target.copy(url = url, title = target.title ?: channel?.name)
+            if (ExternalPlayerPolicy.shouldHandOff(play.kind, s.externalPlayerVodOnly) && !url.isNullOrBlank()) {
+                val opened = playerManager.openExternal(url, s.externalPlayerPackage.ifBlank { null })
+                if (opened) {
+                    _state.value = _state.value.copy(target = play, leaveAfterExternal = true)
+                    return@launch
                 }
             }
             val headers = headersFor(

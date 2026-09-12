@@ -76,6 +76,10 @@
     <string name="playlist_m3u_url">M3U URL</string>
     <string name="playlist_file_label">FILE</string>
     <string name="action_browse_file">BROWSE FILE</string>
+    <string name="field_1stream_server">1STREAM SERVER / HOST</string>
+    <string name="field_stalker_portal_hint">PORTAL URL (e.g. http://example.com/c/)</string>
+    <string name="field_stream_url_hint">STREAM URL (HLS / TS / MP4 / MKV)</string>
+    <string name="field_stream_title_optional">STREAM TITLE (OPTIONAL)</string>
     <string name="mobile_login_coming_soon">Coming soon</string>
     <string name="add_playlist">Add playlist</string>
     <string name="add_m3u_url">M3U URL</string>

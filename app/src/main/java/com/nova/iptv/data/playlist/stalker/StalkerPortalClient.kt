@@ -178,7 +178,7 @@ class StalkerPortalClient @Inject constructor(
                     val handshake = adapter.fromJson(body)
                     val token = handshake?.js?.token
                     if (token.isNullOrBlank()) {
-                        throw IllegalStateException("Stalker handshake: no token (invalid MAC or portal rejected request). Response: $body")
+                        throw IllegalStateException("Stalker handshake: no token (invalid MAC or portal rejected request)")
                     }
 
                     // Fetch profile
@@ -277,29 +277,21 @@ class StalkerPortalClient @Inject constructor(
     suspend fun resolveStreamUrl(session: StalkerAuthSession, cmd: String): String =
         withContext(Dispatchers.IO) {
             val cleaned = extractStreamUrlFromCmd(cmd)
-            if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
-                cleaned
-            } else {
-                try {
-                    val encodedCmd = URLEncoder.encode(cmd, "UTF-8")
-                    val url = "${session.portalEndpoint}?type=itv&action=create_link&cmd=$encodedCmd&forced_storage=0&disable_ad=0&JsHttpRequest=1-xml"
-                    val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@withContext cleaned
-                        val body = resp.body?.string().orEmpty()
-                        val adapter = moshi.adapter(StalkerLinkResponse::class.java)
-                        val linkResp = adapter.fromJson(body)
-                        val resolvedCmd = linkResp?.js?.cmd
-                        if (!resolvedCmd.isNullOrBlank()) {
-                            extractStreamUrlFromCmd(resolvedCmd)
-                        } else {
-                            cleaned
-                        }
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to resolve Stalker stream link")
-                    cleaned
+            val encodedCmd = URLEncoder.encode(cleaned, "UTF-8")
+            val url = "${session.portalEndpoint}?type=itv&action=create_link&cmd=$encodedCmd&forced_storage=0&disable_ad=0&JsHttpRequest=1-xml"
+            val req = newRequestBuilder(session.portalEndpoint, session.mac, session.token).url(url).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Stalker create_link HTTP ${resp.code}")
                 }
+                val body = resp.body?.string().orEmpty()
+                val resolvedCmd = moshi.adapter(StalkerLinkResponse::class.java).fromJson(body)?.js?.cmd
+                    ?: throw IllegalStateException("Stalker create_link returned no stream link")
+                val resolved = extractStreamUrlFromCmd(resolvedCmd)
+                if (!resolved.startsWith("http://", true) && !resolved.startsWith("https://", true)) {
+                    throw IllegalStateException("Stalker create_link returned an invalid stream link")
+                }
+                resolved
             }
         }
 }
