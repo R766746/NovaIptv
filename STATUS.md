@@ -115,3 +115,10 @@ package during cleanup. Use a disposable emulator or test device.
 - Follow-up `a7bb9eb`: Stalker bind failures now surface a localized error without playback, Retry invalidates and re-resolves links/tokens, sessions have bounded TTL and one re-authentication attempt, profile `js:null` is rejected, and resolved URLs require a non-local host.
 - Verification tied to `a7bb9eb`: `compileDebugKotlin`, playlist-scoped `testDebugUnitTest`, `lintDebug`, and `:app:assembleDebug` passed.
 
+## 2026-09-12: Retry target identity and loopback validation follow-up
+
+- Retry selects the requested target's channel/source, not the last successful UI channel; first-bind failures and cross-source switches can re-authenticate correctly.
+- Added cancellable retry jobs and bind-generation checks so stale lookups cannot override a newer bind or reopen a dismissed player; authentication Result failures preserve cancellation.
+- Added OkHttp-based final-link validation for IPv6/mapped loopback, IPv4 127/8, trailing-dot localhost, wildcard placeholders and ambiguous numeric hosts, while allowing private-LAN providers without DNS lookups.
+- Added 11 retry-policy and 6 URL-policy regression tests. Targeted local Gradle execution is blocked before compilation: JAVA_HOME/java unavailable; Maven/Android SDK download hosts are inaccessible here. No local build/test pass is claimed.
+- Implementation and verification details: `docs/PLAYLIST_RETRY_LOOPBACK_FIX_2026-09-12.md`. GitHub verification is pending; no Room schema, credentials, APKs or release assets changed.

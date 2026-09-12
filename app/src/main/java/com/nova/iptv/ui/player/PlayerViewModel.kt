@@ -138,6 +138,8 @@ class PlayerViewModel @Inject constructor(
     private var channelZapJob: Job? = null
     private var quickZapJob: Job? = null
     private var bindJob: Job? = null
+    private var retryJob: Job? = null
+    private var bindGeneration = 0L
     private var zapCursorChannel: Channel? = null
     private var pendingZapDelta = 0
     private var episodeQueue: List<Episode> = emptyList()
@@ -195,6 +197,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
+        bindGeneration++
+        retryJob?.cancel()
         autoNextJob?.cancel()
         scrubJob?.cancel()
         pendingSeekDirection = 0
@@ -390,7 +394,7 @@ class PlayerViewModel @Inject constructor(
 
         val cachedSession = stalkerSessionCache[sourceKey]?.takeIf { it.expiresAtMs > now }
         val session = cachedSession?.session ?: stalkerClient.authenticate(playlist.url, playlist.username)
-            .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
+            .getOrThrow()
             .also {
                 stalkerSessionCache[sourceKey] = CachedStalkerSession(
                     session = it,
@@ -413,7 +417,7 @@ class PlayerViewModel @Inject constructor(
             stalkerSessionCache.remove(sourceKey)
             stalkerUrlCache.remove(linkKey)
             val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
-                .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
+                .getOrThrow()
             stalkerSessionCache[sourceKey] = CachedStalkerSession(
                 session = freshSession,
                 expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
@@ -908,6 +912,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onLeavePlayer() {
+        bindGeneration++
+        retryJob?.cancel()
+        bindJob?.cancel()
         persistWatchProgress()
         positionJob?.cancel()
         positionJob = null
@@ -995,19 +1002,30 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun retry() {
-        val current = _state.value
-        val playlistId = current.channel?.playlistId
-        if (playlistId.isNullOrBlank()) {
-            playerManager.retry()
-            return
-        }
-        viewModelScope.launch {
-            val playlist = playlists.getPlaylist(playlistId)
-            if (playlist?.type == PlaylistType.STALKER && current.target != null) {
-                invalidateStalkerCaches(playlist)
-                bind(current.target, fromZap = false)
-            } else {
-                playerManager.retry()
+        val requestedTarget = _state.value.target ?: return
+        val requestedGeneration = bindGeneration
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            val action = PlayerRetryPolicy.select(
+                targetChannelId = requestedTarget.channelId,
+                playlistForChannel = { channelId ->
+                    playlists.getChannel(channelId)?.let { playlists.getPlaylist(it.playlistId) }
+                },
+                isCurrent = {
+                    bindGeneration == requestedGeneration && _state.value.target == requestedTarget
+                },
+            )
+            when (action) {
+                is PlayerRetryAction.RebindStalker -> {
+                    invalidateStalkerCaches(action.playlist)
+                    bind(requestedTarget, fromZap = false)
+                }
+                PlayerRetryAction.RetryPlayer -> playerManager.retry()
+                PlayerRetryAction.Unavailable -> _state.value = _state.value.copy(
+                    error = context.getString(R.string.player_no_playable_url),
+                    isBuffering = false,
+                )
+                PlayerRetryAction.Ignore -> Unit
             }
         }
     }
