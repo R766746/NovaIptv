@@ -81,3 +81,9 @@ No Room/schema changes, stored credentials, APK publication, release assets or c
 Earlier untracked review drafts were archived outside Git at `/home/user/review-history/`; this document is the current cloud handoff. Do not treat older draft findings as current implementation status.
 
 Out of scope: moving all Stalker resolution into a shared preview/multiview/recording service, DNS-based destination restrictions, and redesigning automatic Media3 reconnect. The existing bounded session/link recovery remains in place.
+
+### Cloud verification follow-up
+
+PR: https://github.com/R766746/NovaIptv/pull/2
+
+Run `34715831602` on source commit `22a6390` reached both Android runners, but failed before compilation because `./gradlew` was not executable (exit 126 / Permission denied). Fixed the inherited Git file mode from 100644 to 100755; no wrapper contents changed. This was an infrastructure failure, not a test result. A rerun is required.
