@@ -1,0 +1,22 @@
+{
+  "env": {
+    "ANTHROPIC_API_KEY": "omniroute",
+    "ANTHROPIC_BASE_URL": "http://192.168.1.20:20128",
+    "ANTHROPIC_MODEL": "auto/best-coding",
+    "ANTHROPIC_SMALL_FAST_MODEL": "auto/best-fast",
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "auto/best-coding",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "free-stack",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "auto/best-fast"
+  },
+  "model": "opus",
+  "statusLine": {
+    "type": "command",
+    "command": "node \"C:\\Users\\raja_\\.claude\\statusline.js\""
+  },
+  "effortLevel": "high",
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
+  "switchModeIsOnFlag": false
+}
