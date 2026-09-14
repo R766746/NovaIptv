@@ -137,7 +137,7 @@ class PlayerManager @Inject constructor(
         queuedTarget = null
         val url = target.url.orEmpty()
         if (url.isBlank()) {
-            _error.value = context.getString(R.string.player_error_no_url)
+            _error.value = "No playable URL"
             return
         }
         runCatching {
@@ -404,7 +404,7 @@ class PlayerManager @Inject constructor(
         if (attempt > 5) {
             liveRetryAttempts.remove(player)
             if (role == LivePlayerRole.MAIN) {
-                _error.value = context.getString(R.string.player_error_disconnected)
+                _error.value = "Live stream disconnected. Press Retry to reconnect."
             }
             return
         }
