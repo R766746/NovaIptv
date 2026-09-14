@@ -64,7 +64,7 @@
             android:launchMode="singleTask"
             android:logo="@drawable/tv_banner"
             android:resizeableActivity="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="unspecified"
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.NovaIptv">
             <!-- Keep both launcher filters: TV launchers query Leanback while
