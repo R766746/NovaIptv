@@ -166,5 +166,11 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: `AndroidManifest.xml`, `PlayerScreen.kt`, `StalkerPortalClient.kt`.
 - Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 271/271 passed (100%), `lintDebug` 0 errors, `:app:assembleDebug` passed, installed and verified on physical TV (`26921800000169750`).
 
+## 2026-09-15: Release Build Verification, TV Sideload Test & Website v1.0.5 Sync
 
+- Built production-signed release APK (`:app:assembleRelease`) with R8 minification and resource shrinking (7.2 MB output).
+- Verified production signature, package identity `studio.vesper.player`, versionCode 5, versionName 1.0.5.
+- Calculated SHA-256 checksum: `32bc954b46915a7447e9266b61409290c236b53023a881ba2bbbaf04e398c7b1` and generated `SHA256SUMS.txt`.
+- Deployed release build via `adb install -r` and verified launch on physical Xiaomi Mi TV (`26921800000169750`).
+- Updated `vesper-website`: synchronized `changelog.html` with the official `v1.0.5` release notes, verified package identity `studio.vesper.player` and privacy/terms disclosures, and pushed changes cleanly to `origin main`.
 
