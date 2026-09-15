@@ -171,11 +171,11 @@ class StalkerPortalClient @Inject constructor(
         withContext(Dispatchers.IO) {
             val endpoint = resolvePortalEndpoint(portalUrl)
             val mac = normalizeMac(macAddress)
-            runCatching {
+            try {
                 val handshakeUrl = "$endpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml"
                 val req = newRequestBuilder(endpoint, mac).url(handshakeUrl).build()
                 val resp = client.newCall(req).execute()
-                resp.use {
+                val session = resp.use {
                     if (!it.isSuccessful) {
                         throw IllegalStateException("Handshake HTTP ${it.code}")
                     }
@@ -210,6 +210,10 @@ class StalkerPortalClient @Inject constructor(
                         )
                     }
                 }
+                Result.success(session)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Result.failure(e)
             }
         }
 
@@ -229,11 +233,13 @@ class StalkerPortalClient @Inject constructor(
                         val id = item.optString("id", "")
                         val title = item.optString("title", "")
                         if (id.isNotBlank() && title.isNotBlank()) {
-                            list.add(StalkerGenre(id = id, title = title, alias = item.optString("alias", null)))
+                            val alias = if (item.has("alias") && !item.isNull("alias")) item.optString("alias").ifBlank { null } else null
+                            list.add(StalkerGenre(id = id, title = title, alias = alias))
                         }
                     }
                     list
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     Timber.w(e, "Failed to parse Stalker genres")
                     emptyList()
                 }

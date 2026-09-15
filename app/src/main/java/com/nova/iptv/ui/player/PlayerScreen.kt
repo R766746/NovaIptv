@@ -13,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -469,6 +471,21 @@ fun PlayerScreen(
     ) {
         playerView()
         if (pictureInPictureMode) return@Box
+
+        // Touch surface: Tapping video toggles overlay controls on touchscreen devices
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    if (state.sheet && subMenu != null) subMenu = null
+                    else if (state.sheet) onCloseSheet()
+                    else if (state.overlay) onHideOverlay()
+                    else onKey(KeyEvent.KEYCODE_DPAD_CENTER, false)
+                },
+        )
 
         if (zapFade.value > 0f) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = zapFade.value }.background(Color.Black))

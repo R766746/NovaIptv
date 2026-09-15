@@ -158,4 +158,13 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `app/src/main/res/values/strings.xml`, `app/src/main/java/com/nova/iptv/ui/playlist/AddPlaylistScreen.kt`, `app/src/main/java/com/nova/iptv/data/network/mobilesetup/*`, `app/src/test/java/com/nova/iptv/playlist/MobileSetupPayloadTest.kt`.
 - Verified: `testDebugUnitTest` 271/271 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed, deployed to physical Xiaomi Mi TV (`26921800000169750`), tested live across LAN via HTTP and verified on device.
 
+## 2026-09-15: Multi-Device (TV & Mobile) Audit, Touch Controls & Bug Fixes
+
+- Restored `sensorLandscape` orientation in `AndroidManifest.xml` ensuring consistent widescreen rendering across both Android TV and Mobile phones/tablets (preventing 376dp multi-pane squishing on mobile portrait).
+- Added direct touch surface tap-to-toggle overlay on `PlayerScreen.kt` for mobile phones/tablets, seamlessly revealing/dismissing controls upon screen tap.
+- Hardened `StalkerPortalClient.kt` by fixing Java null type mismatch warning and ensuring `CancellationException` is properly rethrown for cooperative coroutine cancellation.
+- Files changed: `AndroidManifest.xml`, `PlayerScreen.kt`, `StalkerPortalClient.kt`.
+- Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 271/271 passed (100%), `lintDebug` 0 errors, `:app:assembleDebug` passed, installed and verified on physical TV (`26921800000169750`).
+
+
 
