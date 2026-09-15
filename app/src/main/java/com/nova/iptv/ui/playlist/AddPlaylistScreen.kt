@@ -32,16 +32,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -66,7 +70,11 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.UserErrorPolicy
+import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.local.media.LocalMediaItem
+import com.nova.iptv.data.local.media.LocalMediaRepository
+import com.nova.iptv.data.local.media.StorageNodeItem
 import com.nova.iptv.data.playlist.ImportException
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -78,10 +86,12 @@ import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
+import com.nova.iptv.ui.settings.BackupRestoreDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 enum class AddMode {
@@ -100,9 +110,114 @@ class AddPlaylistViewModel @Inject constructor(
     private val importer: PlaylistImporter,
     private val settings: SettingsRepository,
     private val repo: PlaylistRepository,
+    val localMedia: LocalMediaRepository,
+    private val backup: BackupManager,
 ) : ViewModel() {
     var progress by mutableStateOf<ImportProgress?>(null)
     var error by mutableStateOf<String?>(null)
+    var isRestoring by mutableStateOf(false)
+
+    fun restoreBackup(file: File, onDone: () -> Unit) {
+        viewModelScope.launch {
+            isRestoring = true
+            error = null
+            backup.restore(file).fold(
+                onSuccess = {
+                    val playlists = repo.playlists().firstOrNull().orEmpty()
+                    settings.update { s ->
+                        s.copy(
+                            firstRunDone = true,
+                            lastPlaylistId = playlists.firstOrNull()?.id ?: s.lastPlaylistId,
+                        )
+                    }
+                    isRestoring = false
+                    onDone()
+                },
+                onFailure = { err ->
+                    isRestoring = false
+                    error = when (err.message) {
+                        "backup_too_large" -> "backup_too_large"
+                        "unsupported_backup_version" -> "unsupported_backup_version"
+                        else -> "restore_failed"
+                    }
+                },
+            )
+        }
+    }
+
+    var localMediaTab by mutableStateOf(LocalMediaTab.VIDEOS)
+    var localVideos by mutableStateOf<List<LocalMediaItem>>(emptyList())
+    var localAudio by mutableStateOf<List<LocalMediaItem>>(emptyList())
+    var folderNodes by mutableStateOf<List<StorageNodeItem>>(emptyList())
+    var currentFolderPath by mutableStateOf<String?>(null)
+    var currentFolderName by mutableStateOf<String?>(null)
+    private val folderHistory = mutableListOf<Pair<String?, String?>>()
+    var isMediaLoading by mutableStateOf(false)
+    var mediaSearchQuery by mutableStateOf("")
+
+    fun setMediaTab(tab: LocalMediaTab) {
+        localMediaTab = tab
+    }
+
+    fun setMediaSearch(query: String) {
+        mediaSearchQuery = query
+    }
+
+    fun loadLocalMedia() {
+        viewModelScope.launch {
+            isMediaLoading = true
+            runCatching {
+                localVideos = localMedia.getVideos()
+                localAudio = localMedia.getAudio()
+                folderNodes = if (currentFolderPath == null) {
+                    localMedia.getStorageRoots()
+                } else {
+                    localMedia.getFolderContents(currentFolderPath!!)
+                }
+            }
+            isMediaLoading = false
+        }
+    }
+
+    fun openFolder(path: String, name: String) {
+        viewModelScope.launch {
+            isMediaLoading = true
+            folderHistory.add(currentFolderPath to currentFolderName)
+            currentFolderPath = path
+            currentFolderName = name
+            runCatching {
+                folderNodes = localMedia.getFolderContents(path)
+            }
+            isMediaLoading = false
+        }
+    }
+
+    fun navigateUpFolder() {
+        viewModelScope.launch {
+            if (folderHistory.isNotEmpty()) {
+                val (prevPath, prevName) = folderHistory.removeAt(folderHistory.lastIndex)
+                currentFolderPath = prevPath
+                currentFolderName = prevName
+                isMediaLoading = true
+                runCatching {
+                    folderNodes = if (prevPath == null) {
+                        localMedia.getStorageRoots()
+                    } else {
+                        localMedia.getFolderContents(prevPath)
+                    }
+                }
+                isMediaLoading = false
+            } else {
+                currentFolderPath = null
+                currentFolderName = null
+                isMediaLoading = true
+                runCatching {
+                    folderNodes = localMedia.getStorageRoots()
+                }
+                isMediaLoading = false
+            }
+        }
+    }
 
     fun importM3u(name: String, url: String, epg: String, ua: String, onDone: () -> Unit) {
         viewModelScope.launch {
@@ -188,6 +303,7 @@ fun AddPlaylistRoute(
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
     var mode by rememberSaveable { mutableStateOf(AddMode.PICK) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
     val filePlaylistName = stringResource(R.string.playlist_file_default_name)
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -239,14 +355,14 @@ fun AddPlaylistRoute(
                 .widthIn(max = 1180.dp)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Header
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -254,66 +370,47 @@ fun AddPlaylistRoute(
                     Text(
                         stringResource(R.string.app_mark),
                         color = colors.accent,
-                        fontSize = 32.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 6.sp,
+                        letterSpacing = 5.sp,
                     )
                     Text(
                         stringResource(R.string.choose_playlist_type),
                         color = colors.onBackground,
-                        fontSize = 20.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
+                        letterSpacing = 1.2.sp,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
 
-                if (onListPlaylists != null && mode == AddMode.PICK) {
-                    ListPlaylistsButton(onClick = onListPlaylists)
+                if (mode == AddMode.PICK) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onListPlaylists != null) {
+                            ListPlaylistsButton(onClick = onListPlaylists)
+                        }
+                        HeaderBackButton(onClick = onBack)
+                    }
                 }
             }
 
             GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     when (mode) {
                         AddMode.PICK -> {
                             ChooserGrid(
                                 onM3u = { mode = AddMode.M3U },
                                 onXtream = { mode = AddMode.XTREAM },
-                                onLocalMedia = {
-                                    localMediaPicker.launch(
-                                        arrayOf("video/*", "audio/*", "application/vnd.apple.mpegurl", "audio/x-mpegurl", "*/*")
-                                    )
-                                },
-                                onSingleStream = { mode = AddMode.SINGLE_STREAM },
-                                onOneStream = { mode = AddMode.ONE_STREAM },
+                                on1Stream = { mode = AddMode.ONE_STREAM },
                                 onStalker = { mode = AddMode.STALKER },
+                                onLocalMedia = { mode = AddMode.LOCAL_MEDIA },
+                                onSingleStream = { mode = AddMode.SINGLE_STREAM },
+                                onRestoreBackup = { showBackupRestoreDialog = true },
+                                onMobileLogin = { mode = AddMode.MOBILE_LOGIN },
                             )
-
-                            Spacer(Modifier.height(20.dp))
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (onListPlaylists != null) {
-                                    FocusButton(
-                                        label = stringResource(R.string.action_list_playlists),
-                                        onClick = onListPlaylists,
-                                        modifier = Modifier.padding(end = 12.dp),
-                                    )
-                                }
-                                FocusButton(
-                                    label = stringResource(R.string.login_through_mobile),
-                                    onClick = { mode = AddMode.MOBILE_LOGIN },
-                                    modifier = Modifier.padding(end = 12.dp),
-                                )
-                                FocusButton(
-                                    label = stringResource(R.string.action_cancel),
-                                    onClick = onBack,
-                                )
-                            }
                         }
 
                         AddMode.M3U -> M3uForm(
@@ -324,16 +421,12 @@ fun AddPlaylistRoute(
                                     arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/plain", "*/*")
                                 )
                             },
-                            onMobileLogin = { mode = AddMode.MOBILE_LOGIN },
-                            onListPlaylists = onListPlaylists,
                             onBack = { mode = AddMode.PICK },
                         )
 
                         AddMode.XTREAM -> XtreamForm(
                             vm = vm,
                             onDone = onDone,
-                            onMobileLogin = { mode = AddMode.MOBILE_LOGIN },
-                            onListPlaylists = onListPlaylists,
                             onBack = { mode = AddMode.PICK },
                         )
 
@@ -358,7 +451,20 @@ fun AddPlaylistRoute(
                             onBack = { mode = AddMode.PICK },
                         )
 
-                        AddMode.LOCAL_MEDIA -> mode = AddMode.SINGLE_STREAM
+                        AddMode.LOCAL_MEDIA -> LocalMediaBrowser(
+                            vm = vm,
+                            onPlay = { uri, title ->
+                                if (onPlayTarget != null) {
+                                    onPlayTarget(PlayTarget.localMedia(uri, title))
+                                } else {
+                                    vm.importFile(title, uri, onDone)
+                                }
+                            },
+                            onImportPlaylist = { uri, title ->
+                                vm.importFile(title, uri, onDone)
+                            },
+                            onBack = { mode = AddMode.PICK },
+                        )
 
                         AddMode.MOBILE_LOGIN -> MobileLoginForm(
                             onBack = { mode = AddMode.PICK },
@@ -366,11 +472,20 @@ fun AddPlaylistRoute(
                     }
 
                     // Progress display
+                    if (vm.isRestoring) {
+                        Text(
+                            stringResource(R.string.backup_restoring),
+                            color = colors.accent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    }
                     vm.progress?.let { p ->
                         Text(
                             p.userMessage(),
                             color = colors.muted,
-                            modifier = Modifier.padding(top = 18.dp),
+                            modifier = Modifier.padding(top = 12.dp),
                         )
                         if (p.hasKindCounts) {
                             Text(
@@ -386,7 +501,7 @@ fun AddPlaylistRoute(
                                 color = colors.onBackground,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                modifier = Modifier.padding(top = 6.dp),
+                                modifier = Modifier.padding(top = 4.dp),
                             )
                         }
                     }
@@ -403,21 +518,35 @@ fun AddPlaylistRoute(
                             "file_access" -> stringResource(R.string.error_file_access)
                             "provider" -> stringResource(R.string.error_provider_unavailable)
                             "cancelled" -> stringResource(R.string.action_cancelled)
+                            "backup_too_large" -> stringResource(R.string.backup_restore_too_large)
+                            "unsupported_backup_version" -> stringResource(R.string.backup_restore_unsupported)
+                            "restore_failed" -> stringResource(R.string.backup_restore_failed)
                             else -> stringResource(R.string.error_generic_safe)
                         }
-                        Text(mapped, color = colors.danger, modifier = Modifier.padding(top = 18.dp))
+                        Text(mapped, color = colors.danger, modifier = Modifier.padding(top = 12.dp))
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         stringResource(R.string.terms_of_service_agree),
-                        color = colors.muted.copy(alpha = 0.7f),
-                        fontSize = 11.sp,
+                        color = colors.muted.copy(alpha = 0.6f),
+                        fontSize = 10.sp,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                 }
             }
+        }
+
+        if (showBackupRestoreDialog) {
+            BackupRestoreDialog(
+                localMedia = vm.localMedia,
+                onRestoreFile = { file ->
+                    showBackupRestoreDialog = false
+                    vm.restoreBackup(file, onDone)
+                },
+                onDismiss = { showBackupRestoreDialog = false },
+            )
         }
     }
 }
@@ -426,93 +555,161 @@ fun AddPlaylistRoute(
 private fun ChooserGrid(
     onM3u: () -> Unit,
     onXtream: () -> Unit,
+    on1Stream: () -> Unit,
+    onStalker: () -> Unit,
     onLocalMedia: () -> Unit,
     onSingleStream: () -> Unit,
-    onOneStream: () -> Unit,
-    onStalker: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onMobileLogin: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val isCompact = maxWidth < 760.dp
         if (isCompact) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_m3u),
-                    icon = Icons.Default.List,
-                    onClick = onM3u,
-                )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_xtream),
-                    icon = Icons.Default.Dns,
-                    onClick = onXtream,
-                )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_local),
-                    icon = Icons.Default.Folder,
-                    onClick = onLocalMedia,
-                )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_single_stream),
-                    icon = Icons.Default.PlayCircleOutline,
-                    onClick = onSingleStream,
-                )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_1stream),
-                    icon = Icons.Default.Cast,
-                    onClick = onOneStream,
-                )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_stalker),
-                    icon = Icons.Default.Tv,
-                    onClick = onStalker,
-                )
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ModeTile(
                         label = stringResource(R.string.playlist_type_m3u),
+                        subtitle = stringResource(R.string.playlist_desc_m3u),
                         icon = Icons.Default.List,
                         modifier = Modifier.weight(1f),
                         onClick = onM3u,
                     )
                     ModeTile(
                         label = stringResource(R.string.playlist_type_xtream),
+                        subtitle = stringResource(R.string.playlist_desc_xtream),
+                        icon = Icons.Default.Dns,
+                        modifier = Modifier.weight(1f),
+                        onClick = onXtream,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_1stream),
+                        subtitle = stringResource(R.string.playlist_desc_1stream),
+                        icon = Icons.Default.Cast,
+                        modifier = Modifier.weight(1f),
+                        onClick = on1Stream,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_stalker),
+                        subtitle = stringResource(R.string.playlist_desc_stalker),
+                        icon = Icons.Default.Tv,
+                        modifier = Modifier.weight(1f),
+                        onClick = onStalker,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_local_short),
+                        subtitle = stringResource(R.string.playlist_desc_local),
+                        icon = Icons.Default.Folder,
+                        modifier = Modifier.weight(1f),
+                        onClick = onLocalMedia,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_single_stream_short),
+                        subtitle = stringResource(R.string.playlist_desc_single_stream),
+                        icon = Icons.Default.PlayCircleOutline,
+                        modifier = Modifier.weight(1f),
+                        onClick = onSingleStream,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_backup_short),
+                        subtitle = stringResource(R.string.playlist_desc_backup),
+                        icon = Icons.Default.Restore,
+                        modifier = Modifier.weight(1f),
+                        onClick = onRestoreBackup,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_mobile_short),
+                        subtitle = stringResource(R.string.playlist_desc_mobile),
+                        icon = Icons.Default.QrCode,
+                        modifier = Modifier.weight(1f),
+                        onClick = onMobileLogin,
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_m3u),
+                        subtitle = stringResource(R.string.playlist_desc_m3u),
+                        icon = Icons.Default.List,
+                        modifier = Modifier.weight(1f),
+                        onClick = onM3u,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_xtream),
+                        subtitle = stringResource(R.string.playlist_desc_xtream),
                         icon = Icons.Default.Dns,
                         modifier = Modifier.weight(1f),
                         onClick = onXtream,
                     )
                     ModeTile(
-                        label = stringResource(R.string.playlist_type_local),
-                        icon = Icons.Default.Folder,
+                        label = stringResource(R.string.playlist_type_1stream),
+                        subtitle = stringResource(R.string.playlist_desc_1stream),
+                        icon = Icons.Default.Cast,
                         modifier = Modifier.weight(1f),
-                        onClick = onLocalMedia,
+                        onClick = on1Stream,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_stalker),
+                        subtitle = stringResource(R.string.playlist_desc_stalker),
+                        icon = Icons.Default.Tv,
+                        modifier = Modifier.weight(1f),
+                        onClick = onStalker,
                     )
                 }
 
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     ModeTile(
-                        label = stringResource(R.string.playlist_type_single_stream),
+                        label = stringResource(R.string.playlist_type_local_short),
+                        subtitle = stringResource(R.string.playlist_desc_local),
+                        icon = Icons.Default.Folder,
+                        modifier = Modifier.weight(1f),
+                        onClick = onLocalMedia,
+                    )
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_single_stream_short),
+                        subtitle = stringResource(R.string.playlist_desc_single_stream),
                         icon = Icons.Default.PlayCircleOutline,
                         modifier = Modifier.weight(1f),
                         onClick = onSingleStream,
                     )
                     ModeTile(
-                        label = stringResource(R.string.playlist_type_1stream),
-                        icon = Icons.Default.Cast,
+                        label = stringResource(R.string.playlist_type_backup_short),
+                        subtitle = stringResource(R.string.playlist_desc_backup),
+                        icon = Icons.Default.Restore,
                         modifier = Modifier.weight(1f),
-                        onClick = onOneStream,
+                        onClick = onRestoreBackup,
                     )
                     ModeTile(
-                        label = stringResource(R.string.playlist_type_stalker),
-                        icon = Icons.Default.Tv,
+                        label = stringResource(R.string.playlist_type_mobile_short),
+                        subtitle = stringResource(R.string.playlist_desc_mobile),
+                        icon = Icons.Default.QrCode,
                         modifier = Modifier.weight(1f),
-                        onClick = onStalker,
+                        onClick = onMobileLogin,
                     )
                 }
             }
@@ -523,39 +720,96 @@ private fun ChooserGrid(
 @Composable
 private fun ModeTile(
     label: String,
+    subtitle: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
+    var isFocused by remember { mutableStateOf(false) }
+
     GlassPanel(
         modifier
-            .height(130.dp)
+            .height(108.dp)
+            .onFocusChanged { isFocused = it.isFocused }
             .scaleOnFocus(1.04f)
             .glowBorderOnFocus(radius = 12.dp)
             .dpadClickable(onClick = onClick),
     ) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = colors.accent,
-                modifier = Modifier.size(36.dp),
-            )
-            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        color = if (isFocused) colors.accent.copy(alpha = 0.25f) else colors.accent.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(10.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
-                label,
-                color = colors.onBackground,
-                fontSize = 15.sp,
+                text = label,
+                color = if (isFocused) colors.accent else colors.onBackground,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.6.sp,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = colors.muted,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun HeaderBackButton(onClick: () -> Unit) {
+    val colors = LocalNovaPalette.current
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface2)
+            .border(1.dp, colors.accent.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
+            .scaleOnFocus(1.05f)
+            .glowBorderOnFocus(radius = 20.dp)
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = stringResource(R.string.action_cancel),
+            tint = colors.muted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            stringResource(R.string.action_cancel),
+            color = colors.onBackground,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -600,8 +854,6 @@ private fun M3uForm(
     vm: AddPlaylistViewModel,
     onDone: () -> Unit,
     onPickFile: () -> Unit,
-    onMobileLogin: () -> Unit,
-    onListPlaylists: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -692,16 +944,6 @@ private fun M3uForm(
                 )
             }
             FocusButton(
-                label = stringResource(R.string.login_through_mobile),
-                onClick = onMobileLogin,
-            )
-            if (onListPlaylists != null) {
-                FocusButton(
-                    label = stringResource(R.string.action_list_playlists),
-                    onClick = onListPlaylists,
-                )
-            }
-            FocusButton(
                 label = stringResource(R.string.action_cancel),
                 onClick = onBack,
             )
@@ -713,8 +955,6 @@ private fun M3uForm(
 private fun XtreamForm(
     vm: AddPlaylistViewModel,
     onDone: () -> Unit,
-    onMobileLogin: () -> Unit,
-    onListPlaylists: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -746,16 +986,6 @@ private fun XtreamForm(
                 label = stringResource(R.string.add_playlist),
                 onClick = { vm.importXtream(name, portal, user, pass, onDone) },
             )
-            FocusButton(
-                label = stringResource(R.string.login_through_mobile),
-                onClick = onMobileLogin,
-            )
-            if (onListPlaylists != null) {
-                FocusButton(
-                    label = stringResource(R.string.action_list_playlists),
-                    onClick = onListPlaylists,
-                )
-            }
             FocusButton(
                 label = stringResource(R.string.action_cancel),
                 onClick = onBack,

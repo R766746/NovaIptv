@@ -1,3 +1,0 @@
-- Bug 1 (cancellation): started (StalkerPortalClient)
-- Bug 2 (strings): done (PlayerManager)
-- Step 3 (Stalker reg): verified

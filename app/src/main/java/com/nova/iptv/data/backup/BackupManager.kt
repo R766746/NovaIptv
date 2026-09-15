@@ -84,6 +84,39 @@ class BackupManager @Inject constructor(
 
     suspend fun export(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val payload = buildBackupPayload()
+            context.contentResolver.openOutputStream(uri)?.use { os ->
+                os.write(adapter.toJson(payload).toByteArray())
+            } ?: error("cannot write")
+        }.onFailure { Timber.e(it, "backup export") }
+    }
+
+    suspend fun export(file: java.io.File): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildBackupPayload()
+            file.parentFile?.mkdirs()
+            file.outputStream().use { os ->
+                os.write(adapter.toJson(payload).toByteArray())
+            }
+        }.onFailure { Timber.e(it, "backup export") }
+    }
+
+    suspend fun restore(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = context.contentResolver.openInputStream(uri)?.use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
+                ?: error("cannot read")
+            applyBackupPayload(json)
+        }.onFailure { Timber.e(it, "backup restore") }
+    }
+
+    suspend fun restore(file: java.io.File): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = file.inputStream().use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
+            applyBackupPayload(json)
+        }.onFailure { Timber.e(it, "backup restore") }
+    }
+
+    private suspend fun buildBackupPayload(): BackupPayload {
         val pls = playlists.playlists().first().map { p ->
             BackupPlaylist(
                 id = p.id,
@@ -125,7 +158,7 @@ class BackupManager @Inject constructor(
             }
         }
         val s = settings.loadedSettings.filterNotNull().first()
-        val payload = BackupPayload(
+        return BackupPayload(
             playlists = pls,
             libraries = playlists.libraries().first().map { library ->
                 BackupLibrary(library.id, library.name, library.playlistIds)
@@ -147,16 +180,9 @@ class BackupManager @Inject constructor(
                 "remoteBlueAction" to s.remoteBlueAction.name,
             ),
         )
-        context.contentResolver.openOutputStream(uri)?.use { os ->
-            os.write(adapter.toJson(payload).toByteArray())
-        } ?: error("cannot write")
-        }.onFailure { Timber.e(it, "backup export") }
     }
 
-    suspend fun restore(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-        val json = context.contentResolver.openInputStream(uri)?.use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
-            ?: error("cannot read")
+    private suspend fun applyBackupPayload(json: String) {
         val payload = adapter.fromJson(json) ?: error("bad backup")
         BackupVersionPolicy.requireSupported(payload.version)
         payload.playlists.forEach { bp ->
@@ -219,10 +245,10 @@ class BackupManager @Inject constructor(
             val currentLocked = currentStates.filter { it.locked }.mapTo(linkedSetOf()) { it.channelId }
             val hiddenChanges = BackupReconcilePolicy.exact(currentHidden, desiredHidden)
             val lockedChanges = BackupReconcilePolicy.exact(currentLocked, desiredLocked)
-            playlists.setChannelsHidden(hiddenChanges.disable, false)
-            playlists.setChannelsLocked(lockedChanges.disable, false)
-            playlists.setChannelsHidden(hiddenChanges.enable, true)
-            playlists.setChannelsLocked(lockedChanges.enable, true)
+            if (hiddenChanges.disable.isNotEmpty()) playlists.setChannelsHidden(hiddenChanges.disable, false)
+            if (hiddenChanges.enable.isNotEmpty()) playlists.setChannelsHidden(hiddenChanges.enable, true)
+            if (lockedChanges.disable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.disable, false)
+            if (lockedChanges.enable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.enable, true)
         }
         settings.update { current ->
             current.copy(
@@ -252,7 +278,6 @@ class BackupManager @Inject constructor(
                 } ?: current.remoteBlueAction,
             )
         }
-        }.onFailure { Timber.e(it, "backup restore") }
     }
 
     companion object {

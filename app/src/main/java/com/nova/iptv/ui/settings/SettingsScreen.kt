@@ -70,6 +70,8 @@ import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.backup.BackupManager
+import com.nova.iptv.data.local.media.LocalMediaRepository
+import java.io.File
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
@@ -156,6 +158,7 @@ class SettingsViewModel @Inject constructor(
     private val artworkEnrichment: ArtworkEnrichment,
     private val vault: PasswordVault,
     private val providerAccounts: ProviderAccountRepository,
+    val localMedia: LocalMediaRepository,
 ) : ViewModel() {
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
     val playlistSync = importer.syncProgress
@@ -584,8 +587,33 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
+    fun export(file: File) = viewModelScope.launch {
+        backup.export(file).fold(
+            onSuccess = {
+                val msg = appContext.getString(R.string.backup_export_saved_to, file.absolutePath)
+                android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
+            },
+            onFailure = { showBackupMessage(R.string.backup_export_failed) },
+        )
+    }
+
     fun restore(uri: Uri) = viewModelScope.launch {
         backup.restore(uri).fold(
+            onSuccess = { showBackupMessage(R.string.backup_restore_success) },
+            onFailure = { error ->
+                showBackupMessage(
+                    when (error.message) {
+                        "backup_too_large" -> R.string.backup_restore_too_large
+                        "unsupported_backup_version" -> R.string.backup_restore_unsupported
+                        else -> R.string.backup_restore_failed
+                    },
+                )
+            },
+        )
+    }
+
+    fun restore(file: File) = viewModelScope.launch {
+        backup.restore(file).fold(
             onSuccess = { showBackupMessage(R.string.backup_restore_success) },
             onFailure = { error ->
                 showBackupMessage(
@@ -770,6 +798,9 @@ fun SettingsRoute(
         verifyPin = vm.settings::verifyPin,
         onExport = vm::export,
         onRestore = vm::restore,
+        localMedia = vm.localMedia,
+        onExportFile = vm::export,
+        onRestoreFile = vm::restore,
         onBackupExportRequest = vm::allowBackupExport,
         onEpgNow = vm::refreshEpg,
         onAddEpgSource = vm::addEpgSource,
@@ -869,6 +900,9 @@ fun SettingsScreen(
     verifyPin: suspend (String) -> Boolean,
     onExport: (Uri) -> Unit,
     onRestore: (Uri) -> Unit,
+    localMedia: LocalMediaRepository? = null,
+    onExportFile: (File) -> Unit = {},
+    onRestoreFile: (File) -> Unit = {},
     onBackupExportRequest: () -> Boolean = { true },
     onEpgNow: (Context) -> Unit,
     onAddEpgSource: (String, String) -> Unit = { _, _ -> },
@@ -892,6 +926,8 @@ fun SettingsScreen(
     var epgPickerUnavailable by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var showBackupExportDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(onExport)
     }
@@ -918,19 +954,50 @@ fun SettingsScreen(
             onUpdate { s -> s.copy(recTreeUri = it.toString()) }
         }
     }
-    val hasFolderPicker = remember(ctx) {
-        ctx.packageManager
+    val isTvDevice = remember(ctx) {
+        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    fun isRealPicker(pkg: String, name: String): Boolean {
+        val lowerPkg = pkg.lowercase()
+        val lowerName = name.lowercase()
+        return !lowerPkg.contains("frameworkpackagestubs") &&
+            !lowerPkg.contains(".stub") &&
+            !lowerPkg.contains("stubs") &&
+            !lowerName.contains("stub")
+    }
+    val hasFolderPicker = remember(ctx, isTvDevice) {
+        !isTvDevice && ctx.packageManager
             .queryIntentActivities(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PackageManager.MATCH_DEFAULT_ONLY)
-            .any { it.activityInfo.packageName != "com.android.tv.frameworkpackagestubs" }
+            .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
+    }
+    val hasDocPicker = remember(ctx, isTvDevice) {
+        if (isTvDevice) {
+            false
+        } else {
+            val createIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+            val openIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            val canCreate = ctx.packageManager.queryIntentActivities(createIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
+            val canOpen = ctx.packageManager.queryIntentActivities(openIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
+            canCreate && canOpen
+        }
     }
     fun hasEpgFilePicker(): Boolean {
+        if (isTvDevice) return false
         return listOf("text/xml", "application/xml", "*/*").any { mimeType ->
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = mimeType
             }
             ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { it.activityInfo.packageName != "com.android.tv.frameworkpackagestubs" }
+                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
         }
     }
 
@@ -1406,11 +1473,33 @@ fun SettingsScreen(
                             CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode) { onUpdate { s -> s.copy(startupMode = it) } }
                             FocusButton(
                                 label = stringResource(R.string.backup_export),
-                                onClick = { if (onBackupExportRequest()) createDoc.launch("nova-backup.json") },
+                                onClick = {
+                                    if (onBackupExportRequest()) {
+                                        if (hasDocPicker) {
+                                            try {
+                                                createDoc.launch("nova-backup.json")
+                                            } catch (_: Exception) {
+                                                showBackupExportDialog = true
+                                            }
+                                        } else {
+                                            showBackupExportDialog = true
+                                        }
+                                    }
+                                },
                             )
                             FocusButton(
                                 label = stringResource(R.string.backup_import),
-                                onClick = { openDoc.launch(arrayOf("application/json", "*/*")) },
+                                onClick = {
+                                    if (hasDocPicker) {
+                                        try {
+                                            openDoc.launch(arrayOf("application/json", "*/*"))
+                                        } catch (_: Exception) {
+                                            showBackupRestoreDialog = true
+                                        }
+                                    } else {
+                                        showBackupRestoreDialog = true
+                                    }
+                                },
                             )
                             FocusButton(label = stringResource(R.string.clear_cache), onClick = onClearCaches)
                             FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
@@ -1560,6 +1649,26 @@ fun SettingsScreen(
                 onClearHistory()
             },
             onDismiss = { confirmClearHistory = false },
+        )
+    }
+    if (showBackupExportDialog && localMedia != null) {
+        BackupExportDialog(
+            localMedia = localMedia,
+            onExportFile = { file ->
+                showBackupExportDialog = false
+                onExportFile(file)
+            },
+            onDismiss = { showBackupExportDialog = false },
+        )
+    }
+    if (showBackupRestoreDialog && localMedia != null) {
+        BackupRestoreDialog(
+            localMedia = localMedia,
+            onRestoreFile = { file ->
+                showBackupRestoreDialog = false
+                onRestoreFile(file)
+            },
+            onDismiss = { showBackupRestoreDialog = false },
         )
     }
 }

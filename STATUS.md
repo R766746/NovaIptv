@@ -115,3 +115,35 @@ package during cleanup. Use a disposable emulator or test device.
 - Follow-up `a7bb9eb`: Stalker bind failures now surface a localized error without playback, Retry invalidates and re-resolves links/tokens, sessions have bounded TTL and one re-authentication attempt, profile `js:null` is rejected, and resolved URLs require a non-local host.
 - Verification tied to `a7bb9eb`: `compileDebugKotlin`, playlist-scoped `testDebugUnitTest`, `lintDebug`, and `:app:assembleDebug` passed.
 
+## 2026-09-14: In-App Local Media & Storage Browser (Android TV)
+
+- Replaced missing-system SAF document picker with native in-app Compose media & storage browser.
+- Added `LocalMediaItem.kt`, `LocalMediaRepository.kt`, and `LocalMediaBrowser.kt` supporting MediaStore videos/audio, USB volumes, directory navigation, search, and instant playback via `PlayTarget.localMedia`.
+- Added permissions (`READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE`) and UI string resources in `strings.xml`.
+- Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 265/265 passed (+4 new tests), `lintDebug` 0 errors, `:app:assembleDebug` passed, installed and launched on connected Android TV (Mi TV).
+## 2026-09-14: In-App Backup & Restore Dialogs (Android TV)
+
+- Added native in-app backup export and restore file dialogs for Android TV (`BackupDialogs.kt`), eliminating dependency on external DocumentsUI / file picker apps.
+- Added `getBackupDestinations()` and `scanBackupFiles()` to `LocalMediaRepository.kt` with support for Downloads, Documents, app storage, and USB drives.
+- Overloaded `BackupManager.export(file: File)` and `BackupManager.restore(file: File)` to share JSON payload building and application.
+- Added `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="29"`) to AndroidManifest for Android 9/10 TV devices.
+- Integrated `BackupExportDialog` and `BackupRestoreDialog` into `SettingsScreen.kt` with automatic TV fallback when system picker is missing.
+- Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 265/265 passed, `lintDebug` passed with 0 errors, `:app:assembleDebug` passed, installed and launched on connected Mi TV (`26921800000169750`).
+
+## 2026-09-14: Backup Storage Permissions & Add Playlist Direct Restore
+
+- Added automatic storage permission request and in-dialog TV permission fallback card to `BackupDialogs.kt` (`BackupRestoreDialog` and `BackupExportDialog`), auto-scanning for backups/destinations immediately upon permission grant.
+- Added Internal Storage root scanning to `LocalMediaRepository.scanBackupFiles()` alongside Downloads, Documents, and USB storage.
+- Integrated "Restore from Backup" into `AddPlaylistScreen.kt` both as a 3rd-row grid tile and as an action button, enabling first-time users to restore backups directly without creating a playlist first.
+- Injected `BackupManager` into `AddPlaylistViewModel` with `restoreBackup(file: File, onDone: () -> Unit)` that automatically marks first run complete and routes directly to the populated Home screen.
+- Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 265/265 passed, `lintDebug` passed with 0 errors, `:app:assembleDebug` passed, deployed and launched on connected Mi TV (`26921800000169750`).
+
+## 2026-09-14: Add Playlist Redesign & Clutter Elimination (Android TV)
+
+- Removed redundant duplicate buttons across `AddPlaylistScreen.kt` (eliminated bottom action row duplicates for List Playlists, Mobile Login, Restore Backup, and Cancel).
+- Redesigned `ChooserGrid` into a balanced single-page 4x2 TV grid layout (108dp height, icon badges, bold titles, descriptive subtitles) fitting completely within 540dp TV height without vertical scrolling.
+- Added top-right header pills (`LIST PLAYLISTS` and `Cancel`) with D-Pad focus and glow borders.
+- Streamlined `M3uForm` and `XtreamForm` by removing redundant duplicate buttons to match `OneStreamForm` and `StalkerForm`.
+- Files changed: `AddPlaylistScreen.kt`, `strings.xml`.
+- Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 265/265 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed (1m 1s), deployed and tested live with screencap on Xiaomi Mi TV (`26921800000169750`).
+
