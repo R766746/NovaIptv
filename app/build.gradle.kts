@@ -327,6 +327,7 @@ dependencies {
     implementation(libs.profileinstaller)
     implementation(libs.coroutines.android)
     implementation(libs.documentfile)
+    implementation(libs.zxing.core)
     // RevenueCat owns its transitive BillingClient. Do not also add a direct
     // com.android.billingclient dependency or force a conflicting version.
     implementation(libs.revenuecat.purchases)

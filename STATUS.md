@@ -147,3 +147,15 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: `AddPlaylistScreen.kt`, `strings.xml`.
 - Verified: `compileDebugKotlin` clean, `testDebugUnitTest` 265/265 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed (1m 1s), deployed and tested live with screencap on Xiaomi Mi TV (`26921800000169750`).
 
+## 2026-09-15: In-App Mobile Setup via Local Web Server & QR Code
+
+- Replaced "Coming soon" placeholder with full in-app Mobile Setup feature on Android TV.
+- Embedded local HTTP server (`MobileSetupServer.kt`) using coroutines, serving a dark-themed, mobile-friendly web page (`GET /`) and handling API submissions (`POST /api/playlist`).
+- Supported all source types from phone browser: M3U, Xtream Codes, 1-Stream, Stalker Portal, and Single Stream with instant playback or playlist import.
+- Integrated ZXing QR generator (`QrCodeGenerator.kt`) displaying high-contrast QR code pointing to local TV IP (`http://<tv-ip>:8080/`).
+- Added responsive TV UI (`MobileLoginForm` in `AddPlaylistScreen.kt`) with live Wi-Fi indicator, browser URL display, live connection status, and Leanback D-pad cancel navigation.
+- Added comprehensive unit tests in `MobileSetupPayloadTest.kt`.
+- Files changed: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `app/src/main/res/values/strings.xml`, `app/src/main/java/com/nova/iptv/ui/playlist/AddPlaylistScreen.kt`, `app/src/main/java/com/nova/iptv/data/network/mobilesetup/*`, `app/src/test/java/com/nova/iptv/playlist/MobileSetupPayloadTest.kt`.
+- Verified: `testDebugUnitTest` 271/271 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed, deployed to physical Xiaomi Mi TV (`26921800000169750`), tested live across LAN via HTTP and verified on device.
+
+

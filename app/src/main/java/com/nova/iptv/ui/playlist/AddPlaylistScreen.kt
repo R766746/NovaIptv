@@ -1,9 +1,11 @@
 package com.nova.iptv.ui.playlist
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
@@ -41,7 +43,10 @@ import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +58,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import com.nova.iptv.data.network.mobilesetup.MobileSetupPayload
+import com.nova.iptv.data.network.mobilesetup.MobileSetupServer
+import com.nova.iptv.data.network.mobilesetup.MobileSourceType
+import com.nova.iptv.data.network.mobilesetup.QrCodeGenerator
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -279,6 +290,67 @@ class AddPlaylistViewModel @Inject constructor(
         }
     }
 
+    var mobileServerUrl by mutableStateOf<String?>(null)
+    var mobileServerQr by mutableStateOf<ImageBitmap?>(null)
+    var isMobileServerRunning by mutableStateOf(false)
+    var mobileSetupMessage by mutableStateOf<String?>(null)
+    private var mobileServer: MobileSetupServer? = null
+
+    fun startMobileSetup(context: Context, onDone: () -> Unit, onPlayTarget: ((PlayTarget) -> Unit)?) {
+        if (mobileServer != null && isMobileServerRunning) return
+        mobileSetupMessage = null
+        val server = MobileSetupServer(context) { payload ->
+            viewModelScope.launch {
+                mobileSetupMessage = "Received: ${payload.name.ifBlank { payload.type.name }}"
+                when (payload.type) {
+                    MobileSourceType.M3U -> {
+                        importM3u(payload.name, payload.url, payload.epgUrl, payload.userAgent, onDone)
+                    }
+                    MobileSourceType.XTREAM -> {
+                        importXtream(payload.name, payload.server, payload.username, payload.password, onDone)
+                    }
+                    MobileSourceType.ONE_STREAM -> {
+                        import1Stream(payload.name, payload.server, payload.username, payload.password, onDone)
+                    }
+                    MobileSourceType.STALKER -> {
+                        importStalker(payload.name, payload.server, payload.macAddress, onDone)
+                    }
+                    MobileSourceType.SINGLE_STREAM -> {
+                        if (onPlayTarget != null) {
+                            onPlayTarget(PlayTarget.stream(payload.url, payload.title.ifBlank { null }))
+                        }
+                    }
+                }
+            }
+        }
+        val url = server.start()
+        if (url != null) {
+            mobileServer = server
+            mobileServerUrl = url
+            mobileServerQr = QrCodeGenerator.generateQrBitmap(url, size = 512, darkColor = Color.Black, lightColor = Color.White)
+            isMobileServerRunning = true
+        } else {
+            mobileServer = null
+            mobileServerUrl = null
+            mobileServerQr = null
+            isMobileServerRunning = false
+        }
+    }
+
+    fun stopMobileSetup() {
+        mobileServer?.stop()
+        mobileServer = null
+        mobileServerUrl = null
+        mobileServerQr = null
+        isMobileServerRunning = false
+        mobileSetupMessage = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        stopMobileSetup()
+    }
+
     private fun map(t: Throwable): String {
         val imported = (t as? ImportException)?.message.orEmpty()
         return imported.takeIf { it in SAFE_IMPORT_CODES } ?: UserErrorPolicy.classify(t).code
@@ -467,6 +539,9 @@ fun AddPlaylistRoute(
                         )
 
                         AddMode.MOBILE_LOGIN -> MobileLoginForm(
+                            vm = vm,
+                            onDone = onDone,
+                            onPlayTarget = onPlayTarget,
                             onBack = { mode = AddMode.PICK },
                         )
                     }
@@ -1137,12 +1212,26 @@ private fun SingleStreamForm(
 }
 
 @Composable
-private fun MobileLoginForm(onBack: () -> Unit) {
+private fun MobileLoginForm(
+    vm: AddPlaylistViewModel,
+    onDone: () -> Unit,
+    onPlayTarget: ((PlayTarget) -> Unit)?,
+    onBack: () -> Unit,
+) {
     val colors = LocalNovaPalette.current
+    val context = LocalContext.current
+
+    DisposableEffect(Unit) {
+        vm.startMobileSetup(context, onDone, onPlayTarget)
+        onDispose {
+            vm.stopMobileSetup()
+        }
+    }
+
     Column(
         Modifier.fillMaxWidth().padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
             stringResource(R.string.login_through_mobile),
@@ -1158,27 +1247,133 @@ private fun MobileLoginForm(onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 
-        Box(
-            Modifier
-                .size(160.dp)
-                .background(colors.surface2, RoundedCornerShape(16.dp))
-                .border(2.dp, colors.accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.QrCode,
-                contentDescription = stringResource(R.string.mobile_login_coming_soon),
-                tint = colors.accent,
-                modifier = Modifier.size(100.dp),
-            )
-        }
+        val qr = vm.mobileServerQr
+        val url = vm.mobileServerUrl
+        if (vm.isMobileServerRunning && qr != null && url != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(210.dp)
+                        .background(Color.White, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = qr,
+                        contentDescription = stringResource(R.string.login_through_mobile),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
-        Text(
-            stringResource(R.string.mobile_login_coming_soon),
-            color = colors.accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+                Spacer(Modifier.width(36.dp))
+
+                Column(
+                    modifier = Modifier.widthIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Wifi,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            stringResource(R.string.mobile_setup_same_wifi),
+                            color = colors.muted,
+                            fontSize = 13.sp,
+                        )
+                    }
+
+                    Text(
+                        stringResource(R.string.mobile_setup_browser_hint),
+                        color = colors.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface2, RoundedCornerShape(10.dp))
+                            .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            url,
+                            color = colors.accent,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(
+                                    if (vm.mobileSetupMessage != null) colors.accent else Color(0xFF4CAF50),
+                                    CircleShape,
+                                ),
+                        )
+                        Text(
+                            vm.mobileSetupMessage ?: stringResource(R.string.mobile_setup_waiting),
+                            color = if (vm.mobileSetupMessage != null) colors.accent else colors.onBackground,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(64.dp)
+                        .background(colors.surface2, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Wifi,
+                        contentDescription = null,
+                        tint = colors.muted,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+                Text(
+                    stringResource(R.string.mobile_setup_wifi_required),
+                    color = colors.muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+                FocusButton(
+                    label = stringResource(R.string.mobile_setup_retry),
+                    onClick = {
+                        vm.startMobileSetup(context, onDone, onPlayTarget)
+                    },
+                )
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
 

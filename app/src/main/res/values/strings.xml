@@ -97,8 +97,14 @@
     <string name="play_single_stream_title">Play Single Stream</string>
     <string name="play_single_stream_desc">Enter any HLS, MPEG-TS, or video stream URL to play directly.</string>
     <string name="play_now">Play Now</string>
-    <string name="login_through_mobile">LOGIN THROUGH MOBILE APP</string>
-    <string name="mobile_login_desc">Mobile login is coming soon. Use one of the playlist forms below to add a source.</string>
+    <string name="login_through_mobile">MOBILE SETUP</string>
+    <string name="mobile_login_desc">Scan the QR code with your phone camera or open the address below in any browser on your Wi-Fi network to easily paste your playlist details.</string>
+    <string name="mobile_setup_wifi_required">Wi-Fi or LAN connection required. Please connect your TV to your home network.</string>
+    <string name="mobile_setup_waiting">Waiting for mobile connection…</string>
+    <string name="mobile_setup_receiving">Receiving playlist from phone…</string>
+    <string name="mobile_setup_same_wifi">Ensure your phone and TV are connected to the same Wi-Fi network.</string>
+    <string name="mobile_setup_browser_hint">Or open in web browser:</string>
+    <string name="mobile_setup_retry">Retry Connection</string>
     <string name="playlist_type_label">PLAYLIST TYPE</string>
     <string name="playlist_m3u_url">M3U URL</string>
     <string name="playlist_file_label">FILE</string>
