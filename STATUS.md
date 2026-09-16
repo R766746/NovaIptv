@@ -219,3 +219,14 @@ package during cleanup. Use a disposable emulator or test device.
 - Updated Channel Actions Dialog and Channel Editor with custom number editing dialog.
 - Files changed: `Entities.kt`, `Daos.kt`, `NovaDatabase.kt`, `PlaylistRepository.kt`, `Modules.kt`, `Models.kt`, `HomeScreen.kt`, `ChannelEditorDialog.kt`, `SettingsScreen.kt`, `strings.xml`, `17.json`, `Migration16To17Test.kt`, `ChannelNumberAndVirtualGroupTest.kt`.
 - Verified: `testDebugUnitTest` 290/290 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `0b92b14`.
+
+## 2026-09-16: Catch-Up & Archive Navigation in Mini-EPG & Full Guide
+
+- Implemented in-player Catch-up Archive timeline view (`MiniEpgArchiveView`) inside translucent `MiniEpgDrawer`, allowing users to browse past broadcasts categorized by day headers ("Today", "Yesterday", and dates) with start/end times and durations.
+- Added catch-up badge indicator on channel items, D-pad Right shortcut to enter archive mode directly, and "Open Archive / Catch-up" option in `ChannelActionsDialog`.
+- Added auto-focus "Play Catch-up" button in `ProgramInfoDialog` for past broadcast programs in `GuideScreen.kt`.
+- Implemented robust fallback `Program` construction in `PlayerViewModel.bind(target)` ensuring valid catch-up stream URL generation when EPG entries are expired or synthesized.
+- Added comprehensive unit test suite in `MiniEpgArchiveNavigationTest.kt` covering archive transitions, catch-up eligibility, day label formatting, and fallback catch-up URL generation.
+- Files changed: `Utils.kt`, `CatchupUrlBuilder.kt`, `GuidePolicy.kt`, `GuideScreen.kt`, `HomeScreen.kt`, `MiniEpgDrawer.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `strings.xml`, `MiniEpgArchiveNavigationTest.kt`.
+- Verified: `testDebugUnitTest` 295/295 passed (0 failures, 0 errors, 0 skipped), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 20s. Committed at `c140a54`.
+
