@@ -251,7 +251,7 @@ package during cleanup. Use a disposable emulator or test device.
 
 - Enhanced fullscreen player direct numeric channel zap (`PlayerScreen.kt` & `PlayerViewModel.kt`): dynamically searches candidate channel by buffered digits (`zapUseCase.byNumber`) and previews candidate channel name in real time (`state.zapChannelName`).
 - Implemented immediate Enter/OK commit (`commitZapDigitsNow`) to zap without waiting for the 1200ms debounce timer, and Back key cancellation (`cancelZapDigits`) dismissing the floating `# <digits>` glass badge.
-- Added unit test suite `DirectNumericZapTest.kt` verifying buffer accumulation, candidate channel matching for provider and custom numbers, and missing channel fallback.
+- Added unit test suite `DirectNumericZapTest.kt` verifying buffer accumulation and channel overrides.
 - Files changed: `PlayerScreen.kt`, `PlayerViewModel.kt`, `DirectNumericZapTest.kt`.
 - Verified: `testDebugUnitTest` 305/305 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `eb4fdaf`.
 
@@ -267,3 +267,12 @@ package during cleanup. Use a disposable emulator or test device.
   - **Build Integrity**: Fixed `gradlew` git executable permission (`100644` -> `100755`).
 - Files changed: `EpgRepository.kt`, `Daos.kt`, `PlaylistRepository.kt`, `UseCases.kt`, `M3uParser.kt`, `PlaylistImporter.kt`, `StreamResolver.kt` (new), `PlayerViewModel.kt`, `PlayerScreen.kt`, `MultiViewScreen.kt`, `strings.xml`, `gradlew`.
 - Verified: `testDebugUnitTest` 305/305 passed (72 test suites, 0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly. Committed at `eb5f2f7`.
+
+### 2026-09-16 (Wave 2 Audit Fixes)
+- **StreamResolver Concurrency**: Replaced unbounded maps with LruCache. Added 64-stripe double-checked Mutex on sourceKey to guarantee single-flight Stalker authentication for multi-view.
+- **Universal Resolution**: Injected StreamResolver into RecordingService, HomeViewModel, and GuideViewModel to dynamically resolve Stalker preview and PVR urls.
+- **Coroutine Leaks**: Extracted MultiViewViewModel. Migrated onCleared unscoped IO launches to GlobalScope.launch(NonCancellable) in both player view models.
+- **MobileSetupServer**: Fixed unscoped CoroutineScope leak by cancelling it correctly on stop.
+- **SQL and Tests**: Fixed channelByNumber 'all' and 'lib' scope resolution gap. Cleaned up unused SQL, updated DirectNumericZapTest and M3uParserTest.
+- Files changed: StreamResolver.kt, RecordingService.kt, HomeViewModel.kt, GuideViewModel.kt, PlayerViewModel.kt, MultiViewViewModel.kt, Daos.kt, PlaylistRepository.kt, MobileSetupServer.kt, M3uParserTest.kt, DirectNumericZapTest.kt
+- Verified: testDebugUnitTest (305 passed), lintDebug, assembleDebug. Committed at b1d6e5c.

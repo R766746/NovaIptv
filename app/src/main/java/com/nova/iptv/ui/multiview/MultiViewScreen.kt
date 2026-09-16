@@ -1,4 +1,4 @@
-﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.multiview
 
@@ -74,7 +74,6 @@ import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.core.perf.ProviderConnectionPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
-import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.Channel

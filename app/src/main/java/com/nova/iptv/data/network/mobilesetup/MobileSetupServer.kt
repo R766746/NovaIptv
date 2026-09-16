@@ -1,10 +1,11 @@
-﻿package com.nova.iptv.data.network.mobilesetup
+package com.nova.iptv.data.network.mobilesetup
 
 import android.content.Context
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -25,7 +26,7 @@ class MobileSetupServer(
 ) {
     private var serverJob: Job? = null
     private var serverSocket: ServerSocket? = null
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private var scope = CoroutineScope(Dispatchers.IO)
 
     var serverUrl: String? = null
         private set
@@ -35,6 +36,10 @@ class MobileSetupServer(
 
     fun start(): String? {
         if (isRunning) return serverUrl
+
+        if (!scope.isActive) {
+            scope = CoroutineScope(Dispatchers.IO)
+        }
 
         val ip = getLocalIpAddress(context) ?: return null
         var boundSocket: ServerSocket? = null
@@ -96,6 +101,7 @@ class MobileSetupServer(
         serverJob?.cancel()
         serverJob = null
         serverUrl = null
+        scope.cancel()
         Timber.i("MobileSetupServer stopped")
     }
 

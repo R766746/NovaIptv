@@ -176,7 +176,9 @@ interface ChannelDao {
         """
         SELECT c.* FROM channels c
         LEFT JOIN channel_overrides o ON o.channelId = c.id
-        WHERE c.playlistId = :playlistId
+        WHERE (c.playlistId = :playlistId OR 
+              (:playlistId LIKE 'lib:%' AND c.playlistId IN (SELECT playlistId FROM playlist_library_sources WHERE libraryId = SUBSTR(:playlistId, 5))) OR
+              (:playlistId = 'all' AND c.playlistId IN (SELECT id FROM playlists WHERE enabled = 1)))
           AND c.hidden = 0
           AND COALESCE(o.customNumber, c.number) = :number
         LIMIT 1

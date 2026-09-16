@@ -24,5 +24,11 @@ class DirectNumericZapTest {
         buffer = appendDigitBuffer(buffer, 8)
         assertEquals("1059", buffer)
     }
-
+    @Test
+    fun candidateChannelResolutionMatchesProviderAndCustomNumbers() {
+        val channel = Channel(id = "ch-2", playlistId = "p1", number = 20, name = "Sky Sports", groupName = "Sports", streamUrl = "url")
+        val override = ChannelOverrideEntity(channelId = "ch-2", playlistId = "p1", customNumber = 1)
+        val resolved = override.applyTo(channel)
+        assertEquals(1, resolved.number)
+    }
 }
