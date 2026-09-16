@@ -274,5 +274,5 @@ package during cleanup. Use a disposable emulator or test device.
 - **Coroutine Leaks**: Extracted MultiViewViewModel. Migrated onCleared unscoped IO launches to GlobalScope.launch(NonCancellable) in both player view models.
 - **MobileSetupServer**: Fixed unscoped CoroutineScope leak by cancelling it correctly on stop.
 - **SQL and Tests**: Resolved channelByNumber scope gap structurally via Kotlin list mapping instead of fragile SQLite matching. Cleaned up unused SQL, updated DirectNumericZapTest.
-- Files changed: StreamResolver.kt, RecordingService.kt, HomeViewModel.kt, GuideViewModel.kt, PlayerViewModel.kt, MultiViewViewModel.kt, Daos.kt, PlaylistRepository.kt, MobileSetupServer.kt, M3uParserTest.kt, DirectNumericZapTest.kt
-- Verified: testDebugUnitTest (306 passed), lintDebug, assembleDebug. Committed cleanly.
+- Files changed: STATUS.md, Daos.kt, StreamResolver.kt, PlaylistRepository.kt.
+- Verified: testDebugUnitTest (306 passed), lintDebug, assembleDebug. Committed at e2440d4.

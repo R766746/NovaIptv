@@ -60,13 +60,14 @@ class StreamResolver @Inject constructor(
 
             val session = stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > now }?.session
                 ?: withSessionStripe(sourceKey) {
-                    stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > now }?.session
+                    val freshNow = System.currentTimeMillis()
+                    stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > freshNow }?.session
                         ?: stalkerClient.authenticate(playlist.url, playlist.username)
                             .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
                             .also {
                                 stalkerSessionCache.put(sourceKey, CachedStalkerSession(
                                     session = it,
-                                    expiresAtMs = now + STALKER_SESSION_CACHE_TTL_MS,
+                                    expiresAtMs = freshNow + STALKER_SESSION_CACHE_TTL_MS,
                                 ))
                             }
                 }
