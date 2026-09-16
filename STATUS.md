@@ -13,7 +13,7 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 - Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
 - Play identity: `studio.vesper.player`.
 - Current candidate: `1.0.6 (6)`.
-- Room schema: 14, with schemas 1–14 committed.
+- Room schema: 17, with schemas 1–17 committed.
 - Monetization foundation exists; enforcement remains disabled.
 - Baseline and startup profiles are committed and packaged.
 
@@ -209,6 +209,13 @@ package during cleanup. Use a disposable emulator or test device.
 - Extended `ProviderAccountRepository` to parse and track Stalker portal subscription health, expiry countdowns, and active connections alongside Xtream.
 - Integrated automatic connection lease acquisition and release in `PlayerViewModel`, `MultiViewViewModel`, and `RecordingService`, protecting users against provider bans and dropped streams.
 - Added live local stream count, expiration countdown badges, and advisory warning banners when approaching or exceeding provider limits.
-- Files changed: `ProviderConnectionCoordinator.kt`, `ProviderConnectionCoordinatorTest.kt`, `RecordingService.kt`, `ProviderAccountRepository.kt`, `Models.kt`, `MultiViewScreen.kt`, `PlayerViewModel.kt`, `SettingsComponents.kt`, `SettingsScreen.kt`, `strings.xml`, `ProviderAccountParserTest.kt`.
-- Verified: `testDebugUnitTest` 285/285 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly. Committed at `1f916ea`.
+## 2026-09-16: Custom Channel Numbers, Intra-Group Reordering & Virtual Groups (Room v17)
 
+- Added custom channel number assignment preserved across playlist updates, with `#` badge and restore original provider number capability.
+- Added intra-group channel reordering persisted in `channel_group_positions` table.
+- Added virtual groups architecture (`virtual_groups` and `virtual_group_channels` tables) allowing cross-playlist custom category creation (e.g. "My Sports", "Family Favorites").
+- Added Room migration `MIGRATION_16_17` and generated/committed `app/schemas/com.nova.iptv.data.local.NovaDatabase/17.json`.
+- Added Android migration test `Migration16To17Test.kt` and unit test `ChannelNumberAndVirtualGroupTest.kt`.
+- Updated Channel Actions Dialog and Channel Editor with custom number editing dialog.
+- Files changed: `Entities.kt`, `Daos.kt`, `NovaDatabase.kt`, `PlaylistRepository.kt`, `Modules.kt`, `Models.kt`, `HomeScreen.kt`, `ChannelEditorDialog.kt`, `SettingsScreen.kt`, `strings.xml`, `17.json`, `Migration16To17Test.kt`, `ChannelNumberAndVirtualGroupTest.kt`.
+- Verified: `testDebugUnitTest` 290/290 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `0b92b14`.
