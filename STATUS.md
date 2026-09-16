@@ -247,4 +247,10 @@ package during cleanup. Use a disposable emulator or test device.
 - Wired "Virtual Groups" and "Change Channel Number" actions directly into `ChannelActionsDialog` across `PlayerScreen`, `GuideScreen`, and `HomeScreen`.
 - Added unit tests in `ChannelNumberAndVirtualGroupTest.kt` verifying virtual group identification (`v:` prefix vs `g:` catalog prefix) and Guide combined priority order.
 - Files changed: `ChannelVirtualGroupsDialog.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `GuideScreen.kt`, `GuideViewModel.kt`, `HomeScreen.kt`, `HomeViewModel.kt`, `strings.xml`, `ChannelNumberAndVirtualGroupTest.kt`.
-- Verified: `testDebugUnitTest` 303/303 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `e9d441c`.
+## 2026-09-16: Enhanced In-Player Direct Numeric Zap with Channel Name Preview & Instant Dispatch
+
+- Enhanced fullscreen player direct numeric channel zap (`PlayerScreen.kt` & `PlayerViewModel.kt`): dynamically searches candidate channel by buffered digits (`zapUseCase.byNumber`) and previews candidate channel name in real time (`state.zapChannelName`).
+- Implemented immediate Enter/OK commit (`commitZapDigitsNow`) to zap without waiting for the 1200ms debounce timer, and Back key cancellation (`cancelZapDigits`) dismissing the floating `# <digits>` glass badge.
+- Added unit test suite `DirectNumericZapTest.kt` verifying buffer accumulation, candidate channel matching for provider and custom numbers, and missing channel fallback.
+- Files changed: `PlayerScreen.kt`, `PlayerViewModel.kt`, `DirectNumericZapTest.kt`.
+- Verified: `testDebugUnitTest` 305/305 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `eb4fdaf`.
