@@ -709,10 +709,21 @@ private fun ProgramInfoDialog(
 ) {
     val colors = LocalNovaPalette.current
     val watchFocus = remember { FocusRequester() }
+    val catchupFocus = remember { FocusRequester() }
     val catchupAvailable = channel?.let { isCatchupAvailable(it, program, now) } == true
     val expiresAt = channel?.let { catchupExpiresAt(it, program) }
+    val isPastProgram = program.endMs <= now
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { watchFocus.requestFocus() } }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching {
+                if (isPastProgram && catchupAvailable) {
+                    catchupFocus.requestFocus()
+                } else {
+                    watchFocus.requestFocus()
+                }
+            }
+        }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(760.dp).height(430.dp)) {
                 Column(Modifier.padding(24.dp)) {
@@ -753,7 +764,13 @@ private fun ProgramInfoDialog(
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FocusButton(stringResource(R.string.watch_live), onWatch, Modifier.focusRequester(watchFocus))
-                        if (catchupAvailable) FocusButton(stringResource(R.string.play_catchup), onCatchup)
+                        if (catchupAvailable) {
+                            FocusButton(
+                                label = stringResource(R.string.play_catchup),
+                                onClick = onCatchup,
+                                modifier = Modifier.focusRequester(catchupFocus),
+                            )
+                        }
                         if (recordingScheduled) {
                             Text(
                                 stringResource(R.string.guide_recording_scheduled),

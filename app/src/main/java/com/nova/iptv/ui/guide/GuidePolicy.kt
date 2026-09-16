@@ -11,8 +11,11 @@ fun guideNowFraction(nowMs: Long, windowStartMs: Long, windowEndMs: Long): Float
     return ((nowMs - windowStartMs).toDouble() / (windowEndMs - windowStartMs)).toFloat()
 }
 
+fun isCatchupEligible(channel: Channel): Boolean =
+    channel.catchup || channel.catchupSource.isNotBlank() || channel.timeshift.isNotBlank()
+
 fun catchupExpiresAt(channel: Channel, program: Program): Long? = when {
-    !channel.catchup -> null
+    !isCatchupEligible(channel) -> null
     channel.catchupDays <= 0 -> Long.MAX_VALUE
     else -> program.endMs + channel.catchupDays * DAY_MS
 }

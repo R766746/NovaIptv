@@ -63,21 +63,31 @@ data class QuickGroup(
     val count: Int = 0,
 )
 
+enum class QuickListMode {
+    CHANNELS,
+    ARCHIVE,
+}
+
 @Immutable
 data class QuickChannelItem(
     val channel: Channel,
     val now: Program? = null,
     val next: Program? = null,
+    val hasCatchup: Boolean = channel.catchup || channel.catchupSource.isNotBlank() || channel.timeshift.isNotBlank(),
 )
 
 @Immutable
 data class QuickListState(
     val visible: Boolean = false,
+    val mode: QuickListMode = QuickListMode.CHANNELS,
     val groups: List<QuickGroup> = emptyList(),
     val selectedGroupIndex: Int = 0,
     val channels: List<QuickChannelItem> = emptyList(),
     val focusedChannelId: String? = null,
     val contextChannel: Channel? = null,
+    val archiveChannel: Channel? = null,
+    val archivePrograms: List<Program> = emptyList(),
+    val focusedArchiveProgramId: String? = null,
     val isLoading: Boolean = false,
 )
 
@@ -286,12 +296,16 @@ class PlayerViewModel @Inject constructor(
                 episodeIndex = -1
             }
             if (target.kind.equals("CATCHUP", true) && channel != null && target.startMs != null) {
-                val program = epg.programById(target.id)
+                val program = epg.programById(target.id) ?: Program(
+                    id = target.id,
+                    channelId = channel.id,
+                    title = target.title.orEmpty(),
+                    startMs = target.startMs ?: 0L,
+                    endMs = target.endMs ?: 0L,
+                )
                 val pl = playlists.getPlaylist(channel.playlistId)
                 val resolved = pl?.copy(resolvedPassword = playlists.resolvedPassword(pl))
-                if (program != null) {
-                    url = catchupBuilder.build(channel, program, resolved) ?: url
-                }
+                url = catchupBuilder.build(channel, program, resolved) ?: url
             }
             if ((target.kind.equals("RECORDING", true) ||
                     target.kind.equals("STREAM", true) ||
@@ -729,7 +743,11 @@ class PlayerViewModel @Inject constructor(
         _state.value = _state.value.copy(
             quickList = _state.value.quickList.copy(
                 visible = false,
+                mode = QuickListMode.CHANNELS,
                 contextChannel = null,
+                archiveChannel = null,
+                archivePrograms = emptyList(),
+                focusedArchiveProgramId = null,
             ),
         )
     }
@@ -910,6 +928,72 @@ class PlayerViewModel @Inject constructor(
             quickList = _state.value.quickList.copy(contextChannel = null),
         )
         bumpQuickListAutoHide()
+    }
+
+    fun openChannelArchive(channel: Channel) {
+        bumpQuickListAutoHide()
+        _state.value = _state.value.copy(
+            quickList = _state.value.quickList.copy(
+                mode = QuickListMode.ARCHIVE,
+                archiveChannel = channel,
+                archivePrograms = emptyList(),
+                focusedArchiveProgramId = null,
+                isLoading = true,
+                contextChannel = null,
+            ),
+        )
+        viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            val days = channel.catchupDays.takeIf { it > 0 } ?: 7
+            val fromMs = nowMs - days * 24L * 60L * 60L * 1000L
+            val past = epg.programsFor(channel.id, fromMs, nowMs)
+                .filter { it.startMs < nowMs }
+                .sortedByDescending { it.startMs }
+            _state.value = _state.value.copy(
+                quickList = _state.value.quickList.copy(
+                    archivePrograms = past,
+                    focusedArchiveProgramId = past.firstOrNull()?.id,
+                    isLoading = false,
+                ),
+            )
+        }
+    }
+
+    fun closeChannelArchive() {
+        bumpQuickListAutoHide()
+        val q = _state.value.quickList
+        _state.value = _state.value.copy(
+            quickList = q.copy(
+                mode = QuickListMode.CHANNELS,
+                archiveChannel = null,
+                archivePrograms = emptyList(),
+                focusedArchiveProgramId = null,
+                isLoading = false,
+            ),
+        )
+    }
+
+    fun onArchiveProgramFocused(programId: String) {
+        bumpQuickListAutoHide()
+        if (_state.value.quickList.focusedArchiveProgramId != programId) {
+            _state.value = _state.value.copy(
+                quickList = _state.value.quickList.copy(focusedArchiveProgramId = programId),
+            )
+        }
+    }
+
+    fun playCatchup(channel: Channel, program: Program) {
+        if (!premiumActionGate.allow(PremiumFeature.CATCH_UP)) return
+        closeQuickChannelList()
+        val target = PlayTarget.catchup(
+            channelId = channel.id,
+            programId = program.id,
+            start = program.startMs,
+            end = program.endMs,
+            title = program.title,
+            url = null,
+        )
+        bind(target, fromZap = true)
     }
 
     fun toggleFavorite(channelId: String) {

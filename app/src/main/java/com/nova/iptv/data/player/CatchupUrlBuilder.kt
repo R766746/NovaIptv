@@ -58,7 +58,7 @@ class CatchupUrlBuilder @Inject constructor() {
     }
 
     fun isEligible(channel: Channel, program: Program, now: Long = System.currentTimeMillis(), allowInProgress: Boolean = false): Boolean {
-        if (!channel.catchup && channel.catchupSource.isBlank()) return false
+        if (!channel.catchup && channel.catchupSource.isBlank() && channel.timeshift.isBlank()) return false
         if (!allowInProgress && program.endMs >= now) return false
         if (program.startMs >= now) return false
         val days = channel.catchupDays.takeIf { it > 0 } ?: 7

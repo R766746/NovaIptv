@@ -1831,6 +1831,7 @@ fun ChannelActionsDialog(
     onAssign: () -> Unit,
     onChangeNumber: (() -> Unit)? = null,
     onVirtualGroups: (() -> Unit)? = null,
+    onArchive: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -1847,6 +1848,7 @@ fun ChannelActionsDialog(
                     Spacer(Modifier.height(12.dp))
                     val actions = buildList {
                         add(stringResource(R.string.action_watch) to onWatch)
+                        onArchive?.let { add(stringResource(R.string.mini_epg_open_archive) to it) }
                         add(stringResource(if (channel.favorite) R.string.action_favorite_remove else R.string.action_favorite_add) to onFavorite)
                         add(stringResource(R.string.action_open_guide) to onGuide)
                         add(stringResource(R.string.action_record) to onDismiss)

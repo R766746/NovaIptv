@@ -902,4 +902,11 @@
     <string name="channel_editor_move_down">Move Down</string>
     <string name="channel_editor_move_to_position">Move to Position…</string>
     <string name="channel_editor_position_label">New position (1–%1$d):</string>
+    <string name="mini_epg_archive_title">Catch-up Archive</string>
+    <string name="mini_epg_archive_empty">No past programmes found in catch-up window</string>
+    <string name="mini_epg_open_archive">Catch-up Archive</string>
+    <string name="mini_epg_archive_retention">Past %1$d days available</string>
+    <string name="mini_epg_back_to_channels">Channels</string>
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
 </resources>

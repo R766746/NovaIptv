@@ -37,6 +37,23 @@ object TimeFmt {
         return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
     }
 
+    fun dayLabel(ms: Long, todayLabel: String, yesterdayLabel: String): String {
+        if (ms <= 0L) return ""
+        val nowCal = Calendar.getInstance()
+        val targetCal = Calendar.getInstance().apply { timeInMillis = ms }
+        val nowYear = nowCal.get(Calendar.YEAR)
+        val targetYear = targetCal.get(Calendar.YEAR)
+        val nowDay = nowCal.get(Calendar.DAY_OF_YEAR)
+        val targetDay = targetCal.get(Calendar.DAY_OF_YEAR)
+
+        return when {
+            nowYear == targetYear && nowDay == targetDay -> todayLabel
+            (nowYear == targetYear && nowDay - targetDay == 1) ||
+                (nowYear - targetYear == 1 && nowDay == 1 && targetDay >= 365) -> yesterdayLabel
+            else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(ms))
+        }
+    }
+
     fun dateTime(ms: Long, clock24h: Boolean): String {
         if (ms <= 0L) return ""
         val pattern = if (clock24h) "EEE d MMM yyyy  ·  HH:mm" else "EEE d MMM yyyy  ·  h:mm a"

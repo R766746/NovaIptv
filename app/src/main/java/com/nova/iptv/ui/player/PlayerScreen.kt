@@ -86,8 +86,10 @@ import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.nav.PlayTarget
+import com.nova.iptv.ui.guide.isCatchupEligible
 import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
@@ -414,6 +416,10 @@ fun PlayerRoute(
                 vm.dismissQuickListContext()
             }
         },
+        onOpenChannelArchive = vm::openChannelArchive,
+        onCloseChannelArchive = vm::closeChannelArchive,
+        onArchiveProgramClick = vm::playCatchup,
+        onArchiveProgramFocused = vm::onArchiveProgramFocused,
     )
 }
 
@@ -469,6 +475,10 @@ fun PlayerScreen(
     onDismissQuickListContext: () -> Unit = {},
     onToggleChannelFavorite: (String) -> Unit = {},
     onHideQuickChannel: (String) -> Unit = {},
+    onOpenChannelArchive: (Channel) -> Unit = {},
+    onCloseChannelArchive: () -> Unit = {},
+    onArchiveProgramClick: (Channel, Program) -> Unit = { _, _ -> },
+    onArchiveProgramFocused: (String) -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
@@ -539,6 +549,7 @@ fun PlayerScreen(
                     when {
                         state.scrubbing || state.seekHolding -> onCancelScrub()
                         state.quickList.contextChannel != null -> onDismissQuickListContext()
+                        state.quickList.mode == QuickListMode.ARCHIVE -> onCloseChannelArchive()
                         state.quickList.visible -> onDismissQuickList()
                         state.sheet && subMenu != null -> subMenu = null
                         state.sheet -> onCloseSheet()
@@ -1240,16 +1251,28 @@ fun PlayerScreen(
                 onChannelFocused = onQuickChannelFocused,
                 onChannelClick = onQuickChannelClick,
                 onChannelLongClick = onQuickChannelLongClick,
+                onOpenArchive = onOpenChannelArchive,
+                onCloseArchive = onCloseChannelArchive,
+                onArchiveProgramClick = onArchiveProgramClick,
+                onArchiveProgramFocused = onArchiveProgramFocused,
             )
         }
 
         state.quickList.contextChannel?.let { contextChannel ->
+            val hasCatchup = state.quickList.channels.find { it.channel.id == contextChannel.id }?.hasCatchup
+                ?: isCatchupEligible(contextChannel)
             ChannelActionsDialog(
                 channel = contextChannel,
                 onWatch = {
                     onDismissQuickListContext()
                     onQuickChannelClick(contextChannel)
                 },
+                onArchive = if (hasCatchup) {
+                    {
+                        onDismissQuickListContext()
+                        onOpenChannelArchive(contextChannel)
+                    }
+                } else null,
                 onFavorite = { onToggleChannelFavorite(contextChannel.id) },
                 onGuide = {
                     onDismissQuickList()

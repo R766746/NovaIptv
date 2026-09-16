@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +55,7 @@ import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.Program
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
@@ -74,6 +77,10 @@ fun MiniEpgDrawer(
     onChannelFocused: (String) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onChannelLongClick: (Channel) -> Unit,
+    onOpenArchive: (Channel) -> Unit = {},
+    onCloseArchive: () -> Unit = {},
+    onArchiveProgramClick: (Channel, Program) -> Unit = { _, _ -> },
+    onArchiveProgramFocused: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -83,7 +90,7 @@ fun MiniEpgDrawer(
 
     // Auto-scroll to the currently playing channel when the drawer opens
     LaunchedEffect(state.visible, state.channels.isNotEmpty()) {
-        if (state.visible && state.channels.isNotEmpty()) {
+        if (state.visible && state.channels.isNotEmpty() && state.mode == QuickListMode.CHANNELS) {
             val targetIdx = state.channels.indexOfFirst { it.channel.id == currentlyPlayingChannelId }
                 .takeIf { it >= 0 }
                 ?: state.channels.indexOfFirst { it.channel.id == state.focusedChannelId }.takeIf { it >= 0 }
@@ -127,20 +134,32 @@ fun MiniEpgDrawer(
                 .background(Color.White.copy(alpha = 0.12f))
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 18.dp, bottom = 12.dp)
-        ) {
-            // --- HEADER: Group Switcher ---
-            val currentGroup = state.groups.getOrNull(state.selectedGroupIndex)
-            Row(
+        if (state.mode == QuickListMode.ARCHIVE && state.archiveChannel != null) {
+            MiniEpgArchiveView(
+                channel = state.archiveChannel,
+                programs = state.archivePrograms,
+                isLoading = state.isLoading,
+                clock24h = clock24h,
+                focusedProgramId = state.focusedArchiveProgramId,
+                onClose = onCloseArchive,
+                onProgramClick = { prog -> onArchiveProgramClick(state.archiveChannel, prog) },
+                onProgramFocused = onArchiveProgramFocused,
+            )
+        } else {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .fillMaxSize()
+                    .padding(top = 18.dp, bottom = 12.dp)
             ) {
+                // --- HEADER: Group Switcher ---
+                val currentGroup = state.groups.getOrNull(state.selectedGroupIndex)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                 // Left Arrow Button
                 MiniEpgNavButton(
                     icon = Icons.Default.ChevronLeft,
@@ -229,12 +248,14 @@ fun MiniEpgDrawer(
                             onLongClick = { onChannelLongClick(item.channel) },
                             onGroupPrevious = onGroupPrevious,
                             onGroupNext = onGroupNext,
+                            onOpenArchive = { onOpenArchive(item.channel) },
                         )
                     }
                 }
             }
         }
     }
+}
 }
 
 @Composable
@@ -278,6 +299,7 @@ private fun MiniEpgChannelRow(
     onLongClick: () -> Unit,
     onGroupPrevious: () -> Unit,
     onGroupNext: () -> Unit,
+    onOpenArchive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -302,8 +324,13 @@ private fun MiniEpgChannelRow(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        onGroupNext()
-                        true
+                        if (item.hasCatchup) {
+                            onOpenArchive()
+                            true
+                        } else {
+                            onGroupNext()
+                            true
+                        }
                     }
                     KeyEvent.KEYCODE_MENU -> {
                         onLongClick()
@@ -388,6 +415,33 @@ private fun MiniEpgChannelRow(
                         modifier = Modifier.size(13.dp),
                     )
                 }
+                if (item.hasCatchup) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.accent.copy(alpha = 0.20f))
+                            .clickable(onClick = onOpenArchive)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Restore,
+                                contentDescription = stringResource(R.string.mini_epg_open_archive),
+                                tint = colors.accent,
+                                modifier = Modifier.size(10.dp),
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = stringResource(R.string.catchup_badge),
+                                color = colors.accent,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(2.dp))
@@ -443,3 +497,249 @@ private fun MiniEpgChannelRow(
         }
     }
 }
+
+@Composable
+private fun MiniEpgArchiveView(
+    channel: Channel,
+    programs: List<Program>,
+    isLoading: Boolean,
+    clock24h: Boolean,
+    focusedProgramId: String?,
+    onClose: () -> Unit,
+    onProgramClick: (Program) -> Unit,
+    onProgramFocused: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    val listState = rememberLazyListState()
+    val initialFocus = remember { FocusRequester() }
+
+    LaunchedEffect(programs.isNotEmpty()) {
+        if (programs.isNotEmpty()) {
+            withFrameNanos { }
+            runCatching { initialFocus.requestFocus() }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(top = 18.dp, bottom = 12.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    onClose()
+                    true
+                } else false
+            }
+    ) {
+        // --- HEADER ---
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MiniEpgNavButton(
+                icon = Icons.Default.ChevronLeft,
+                contentDescription = stringResource(R.string.mini_epg_back_to_channels),
+                onClick = onClose,
+            )
+            Spacer(Modifier.width(8.dp))
+            LogoTile(
+                name = channel.name,
+                logoUrl = channel.logoUrl,
+                logoText = channel.logoText,
+                logoColor = channel.logoColor,
+                size = 36.dp,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = channel.name,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val days = channel.catchupDays.takeIf { it > 0 } ?: 7
+                Text(
+                    text = stringResource(R.string.mini_epg_archive_retention, days),
+                    color = colors.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Normal,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // --- BODY ---
+        if (isLoading && programs.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CenteredProgressIndicator(Modifier.size(32.dp))
+            }
+        } else if (programs.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.mini_epg_archive_empty),
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+        } else {
+            val todayLabel = stringResource(R.string.date_today)
+            val yesterdayLabel = stringResource(R.string.date_yesterday)
+
+            TvLazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                dpadRepeatMs = 48L,
+            ) {
+                var lastDayHeader = ""
+                programs.forEachIndexed { index, prog ->
+                    val dayHeader = TimeFmt.dayLabel(prog.startMs, todayLabel, yesterdayLabel)
+                    if (dayHeader != lastDayHeader) {
+                        item(key = "header_${dayHeader}_${prog.id}") {
+                            Text(
+                                text = dayHeader,
+                                color = colors.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
+                            )
+                        }
+                        lastDayHeader = dayHeader
+                    }
+                    item(key = prog.id) {
+                        val isInitial = index == 0
+                        MiniEpgArchiveProgramRow(
+                            program = prog,
+                            clock24h = clock24h,
+                            focusRequester = if (isInitial) initialFocus else null,
+                            onFocused = { onProgramFocused(prog.id) },
+                            onClick = { onProgramClick(prog) },
+                            onBack = onClose,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniEpgArchiveProgramRow(
+    program: Program,
+    clock24h: Boolean,
+    focusRequester: FocusRequester?,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    var rowModifier = modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(8.dp))
+        .focusHighlight(
+            focusedScale = 1.02f,
+            cornerRadius = 8.dp,
+            tint = colors.accent.copy(alpha = 0.22f),
+            unfocusedTint = Color.White.copy(alpha = 0.04f),
+        )
+        .onFocusChanged { if (it.isFocused) onFocused() }
+        .onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown &&
+                (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK)
+            ) {
+                onBack()
+                true
+            } else false
+        }
+        .dpadClickable(onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 9.dp)
+
+    if (focusRequester != null) {
+        rowModifier = rowModifier.focusRequester(focusRequester)
+    }
+
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Time & duration column
+        Column(
+            modifier = Modifier.width(96.dp)
+        ) {
+            Text(
+                text = TimeFmt.range(program.startMs, program.endMs, clock24h),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val durationMin = ((program.endMs - program.startMs) / 60000L).coerceAtLeast(1)
+            Text(
+                text = "${durationMin}m",
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 11.sp,
+            )
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        // Title and description
+        Column(
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = program.title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (program.description.isNotBlank()) {
+                Text(
+                    text = program.description,
+                    color = Color.White.copy(alpha = 0.45f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        // Catch-up Play Action Icon
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(colors.accent.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = stringResource(R.string.play_catchup),
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
