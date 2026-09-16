@@ -236,6 +236,18 @@ fun PlayerRoute(
                 return@PlayerScreen if (down) executeAction(action) else false
             }
 
+            // Pending numeric channel jump keys
+            if (state.zapDigits.isNotBlank()) {
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    if (down) vm.cancelZapDigits()
+                    return@PlayerScreen true
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    if (down) vm.commitZapDigitsNow()
+                    return@PlayerScreen true
+                }
+            }
+
             // Hardware media keys always seek/skip
             if (code in setOf(
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
@@ -925,8 +937,31 @@ fun PlayerScreen(
         }
 
         if (state.zapDigits.isNotBlank()) {
-            Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(0.7f)).padding(horizontal = 28.dp, vertical = 16.dp)) {
-                Text(state.zapDigits, color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.SemiBold)
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(0.78f))
+                    .padding(horizontal = 32.dp, vertical = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "# ${state.zapDigits}",
+                        color = Color.White,
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    state.zapChannelName?.let { name ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            name,
+                            color = colors.accent,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
 

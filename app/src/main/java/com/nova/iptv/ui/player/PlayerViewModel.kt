@@ -103,6 +103,7 @@ data class PlayerUiState(
     val sheet: Boolean = false,
     val error: String? = null,
     val zapDigits: String = "",
+    val zapChannelName: String? = null,
     val isLive: Boolean = true,
     val isCatchup: Boolean = false,
     val clock24h: Boolean = true,
@@ -1373,16 +1374,39 @@ class PlayerViewModel @Inject constructor(
 
     fun digit(d: Int) {
         val next = (_state.value.zapDigits + d).take(4)
-        _state.value = _state.value.copy(zapDigits = next, overlay = true)
+        val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
+        val num = next.toIntOrNull()
+        _state.value = _state.value.copy(zapDigits = next, zapChannelName = null, overlay = true)
         zapJob?.cancel()
         zapJob = viewModelScope.launch {
+            if (num != null) {
+                val candidate = zapUseCase.byNumber(pid, num)
+                if (candidate != null && _state.value.zapDigits == next) {
+                    _state.value = _state.value.copy(zapChannelName = candidate.name)
+                }
+            }
             delay(1200)
-            val num = _state.value.zapDigits.toIntOrNull() ?: return@launch
-            val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
-            val ch = zapUseCase.byNumber(pid, num)
-            _state.value = _state.value.copy(zapDigits = "")
+            val finalNum = _state.value.zapDigits.toIntOrNull() ?: return@launch
+            val ch = zapUseCase.byNumber(pid, finalNum)
+            _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
             if (ch != null) bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
         }
+    }
+
+    fun commitZapDigitsNow() {
+        zapJob?.cancel()
+        zapJob = viewModelScope.launch {
+            val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
+            val finalNum = _state.value.zapDigits.toIntOrNull() ?: return@launch
+            val ch = zapUseCase.byNumber(pid, finalNum)
+            _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
+            if (ch != null) bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+        }
+    }
+
+    fun cancelZapDigits() {
+        zapJob?.cancel()
+        _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
     }
 
     fun toggleFavorite() = viewModelScope.launch {
