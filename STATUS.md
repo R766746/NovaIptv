@@ -239,5 +239,12 @@ package during cleanup. Use a disposable emulator or test device.
 - Created unit tests `GuideNumericJumpTest.kt` and extended `BackupPayloadCompatibilityTest.kt`.
 - Files changed: `BackupManager.kt`, `PlaylistRepository.kt`, `GuidePolicy.kt`, `GuideScreen.kt`, `BackupPayloadCompatibilityTest.kt`, `GuideNumericJumpTest.kt`.
 - Verified: `testDebugUnitTest` 301/301 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 20s. Committed at `72d2c32`.
+## 2026-09-16: Virtual Group Membership Management Dialog & In-Player / Guide Virtual Group Browsing
 
-
+- Implemented interactive `ChannelVirtualGroupsDialog.kt` allowing users to create virtual groups inline and toggle channel membership via D-pad navigation with checked/unchecked visual indicators (`✓` / `○`).
+- Integrated virtual group browsing and live channel streaming in Player Mini-EPG drawer: populated `QuickGroup("v:$id", name, count)` ahead of catalog groups, dynamically observing virtual group channel changes via `PlaylistRepository.virtualGroupChannels`.
+- Integrated virtual group browsing and filtering in `GuideViewModel` and `GuideScreen`: added virtual group tabs to Guide top filter chips, dynamically resolving virtual group names with priority over catalog groups.
+- Wired "Virtual Groups" and "Change Channel Number" actions directly into `ChannelActionsDialog` across `PlayerScreen`, `GuideScreen`, and `HomeScreen`.
+- Added unit tests in `ChannelNumberAndVirtualGroupTest.kt` verifying virtual group identification (`v:` prefix vs `g:` catalog prefix) and Guide combined priority order.
+- Files changed: `ChannelVirtualGroupsDialog.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `GuideScreen.kt`, `GuideViewModel.kt`, `HomeScreen.kt`, `HomeViewModel.kt`, `strings.xml`, `ChannelNumberAndVirtualGroupTest.kt`.
+- Verified: `testDebugUnitTest` 303/303 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `e9d441c`.
