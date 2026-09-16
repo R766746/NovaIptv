@@ -83,12 +83,20 @@ class StreamResolver @Inject constructor(
             } catch (firstFailure: Exception) {
                 stalkerSessionCache.remove(sourceKey)
                 stalkerUrlCache.remove(linkKey)
-                val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
-                    .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
-                stalkerSessionCache.put(sourceKey, CachedStalkerSession(
-                    session = freshSession,
-                    expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
-                ))
+                
+                val freshSession = withSessionStripe(sourceKey) {
+                    val nowAgain = System.currentTimeMillis()
+                    stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > nowAgain }?.session
+                        ?: stalkerClient.authenticate(playlist.url, playlist.username)
+                            .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
+                            .also {
+                                stalkerSessionCache.put(sourceKey, CachedStalkerSession(
+                                    session = it,
+                                    expiresAtMs = nowAgain + STALKER_SESSION_CACHE_TTL_MS,
+                                ))
+                            }
+                }
+                
                 stalkerClient.resolveStreamUrl(freshSession, cmd).also { resolved ->
                     stalkerUrlCache.put(linkKey, CachedStalkerUrl(
                         url = resolved,
