@@ -230,3 +230,14 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: `Utils.kt`, `CatchupUrlBuilder.kt`, `GuidePolicy.kt`, `GuideScreen.kt`, `HomeScreen.kt`, `MiniEpgDrawer.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `strings.xml`, `MiniEpgArchiveNavigationTest.kt`.
 - Verified: `testDebugUnitTest` 295/295 passed (0 failures, 0 errors, 0 skipped), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 20s. Committed at `c140a54`.
 
+## 2026-09-16: Room 17 Backup & Restore Engine + Direct Numeric Channel Jump in Guide
+
+- Upgraded `CURRENT_BACKUP_VERSION` to 8 and extended `BackupPayload` with `channelPositions`, `virtualGroups`, and `customNumber` in channel overrides.
+- Added repository snapshot & restoration methods in `PlaylistRepository` for `channelGroupPositions` and `virtualGroups` with cross-playlist channel mappings.
+- Implemented backward-compatible deserialization and application for backup payloads (versions 1 through 7 default to empty customization lists; version 8 restores custom numbers, ordering, and virtual groups).
+- Added direct numeric keypad channel jump in `GuideScreen.kt` (capturing digits 0..9 via `digitFromKey`, showing a floating translucent `# <digits>` glass badge overlay, with 1200ms debounce navigation, OK/Enter immediate jump, and Back cancellation).
+- Created unit tests `GuideNumericJumpTest.kt` and extended `BackupPayloadCompatibilityTest.kt`.
+- Files changed: `BackupManager.kt`, `PlaylistRepository.kt`, `GuidePolicy.kt`, `GuideScreen.kt`, `BackupPayloadCompatibilityTest.kt`, `GuideNumericJumpTest.kt`.
+- Verified: `testDebugUnitTest` 301/301 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 20s. Committed at `72d2c32`.
+
+
