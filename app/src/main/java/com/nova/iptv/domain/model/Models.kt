@@ -159,7 +159,22 @@ data class ProviderAccountStatus(
     val serverTimezone: String = "",
     val latencyMs: Long,
     val checkedAtMs: Long,
-)
+) {
+    val daysUntilExpiration: Long?
+        get() = expiresAtMs?.let { exp ->
+            val diffMs = exp - System.currentTimeMillis()
+            (diffMs / (1000L * 60 * 60 * 24)).coerceAtLeast(0L)
+        }
+
+    val isExpired: Boolean
+        get() = expiresAtMs?.let { it < System.currentTimeMillis() } ?: false
+
+    val isExpiringSoon: Boolean
+        get() = expiresAtMs?.let { exp ->
+            val diffMs = exp - System.currentTimeMillis()
+            diffMs in 0..(7L * 24 * 60 * 60 * 1000)
+        } ?: false
+}
 
 @Immutable
 data class Channel(

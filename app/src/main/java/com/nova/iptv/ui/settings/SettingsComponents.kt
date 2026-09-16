@@ -286,7 +286,7 @@ internal fun PlaylistsPane(
                 Spacer(Modifier.width(8.dp))
                 FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
                 Spacer(Modifier.width(8.dp))
-                if (pl.type.isXtreamLike) {
+                if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
                     FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
                     Spacer(Modifier.width(8.dp))
                 }
@@ -608,6 +608,7 @@ internal fun PlaylistSourceDialog(
 internal fun ProviderStatusDialog(
     ui: ProviderStatusUi,
     limits: ProviderConnectionLimits,
+    activeStreams: Int = 0,
     clock24h: Boolean,
     onRetry: () -> Unit,
     onSetManualLimit: (Int?) -> Unit,
@@ -657,18 +658,30 @@ internal fun ProviderStatusDialog(
                     ui.status != null -> {
                         val status = ui.status
                         DiagRow(stringResource(R.string.provider_account_status), status.accountStatus)
-                        DiagRow(
-                            stringResource(R.string.provider_account_expires),
-                            status.expiresAtMs?.let { TimeFmt.dateTime(it, clock24h) } ?: unknown,
-                        )
-                        DiagRow(
-                            stringResource(R.string.provider_account_connections),
-                            if (status.maxConnections == null) {
-                                status.activeConnections?.toString() ?: unknown
+                        val days = status.daysUntilExpiration
+                        val expiryText = when {
+                            status.expiresAtMs == null -> unknown
+                            status.isExpired -> stringResource(R.string.provider_account_expired_badge)
+                            days != null && days <= 7 -> stringResource(R.string.provider_account_expiring_soon, days)
+                            else -> TimeFmt.dateTime(status.expiresAtMs, clock24h)
+                        }
+                        DiagRow(stringResource(R.string.provider_account_expires), expiryText)
+                        val connText = buildString {
+                            if (activeStreams > 0) {
+                                append(stringResource(R.string.provider_active_local_streams, activeStreams))
+                                if (status.maxConnections != null) {
+                                    append(" / max ${status.maxConnections}")
+                                }
+                            } else if (status.maxConnections != null) {
+                                append("${status.activeConnections ?: 0} / ${status.maxConnections}")
                             } else {
-                                "${status.activeConnections ?: 0} / ${status.maxConnections}"
-                            },
-                        )
+                                append(status.activeConnections?.toString() ?: unknown)
+                            }
+                            if (manualLimit > 0) {
+                                append(" (limit: $manualLimit)")
+                            }
+                        }
+                        DiagRow(stringResource(R.string.provider_account_connections), connText)
                         DiagRow(
                             stringResource(R.string.provider_account_trial),
                             when (status.trial) {

@@ -77,6 +77,7 @@ import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.local.ParentalSettingsPolicy
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -159,10 +160,12 @@ class SettingsViewModel @Inject constructor(
     private val vault: PasswordVault,
     private val providerAccounts: ProviderAccountRepository,
     val localMedia: LocalMediaRepository,
+    private val coordinator: ProviderConnectionCoordinator,
 ) : ViewModel() {
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
     val playlistSync = importer.syncProgress
     val providerConnectionLimits = settings.providerConnectionLimits
+    val activeLeases = coordinator.activeLeases
     private val _providerStatus = MutableStateFlow(ProviderStatusUi())
     val providerStatus: StateFlow<ProviderStatusUi> = _providerStatus
 
@@ -813,10 +816,12 @@ fun SettingsRoute(
         onSubscription = onSubscription,
         onReset = { vm.update { AppSettings() } },
     )
+    val activeLeases by vm.activeLeases.collectAsStateWithLifecycle()
     providerStatus.playlist?.let { playlist ->
         ProviderStatusDialog(
             ui = providerStatus,
             limits = providerConnectionLimits,
+            activeStreams = activeLeases[playlist.id]?.size ?: 0,
             clock24h = settings.clock24h,
             onRetry = { vm.checkProviderStatus(playlist) },
             onSetManualLimit = { vm.setProviderConnectionLimit(playlist.id, it) },

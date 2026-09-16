@@ -358,6 +358,11 @@
     <string name="provider_status_retry">Check again</string>
     <string name="provider_status_close">Close</string>
     <string name="provider_limit_notice">Provider reports %1$d connection(s); %2$d tiles are playing. Streams may buffer — set a manual limit under Settings → Playlists → Provider status if your provider disconnects you.</string>
+    <string name="provider_account_expired_badge">Expired</string>
+    <string name="provider_account_expiring_soon">Expires in %1$d day(s)</string>
+    <string name="provider_active_local_streams">%1$d active stream(s)</string>
+    <string name="player_error_provider_limit">Provider limit reached (%1$d of %2$d streams in use)</string>
+    <string name="player_warning_provider_limit">Provider limit reached: %1$d of %2$d streams in use</string>
     <string name="channel_editor_action">Channels</string>
     <string name="channel_editor_title">Channel editor</string>
     <string name="channel_editor_subtitle">%1$s · rename, organize, hide, or restore channels</string>

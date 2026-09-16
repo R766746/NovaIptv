@@ -16,8 +16,13 @@ import androidx.documentfile.provider.DocumentFile
 import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.StreamHeaders
+import com.nova.iptv.core.perf.ConnectionLease
+import com.nova.iptv.core.perf.ConnectionSource
+import com.nova.iptv.core.perf.LeaseAcquireResult
+import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingFailureReason
 import com.nova.iptv.domain.model.RecordingStatus
 import dagger.hilt.android.AndroidEntryPoint
@@ -36,8 +41,12 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
 import timber.log.Timber
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -54,6 +63,7 @@ class RecordingService : Service() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var client: OkHttpClient
     @Inject lateinit var sessionRegistry: RecordingSessionRegistry
+    @Inject lateinit var providerCoordinator: ProviderConnectionCoordinator
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val endRequests = ConcurrentHashMap<String, RecordingEndRequest>()
@@ -71,6 +81,7 @@ class RecordingService : Service() {
         @Volatile var activeCall: okhttp3.Call? = null
         @Volatile var streamHeaders: Map<String, String> = emptyMap()
         @Volatile var title: String = ""
+        @Volatile var lease: ConnectionLease? = null
         val recoveryNotice = RecordingRecoveryNoticeState()
     }
 
@@ -194,6 +205,7 @@ class RecordingService : Service() {
         try {
             recordSession(id, session)
         } finally {
+            session.lease?.let { providerCoordinator.release(it) }
             sessions.remove(id, session)
             clearRecoveryNotification(id, session)
             sessionRegistry.markInactive(id)
@@ -211,6 +223,19 @@ class RecordingService : Service() {
         repo.advanceRecurringFor(rec.programId)
         repo.advanceSeriesFor(rec)
         val channel = playlists.getChannel(rec.channelId)
+        val playlistId = channel?.playlistId.orEmpty()
+        val leaseResult = providerCoordinator.acquire(
+            playlistId = playlistId,
+            source = ConnectionSource.BACKGROUND_RECORDING,
+            channelId = rec.channelId,
+            label = rec.title,
+        )
+        if (leaseResult is LeaseAcquireResult.Denied) {
+            val failed = repo.failIfActive(id, RecordingFailureReason.CONFLICT, fileUri = "", bytes = 0L)
+            if (failed) notifyRecordingFailure(id, rec.title, RecordingFailureReason.CONFLICT, hasPartial = false)
+            return
+        }
+        session.lease = leaseResult.lease
         val url = channel?.streamUrl.orEmpty()
         val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
         session.streamHeaders = headersFor(

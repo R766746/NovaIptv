@@ -2,6 +2,7 @@ package com.nova.iptv.data.remote
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,5 +83,57 @@ class ProviderAccountParserTest {
         assertEquals("Unknown", status.accountStatus)
         assertEquals(listOf("m3u8"), status.allowedFormats)
         assertEquals("", status.serverTimezone)
+    }
+
+    @Test
+    fun parsesStalkerEpochAndFormattedExpiryDates() {
+        val epochMs = ProviderAccountParser.parseStalkerExpiry("1800000000")
+        assertEquals(1_800_000_000_000L, epochMs)
+
+        val dateMs = ProviderAccountParser.parseStalkerExpiry("2026-10-31 12:00:00")
+        assertNotNull(dateMs)
+
+        assertNull(ProviderAccountParser.parseStalkerExpiry("0"))
+        assertNull(ProviderAccountParser.parseStalkerExpiry("Never"))
+        assertNull(ProviderAccountParser.parseStalkerExpiry(null))
+    }
+
+    @Test
+    fun mapsStalkerProfileToAccountStatus() {
+        val status = ProviderAccountParser.fromStalker(
+            playlistId = "stalker-1",
+            profile = com.nova.iptv.data.playlist.stalker.StalkerProfileJs(
+                id = "99",
+                login = "00:1A:79:00:11:22",
+                status = "1",
+                expireBillingDate = "1900000000",
+            ),
+            latencyMs = 45L,
+            checkedAtMs = 1_000_000L,
+        )
+
+        assertEquals("stalker-1", status.playlistId)
+        assertEquals("Active", status.accountStatus)
+        assertEquals(1_900_000_000_000L, status.expiresAtMs)
+        assertEquals(1, status.maxConnections)
+        assertEquals(45L, status.latencyMs)
+        assertFalse(status.isExpired)
+    }
+
+    @Test
+    fun expiredStalkerAccountReturnsExpiredStatus() {
+        val status = ProviderAccountParser.fromStalker(
+            playlistId = "stalker-2",
+            profile = com.nova.iptv.data.playlist.stalker.StalkerProfileJs(
+                login = "00:1A:79:AA:BB:CC",
+                status = "1",
+                expireBillingDate = "1000",
+            ),
+            latencyMs = 50L,
+            checkedAtMs = 1_000_000_000_000L,
+        )
+
+        assertEquals("Expired", status.accountStatus)
+        assertTrue(status.isExpired)
     }
 }

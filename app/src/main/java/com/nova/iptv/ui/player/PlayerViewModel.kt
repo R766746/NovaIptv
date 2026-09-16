@@ -17,6 +17,10 @@ import com.nova.iptv.data.player.OpenSubtitleRanker
 import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
+import com.nova.iptv.core.perf.ConnectionLease
+import com.nova.iptv.core.perf.ConnectionSource
+import com.nova.iptv.core.perf.LeaseAcquireResult
+import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.stalker.StalkerAuthSession
@@ -156,10 +160,12 @@ class PlayerViewModel @Inject constructor(
     private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
     private val stalkerClient: StalkerPortalClient,
+    private val providerCoordinator: ProviderConnectionCoordinator,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state
+    private var currentPlaybackLease: ConnectionLease? = null
     private var hideJob: Job? = null
     private var zapJob: Job? = null
     private var messageJob: Job? = null
@@ -366,9 +372,46 @@ class PlayerViewModel @Inject constructor(
                 previousChannelId = previousChannelId,
             )
             restoreSleepTimer(s.sleepTimerEndAtMs)
+            currentPlaybackLease?.let { lease ->
+                val toRelease = lease
+                currentPlaybackLease = null
+                viewModelScope.launch { providerCoordinator.release(toRelease) }
+            }
             if (url.isNullOrBlank()) {
-                    _state.value = _state.value.copy(error = context.getString(R.string.player_no_playable_url))
+                _state.value = _state.value.copy(error = context.getString(R.string.player_no_playable_url))
             } else {
+                val leaseResult = providerCoordinator.acquire(
+                    playlistId = playlistId,
+                    source = ConnectionSource.FULLSCREEN_PLAYBACK,
+                    channelId = channel?.id.orEmpty(),
+                    label = channel?.name ?: play.title.orEmpty(),
+                )
+                when (leaseResult) {
+                    is LeaseAcquireResult.Granted -> {
+                        currentPlaybackLease = leaseResult.lease
+                    }
+                    is LeaseAcquireResult.Warning -> {
+                        currentPlaybackLease = leaseResult.lease
+                        showTemporaryMessage(
+                            context.getString(
+                                R.string.player_warning_provider_limit,
+                                leaseResult.activeCount,
+                                leaseResult.limit,
+                            ),
+                        )
+                    }
+                    is LeaseAcquireResult.Denied -> {
+                        _state.value = _state.value.copy(
+                            error = context.getString(
+                                R.string.player_error_provider_limit,
+                                leaseResult.activeCount,
+                                leaseResult.limit,
+                            ),
+                            isBuffering = false,
+                        )
+                        return@launch
+                    }
+                }
                 playerManager.play(play, headers)
                 // Apply a saved resume point before the first frame: ExoPlayer
                 // holds the seek while preparing and starts at that position.
@@ -1163,6 +1206,11 @@ class PlayerViewModel @Inject constructor(
 
     fun onLeavePlayer() {
         persistWatchProgress()
+        currentPlaybackLease?.let { lease ->
+            val toRelease = lease
+            currentPlaybackLease = null
+            viewModelScope.launch { providerCoordinator.release(toRelease) }
+        }
         positionJob?.cancel()
         positionJob = null
         hideJob?.cancel()
@@ -1495,6 +1543,17 @@ class PlayerViewModel @Inject constructor(
         val activeId = activeRecordingFor(current.channel, current.nowNext.now)?.id
         if (activeId != current.activeRecordingId) {
             _state.value = current.copy(activeRecordingId = activeId)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        currentPlaybackLease?.let { lease ->
+            val toRelease = lease
+            currentPlaybackLease = null
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                providerCoordinator.release(toRelease)
+            }
         }
     }
 }

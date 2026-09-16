@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +66,11 @@ import androidx.tv.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import com.nova.iptv.R
+import com.nova.iptv.core.perf.ConnectionLease
+import com.nova.iptv.core.perf.ConnectionSource
+import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
+import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.core.perf.ProviderConnectionPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
@@ -292,6 +297,7 @@ class MultiViewViewModel @Inject constructor(
     val playerManager: PlayerManager,
     private val playlists: PlaylistRepository,
     private val settings: SettingsRepository,
+    private val coordinator: ProviderConnectionCoordinator,
 ) : ViewModel() {
     private val playlistId = combine(settings.settings, playlists.browsingScopes()) { current, available ->
         com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
@@ -379,6 +385,7 @@ class MultiViewViewModel @Inject constructor(
         if (index !in 0..3) return
         _tileChannels.value = _tileChannels.value.toMutableList().also { it[index] = null }
         persistTiles()
+        viewModelScope.launch { releaseTileLease(index) }
     }
 
     fun swapTile(index: Int) {
@@ -413,6 +420,41 @@ class MultiViewViewModel @Inject constructor(
             }
         }
     }
+
+    private val tileLeases = mutableMapOf<Int, ConnectionLease>()
+
+    suspend fun acquireTileLease(index: Int, channel: Channel): LeaseAcquireResult {
+        releaseTileLease(index)
+        val result = coordinator.acquire(
+            playlistId = channel.playlistId,
+            source = ConnectionSource.MULTIVIEW_TILE,
+            channelId = channel.id,
+            label = channel.name,
+        )
+        if (result is LeaseAcquireResult.Granted || result is LeaseAcquireResult.Warning) {
+            result.lease?.let { tileLeases[index] = it }
+        }
+        return result
+    }
+
+    suspend fun releaseTileLease(index: Int) {
+        tileLeases.remove(index)?.let { coordinator.release(it) }
+    }
+
+    suspend fun releaseAllTileLeases() {
+        val leases = tileLeases.values.toList()
+        tileLeases.clear()
+        leases.forEach { coordinator.release(it) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        val leases = tileLeases.values.toList()
+        tileLeases.clear()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            leases.forEach { coordinator.release(it) }
+        }
+    }
 }
 
 @Composable
@@ -441,6 +483,7 @@ fun MultiViewRoute(
         mutableStateOf(List(4) { TilePlaybackState.EMPTY })
     }
     var lowerQualityFeeds by remember { mutableStateOf(List(4) { false }) }
+    val scope = rememberCoroutineScope()
 
     val maxActiveTiles = ProviderConnectionPolicy.activeTilesFor(layout, providerEnforcedLimit)
     val visibleChannels = channels.take(layout).mapIndexed { index, channel ->
@@ -471,6 +514,7 @@ fun MultiViewRoute(
             players = emptyList()
             boundChannelIds = List(4) { "" }
             vm.playerManager.releaseMultiView()
+            scope.launch { vm.releaseAllTileLeases() }
         }
     }
 
@@ -485,6 +529,7 @@ fun MultiViewRoute(
                 if (started > 0) delay(if (layout == 4) 350L else 150L)
                 val playbackChannel = runCatching { vm.resolvePlaybackChannel(channel) }
                     .getOrDefault(channel)
+                vm.acquireTileLease(index, playbackChannel)
                 val qualityFlags = lowerQualityFeeds.toMutableList()
                 qualityFlags[index] = playbackChannel.id != channel.id
                 lowerQualityFeeds = qualityFlags
