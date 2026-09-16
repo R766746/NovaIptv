@@ -12,7 +12,7 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 - Canonical source audited: `origin/main` at `0e85116`.
 - Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
 - Play identity: `studio.vesper.player`.
-- Current candidate: `1.0.5 (5)`.
+- Current candidate: `1.0.6 (6)`.
 - Room schema: 14, with schemas 1–14 committed.
 - Monetization foundation exists; enforcement remains disabled.
 - Baseline and startup profiles are committed and packaged.
@@ -173,4 +173,12 @@ package during cleanup. Use a disposable emulator or test device.
 - Calculated SHA-256 checksum: `32bc954b46915a7447e9266b61409290c236b53023a881ba2bbbaf04e398c7b1` and generated `SHA256SUMS.txt`.
 - Deployed release build via `adb install -r` and verified launch on physical Xiaomi Mi TV (`26921800000169750`).
 - Updated `vesper-website`: synchronized `changelog.html` with the official `v1.0.5` release notes, verified package identity `studio.vesper.player` and privacy/terms disclosures, and pushed changes cleanly to `origin main`.
+
+## 2026-09-15: Version Bump 1.0.6 (versionCode 6) & Internal Testing Release Build
+
+- Bumped versionCode to 6 and versionName to 1.0.6 in `app/build.gradle.kts` and `AGENTS.md` to permit Google Play Console update over active versionCode 5 release.
+- Built production-signed Android App Bundle (`:app:bundleRelease`): `app/build/outputs/bundle/release/app-release.aab` (13.5 MB).
+- Built production-signed APK (`:app:assembleRelease`): `app/build/outputs/apk/release/app-release.apk` (7.2 MB).
+- Verified merged release manifest confirms `android:versionCode="6"` and `targetSdk=36`.
+
 
