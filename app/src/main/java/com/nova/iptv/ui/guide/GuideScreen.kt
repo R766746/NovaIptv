@@ -77,11 +77,14 @@ import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.EmptyState
 import com.nova.iptv.ui.components.FocusButton
+import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.home.AssignEpgDialog
 import com.nova.iptv.ui.home.ChannelActionsDialog
+import com.nova.iptv.ui.home.ChangeChannelNumberDialog
+import com.nova.iptv.ui.home.ChannelVirtualGroupsDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.rowHeight
 import com.nova.iptv.data.recordings.SeriesRecordingPolicy
@@ -93,6 +96,8 @@ import com.nova.iptv.nav.digitFromKey
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private val ChannelColumnWidth = 230.dp
@@ -141,6 +146,11 @@ fun GuideRoute(
         onAssignEpg = vm::assignEpg,
         onSearchPrograms = vm::searchPrograms,
         onProgramResult = vm::openProgramResult,
+        onSetChannelNumber = vm::setChannelNumber,
+        virtualGroups = vm.virtualGroups.collectAsStateWithLifecycle().value,
+        channelVirtualGroupIds = vm::channelVirtualGroupIds,
+        onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
+        onCreateVirtualGroup = vm::createVirtualGroup,
         onBack = onBack,
     )
 }
@@ -170,6 +180,11 @@ fun GuideScreen(
     onAssignEpg: (String, String) -> Unit,
     onSearchPrograms: (String, (List<Program>) -> Unit) -> Unit,
     onProgramResult: (Program) -> Unit,
+    onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
+    virtualGroups: List<VirtualGroup> = emptyList(),
+    channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+    onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
+    onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -184,6 +199,11 @@ fun GuideScreen(
     }
     var assignFor by remember { mutableStateOf<Channel?>(null) }
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
+    var changeNumberFor by remember { mutableStateOf<Channel?>(null) }
+    var virtualGroupsFor by remember { mutableStateOf<Channel?>(null) }
+    val memberGroupIds by remember(virtualGroupsFor) {
+        virtualGroupsFor?.let { channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
+    }.collectAsStateWithLifecycle(emptyList<String>())
     var searchOpen by remember { mutableStateOf(false) }
     var digitBuffer by remember { mutableStateOf("") }
     var digitJob by remember { mutableStateOf<Job?>(null) }
@@ -258,7 +278,7 @@ fun GuideScreen(
                         KeyEvent.KEYCODE_CHANNEL_UP -> { stepChannel(-1); true }
                         KeyEvent.KEYCODE_CHANNEL_DOWN -> { stepChannel(1); true }
                         KeyEvent.KEYCODE_MENU -> {
-                            if (actionsFor == null && assignFor == null && !searchOpen && state.selected == null) {
+                            if (actionsFor == null && assignFor == null && !searchOpen && state.selected == null && changeNumberFor == null && virtualGroupsFor == null) {
                                 val target = state.focusedChannel ?: state.rows.firstOrNull()?.channel
                                 if (target != null) {
                                     actionsFor = target
@@ -267,7 +287,7 @@ fun GuideScreen(
                             } else false
                         }
                         else -> {
-                            if (!searchOpen && actionsFor == null && assignFor == null && state.selected == null) {
+                            if (!searchOpen && actionsFor == null && assignFor == null && state.selected == null && changeNumberFor == null && virtualGroupsFor == null) {
                                 val digit = digitFromKey(code)
                                 if (digit != null) {
                                     val next = appendDigitBuffer(digitBuffer, digit)
@@ -407,11 +427,38 @@ fun GuideScreen(
                 onHideChannel(channel.id)
                 actionsFor = null
             },
+            onChangeNumber = {
+                changeNumberFor = channel
+                actionsFor = null
+            },
+            onVirtualGroups = {
+                virtualGroupsFor = channel
+                actionsFor = null
+            },
             onAssign = {
                 actionsFor = null
                 assignFor = channel
             },
             onDismiss = { actionsFor = null },
+        )
+    }
+
+    changeNumberFor?.let { ch ->
+        ChangeChannelNumberDialog(
+            channel = ch,
+            onSave = { num -> onSetChannelNumber(ch.id, num) },
+            onDismiss = { changeNumberFor = null },
+        )
+    }
+
+    virtualGroupsFor?.let { ch ->
+        ChannelVirtualGroupsDialog(
+            channel = ch,
+            groups = virtualGroups,
+            memberGroupIds = memberGroupIds.toSet(),
+            onToggle = { groupId, isMember -> onToggleChannelInVirtualGroup(groupId, ch.id, ch.playlistId, isMember) },
+            onCreateGroup = { name -> onCreateVirtualGroup(name, ch.id, ch.playlistId) },
+            onDismiss = { virtualGroupsFor = null },
         )
     }
 
@@ -458,7 +505,13 @@ private fun GuideToolbar(
                 }
                 item { GuideFilterChip(stringResource(R.string.group_favorites), state.selectedGroup == GUIDE_GROUP_FAVORITES) { onGroup(GUIDE_GROUP_FAVORITES) } }
                 items(state.groups, key = { it }) { group ->
-                    GuideFilterChip(group, state.selectedGroup == group) { onGroup(group) }
+                    val displayName = if (group.startsWith("v:")) {
+                        val vgId = group.removePrefix("v:")
+                        state.virtualGroups.find { it.id == vgId }?.name ?: group
+                    } else {
+                        group
+                    }
+                    GuideFilterChip(displayName, state.selectedGroup == group) { onGroup(group) }
                 }
             }
             TvLazyRow(

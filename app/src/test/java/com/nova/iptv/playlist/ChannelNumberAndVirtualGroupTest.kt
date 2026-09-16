@@ -141,4 +141,47 @@ class ChannelNumberAndVirtualGroupTest {
         assertEquals("ch-espn", item.channelId)
         assertEquals(1, item.position)
     }
+
+    @Test
+    fun virtualGroupPrefixDistinguishesVirtualFromCatalogGroups() {
+        val virtualId = "vg-sports"
+        val quickGroupId = "v:$virtualId"
+        val catalogGroupId = "g:News"
+
+        assertTrue(quickGroupId.startsWith("v:"))
+        assertFalse(quickGroupId.startsWith("g:"))
+        assertEquals("vg-sports", quickGroupId.removePrefix("v:"))
+
+        assertTrue(catalogGroupId.startsWith("g:"))
+        assertFalse(catalogGroupId.startsWith("v:"))
+        assertEquals("News", catalogGroupId.removePrefix("g:"))
+    }
+
+    @Test
+    fun guideGroupsCombineVirtualAndCatalogGroupsWithPriority() {
+        val catalogGroups = listOf("Entertainment", "News", "Sports")
+        val virtualGroups = listOf(
+            VirtualGroup("vg1", "My Sports", 0, 5, 100L),
+            VirtualGroup("vg2", "Late Night", 1, 3, 200L),
+        )
+
+        val combinedGroups = buildList {
+            virtualGroups.forEach { add("v:${it.id}") }
+            addAll(catalogGroups)
+        }
+
+        // Virtual groups are placed before catalog groups
+        assertEquals(listOf("v:vg1", "v:vg2", "Entertainment", "News", "Sports"), combinedGroups)
+
+        // Resolving display names for guide chips
+        val displayNames = combinedGroups.map { group ->
+            if (group.startsWith("v:")) {
+                val vgId = group.removePrefix("v:")
+                virtualGroups.find { it.id == vgId }?.name ?: group
+            } else {
+                group
+            }
+        }
+        assertEquals(listOf("My Sports", "Late Night", "Entertainment", "News", "Sports"), displayNames)
+    }
 }

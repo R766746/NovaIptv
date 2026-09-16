@@ -43,15 +43,19 @@ import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import androidx.compose.runtime.Immutable
 import com.nova.iptv.domain.model.Program
+import com.nova.iptv.domain.model.VirtualGroup
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -771,11 +775,13 @@ class PlayerViewModel @Inject constructor(
         quickListJob = viewModelScope.launch {
             val playlistId = initialChannel.playlistId
             val catalogGroups = runCatching { playlists.channelGroups(playlistId).first() }.getOrDefault(emptyList())
+            val virtualGroups = runCatching { playlists.virtualGroups().first() }.getOrDefault(emptyList())
 
             val groups = buildList {
                 add(QuickGroup("all", context.getString(R.string.group_all_channels)))
                 add(QuickGroup("favorites", context.getString(R.string.group_favorites)))
                 add(QuickGroup("recent", context.getString(R.string.group_recent)))
+                virtualGroups.forEach { add(QuickGroup("v:${it.id}", it.name, it.channelCount)) }
                 catalogGroups.forEach { add(QuickGroup("g:${it.name}", it.name, it.count)) }
             }
 
@@ -847,6 +853,7 @@ class PlayerViewModel @Inject constructor(
                 groupId == "all" -> playlists.channels(playlistId)
                 groupId == "favorites" -> playlists.favorites(playlistId)
                 groupId == "recent" -> playlists.recentChannels(playlistId)
+                groupId.startsWith("v:") -> playlists.virtualGroupChannels(groupId.removePrefix("v:"))
                 groupId.startsWith("g:") -> playlists.channelsByGroup(playlistId, groupId.removePrefix("g:"))
                 else -> playlists.channels(playlistId)
             }
@@ -1387,6 +1394,29 @@ class PlayerViewModel @Inject constructor(
         playlists.hideChannel(ch.id)
         zap(1)
         onDone()
+    }
+
+    val virtualGroups: StateFlow<List<VirtualGroup>> = playlists.virtualGroups()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun channelVirtualGroupIds(channelId: String): Flow<List<String>> =
+        playlists.channelVirtualGroupIds(channelId)
+
+    fun setCustomChannelNumber(channelId: String, number: Int?) = viewModelScope.launch {
+        playlists.setChannelNumber(channelId, number)
+    }
+
+    fun toggleChannelInVirtualGroup(groupId: String, channelId: String, playlistId: String, isMember: Boolean) = viewModelScope.launch {
+        if (isMember) {
+            playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
+        } else {
+            playlists.removeChannelFromVirtualGroup(groupId, channelId)
+        }
+    }
+
+    fun createVirtualGroup(name: String, channelId: String, playlistId: String) = viewModelScope.launch {
+        val groupId = playlists.createVirtualGroup(name)
+        playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
     }
 
     fun retry() {

@@ -92,9 +92,12 @@ import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.Program
+import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.Routes
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.dpadClickable
@@ -192,6 +195,11 @@ fun HomeRoute(
         onAssignEpg = vm::assignEpg,
         onSearchEpg = vm::searchEpgNames,
         onAddPlaylist = { onNavigate(Routes.AddPlaylist) },
+        onSetChannelNumber = vm::setChannelNumber,
+        virtualGroups = vm.virtualGroups.collectAsStateWithLifecycle().value,
+        channelVirtualGroupIds = vm::channelVirtualGroupIds,
+        onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
+        onCreateVirtualGroup = vm::createVirtualGroup,
         playerManager = bridge.playerManager,
         verifyPin = { pin -> bridge.settings.verifyPin(pin) },
         syncProgress = syncProgress,
@@ -225,6 +233,11 @@ fun HomeScreen(
     onAssignEpg: (String, String) -> Unit,
     onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
     onAddPlaylist: () -> Unit,
+    onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
+    virtualGroups: List<VirtualGroup> = emptyList(),
+    channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+    onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
+    onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
     playerManager: PlayerManager,
     verifyPin: suspend (String) -> Boolean,
     syncProgress: ImportProgress?,
@@ -236,6 +249,11 @@ fun HomeScreen(
     val groupFocus = rememberFocusRestorer()
     val contentFocus = rememberFocusRestorer()
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
+    var changeNumberFor by remember { mutableStateOf<Channel?>(null) }
+    var virtualGroupsFor by remember { mutableStateOf<Channel?>(null) }
+    val memberGroupIds by remember(virtualGroupsFor) {
+        virtualGroupsFor?.let { channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
+    }.collectAsStateWithLifecycle(emptyList<String>())
     var assignFor by remember { mutableStateOf<Channel?>(null) }
     var pinFor by remember { mutableStateOf<Pair<Channel, Int>?>(null) }
     var pinError by remember { mutableStateOf(false) }
@@ -712,8 +730,33 @@ fun HomeScreen(
                     onCategory(HomeCategory.GUIDE)
                 },
                 onHide = { onHide(ch.id); actionsFor = null },
+                onChangeNumber = {
+                    changeNumberFor = ch
+                    actionsFor = null
+                },
+                onVirtualGroups = {
+                    virtualGroupsFor = ch
+                    actionsFor = null
+                },
                 onAssign = { actionsFor = null; assignFor = ch },
                 onDismiss = { actionsFor = null },
+            )
+        }
+        changeNumberFor?.let { ch ->
+            ChangeChannelNumberDialog(
+                channel = ch,
+                onSave = { num -> onSetChannelNumber(ch.id, num) },
+                onDismiss = { changeNumberFor = null },
+            )
+        }
+        virtualGroupsFor?.let { ch ->
+            ChannelVirtualGroupsDialog(
+                channel = ch,
+                groups = virtualGroups,
+                memberGroupIds = memberGroupIds.toSet(),
+                onToggle = { groupId, isMember -> onToggleChannelInVirtualGroup(groupId, ch.id, ch.playlistId, isMember) },
+                onCreateGroup = { name -> onCreateVirtualGroup(name, ch.id, ch.playlistId) },
+                onDismiss = { virtualGroupsFor = null },
             )
         }
         assignFor?.let { ch ->

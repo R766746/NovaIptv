@@ -95,10 +95,14 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
+import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.ui.home.ChannelActionsDialog
+import com.nova.iptv.ui.home.ChangeChannelNumberDialog
+import com.nova.iptv.ui.home.ChannelVirtualGroupsDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -420,6 +424,11 @@ fun PlayerRoute(
         onCloseChannelArchive = vm::closeChannelArchive,
         onArchiveProgramClick = vm::playCatchup,
         onArchiveProgramFocused = vm::onArchiveProgramFocused,
+        onSetChannelNumber = vm::setCustomChannelNumber,
+        virtualGroups = vm.virtualGroups.collectAsStateWithLifecycle().value,
+        channelVirtualGroupIds = vm::channelVirtualGroupIds,
+        onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
+        onCreateVirtualGroup = vm::createVirtualGroup,
     )
 }
 
@@ -479,6 +488,11 @@ fun PlayerScreen(
     onCloseChannelArchive: () -> Unit = {},
     onArchiveProgramClick: (Channel, Program) -> Unit = { _, _ -> },
     onArchiveProgramFocused: (String) -> Unit = {},
+    onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
+    virtualGroups: List<VirtualGroup> = emptyList(),
+    channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+    onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
+    onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
 ) {
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
@@ -1258,6 +1272,12 @@ fun PlayerScreen(
             )
         }
 
+        var changeNumberFor by remember { mutableStateOf<Channel?>(null) }
+        var virtualGroupsFor by remember { mutableStateOf<Channel?>(null) }
+        val memberGroupIds by remember(virtualGroupsFor) {
+            virtualGroupsFor?.let { channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
+        }.collectAsStateWithLifecycle(emptyList<String>())
+
         state.quickList.contextChannel?.let { contextChannel ->
             val hasCatchup = state.quickList.channels.find { it.channel.id == contextChannel.id }?.hasCatchup
                 ?: isCatchupEligible(contextChannel)
@@ -1279,8 +1299,35 @@ fun PlayerScreen(
                     onGuide()
                 },
                 onHide = { onHideQuickChannel(contextChannel.id) },
+                onChangeNumber = {
+                    changeNumberFor = contextChannel
+                    onDismissQuickListContext()
+                },
+                onVirtualGroups = {
+                    virtualGroupsFor = contextChannel
+                    onDismissQuickListContext()
+                },
                 onAssign = { onDismissQuickListContext() },
                 onDismiss = onDismissQuickListContext,
+            )
+        }
+
+        changeNumberFor?.let { ch ->
+            ChangeChannelNumberDialog(
+                channel = ch,
+                onSave = { num -> onSetChannelNumber(ch.id, num) },
+                onDismiss = { changeNumberFor = null },
+            )
+        }
+
+        virtualGroupsFor?.let { ch ->
+            ChannelVirtualGroupsDialog(
+                channel = ch,
+                groups = virtualGroups,
+                memberGroupIds = memberGroupIds.toSet(),
+                onToggle = { groupId, isMember -> onToggleChannelInVirtualGroup(groupId, ch.id, ch.playlistId, isMember) },
+                onCreateGroup = { name -> onCreateVirtualGroup(name, ch.id, ch.playlistId) },
+                onDismiss = { virtualGroupsFor = null },
             )
         }
     }

@@ -27,6 +27,7 @@ import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
+import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.monetization.PremiumFeature
@@ -35,6 +36,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -600,6 +602,29 @@ class HomeViewModel @Inject constructor(
 
     fun searchEpgNames(q: String, onResult: (List<Pair<String, String>>) -> Unit) = viewModelScope.launch {
         onResult(epg.searchXmltvNames(q))
+    }
+
+    val virtualGroups: StateFlow<List<VirtualGroup>> = playlists.virtualGroups()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun channelVirtualGroupIds(channelId: String): Flow<List<String>> =
+        playlists.channelVirtualGroupIds(channelId)
+
+    fun setChannelNumber(channelId: String, number: Int?) = viewModelScope.launch {
+        playlists.setChannelNumber(channelId, number)
+    }
+
+    fun toggleChannelInVirtualGroup(groupId: String, channelId: String, playlistId: String, isMember: Boolean) = viewModelScope.launch {
+        if (isMember) {
+            playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
+        } else {
+            playlists.removeChannelFromVirtualGroup(groupId, channelId)
+        }
+    }
+
+    fun createVirtualGroup(name: String, channelId: String, playlistId: String) = viewModelScope.launch {
+        val groupId = playlists.createVirtualGroup(name)
+        playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
     }
 }
 

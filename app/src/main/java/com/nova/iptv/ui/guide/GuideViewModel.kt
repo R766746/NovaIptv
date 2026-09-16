@@ -20,6 +20,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
+import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.monetization.PremiumFeature
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,6 +53,7 @@ data class GuideUiState(
     val rows: List<GuideRow> = emptyList(),
     val groups: List<String> = emptyList(),
     val selectedGroup: String = GUIDE_GROUP_ALL,
+    val virtualGroups: List<VirtualGroup> = emptyList(),
     val focusedChannel: Channel? = null,
     val focusedProgramId: String? = null,
     val settings: AppSettings = AppSettings(),
@@ -64,6 +66,13 @@ data class GuideUiState(
     val activeRecordingProgramIds: Set<String> = emptySet(),
     val activeSeriesRuleKeys: Set<String> = emptySet(),
     val loading: Boolean = true,
+)
+
+private data class GuideGroupData(
+    val rows: List<GuideRow>?,
+    val groups: List<String>,
+    val selectedGroup: String,
+    val virtualGroups: List<VirtualGroup>,
 )
 
 private data class GuideQuery(
@@ -117,8 +126,19 @@ class GuideViewModel @Inject constructor(
         list.firstOrNull { it.id == settings.lastPlaylistId }?.id ?: list.firstOrNull()?.id.orEmpty()
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
-    private val groups = activePlaylistId.flatMapLatest { playlistId ->
+    val virtualGroups: StateFlow<List<VirtualGroup>> = playlists.virtualGroups().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList(),
+    )
+
+    private val catalogGroups = activePlaylistId.flatMapLatest { playlistId ->
         if (playlistId.isBlank()) flowOf(emptyList()) else playlists.groups(playlistId)
+    }
+
+    private val groups = combine(catalogGroups, virtualGroups) { cat, vgs ->
+        val vGroupKeys = vgs.map { "v:${it.id}" }
+        vGroupKeys + cat
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val visibleChannels: Flow<List<Channel>> = combine(activePlaylistId, selectedGroup) { playlistId, group ->
@@ -128,6 +148,7 @@ class GuideViewModel @Inject constructor(
             playlistId.isBlank() -> flowOf(emptyList())
             group == GUIDE_GROUP_FAVORITES -> playlists.favorites(playlistId)
             group == GUIDE_GROUP_ALL -> playlists.channels(playlistId)
+            group.startsWith("v:") -> playlists.virtualGroupChannels(group.removePrefix("v:"))
             else -> playlists.channelsByGroup(playlistId, group)
         }
     }.combine(settingsRepo.settings) { channels, settings ->
@@ -151,7 +172,7 @@ class GuideViewModel @Inject constructor(
         } else {
             epg.observeGuideWindow(
                 playlistId = query.playlistId,
-                group = query.group.takeUnless { it == GUIDE_GROUP_ALL || it == GUIDE_GROUP_FAVORITES }.orEmpty(),
+                group = query.group.takeUnless { it == GUIDE_GROUP_ALL || it == GUIDE_GROUP_FAVORITES || it.startsWith("v:") }.orEmpty(),
                 favoritesOnly = query.group == GUIDE_GROUP_FAVORITES,
                 fromMs = query.fromMs,
                 toMs = query.toMs,
@@ -221,7 +242,7 @@ class GuideViewModel @Inject constructor(
 
     val state: StateFlow<GuideUiState> = combine(
         combine(now, windowStart, settingsRepo.settings) { clock, from, settings -> Triple(clock, from, settings) },
-        combine(rows, groups, selectedGroup) { guideRows, names, group -> Triple(guideRows, names, group) },
+        combine(rows, groups, selectedGroup, virtualGroups, ::GuideGroupData),
         selection,
         health,
         refresh,
@@ -230,9 +251,10 @@ class GuideViewModel @Inject constructor(
             now = base.first,
             windowStart = base.second,
             hours = base.third.epgHours,
-            rows = data.first.orEmpty(),
-            groups = data.second,
-            selectedGroup = data.third,
+            rows = data.rows.orEmpty(),
+            groups = data.groups,
+            selectedGroup = data.selectedGroup,
+            virtualGroups = data.virtualGroups,
             focusedChannel = choice.focusedChannel,
             focusedProgramId = choice.focusedProgramId,
             settings = base.third,
@@ -244,7 +266,7 @@ class GuideViewModel @Inject constructor(
             refreshing = refreshState.second,
             activeRecordingProgramIds = choice.activeRecordingProgramIds,
             activeSeriesRuleKeys = choice.activeSeriesRuleKeys,
-            loading = data.first == null,
+            loading = data.rows == null,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GuideUiState())
 
@@ -474,6 +496,32 @@ class GuideViewModel @Inject constructor(
     fun assignEpg(channelId: String, xmltvId: String) = viewModelScope.launch {
         epg.assignEpg(channelId, xmltvId)
         EpgRefreshWorker.enqueueNow(context)
+    }
+
+    fun channelVirtualGroupIds(channelId: String): Flow<List<String>> =
+        playlists.channelVirtualGroupIds(channelId)
+
+    fun setChannelNumber(channelId: String, number: Int?) {
+        viewModelScope.launch {
+            playlists.setChannelNumber(channelId, number)
+        }
+    }
+
+    fun toggleChannelInVirtualGroup(groupId: String, channelId: String, playlistId: String, isMember: Boolean) {
+        viewModelScope.launch {
+            if (isMember) {
+                playlists.removeChannelFromVirtualGroup(groupId, channelId)
+            } else {
+                playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
+            }
+        }
+    }
+
+    fun createVirtualGroup(name: String, channelId: String, playlistId: String) {
+        viewModelScope.launch {
+            val groupId = playlists.createVirtualGroup(name)
+            playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
+        }
     }
 
     companion object {
