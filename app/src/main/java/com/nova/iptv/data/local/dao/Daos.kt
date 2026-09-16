@@ -169,6 +169,21 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE id IN (:ids)")
     fun observeByIds(ids: List<String>): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE id IN (:ids) AND hidden = 0")
+    fun observeVisibleByIds(ids: List<String>): Flow<List<ChannelEntity>>
+
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId
+          AND c.hidden = 0
+          AND COALESCE(o.customNumber, c.number) = :number
+        LIMIT 1
+        """
+    )
+    suspend fun byResolvedNumber(playlistId: String, number: Int): ChannelEntity?
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND number = :number AND hidden = 0 LIMIT 1")
     suspend fun byNumber(playlistId: String, number: Int): ChannelEntity?
 
@@ -311,6 +326,9 @@ interface ChannelOverrideDao {
 
     @Query("SELECT * FROM channel_overrides")
     fun observeAll(): Flow<List<ChannelOverrideEntity>>
+
+    @Query("SELECT * FROM channel_overrides WHERE channelId IN (:channelIds)")
+    fun observeByChannelIds(channelIds: List<String>): Flow<List<ChannelOverrideEntity>>
 
     @Query("SELECT * FROM channel_overrides WHERE playlistId = :playlistId")
     suspend fun byPlaylist(playlistId: String): List<ChannelOverrideEntity>

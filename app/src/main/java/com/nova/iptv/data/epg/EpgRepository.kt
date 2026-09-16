@@ -112,9 +112,11 @@ class EpgRepositoryImpl @Inject constructor(
                 val sourceId = sourceStorageId(playlistId, url)
                 val syncToken = newId()
                 val channels = db.channels().byPlaylist(playlistId)
-                val idMap = HashMap<String, String>()
+                val idMap = HashMap<String, MutableList<String>>()
                 channels.forEach { ch ->
-                    if (ch.epgId.isNotBlank()) idMap[ch.epgId.lowercase()] = ch.id
+                    if (ch.epgId.isNotBlank()) {
+                        idMap.getOrPut(ch.epgId.lowercase()) { mutableListOf() }.add(ch.id)
+                    }
                 }
                 val parseAndStore: suspend (java.io.InputStream) -> Int = { input ->
                     var inserted = 0
@@ -148,31 +150,33 @@ class EpgRepositoryImpl @Inject constructor(
                                         settings.settings.value.nameStripTokens,
                                     )
                                     matches.forEach { match ->
-                                        idMap[match.xmltvId.lowercase()] = match.channelId
+                                        idMap.getOrPut(match.xmltvId.lowercase()) { mutableListOf() }.add(match.channelId)
                                         if (match.method != MatchResult.Method.EXACT_ID) {
                                             db.channels().setEpgId(match.channelId, match.xmltvId)
                                         }
                                     }
                                 }
                                 is IngestBatch.Programmes -> {
-                                    val rows = batch.rows.mapNotNull { programme ->
-                                        val channelId = idMap[programme.channelId.lowercase()] ?: return@mapNotNull null
-                                        ProgramEntity(
-                                            id = "xmltv:$sourceId:${programme.channelId}:${programme.startMs}",
-                                            channelId = channelId,
-                                            title = programme.title,
-                                            description = programme.description,
-                                            category = programme.category,
-                                            startMs = programme.startMs,
-                                            endMs = programme.endMs,
-                                            catchup = false,
-                                            sourceId = sourceId,
-                                            syncToken = syncToken,
-                                            subTitle = programme.subTitle,
-                                            episode = programme.episode,
-                                            rating = programme.rating,
-                                            categoriesCsv = programme.categories.joinToString("\u001F").ifBlank { programme.category },
-                                        )
+                                    val rows = batch.rows.flatMap { programme ->
+                                        val targetChannelIds = idMap[programme.channelId.lowercase()] ?: return@flatMap emptyList()
+                                        targetChannelIds.distinct().map { channelId ->
+                                            ProgramEntity(
+                                                id = "xmltv:$sourceId:$channelId:${programme.startMs}",
+                                                channelId = channelId,
+                                                title = programme.title,
+                                                description = programme.description,
+                                                category = programme.category,
+                                                startMs = programme.startMs,
+                                                endMs = programme.endMs,
+                                                catchup = false,
+                                                sourceId = sourceId,
+                                                syncToken = syncToken,
+                                                subTitle = programme.subTitle,
+                                                episode = programme.episode,
+                                                rating = programme.rating,
+                                                categoriesCsv = programme.categories.joinToString("\u001F").ifBlank { programme.category },
+                                            )
+                                        }
                                     }
                                     if (rows.isNotEmpty()) db.programs().upsertAll(rows)
                                     inserted += rows.size

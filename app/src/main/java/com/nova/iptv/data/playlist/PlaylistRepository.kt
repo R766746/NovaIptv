@@ -137,6 +137,7 @@ interface PlaylistRepository {
     suspend fun setEpgId(channelId: String, epgId: String)
     suspend fun renameChannel(channelId: String, displayName: String)
     suspend fun setChannelNumber(channelId: String, number: Int?)
+    suspend fun channelByNumber(playlistId: String, number: Int): Channel?
     suspend fun moveChannelToGroup(channelId: String, groupName: String)
     suspend fun clearChannelOverrides(channelId: String)
     suspend fun reorderGroupChannels(playlistId: String, groupName: String, channelIds: List<String>)
@@ -1131,6 +1132,14 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun channelByNumber(playlistId: String, number: Int): Channel? {
+        val entity = db.channels().byResolvedNumber(playlistId, number) ?: return null
+        val override = db.channelOverrides().byChannelId(entity.id)
+        val overrideMap = override?.let { mapOf(it.channelId to it) } ?: emptyMap()
+        val creds = loadCreds(playlistId)
+        return resolvedChannel(entity, overrideMap, creds)
+    }
+
     override suspend fun moveChannelToGroup(channelId: String, groupName: String) {
         updateChannelOverride(channelId) { row, channel ->
             row.withCustomGroup(channel.groupName, groupName)
@@ -1194,14 +1203,15 @@ class PlaylistRepositoryImpl @Inject constructor(
                 val ids = vgcList.map { it.channelId }
                 val positionMap = vgcList.associate { it.channelId to it.position }
                 combine(
-                    db.channels().observeByIds(ids),
-                    db.channelOverrides().observeAll(),
+                    db.channels().observeVisibleByIds(ids),
+                    db.channelOverrides().observeByChannelIds(ids),
                 ) { channels, overrides ->
                     val overrideMap = overrides.associateBy { it.channelId }
+                    val playlistIds = channels.map { it.playlistId }.distinct()
+                    val credsMap = playlistIds.associateWith { loadCreds(it) }
                     channels.sortedBy { positionMap[it.id] ?: Int.MAX_VALUE }
                         .map { row ->
-                            val creds = loadCreds(row.playlistId)
-                            resolvedChannel(row, overrideMap, creds)
+                            resolvedChannel(row, overrideMap, credsMap[row.playlistId] ?: XtreamCreds.None)
                         }
                 }
             }

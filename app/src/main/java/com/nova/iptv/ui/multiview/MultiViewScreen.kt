@@ -74,9 +74,11 @@ import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.core.perf.ProviderConnectionPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
@@ -298,6 +300,7 @@ class MultiViewViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val settings: SettingsRepository,
     private val coordinator: ProviderConnectionCoordinator,
+    private val streamResolver: StreamResolver,
 ) : ViewModel() {
     private val playlistId = combine(settings.settings, playlists.browsingScopes()) { current, available ->
         com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
@@ -372,8 +375,15 @@ class MultiViewViewModel @Inject constructor(
         pickerGroup.value = value
     }
 
-    suspend fun resolvePlaybackChannel(channel: Channel): Channel =
-        playlists.resolveMultiViewChannel(channel)
+    suspend fun resolvePlaybackChannel(channel: Channel): Channel {
+        val resolved = playlists.resolveMultiViewChannel(channel)
+        val playlist = playlists.getPlaylist(resolved.playlistId)
+        if (playlist?.type == PlaylistType.STALKER) {
+            val streamUrl = streamResolver.resolveUrl(playlist, resolved.streamUrl)
+            return resolved.copy(streamUrl = streamUrl)
+        }
+        return resolved
+    }
 
     fun selectTile(index: Int, channel: Channel) {
         if (index !in 0..3) return

@@ -82,7 +82,7 @@ class ZapChannelUseCase @Inject constructor(
     }
 
     suspend fun byNumber(playlistId: String, number: Int): Channel? =
-        playlists.snapshotChannels(playlistId).firstOrNull { it.number == number && !it.hidden }
+        playlists.channelByNumber(playlistId, number)
 }
 
 @Singleton

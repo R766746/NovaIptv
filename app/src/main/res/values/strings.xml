@@ -217,6 +217,7 @@
     <string name="player_recording_scheduled">Recording scheduled</string>
     <string name="player_recording_start_failed">Could not start recording</string>
     <string name="player_recording_stopped">Recording stopped</string>
+    <string name="player_channel_not_found">Channel not found</string>
     <string name="overlay_audio">Audio</string>
     <string name="overlay_subtitles">Subtitles</string>
     <string name="overlay_aspect">Aspect</string>

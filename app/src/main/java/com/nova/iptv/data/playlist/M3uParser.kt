@@ -18,6 +18,7 @@ data class ParsedM3u(
     val vod: List<VodItem>,
     val headerUserAgent: String = "",
     val headerEpgUrl: String = "",
+    val headerReferrer: String = "",
 )
 
 data class ExtInf(
@@ -53,6 +54,7 @@ object M3uParser {
         val vod = ArrayList<VodItem>(64)
         var headerUa = ""
         var headerEpg = ""
+        var headerRef = ""
         var pending: ExtInf? = null
         var pendingUa = ""
         var pendingRef = ""
@@ -70,6 +72,7 @@ object M3uParser {
                     val attrs = parseAttrs(line.removePrefix("#EXTM3U"))
                     headerUa = attrs["user-agent"].orEmpty()
                     headerEpg = attrs["url-tvg"] ?: attrs["x-tvg-url"] ?: attrs["tvg-url"].orEmpty()
+                    headerRef = attrs["http-referrer"] ?: attrs["referrer"] ?: attrs["http-referer"].orEmpty()
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     val parsed = parseExtInf(line)
@@ -109,10 +112,14 @@ object M3uParser {
                             val chno = info.attrs["tvg-chno"]?.toIntOrNull() ?: nextNumber
                             if (info.attrs["tvg-chno"].isNullOrBlank()) nextNumber = chno + 1
                             else nextNumber = maxOf(nextNumber, chno + 1)
+                            val resolvedUa = pendingUa.ifBlank { info.attrs["user-agent"].orEmpty() }.ifBlank { headerUa }
+                            val resolvedRef = pendingRef.ifBlank {
+                                info.attrs["http-referrer"] ?: info.attrs["referrer"] ?: info.attrs["referer"].orEmpty()
+                            }.ifBlank { headerRef }
                             channels += toChannel(
                                 info, url, playlistId, chno,
-                                pendingUa.ifBlank { info.attrs["user-agent"].orEmpty() },
-                                pendingRef.ifBlank { info.attrs["referrer"] ?: info.attrs["referer"].orEmpty() },
+                                resolvedUa,
+                                resolvedRef,
                             )
                         }
                     }
@@ -124,7 +131,7 @@ object M3uParser {
             }
         }
         onProgress(count)
-        return ParsedM3u(channels, vod, headerUa, headerEpg)
+        return ParsedM3u(channels, vod, headerUa, headerEpg, headerRef)
     }
 
     fun parseExtInf(line: String): ExtInf {

@@ -352,7 +352,7 @@ fun PlayerRoute(
                 else -> {
                     val d = digitFromKey(code)
                     if (d != null) {
-                        if (down) vm.digit(d)
+                        if (down && state.isLive) vm.digit(d)
                         true
                     } else {
                         vm.bumpOverlay()

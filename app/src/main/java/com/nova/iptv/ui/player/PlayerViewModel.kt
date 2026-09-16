@@ -22,9 +22,8 @@ import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.player.headersFor
+import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.playlist.stalker.StalkerAuthSession
-import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
@@ -41,6 +40,7 @@ import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
+import com.nova.iptv.ui.guide.appendDigitBuffer
 import androidx.compose.runtime.Immutable
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.VirtualGroup
@@ -174,7 +174,7 @@ class PlayerViewModel @Inject constructor(
     private val recordings: RecordingRepository,
     private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
-    private val stalkerClient: StalkerPortalClient,
+    private val streamResolver: StreamResolver,
     private val providerCoordinator: ProviderConnectionCoordinator,
 ) : ViewModel() {
 
@@ -199,15 +199,6 @@ class PlayerViewModel @Inject constructor(
     private var scrubJob: Job? = null
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
-    private data class CachedStalkerUrl(val url: String, val expiresAtMs: Long)
-    private data class CachedStalkerSession(val session: StalkerAuthSession, val expiresAtMs: Long)
-
-    private val stalkerUrlCache = mutableMapOf<String, CachedStalkerUrl>()
-    private val stalkerSessionCache = mutableMapOf<String, CachedStalkerSession>()
-    private companion object {
-        const val STALKER_URL_CACHE_TTL_MS = 5 * 60 * 1000L
-        const val STALKER_SESSION_CACHE_TTL_MS = 10 * 60 * 1000L
-    }
     private var sleepTimerJob: Job? = null
 
     init {
@@ -332,12 +323,12 @@ class PlayerViewModel @Inject constructor(
                 val cmd = channel.streamUrl.orEmpty()
                 if (cmd.isNotBlank()) {
                     url = try {
-                        resolveStalkerUrl(playlist, cmd)
+                        streamResolver.resolveStalkerUrl(playlist, cmd)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
                         Timber.w(failure, "Stalker playback URL resolution failed")
-                        invalidateStalkerCaches(playlist)
+                        streamResolver.invalidateStalkerCaches(playlist)
                         _state.value = _state.value.copy(
                             error = context.getString(R.string.player_error_stalker_resolution),
                             isBuffering = false,
@@ -472,61 +463,6 @@ class PlayerViewModel @Inject constructor(
                 )
             }
         }
-    }
-
-    private suspend fun resolveStalkerUrl(playlist: Playlist, cmd: String): String {
-        val now = System.currentTimeMillis()
-        val sourceKey = stalkerSourceKey(playlist)
-        val linkKey = "$sourceKey|$cmd"
-        stalkerUrlCache[linkKey]?.takeIf { it.expiresAtMs > now }?.let { return it.url }
-        stalkerUrlCache.remove(linkKey)
-
-        val cachedSession = stalkerSessionCache[sourceKey]?.takeIf { it.expiresAtMs > now }
-        val session = cachedSession?.session ?: stalkerClient.authenticate(playlist.url, playlist.username)
-            .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
-            .also {
-                stalkerSessionCache[sourceKey] = CachedStalkerSession(
-                    session = it,
-                    expiresAtMs = now + STALKER_SESSION_CACHE_TTL_MS,
-                )
-            }
-
-        return try {
-            stalkerClient.resolveStreamUrl(session, cmd).also { resolved ->
-                stalkerUrlCache[linkKey] = CachedStalkerUrl(
-                    url = resolved,
-                    expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
-                )
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (firstFailure: Exception) {
-            // The portal may invalidate MAG tokens before our bounded cache expires.
-            // Re-authenticate once, then surface a safe error to the UI if it still fails.
-            stalkerSessionCache.remove(sourceKey)
-            stalkerUrlCache.remove(linkKey)
-            val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
-                .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
-            stalkerSessionCache[sourceKey] = CachedStalkerSession(
-                session = freshSession,
-                expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
-            )
-            stalkerClient.resolveStreamUrl(freshSession, cmd).also { resolved ->
-                stalkerUrlCache[linkKey] = CachedStalkerUrl(
-                    url = resolved,
-                    expiresAtMs = System.currentTimeMillis() + STALKER_URL_CACHE_TTL_MS,
-                )
-            }
-        }
-    }
-
-    private fun stalkerSourceKey(playlist: Playlist): String =
-        "${playlist.id}|${playlist.url}|${playlist.username}"
-
-    private fun invalidateStalkerCaches(playlist: Playlist) {
-        val sourceKey = stalkerSourceKey(playlist)
-        stalkerSessionCache.remove(sourceKey)
-        stalkerUrlCache.keys.removeAll { it.startsWith("$sourceKey|") }
     }
 
     fun bumpOverlay() {
@@ -1303,6 +1239,7 @@ class PlayerViewModel @Inject constructor(
             currentPlaybackLease = null
             viewModelScope.launch { providerCoordinator.release(toRelease) }
         }
+        cancelZapDigits()
         positionJob?.cancel()
         positionJob = null
         hideJob?.cancel()
@@ -1373,7 +1310,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun digit(d: Int) {
-        val next = (_state.value.zapDigits + d).take(4)
+        if (!_state.value.isLive) return
+        val next = appendDigitBuffer(_state.value.zapDigits, d, maxDigits = 4)
         val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
         val num = next.toIntOrNull()
         _state.value = _state.value.copy(zapDigits = next, zapChannelName = null, overlay = true)
@@ -1389,18 +1327,27 @@ class PlayerViewModel @Inject constructor(
             val finalNum = _state.value.zapDigits.toIntOrNull() ?: return@launch
             val ch = zapUseCase.byNumber(pid, finalNum)
             _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
-            if (ch != null) bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+            if (ch != null) {
+                bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+            } else {
+                showTemporaryMessage(context.getString(R.string.player_channel_not_found))
+            }
         }
     }
 
     fun commitZapDigitsNow() {
+        if (!_state.value.isLive) return
         zapJob?.cancel()
         zapJob = viewModelScope.launch {
             val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
             val finalNum = _state.value.zapDigits.toIntOrNull() ?: return@launch
             val ch = zapUseCase.byNumber(pid, finalNum)
             _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
-            if (ch != null) bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+            if (ch != null) {
+                bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+            } else {
+                showTemporaryMessage(context.getString(R.string.player_channel_not_found))
+            }
         }
     }
 
@@ -1453,7 +1400,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val playlist = playlists.getPlaylist(playlistId)
             if (playlist?.type == PlaylistType.STALKER && current.target != null) {
-                invalidateStalkerCaches(playlist)
+                streamResolver.invalidateStalkerCaches(playlist)
                 bind(current.target, fromZap = false)
             } else {
                 playerManager.retry()
@@ -1686,6 +1633,7 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        cancelZapDigits()
         currentPlaybackLease?.let { lease ->
             val toRelease = lease
             currentPlaybackLease = null
