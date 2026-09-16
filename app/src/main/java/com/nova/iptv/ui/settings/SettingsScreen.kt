@@ -1268,12 +1268,20 @@ fun SettingsScreen(
                         SettingsSection.PLAYER -> {
                             val remoteActionLabels = mapOf(
                                 RemoteButtonAction.NONE to stringResource(R.string.remote_action_none),
+                                RemoteButtonAction.SHOW_CONTROLS to stringResource(R.string.remote_action_show_controls),
+                                RemoteButtonAction.QUICK_CHANNEL_LIST to stringResource(R.string.remote_action_quick_channel_list),
                                 RemoteButtonAction.GUIDE to stringResource(R.string.remote_action_guide),
                                 RemoteButtonAction.LAST_CHANNEL to stringResource(R.string.remote_action_last_channel),
                                 RemoteButtonAction.CAPTIONS to stringResource(R.string.remote_action_captions),
+                                RemoteButtonAction.AUDIO_TRACK to stringResource(R.string.remote_action_audio_track),
                                 RemoteButtonAction.ASPECT to stringResource(R.string.remote_action_aspect),
                                 RemoteButtonAction.RECORD to stringResource(R.string.remote_action_record),
+                                RemoteButtonAction.CHANNEL_UP to stringResource(R.string.remote_action_channel_up),
+                                RemoteButtonAction.CHANNEL_DOWN to stringResource(R.string.remote_action_channel_down),
+                                RemoteButtonAction.SEEK_FORWARD to stringResource(R.string.remote_action_seek_forward),
+                                RemoteButtonAction.SEEK_BACKWARD to stringResource(R.string.remote_action_seek_backward),
                                 RemoteButtonAction.OPTIONS to stringResource(R.string.remote_action_options),
+                                RemoteButtonAction.MULTI_VIEW to stringResource(R.string.remote_action_multiview),
                                 RemoteButtonAction.PICTURE_IN_PICTURE to stringResource(R.string.remote_action_picture_in_picture),
                             )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
@@ -1338,6 +1346,88 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(stringResource(R.string.remote_buttons_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.remote_header_selection),
+                                color = colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            CycleRow(
+                                stringResource(R.string.remote_button_ok_short),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteOkShortAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteOkShortAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_ok_long),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteOkLongAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteOkLongAction = it) } }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.remote_header_dpad_live),
+                                color = colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            CycleRow(
+                                stringResource(R.string.remote_button_up),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteUpAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteUpAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_down),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteDownAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteDownAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_left_live),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteLeftLiveAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteLeftLiveAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_right_live),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteRightLiveAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteRightLiveAction = it) } }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.remote_header_dpad_vod),
+                                color = colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            CycleRow(
+                                stringResource(R.string.remote_button_left_vod),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteLeftVodAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteLeftVodAction = it) } }
+                            CycleRow(
+                                stringResource(R.string.remote_button_right_vod),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteRightVodAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteRightVodAction = it) } }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.remote_header_menu_color),
+                                color = colors.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            CycleRow(
+                                stringResource(R.string.remote_button_menu),
+                                RemoteButtonAction.entries.toList(),
+                                settings.remoteMenuAction,
+                                display = { remoteActionLabels.getValue(it) },
+                            ) { onUpdate { s -> s.copy(remoteMenuAction = it) } }
                             CycleRow(
                                 stringResource(R.string.remote_button_red),
                                 RemoteButtonAction.entries.toList(),

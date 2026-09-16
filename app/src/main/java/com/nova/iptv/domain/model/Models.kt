@@ -54,7 +54,24 @@ enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
 
 enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
 
-enum class RemoteButtonAction { NONE, GUIDE, LAST_CHANNEL, CAPTIONS, ASPECT, RECORD, OPTIONS, PICTURE_IN_PICTURE }
+enum class RemoteButtonAction {
+    NONE,
+    SHOW_CONTROLS,
+    QUICK_CHANNEL_LIST,
+    GUIDE,
+    LAST_CHANNEL,
+    ASPECT,
+    AUDIO_TRACK,
+    CAPTIONS,
+    MULTI_VIEW,
+    RECORD,
+    CHANNEL_UP,
+    CHANNEL_DOWN,
+    SEEK_FORWARD,
+    SEEK_BACKWARD,
+    OPTIONS,
+    PICTURE_IN_PICTURE,
+}
 
 enum class EpgRowHeight { COMPACT, NORMAL, TALL }
 

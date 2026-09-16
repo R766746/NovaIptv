@@ -181,4 +181,17 @@ package during cleanup. Use a disposable emulator or test device.
 - Built production-signed APK (`:app:assembleRelease`): `app/build/outputs/apk/release/app-release.apk` (7.2 MB).
 - Verified merged release manifest confirms `android:versionCode="6"` and `targetSdk=36`.
 
+## 2026-09-15: Customizable Remote Button Mapping & Channel Context Actions
+
+- Implemented comprehensive remote button customization for standard Android TV remotes (D-pad Up/Down, Left/Right Live vs VOD, OK Short/Long press, Menu button) beyond legacy color keys.
+- Expanded `RemoteButtonAction` enum with 8 new actions (`SHOW_CONTROLS`, `QUICK_CHANNEL_LIST`, `AUDIO_TRACK`, `MULTI_VIEW`, `CHANNEL_UP`, `CHANNEL_DOWN`, `SEEK_FORWARD`, `SEEK_BACKWARD`).
+- Added 9 DataStore preference keys, repository updates, and backup/restore support in `AppSettings`, `SettingsRepository`, and `BackupManager`.
+- Created `RemoteButtonPolicy` resolution engine with `PressType` (SHORT, LONG) and context-aware action dispatching.
+- Added Settings UI under Settings > Player with dedicated sections: Selection Key (OK Short/Long), Navigation Pad (Live & VOD), Menu Button, and legacy Color Buttons.
+- Implemented long-press OK timer detection (450ms) and hardware key event interceptor in `PlayerScreen.kt`.
+- Added Quick Channel Actions Context Menu (`ChannelActionsDialog`: Watch, Favorite, Hide, Assign EPG) accessible via long-press OK or Menu button across `GuideScreen.kt` and `PlayerScreen.kt`.
+- Added channel hide action directly in player options sheet with confirmation dialog.
+- Files changed: `AppSettings.kt`, `Models.kt`, `SettingsRepository.kt`, `BackupManager.kt`, `RemoteButtonPolicy.kt`, `RemoteButtonPolicyTest.kt`, `SettingsScreen.kt`, `strings.xml`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `GuideViewModel.kt`, `GuideScreen.kt`.
+- Verified: `testDebugUnitTest` 273/273 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly.
+
 

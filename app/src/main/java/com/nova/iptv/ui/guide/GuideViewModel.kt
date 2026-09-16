@@ -387,6 +387,14 @@ class GuideViewModel @Inject constructor(
         dismiss()
     }
 
+    fun toggleFavoriteChannel(channelId: String) = viewModelScope.launch {
+        playlists.toggleFavorite(channelId)
+    }
+
+    fun hideChannel(channelId: String) = viewModelScope.launch {
+        playlists.hideChannel(channelId)
+    }
+
     fun remind(channel: Channel, program: Program) = viewModelScope.launch {
         if (!premiumActionGate.allow(PremiumFeature.PROGRAM_REMINDERS)) return@launch
         val result = reminders.schedule(

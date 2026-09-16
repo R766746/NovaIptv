@@ -81,6 +81,7 @@ import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.home.AssignEpgDialog
+import com.nova.iptv.ui.home.ChannelActionsDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.rowHeight
 import com.nova.iptv.data.recordings.SeriesRecordingPolicy
@@ -127,6 +128,8 @@ fun GuideRoute(
         onRecordSeries = vm::recordSeriesSelected,
         onRemind = vm::remind,
         onFavorite = vm::toggleFavorite,
+        onToggleFavoriteChannel = vm::toggleFavoriteChannel,
+        onHideChannel = vm::hideChannel,
         onShift = vm::shiftWindow,
         onShiftDay = vm::shiftDay,
         onNow = vm::jumpToNow,
@@ -154,6 +157,8 @@ fun GuideScreen(
     onRecordSeries: () -> Unit,
     onRemind: (Channel, Program) -> Unit,
     onFavorite: () -> Unit,
+    onToggleFavoriteChannel: (String) -> Unit = {},
+    onHideChannel: (String) -> Unit = {},
     onShift: (Int) -> Unit,
     onShiftDay: (Int) -> Unit,
     onNow: () -> Unit,
@@ -176,6 +181,7 @@ fun GuideScreen(
         state.rows.associate { it.channel.id to FocusRequester() }
     }
     var assignFor by remember { mutableStateOf<Channel?>(null) }
+    var actionsFor by remember { mutableStateOf<Channel?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     val windowEnd = state.windowStart + state.hours * 3_600_000L
     val nowFraction = guideNowFraction(state.now, state.windowStart, windowEnd)
@@ -219,6 +225,15 @@ fun GuideScreen(
                 when (event.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_CHANNEL_UP -> { stepChannel(-1); true }
                     KeyEvent.KEYCODE_CHANNEL_DOWN -> { stepChannel(1); true }
+                    KeyEvent.KEYCODE_MENU -> {
+                        if (actionsFor == null && assignFor == null && !searchOpen && state.selected == null) {
+                            val target = state.focusedChannel ?: state.rows.firstOrNull()?.channel
+                            if (target != null) {
+                                actionsFor = target
+                                true
+                            } else false
+                        } else false
+                    }
                     else -> false
                 }
             },
@@ -263,7 +278,7 @@ fun GuideScreen(
                             onProgramFocused = { program -> onFocusProgram(row.channel, program) },
                             onProgram = { onSelect(row.channel, it) },
                             onWatch = { onWatchLive(row.channel) },
-                            onAssign = { assignFor = row.channel },
+                            onAssign = { actionsFor = row.channel },
                         )
                     }
                 }
@@ -292,6 +307,32 @@ fun GuideScreen(
             onFavorite = onFavorite,
             onAssign = { if (channel != null) { onDismiss(); assignFor = channel } },
             onDismiss = onDismiss,
+        )
+    }
+
+    actionsFor?.let { channel ->
+        ChannelActionsDialog(
+            channel = channel,
+            onWatch = {
+                actionsFor = null
+                onWatchLive(channel)
+            },
+            onFavorite = {
+                onToggleFavoriteChannel(channel.id)
+                actionsFor = null
+            },
+            onGuide = {
+                actionsFor = null
+            },
+            onHide = {
+                onHideChannel(channel.id)
+                actionsFor = null
+            },
+            onAssign = {
+                actionsFor = null
+                assignFor = channel
+            },
+            onDismiss = { actionsFor = null },
         )
     }
 

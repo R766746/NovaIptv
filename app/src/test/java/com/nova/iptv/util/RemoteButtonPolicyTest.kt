@@ -45,10 +45,143 @@ class RemoteButtonPolicyTest {
     }
 
     @Test
+    fun contextualActionsRespectPressTypeAndLiveContext() {
+        val settings = AppSettings(
+            remoteOkShortAction = RemoteButtonAction.SHOW_CONTROLS,
+            remoteOkLongAction = RemoteButtonAction.QUICK_CHANNEL_LIST,
+            remoteUpAction = RemoteButtonAction.CHANNEL_UP,
+            remoteDownAction = RemoteButtonAction.CHANNEL_DOWN,
+            remoteLeftLiveAction = RemoteButtonAction.LAST_CHANNEL,
+            remoteRightLiveAction = RemoteButtonAction.QUICK_CHANNEL_LIST,
+            remoteLeftVodAction = RemoteButtonAction.SEEK_BACKWARD,
+            remoteRightVodAction = RemoteButtonAction.SEEK_FORWARD,
+            remoteMenuAction = RemoteButtonAction.OPTIONS,
+        )
+
+        // OK Short vs Long
+        assertEquals(
+            RemoteButtonAction.SHOW_CONTROLS,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.QUICK_CHANNEL_LIST,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                RemoteButtonPolicy.PressType.LONG,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.QUICK_CHANNEL_LIST,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_ENTER,
+                RemoteButtonPolicy.PressType.LONG,
+                isLive = false,
+                settings,
+            ),
+        )
+
+        // Up & Down
+        assertEquals(
+            RemoteButtonAction.CHANNEL_UP,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_UP,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.CHANNEL_DOWN,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+
+        // Left / Right (Live vs VOD)
+        assertEquals(
+            RemoteButtonAction.LAST_CHANNEL,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.SEEK_BACKWARD,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = false,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.QUICK_CHANNEL_LIST,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.SEEK_FORWARD,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = false,
+                settings,
+            ),
+        )
+
+        // Menu / Info
+        assertEquals(
+            RemoteButtonAction.OPTIONS,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_MENU,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
+        assertEquals(
+            RemoteButtonAction.OPTIONS,
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_INFO,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = false,
+                settings,
+            ),
+        )
+    }
+
+    @Test
     fun noActionAndUnknownKeysAreIgnored() {
-        val settings = AppSettings(remoteRedAction = RemoteButtonAction.NONE)
+        val settings = AppSettings(
+            remoteRedAction = RemoteButtonAction.NONE,
+            remoteOkShortAction = RemoteButtonAction.NONE,
+        )
 
         assertNull(RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_PROG_RED, settings))
         assertNull(RemoteButtonPolicy.actionFor(KeyEvent.KEYCODE_UNKNOWN, settings))
+        assertNull(
+            RemoteButtonPolicy.resolveContextualAction(
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                RemoteButtonPolicy.PressType.SHORT,
+                isLive = true,
+                settings,
+            ),
+        )
     }
 }

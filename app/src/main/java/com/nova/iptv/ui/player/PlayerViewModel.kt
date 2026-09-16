@@ -994,6 +994,13 @@ class PlayerViewModel @Inject constructor(
         _state.value.channel?.id?.let { playlists.toggleFavorite(it) }
     }
 
+    fun hideCurrentChannel(onDone: () -> Unit = {}) = viewModelScope.launch {
+        val ch = _state.value.channel ?: return@launch
+        playlists.hideChannel(ch.id)
+        zap(1)
+        onDone()
+    }
+
     fun retry() {
         val current = _state.value
         val playlistId = current.channel?.playlistId

@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -90,7 +91,10 @@ import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.theme.LocalNovaPalette
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerRoute(
@@ -176,51 +180,28 @@ fun PlayerRoute(
                 modifier = Modifier.fillMaxSize(),
             )
         },
-        onKey = { code, down ->
-            val seekKey = code == KeyEvent.KEYCODE_DPAD_LEFT ||
-                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-                code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
-                code == KeyEvent.KEYCODE_MEDIA_REWIND ||
-                code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
-                code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD
-            if (seekKey) {
-                if (state.sheet) return@PlayerScreen false
-                // Do not start hold-to-seek until a VOD duration exists. During
-                // initial preparation the duration is unset and some TV key
-                // remotes repeat Right fast enough to race the first frame.
-                // Live playback remains focus-navigable while its overlay is open.
-                if (state.target == null || (state.seekable && state.duration <= 0L)) {
-                    return@PlayerScreen true
-                }
-                val dpad = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-                // Overlay open: Left/Right move between Play / Rewind / Audio / …
-                // Hidden picture: Left/Right seek. Hardware FF/RW always seek.
-                // The focused seek bar still consumes Left/Right in its own preview.
-                if (dpad && state.overlay && !state.scrubbing && !state.seekHolding) {
-                    vm.bumpOverlay()
-                    return@PlayerScreen false
-                }
-                val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-                    code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
-                    code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD
-                if (code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD ||
-                    code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD
-                ) {
-                    if (down) vm.skipOnce(forward)
-                    return@PlayerScreen true
-                }
-                return@PlayerScreen vm.onSeekKey(down, forward)
-            }
-            if (!down) return@PlayerScreen false
-            RemoteButtonPolicy.actionFor(code, vm.settings.settings.value)?.let { action ->
+        onKey = { code, down, isLongPress ->
+            fun executeAction(action: RemoteButtonAction): Boolean {
                 when (action) {
                     RemoteButtonAction.NONE -> Unit
+                    RemoteButtonAction.SHOW_CONTROLS -> vm.bumpOverlay()
+                    RemoteButtonAction.QUICK_CHANNEL_LIST -> onGuide()
                     RemoteButtonAction.GUIDE -> onGuide()
                     RemoteButtonAction.LAST_CHANNEL -> vm.playLastChannel()
                     RemoteButtonAction.CAPTIONS -> vm.toggleSubtitles()
+                    RemoteButtonAction.AUDIO_TRACK -> vm.toggleSheet()
                     RemoteButtonAction.ASPECT -> vm.cycleAspect()
                     RemoteButtonAction.RECORD -> vm.startRecording()
+                    RemoteButtonAction.CHANNEL_UP -> vm.zap(1)
+                    RemoteButtonAction.CHANNEL_DOWN -> vm.zap(-1)
+                    RemoteButtonAction.SEEK_FORWARD -> {
+                        if (state.seekable) vm.skipOnce(true) else vm.zap(1)
+                    }
+                    RemoteButtonAction.SEEK_BACKWARD -> {
+                        if (state.seekable) vm.skipOnce(false) else vm.zap(-1)
+                    }
                     RemoteButtonAction.OPTIONS -> vm.toggleSheet()
+                    RemoteButtonAction.MULTI_VIEW -> onMulti()
                     RemoteButtonAction.PICTURE_IN_PICTURE -> {
                         vm.prepareForPictureInPicture()
                         if (activity?.enterPlayerPictureInPicture(
@@ -231,38 +212,105 @@ fun PlayerRoute(
                         }
                     }
                 }
-                return@PlayerScreen true
+                return true
             }
+
+            // Dedicated TV hardware keys and legacy color buttons
+            RemoteButtonPolicy.actionFor(code, vm.settings.settings.value)?.let { action ->
+                return@PlayerScreen if (down) executeAction(action) else false
+            }
+
+            // Hardware media keys always seek/skip
+            if (code in setOf(
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+                    KeyEvent.KEYCODE_MEDIA_REWIND,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+                    KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+                )
+            ) {
+                if (state.sheet) return@PlayerScreen false
+                if (state.target == null || (state.seekable && state.duration <= 0L)) return@PlayerScreen true
+                val forward = code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD
+                if (code == KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD || code == KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD) {
+                    if (down) vm.skipOnce(forward)
+                    return@PlayerScreen true
+                }
+                return@PlayerScreen vm.onSeekKey(down, forward)
+            }
+
             // Once the overlay or options sheet is visible, the D-pad belongs to
-            // Compose focus navigation. Consuming these events here made attempts
-            // to move between controls zap channels or seek instead.
+            // Compose focus navigation. Consuming these events here would prevent
+            // navigating between player controls.
             if ((state.overlay || state.sheet) && code in setOf(
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT,
                     KeyEvent.KEYCODE_DPAD_CENTER,
                     KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
                 )
             ) {
                 vm.bumpOverlay()
                 return@PlayerScreen false
             }
+
+            // Contextual navigation keys when overlay and sheet are hidden
             when (code) {
-                KeyEvent.KEYCODE_CHANNEL_UP -> { vm.zap(1); true }
-                KeyEvent.KEYCODE_CHANNEL_DOWN -> { vm.zap(-1); true }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (state.isLive) vm.zap(1) else vm.bumpOverlay()
-                    true
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    val pressType = if (isLongPress) RemoteButtonPolicy.PressType.LONG else RemoteButtonPolicy.PressType.SHORT
+                    val action = RemoteButtonPolicy.resolveContextualAction(code, pressType, state.isLive, vm.settings.settings.value)
+                        ?: RemoteButtonAction.SHOW_CONTROLS
+                    if (down) executeAction(action) else true
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (state.isLive) vm.zap(-1) else vm.bumpOverlay()
-                    true
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    val action = RemoteButtonPolicy.resolveContextualAction(
+                        code,
+                        RemoteButtonPolicy.PressType.SHORT,
+                        state.isLive,
+                        vm.settings.settings.value,
+                    )
+                    val forward = code == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (action == RemoteButtonAction.SEEK_FORWARD || action == RemoteButtonAction.SEEK_BACKWARD) {
+                        if (state.target == null || (state.seekable && state.duration <= 0L)) return@PlayerScreen true
+                        vm.onSeekKey(down, forward)
+                    } else if (action != null) {
+                        if (down) executeAction(action) else true
+                    } else {
+                        vm.onSeekKey(down, forward)
+                    }
                 }
-                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { vm.toggleSheet(); true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    vm.bumpOverlay()
-                    true
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    val action = RemoteButtonPolicy.resolveContextualAction(
+                        code,
+                        RemoteButtonPolicy.PressType.SHORT,
+                        state.isLive,
+                        vm.settings.settings.value,
+                    )
+                    if (action != null) {
+                        if (down) executeAction(action) else true
+                    } else {
+                        if (down) {
+                            if (state.isLive) vm.zap(if (code == KeyEvent.KEYCODE_DPAD_UP) 1 else -1) else vm.bumpOverlay()
+                        }
+                        true
+                    }
                 }
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                    val action = RemoteButtonPolicy.resolveContextualAction(
+                        code,
+                        RemoteButtonPolicy.PressType.SHORT,
+                        state.isLive,
+                        vm.settings.settings.value,
+                    ) ?: RemoteButtonAction.OPTIONS
+                    if (down) executeAction(action) else true
+                }
+                KeyEvent.KEYCODE_CHANNEL_UP -> { if (down) vm.zap(1); true }
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (down) vm.zap(-1); true }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (!down) return@PlayerScreen true
                     val p = vm.playerManager.attachablePlayer() ?: return@PlayerScreen true
                     if (p.isPlaying) {
                         if (!state.seekable && p.isCurrentMediaItemLive && !p.isCurrentMediaItemSeekable) {
@@ -271,12 +319,13 @@ fun PlayerRoute(
                     } else p.play()
                     true
                 }
-                KeyEvent.KEYCODE_MEDIA_NEXT -> { vm.next(); true }
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { vm.previous(); true }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down) vm.next(); true }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (down) vm.previous(); true }
                 else -> {
                     val d = digitFromKey(code)
                     if (d != null) {
-                        vm.digit(d); true
+                        if (down) vm.digit(d)
+                        true
                     } else {
                         vm.bumpOverlay()
                         false
@@ -292,6 +341,7 @@ fun PlayerRoute(
             onBack()
         },
         onFavorite = vm::toggleFavorite,
+        onHideChannel = { vm.hideCurrentChannel() },
         onGuide = onGuide,
         onMulti = vm::addCurrentChannelToMultiView,
         onLastChannel = vm::playLastChannel,
@@ -351,7 +401,7 @@ fun PlayerScreen(
     pictureInPictureSupported: Boolean,
     playerManager: PlayerManager,
     playerView: @Composable () -> Unit,
-    onKey: (Int, Boolean) -> Boolean,
+    onKey: (Int, Boolean, Boolean) -> Boolean,
     onBack: () -> Unit,
     onFavorite: () -> Unit,
     onGuide: () -> Unit,
@@ -386,6 +436,7 @@ fun PlayerScreen(
     onCycleSubtitleLang: () -> Unit = {},
     onSearchOnlineSubtitles: () -> Unit = {},
     onPickOnlineSubtitle: (OnlineSubtitleHit) -> Unit = {},
+    onHideChannel: () -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
@@ -396,6 +447,10 @@ fun PlayerScreen(
     val replaceMultiViewFocus = remember { FocusRequester() }
     var controlFocusInitializing by remember { mutableStateOf(false) }
     var confirmStopRecording by remember { mutableStateOf(false) }
+    var confirmHideChannel by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var okHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var okHoldTriggered by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.overlay, state.sheet) {
         if (state.overlay && !state.sheet) {
@@ -457,16 +512,34 @@ fun PlayerScreen(
                         else -> onBack()
                     }
                     true
-                } else if (
-                    state.overlay && !state.sheet && controlFocusInitializing &&
-                    ev.type == KeyEventType.KeyDown &&
-                    ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
-                ) {
-                    // Repeated OK while the overlay is still assigning focus must
-                    // never activate a fallback control or escape the player.
-                    runCatching { playFocus.requestFocus() }
-                    true
-                } else onKey(ev.nativeKeyEvent.keyCode, ev.type == KeyEventType.KeyDown)
+                } else if (ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                    if (state.overlay || state.sheet) {
+                        if (controlFocusInitializing && ev.type == KeyEventType.KeyDown) {
+                            runCatching { playFocus.requestFocus() }
+                            true
+                        } else false
+                    } else {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            if (ev.nativeKeyEvent.repeatCount == 0) {
+                                okHoldTriggered = false
+                                okHoldJob?.cancel()
+                                okHoldJob = coroutineScope.launch {
+                                    kotlinx.coroutines.delay(450)
+                                    okHoldTriggered = true
+                                    onKey(ev.nativeKeyEvent.keyCode, true, true)
+                                }
+                            }
+                            true
+                        } else if (ev.type == KeyEventType.KeyUp) {
+                            okHoldJob?.cancel()
+                            if (!okHoldTriggered) {
+                                onKey(ev.nativeKeyEvent.keyCode, true, false)
+                            }
+                            okHoldTriggered = false
+                            true
+                        } else false
+                    }
+                } else onKey(ev.nativeKeyEvent.keyCode, ev.type == KeyEventType.KeyDown, false)
             },
     ) {
         playerView()
@@ -483,7 +556,7 @@ fun PlayerScreen(
                     if (state.sheet && subMenu != null) subMenu = null
                     else if (state.sheet) onCloseSheet()
                     else if (state.overlay) onHideOverlay()
-                    else onKey(KeyEvent.KEYCODE_DPAD_CENTER, false)
+                    else onKey(KeyEvent.KEYCODE_DPAD_CENTER, true, false)
                 },
         )
 
@@ -854,6 +927,13 @@ fun PlayerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                            if (state.channel != null) {
+                                FocusButton(
+                                    label = stringResource(R.string.action_hide),
+                                    onClick = { confirmHideChannel = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                         if (state.isLive && state.nowNext.now != null) {
                             FocusButton(
@@ -1038,6 +1118,19 @@ fun PlayerScreen(
                     onStopRecording()
                 },
                 onDismiss = { confirmStopRecording = false },
+            )
+        }
+
+        if (confirmHideChannel) {
+            ConfirmDialog(
+                title = stringResource(R.string.action_hide),
+                body = stringResource(R.string.player_hide_channel_confirm, state.channel?.name.orEmpty()),
+                confirmLabel = stringResource(R.string.action_hide),
+                onConfirm = {
+                    confirmHideChannel = false
+                    onHideChannel()
+                },
+                onDismiss = { confirmHideChannel = false },
             )
         }
 

@@ -174,6 +174,15 @@ class BackupManager @Inject constructor(
                 "startup" to s.startupMode.name,
                 "listStyle" to s.listStyle.name,
                 "groupOrder" to s.groupOrderJson,
+                "remoteOkShortAction" to s.remoteOkShortAction.name,
+                "remoteOkLongAction" to s.remoteOkLongAction.name,
+                "remoteUpAction" to s.remoteUpAction.name,
+                "remoteDownAction" to s.remoteDownAction.name,
+                "remoteLeftLiveAction" to s.remoteLeftLiveAction.name,
+                "remoteRightLiveAction" to s.remoteRightLiveAction.name,
+                "remoteLeftVodAction" to s.remoteLeftVodAction.name,
+                "remoteRightVodAction" to s.remoteRightVodAction.name,
+                "remoteMenuAction" to s.remoteMenuAction.name,
                 "remoteRedAction" to s.remoteRedAction.name,
                 "remoteGreenAction" to s.remoteGreenAction.name,
                 "remoteYellowAction" to s.remoteYellowAction.name,
@@ -264,6 +273,33 @@ class BackupManager @Inject constructor(
                     runCatching { com.nova.iptv.domain.model.ListStyle.valueOf(it) }.getOrNull()
                 } ?: current.listStyle,
                 groupOrderJson = payload.settings["groupOrder"] ?: current.groupOrderJson,
+                remoteOkShortAction = payload.settings["remoteOkShortAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteOkShortAction,
+                remoteOkLongAction = payload.settings["remoteOkLongAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteOkLongAction,
+                remoteUpAction = payload.settings["remoteUpAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteUpAction,
+                remoteDownAction = payload.settings["remoteDownAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteDownAction,
+                remoteLeftLiveAction = payload.settings["remoteLeftLiveAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteLeftLiveAction,
+                remoteRightLiveAction = payload.settings["remoteRightLiveAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteRightLiveAction,
+                remoteLeftVodAction = payload.settings["remoteLeftVodAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteLeftVodAction,
+                remoteRightVodAction = payload.settings["remoteRightVodAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteRightVodAction,
+                remoteMenuAction = payload.settings["remoteMenuAction"]?.let {
+                    runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
+                } ?: current.remoteMenuAction,
                 remoteRedAction = payload.settings["remoteRedAction"]?.let {
                     runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
                 } ?: current.remoteRedAction,
