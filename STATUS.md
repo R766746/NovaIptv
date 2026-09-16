@@ -254,3 +254,16 @@ package during cleanup. Use a disposable emulator or test device.
 - Added unit test suite `DirectNumericZapTest.kt` verifying buffer accumulation, candidate channel matching for provider and custom numbers, and missing channel fallback.
 - Files changed: `PlayerScreen.kt`, `PlayerViewModel.kt`, `DirectNumericZapTest.kt`.
 - Verified: `testDebugUnitTest` 305/305 passed (0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 21s. Committed at `eb4fdaf`.
+
+## 2026-09-16: Architectural Optimizations for EPG Multi-Channel Ingest, Virtual Groups, Zap Lifecycle & Stream Resolution
+
+- Addressed findings from dual-AI independent audit:
+  - **EPG Multi-Channel Deduplication & PK Collisions**: Converted XMLTV `idMap` to multi-mapping (`HashMap<String, MutableList<String>>`) ensuring multiple local channels (SD, HD, 4K) sharing a single `tvg-id` all receive guide data; differentiated `ProgramEntity.id` with local channel ID (`xmltv:$sourceId:$channelId:${programme.startMs}`) eliminating SQLite primary key conflict overwrites.
+  - **Virtual Group Performance & Visibility**: Rewrote `virtualGroupChannels` to preload keystore credentials once per unique `playlistId` rather than executing N database/vault decryptions inside the channel transform loop; added `observeVisibleByIds` to filter out hidden channels (`hidden = 0`) and scoped override observation.
+  - **Indexed Single-Row Direct Numeric Zap**: Added `byResolvedNumber` Room query joining `channel_overrides` (`COALESCE(o.customNumber, c.number) = :number`), and updated `ZapChannelUseCase.byNumber` to avoid dumping 10,000+ channel playlists into memory on every keystroke.
+  - **Top-Level M3U Header Fallbacks**: Parsed top-level `#EXTM3U` `http-referrer` / `referrer` / `user-agent` attributes and propagated them as channel defaults when item-level tags are absent.
+  - **Centralized Stream Resolution**: Extracted Stalker session and URL caching into thread-safe `@Singleton StreamResolver`, wiring it into both `PlayerViewModel` and `MultiViewScreen` tile playback.
+  - **Player Zap Lifecycle & Feedback**: Added `cancelZapDigits` to `PlayerViewModel.onLeavePlayer()` and `onCleared()`, gated key event numeric entry on `state.isLive`, unified digit accumulation via `appendDigitBuffer`, and added temporary "Channel not found" feedback.
+  - **Build Integrity**: Fixed `gradlew` git executable permission (`100644` -> `100755`).
+- Files changed: `EpgRepository.kt`, `Daos.kt`, `PlaylistRepository.kt`, `UseCases.kt`, `M3uParser.kt`, `PlaylistImporter.kt`, `StreamResolver.kt` (new), `PlayerViewModel.kt`, `PlayerScreen.kt`, `MultiViewScreen.kt`, `strings.xml`, `gradlew`.
+- Verified: `testDebugUnitTest` 305/305 passed (72 test suites, 0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly. Committed at `eb5f2f7`.
