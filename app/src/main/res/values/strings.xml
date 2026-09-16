@@ -879,4 +879,7 @@
     <string name="reminder_cancel">Remove</string>
     <string name="subscription_checking_action">Checking Premium access. Try again in a moment.</string>
     <string name="player_hide_channel_confirm">Hide \"%1$s\" from channel lists? You can restore hidden channels anytime in Settings > Playlists > Channels.</string>
+    <string name="mini_epg_channels_count">%1$d channels</string>
+    <string name="mini_epg_title">Quick Channel List</string>
+    <string name="mini_epg_empty_group">No channels in this group</string>
 </resources>

@@ -37,6 +37,8 @@ import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
+import androidx.compose.runtime.Immutable
+import com.nova.iptv.domain.model.Program
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -44,10 +46,36 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
+
+@Immutable
+data class QuickGroup(
+    val id: String,
+    val name: String,
+    val count: Int = 0,
+)
+
+@Immutable
+data class QuickChannelItem(
+    val channel: Channel,
+    val now: Program? = null,
+    val next: Program? = null,
+)
+
+@Immutable
+data class QuickListState(
+    val visible: Boolean = false,
+    val groups: List<QuickGroup> = emptyList(),
+    val selectedGroupIndex: Int = 0,
+    val channels: List<QuickChannelItem> = emptyList(),
+    val focusedChannelId: String? = null,
+    val contextChannel: Channel? = null,
+    val isLoading: Boolean = false,
+)
 
 data class PlayerUiState(
     val target: PlayTarget? = null,
@@ -90,6 +118,7 @@ data class PlayerUiState(
     val sleepTimerEndAtMs: Long = 0L,
     val sleepTimerExpired: Boolean = false,
     val previousChannelId: String = "",
+    val quickList: QuickListState = QuickListState(),
 )
 
 internal object SleepTimerPolicy {
@@ -137,6 +166,8 @@ class PlayerViewModel @Inject constructor(
     private var positionJob: Job? = null
     private var channelZapJob: Job? = null
     private var quickZapJob: Job? = null
+    private var quickListJob: Job? = null
+    private var quickListAutoHideJob: Job? = null
     private var bindJob: Job? = null
     private var zapCursorChannel: Channel? = null
     private var pendingZapDelta = 0
@@ -628,6 +659,229 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun openQuickChannelList() {
+        if (!_state.value.isLive) return
+        val currentChannel = _state.value.channel ?: return
+
+        hideJob?.cancel()
+        quickZapJob?.cancel()
+        _state.value = _state.value.copy(
+            overlay = false,
+            sheet = false,
+            quickZapVisible = false,
+            quickList = _state.value.quickList.copy(
+                visible = true,
+                focusedChannelId = currentChannel.id,
+                contextChannel = null,
+                isLoading = true,
+            ),
+        )
+        bumpQuickListAutoHide()
+        loadQuickListGroupsAndChannels(currentChannel)
+    }
+
+    fun closeQuickChannelList() {
+        quickListAutoHideJob?.cancel()
+        quickListJob?.cancel()
+        _state.value = _state.value.copy(
+            quickList = _state.value.quickList.copy(
+                visible = false,
+                contextChannel = null,
+            ),
+        )
+    }
+
+    fun toggleQuickChannelList() {
+        if (_state.value.quickList.visible) closeQuickChannelList() else openQuickChannelList()
+    }
+
+    fun bumpQuickListAutoHide() {
+        quickListAutoHideJob?.cancel()
+        quickListAutoHideJob = viewModelScope.launch {
+            delay(20_000L)
+            if (_state.value.quickList.contextChannel == null) {
+                closeQuickChannelList()
+            }
+        }
+    }
+
+    private fun loadQuickListGroupsAndChannels(initialChannel: Channel) {
+        quickListJob?.cancel()
+        quickListJob = viewModelScope.launch {
+            val playlistId = initialChannel.playlistId
+            val catalogGroups = runCatching { playlists.channelGroups(playlistId).first() }.getOrDefault(emptyList())
+
+            val groups = buildList {
+                add(QuickGroup("all", context.getString(R.string.group_all_channels)))
+                add(QuickGroup("favorites", context.getString(R.string.group_favorites)))
+                add(QuickGroup("recent", context.getString(R.string.group_recent)))
+                catalogGroups.forEach { add(QuickGroup("g:${it.name}", it.name, it.count)) }
+            }
+
+            val initialGroupIndex = when {
+                initialChannel.favorite -> 1
+                initialChannel.groupName.isNotBlank() -> {
+                    val idx = groups.indexOfFirst { it.name.equals(initialChannel.groupName, ignoreCase = true) }
+                    if (idx >= 0) idx else 0
+                }
+                else -> 0
+            }
+
+            _state.value = _state.value.copy(
+                quickList = _state.value.quickList.copy(
+                    groups = groups,
+                    selectedGroupIndex = initialGroupIndex,
+                ),
+            )
+
+            observeActiveGroupChannels(playlistId, groups[initialGroupIndex].id, initialChannel.id)
+        }
+    }
+
+    fun switchQuickListGroup(delta: Int) {
+        bumpQuickListAutoHide()
+        val q = _state.value.quickList
+        if (q.groups.isEmpty()) return
+        val newIndex = (q.selectedGroupIndex + delta).mod(q.groups.size)
+        val newGroup = q.groups[newIndex]
+
+        _state.value = _state.value.copy(
+            quickList = q.copy(
+                selectedGroupIndex = newIndex,
+                channels = emptyList(),
+                focusedChannelId = null,
+                isLoading = true,
+            ),
+        )
+        val playlistId = _state.value.channel?.playlistId ?: return
+        observeActiveGroupChannels(playlistId, newGroup.id, null)
+    }
+
+    fun selectQuickListGroup(groupIndex: Int) {
+        bumpQuickListAutoHide()
+        val q = _state.value.quickList
+        if (groupIndex !in q.groups.indices || groupIndex == q.selectedGroupIndex) return
+        val newGroup = q.groups[groupIndex]
+
+        _state.value = _state.value.copy(
+            quickList = q.copy(
+                selectedGroupIndex = groupIndex,
+                channels = emptyList(),
+                focusedChannelId = null,
+                isLoading = true,
+            ),
+        )
+        val playlistId = _state.value.channel?.playlistId ?: return
+        observeActiveGroupChannels(playlistId, newGroup.id, null)
+    }
+
+    private fun observeActiveGroupChannels(
+        playlistId: String,
+        groupId: String,
+        initialFocusedChannelId: String?,
+    ) {
+        quickListJob?.cancel()
+        quickListJob = viewModelScope.launch {
+            val channelsFlow = when {
+                groupId == "all" -> playlists.channels(playlistId)
+                groupId == "favorites" -> playlists.favorites(playlistId)
+                groupId == "recent" -> playlists.recentChannels(playlistId)
+                groupId.startsWith("g:") -> playlists.channelsByGroup(playlistId, groupId.removePrefix("g:"))
+                else -> playlists.channels(playlistId)
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val groupParam = if (groupId.startsWith("g:")) groupId.removePrefix("g:") else ""
+            val favoritesOnly = groupId == "favorites"
+
+            val programsFlow = epg.observeGuideWindow(
+                playlistId = playlistId,
+                group = groupParam,
+                favoritesOnly = favoritesOnly,
+                fromMs = nowMs - 15 * 60 * 1000L,
+                toMs = nowMs + 4 * 60 * 60 * 1000L,
+            )
+
+            combine(channelsFlow, programsFlow) { rawChannels, rawPrograms ->
+                val programsByChannel = rawPrograms.groupBy { it.channelId }
+                val clock = System.currentTimeMillis()
+
+                rawChannels.filter { !it.hidden }.map { ch ->
+                    val channelPrograms = programsByChannel[ch.id].orEmpty()
+                    val nowProgram = channelPrograms.firstOrNull { it.isNow(clock) }
+                    val nextProgram = channelPrograms.firstOrNull { it.startMs >= (nowProgram?.endMs ?: clock) }
+                    QuickChannelItem(ch, nowProgram, nextProgram)
+                }
+            }.collect { items ->
+                val currentFocused = _state.value.quickList.focusedChannelId
+                val newFocused = when {
+                    initialFocusedChannelId != null && items.any { it.channel.id == initialFocusedChannelId } -> initialFocusedChannelId
+                    currentFocused != null && items.any { it.channel.id == currentFocused } -> currentFocused
+                    else -> items.firstOrNull()?.channel?.id
+                }
+                _state.value = _state.value.copy(
+                    quickList = _state.value.quickList.copy(
+                        channels = items,
+                        focusedChannelId = newFocused,
+                        isLoading = false,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun zapToQuickChannel(channel: Channel) {
+        bumpQuickListAutoHide()
+        if (_state.value.channel?.id == channel.id) return
+
+        val currentGroup = _state.value.quickList.groups.getOrNull(_state.value.quickList.selectedGroupIndex)?.id
+        zapCursorChannel = channel
+        _state.value = _state.value.copy(
+            zapTransition = System.nanoTime(),
+            quickList = _state.value.quickList.copy(focusedChannelId = channel.id),
+        )
+        bind(
+            PlayTarget.live(channel.id, channel.name, channel.number, channel.streamUrl, currentGroup),
+            fromZap = true,
+        )
+    }
+
+    fun onQuickChannelFocused(channelId: String) {
+        bumpQuickListAutoHide()
+        if (_state.value.quickList.focusedChannelId != channelId) {
+            _state.value = _state.value.copy(
+                quickList = _state.value.quickList.copy(focusedChannelId = channelId),
+            )
+        }
+    }
+
+    fun openQuickListContext(channel: Channel) {
+        quickListAutoHideJob?.cancel()
+        _state.value = _state.value.copy(
+            quickList = _state.value.quickList.copy(contextChannel = channel),
+        )
+    }
+
+    fun dismissQuickListContext() {
+        _state.value = _state.value.copy(
+            quickList = _state.value.quickList.copy(contextChannel = null),
+        )
+        bumpQuickListAutoHide()
+    }
+
+    fun toggleFavorite(channelId: String) {
+        viewModelScope.launch {
+            playlists.toggleFavorite(channelId)
+        }
+    }
+
+    fun hideChannel(channelId: String, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            playlists.hideChannel(channelId)
+            onComplete()
+        }
+    }
+
     fun seek(deltaMs: Long, revealControls: Boolean = false) {
         if (_state.value.seekable) {
             runCatching { playerManager.seekBy(deltaMs) }
@@ -913,6 +1167,8 @@ class PlayerViewModel @Inject constructor(
         positionJob = null
         hideJob?.cancel()
         scrubJob?.cancel()
+        quickListJob?.cancel()
+        quickListAutoHideJob?.cancel()
         pendingSeekDirection = 0
     }
 

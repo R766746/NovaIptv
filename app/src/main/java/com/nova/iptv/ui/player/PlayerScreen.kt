@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -83,6 +85,7 @@ import com.nova.iptv.data.player.OnlineSubtitleHit
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.domain.model.AspectMode
+import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.digitFromKey
@@ -90,6 +93,7 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.LogoTile
+import com.nova.iptv.ui.home.ChannelActionsDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -185,7 +189,13 @@ fun PlayerRoute(
                 when (action) {
                     RemoteButtonAction.NONE -> Unit
                     RemoteButtonAction.SHOW_CONTROLS -> vm.bumpOverlay()
-                    RemoteButtonAction.QUICK_CHANNEL_LIST -> onGuide()
+                    RemoteButtonAction.QUICK_CHANNEL_LIST -> {
+                        if (state.isLive) {
+                            vm.toggleQuickChannelList()
+                        } else {
+                            onGuide()
+                        }
+                    }
                     RemoteButtonAction.GUIDE -> onGuide()
                     RemoteButtonAction.LAST_CHANNEL -> vm.playLastChannel()
                     RemoteButtonAction.CAPTIONS -> vm.toggleSubtitles()
@@ -391,6 +401,19 @@ fun PlayerRoute(
         onCycleSubtitleLang = vm::cycleOnlineSubtitleLang,
         onSearchOnlineSubtitles = vm::searchOnlineSubtitles,
         onPickOnlineSubtitle = vm::applyOnlineSubtitle,
+        onGroupPrevious = { vm.switchQuickListGroup(-1) },
+        onGroupNext = { vm.switchQuickListGroup(1) },
+        onQuickChannelFocused = vm::onQuickChannelFocused,
+        onQuickChannelClick = vm::zapToQuickChannel,
+        onQuickChannelLongClick = vm::openQuickListContext,
+        onDismissQuickList = vm::closeQuickChannelList,
+        onDismissQuickListContext = vm::dismissQuickListContext,
+        onToggleChannelFavorite = vm::toggleFavorite,
+        onHideQuickChannel = { channelId ->
+            vm.hideChannel(channelId) {
+                vm.dismissQuickListContext()
+            }
+        },
     )
 }
 
@@ -437,6 +460,15 @@ fun PlayerScreen(
     onSearchOnlineSubtitles: () -> Unit = {},
     onPickOnlineSubtitle: (OnlineSubtitleHit) -> Unit = {},
     onHideChannel: () -> Unit = {},
+    onGroupPrevious: () -> Unit = {},
+    onGroupNext: () -> Unit = {},
+    onQuickChannelFocused: (String) -> Unit = {},
+    onQuickChannelClick: (Channel) -> Unit = {},
+    onQuickChannelLongClick: (Channel) -> Unit = {},
+    onDismissQuickList: () -> Unit = {},
+    onDismissQuickListContext: () -> Unit = {},
+    onToggleChannelFavorite: (String) -> Unit = {},
+    onHideQuickChannel: (String) -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
@@ -452,15 +484,15 @@ fun PlayerScreen(
     var okHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var okHoldTriggered by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.overlay, state.sheet) {
-        if (state.overlay && !state.sheet) {
+    LaunchedEffect(state.overlay, state.sheet, state.quickList.visible) {
+        if (state.overlay && !state.sheet && !state.quickList.visible) {
             controlFocusInitializing = true
             // AnimatedVisibility may compose before its controls are placed. Wait
             // for two rendered frames so focus cannot fall back to another action.
             withFrameNanos { }
             withFrameNanos { }
             runCatching { playFocus.requestFocus() }
-        } else if (!state.overlay && !state.sheet) {
+        } else if (!state.overlay && !state.sheet && !state.quickList.visible) {
             controlFocusInitializing = false
             // The focused control is removed when the overlay hides. Move focus
             // back to the permanent player surface so OK can reopen controls.
@@ -506,6 +538,8 @@ fun PlayerScreen(
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     when {
                         state.scrubbing || state.seekHolding -> onCancelScrub()
+                        state.quickList.contextChannel != null -> onDismissQuickListContext()
+                        state.quickList.visible -> onDismissQuickList()
                         state.sheet && subMenu != null -> subMenu = null
                         state.sheet -> onCloseSheet()
                         state.overlay -> onHideOverlay()
@@ -513,7 +547,9 @@ fun PlayerScreen(
                     }
                     true
                 } else if (ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
-                    if (state.overlay || state.sheet) {
+                    if (state.quickList.visible) {
+                        false
+                    } else if (state.overlay || state.sheet) {
                         if (controlFocusInitializing && ev.type == KeyEventType.KeyDown) {
                             runCatching { playFocus.requestFocus() }
                             true
@@ -539,6 +575,14 @@ fun PlayerScreen(
                             true
                         } else false
                     }
+                } else if (state.quickList.visible && ev.nativeKeyEvent.keyCode in setOf(
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                    )
+                ) {
+                    false
                 } else onKey(ev.nativeKeyEvent.keyCode, ev.type == KeyEventType.KeyDown, false)
             },
     ) {
@@ -810,7 +854,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = state.quickZapVisible && state.isLive,
+            visible = state.quickZapVisible && state.isLive && !state.quickList.visible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 30.dp),
@@ -1179,6 +1223,42 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = state.quickList.visible,
+            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            MiniEpgDrawer(
+                state = state.quickList,
+                clock24h = state.clock24h,
+                currentlyPlayingChannelId = state.channel?.id,
+                onGroupPrevious = onGroupPrevious,
+                onGroupNext = onGroupNext,
+                onChannelFocused = onQuickChannelFocused,
+                onChannelClick = onQuickChannelClick,
+                onChannelLongClick = onQuickChannelLongClick,
+            )
+        }
+
+        state.quickList.contextChannel?.let { contextChannel ->
+            ChannelActionsDialog(
+                channel = contextChannel,
+                onWatch = {
+                    onDismissQuickListContext()
+                    onQuickChannelClick(contextChannel)
+                },
+                onFavorite = { onToggleChannelFavorite(contextChannel.id) },
+                onGuide = {
+                    onDismissQuickList()
+                    onGuide()
+                },
+                onHide = { onHideQuickChannel(contextChannel.id) },
+                onAssign = { onDismissQuickListContext() },
+                onDismiss = onDismissQuickListContext,
+            )
         }
     }
 }
