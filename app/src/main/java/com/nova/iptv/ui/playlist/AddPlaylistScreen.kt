@@ -32,7 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
@@ -916,7 +916,7 @@ private fun ListPlaylistsButton(onClick: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
         )
         Icon(
-            imageVector = androidx.compose.material.icons.automirrored.filled.ArrowForward,
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
             contentDescription = null,
             tint = colors.muted,
             modifier = Modifier.size(14.dp),

@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Folder
@@ -142,7 +142,7 @@ fun LocalMediaBrowser(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FocusIconButton(
-                    icon = androidx.compose.material.icons.automirrored.filled.ArrowBack,
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.action_cancel),
                     onClick = onBack,
                 )
