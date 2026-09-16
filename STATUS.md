@@ -1,4 +1,4 @@
-# Vesper current status — 2026-09-10
+# Vesper current status — 2026-09-16
 
 This is the single live project-status entry point. Do not derive current work from unchecked boxes
 in older audit/release documents.
@@ -19,9 +19,9 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 
 ## Verification state
 
-At `0e85116`:
+At `01d60e3`:
 
-- Forced JVM test run: 242 passed, 0 failed/errors/skipped.
+- Forced JVM test run: 306 passed, 0 failed/errors/skipped.
 - Release lint: passed with zero reported issues.
 - Minified/R8 release APK and benchmark APK: assembled successfully.
 - Release verification: package, version, launchers, signer, and checksum passed.
@@ -269,10 +269,10 @@ package during cleanup. Use a disposable emulator or test device.
 - Verified: `testDebugUnitTest` 305/305 passed (72 test suites, 0 failures, 0 errors), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly. Committed at `eb5f2f7`.
 
 ### 2026-09-16 (Wave 2 Audit Fixes)
-- **StreamResolver Concurrency**: Replaced unbounded maps with LruCache. Added 64-stripe double-checked Mutex on sourceKey to guarantee single-flight Stalker authentication for multi-view.
+- **StreamResolver Concurrency**: Replaced unbounded maps with LruCache. Added Dual 64-stripe double-checked Mutex arrays (url and session) on sourceKey to guarantee single-flight Stalker authentication without deadlocks.
 - **Universal Resolution**: Injected StreamResolver into RecordingService, HomeViewModel, and GuideViewModel to dynamically resolve Stalker preview and PVR urls.
 - **Coroutine Leaks**: Extracted MultiViewViewModel. Migrated onCleared unscoped IO launches to GlobalScope.launch(NonCancellable) in both player view models.
 - **MobileSetupServer**: Fixed unscoped CoroutineScope leak by cancelling it correctly on stop.
-- **SQL and Tests**: Fixed channelByNumber 'all' and 'lib' scope resolution gap. Cleaned up unused SQL, updated DirectNumericZapTest and M3uParserTest.
+- **SQL and Tests**: Resolved channelByNumber scope gap structurally via Kotlin list mapping instead of fragile SQLite matching. Cleaned up unused SQL, updated DirectNumericZapTest.
 - Files changed: StreamResolver.kt, RecordingService.kt, HomeViewModel.kt, GuideViewModel.kt, PlayerViewModel.kt, MultiViewViewModel.kt, Daos.kt, PlaylistRepository.kt, MobileSetupServer.kt, M3uParserTest.kt, DirectNumericZapTest.kt
-- Verified: testDebugUnitTest (305 passed), lintDebug, assembleDebug. Committed at b1d6e5c.
+- Verified: testDebugUnitTest (306 passed), lintDebug, assembleDebug. Committed cleanly.

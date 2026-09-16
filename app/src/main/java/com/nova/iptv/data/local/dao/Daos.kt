@@ -38,6 +38,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY sortOrder, name")
     suspend fun all(): List<PlaylistEntity>
 
+    @Query("SELECT id FROM playlists WHERE enabled = 1")
+    suspend fun enabledIds(): List<String>
+
     @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): PlaylistEntity?
 
@@ -176,15 +179,13 @@ interface ChannelDao {
         """
         SELECT c.* FROM channels c
         LEFT JOIN channel_overrides o ON o.channelId = c.id
-        WHERE (c.playlistId = :playlistId OR 
-              (:playlistId LIKE 'lib:%' AND c.playlistId IN (SELECT playlistId FROM playlist_library_sources WHERE libraryId = SUBSTR(:playlistId, 5))) OR
-              (:playlistId = 'all' AND c.playlistId IN (SELECT id FROM playlists WHERE enabled = 1)))
+        WHERE c.playlistId IN (:playlistIds)
           AND c.hidden = 0
           AND COALESCE(o.customNumber, c.number) = :number
         LIMIT 1
         """
     )
-    suspend fun byResolvedNumber(playlistId: String, number: Int): ChannelEntity?
+    suspend fun byResolvedNumberIn(playlistIds: List<String>, number: Int): ChannelEntity?
 
     @Query(
         """
@@ -801,6 +802,15 @@ interface PlaylistLibraryDao {
         """,
     )
     fun observeEnabledSources(libraryId: String): Flow<List<PlaylistEntity>>
+
+    @Query(
+        """
+        SELECT s.playlistId FROM playlist_library_sources s
+        INNER JOIN playlists p ON p.id = s.playlistId
+        WHERE s.libraryId = :libraryId AND p.enabled = 1
+        """
+    )
+    suspend fun enabledSourceIds(libraryId: String): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLibrary(entity: PlaylistLibraryEntity)

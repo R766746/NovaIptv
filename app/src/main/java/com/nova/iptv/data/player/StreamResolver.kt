@@ -29,10 +29,17 @@ class StreamResolver @Inject constructor(
     private val stalkerSessionCache = LruCache<String, CachedStalkerSession>(50)
     private val stalkerUrlCache = LruCache<String, CachedStalkerUrl>(2000)
     
-    private val mutexStripes = Array(64) { Mutex() }
-    private suspend fun <T> withStripe(key: String, block: suspend () -> T): T {
-        val idx = (key.hashCode() and 0x7FFFFFFF) % mutexStripes.size
-        return mutexStripes[idx].withLock { block() }
+    private val urlStripes = Array(64) { Mutex() }
+    private val sessionStripes = Array(64) { Mutex() }
+
+    private suspend fun <T> withUrlStripe(k: String, b: suspend () -> T): T {
+        val idx = (k.hashCode() and 0x7FFFFFFF) % 64
+        return urlStripes[idx].withLock { b() }
+    }
+
+    private suspend fun <T> withSessionStripe(k: String, b: suspend () -> T): T {
+        val idx = (k.hashCode() and 0x7FFFFFFF) % 64
+        return sessionStripes[idx].withLock { b() }
     }
 
     suspend fun resolveUrl(playlist: Playlist?, rawUrl: String): String {
@@ -47,12 +54,12 @@ class StreamResolver @Inject constructor(
         val sourceKey = stalkerSourceKey(playlist)
         val linkKey = "$sourceKey|$cmd"
         
-        return withStripe(linkKey) {
-            stalkerUrlCache.get(linkKey)?.takeIf { it.expiresAtMs > now }?.let { return@withStripe it.url }
+        return withUrlStripe(linkKey) {
+            stalkerUrlCache.get(linkKey)?.takeIf { it.expiresAtMs > now }?.let { return@withUrlStripe it.url }
             stalkerUrlCache.remove(linkKey)
 
             val session = stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > now }?.session
-                ?: withStripe(sourceKey) {
+                ?: withSessionStripe(sourceKey) {
                     stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > now }?.session
                         ?: stalkerClient.authenticate(playlist.url, playlist.username)
                             .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }

@@ -1133,10 +1133,15 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun channelByNumber(playlistId: String, number: Int): Channel? {
-        val entity = db.channels().byResolvedNumber(playlistId, number) ?: return null
+        val scopeIds = BrowsingScopeId.libraryId(playlistId)
+            ?.let { db.playlistLibraries().enabledSourceIds(it) }
+            ?: if (playlistId == "all") db.playlists().enabledIds() else listOf(playlistId)
+        if (scopeIds.isEmpty()) return null
+        
+        val entity = db.channels().byResolvedNumberIn(scopeIds, number) ?: return null
         val override = db.channelOverrides().byChannelId(entity.id)
         val overrideMap = override?.let { mapOf(it.channelId to it) } ?: emptyMap()
-        val creds = loadCreds(playlistId)
+        val creds = loadCreds(entity.playlistId)
         return resolvedChannel(entity, overrideMap, creds)
     }
 
