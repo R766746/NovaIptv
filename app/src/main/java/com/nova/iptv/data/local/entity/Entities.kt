@@ -19,6 +19,8 @@ import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.SeriesRecordingRule
+import com.nova.iptv.domain.model.VirtualGroup
+import com.nova.iptv.domain.model.VirtualGroupChannel
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
@@ -189,16 +191,17 @@ data class ChannelEntity(
  */
 @Entity(
     tableName = "channel_overrides",
-    indices = [Index("playlistId"), Index("customGroupName")],
+    indices = [Index("playlistId"), Index("customGroupName"), Index("customNumber")],
 )
 data class ChannelOverrideEntity(
     @PrimaryKey val channelId: String,
     val playlistId: String,
     val displayName: String = "",
     val customGroupName: String = "",
+    val customNumber: Int? = null,
     val updatedAtMs: Long = 0L,
 ) {
-    val isEmpty: Boolean get() = displayName.isBlank() && customGroupName.isBlank()
+    val isEmpty: Boolean get() = displayName.isBlank() && customGroupName.isBlank() && customNumber == null
 
     fun withDisplayName(providerName: String, value: String, nowMs: Long = System.currentTimeMillis()) = copy(
         displayName = value.trim().take(120).takeUnless { it == providerName }.orEmpty(),
@@ -210,16 +213,23 @@ data class ChannelOverrideEntity(
         updatedAtMs = nowMs,
     )
 
+    fun withCustomNumber(providerNumber: Int, value: Int?, nowMs: Long = System.currentTimeMillis()) = copy(
+        customNumber = value?.takeUnless { it == providerNumber },
+        updatedAtMs = nowMs,
+    )
+
     fun toModel() = ChannelOverride(
         channelId = channelId,
         playlistId = playlistId,
         displayName = displayName,
         customGroupName = customGroupName,
+        customNumber = customNumber,
     )
 
     fun applyTo(channel: Channel): Channel = channel.copy(
         name = displayName.ifBlank { channel.name },
         groupName = customGroupName.ifBlank { channel.groupName },
+        number = customNumber ?: channel.number,
     )
 
     companion object {
@@ -228,9 +238,79 @@ data class ChannelOverrideEntity(
             playlistId = model.playlistId,
             displayName = model.displayName,
             customGroupName = model.customGroupName,
+            customNumber = model.customNumber,
             updatedAtMs = System.currentTimeMillis(),
         )
     }
+}
+
+@Entity(
+    tableName = "channel_group_positions",
+    primaryKeys = ["playlistId", "groupName", "channelId"],
+    indices = [
+        Index("playlistId", "groupName"),
+        Index("channelId"),
+    ],
+)
+data class ChannelGroupPositionEntity(
+    val playlistId: String,
+    val groupName: String,
+    val channelId: String,
+    val position: Int,
+)
+
+@Entity(
+    tableName = "virtual_groups",
+    indices = [
+        Index("sortOrder"),
+    ],
+)
+data class VirtualGroupEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val sortOrder: Int = 0,
+    val createdAtMs: Long = System.currentTimeMillis(),
+) {
+    fun toModel(channelCount: Int = 0) = VirtualGroup(
+        id = id,
+        name = name,
+        sortOrder = sortOrder,
+        channelCount = channelCount,
+        createdAtMs = createdAtMs,
+    )
+}
+
+@Entity(
+    tableName = "virtual_group_channels",
+    primaryKeys = ["groupId", "channelId"],
+    indices = [
+        Index("groupId"),
+        Index("channelId"),
+        Index("playlistId"),
+    ],
+    foreignKeys = [
+        ForeignKey(
+            entity = VirtualGroupEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["groupId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class VirtualGroupChannelEntity(
+    val groupId: String,
+    val channelId: String,
+    val playlistId: String,
+    val position: Int,
+    val addedAtMs: Long = System.currentTimeMillis(),
+) {
+    fun toModel() = VirtualGroupChannel(
+        groupId = groupId,
+        channelId = channelId,
+        playlistId = playlistId,
+        position = position,
+        addedAtMs = addedAtMs,
+    )
 }
 
 @Fts4(

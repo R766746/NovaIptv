@@ -887,4 +887,19 @@
     <string name="mini_epg_channels_count">%1$d channels</string>
     <string name="mini_epg_title">Quick Channel List</string>
     <string name="mini_epg_empty_group">No channels in this group</string>
+    <string name="channel_editor_number">Number</string>
+    <string name="channel_editor_number_title">Edit Channel Number</string>
+    <string name="channel_editor_number_hint">Assign a custom channel number. Clear or restore to revert to provider default (%1$d).</string>
+    <string name="channel_editor_restore_number">Restore Provider Number</string>
+    <string name="channel_action_change_number">Change Channel Number</string>
+    <string name="channel_action_virtual_group">Virtual Groups</string>
+    <string name="virtual_groups_title">Virtual Groups</string>
+    <string name="virtual_group_create">+ Create Virtual Group</string>
+    <string name="virtual_group_name_hint">Enter group name (e.g. Sports HQ)</string>
+    <string name="virtual_group_empty">No virtual groups created yet</string>
+    <string name="channel_editor_reorder">Reorder</string>
+    <string name="channel_editor_move_up">Move Up</string>
+    <string name="channel_editor_move_down">Move Down</string>
+    <string name="channel_editor_move_to_position">Move to Position…</string>
+    <string name="channel_editor_position_label">New position (1–%1$d):</string>
 </resources>

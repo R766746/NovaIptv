@@ -207,6 +207,7 @@ data class ChannelOverride(
     val playlistId: String,
     val displayName: String = "",
     val customGroupName: String = "",
+    val customNumber: Int? = null,
 )
 
 @Immutable
@@ -222,8 +223,28 @@ data class ChannelEditorItem(
     val channel: Channel,
     val providerName: String,
     val providerGroupName: String,
+    val providerNumber: Int = channel.number,
     val nameOverridden: Boolean,
     val groupOverridden: Boolean,
+    val numberOverridden: Boolean = false,
+)
+
+@Immutable
+data class VirtualGroup(
+    val id: String,
+    val name: String,
+    val sortOrder: Int = 0,
+    val channelCount: Int = 0,
+    val createdAtMs: Long = 0L,
+)
+
+@Immutable
+data class VirtualGroupChannel(
+    val groupId: String,
+    val channelId: String,
+    val playlistId: String,
+    val position: Int,
+    val addedAtMs: Long = 0L,
 )
 
 enum class ChannelEditorFilter { ALL, VISIBLE, HIDDEN }

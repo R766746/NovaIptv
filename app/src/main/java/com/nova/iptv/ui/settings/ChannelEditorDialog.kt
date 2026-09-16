@@ -42,7 +42,7 @@ import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.theme.LocalNovaPalette
 
-private enum class ChannelEditField { NAME, GROUP }
+private enum class ChannelEditField { NAME, GROUP, NUMBER }
 
 @Composable
 internal fun ChannelEditorDialog(
@@ -53,6 +53,7 @@ internal fun ChannelEditorDialog(
     filter: ChannelEditorFilter,
     onFilterChange: (ChannelEditorFilter) -> Unit,
     onRename: (String, String) -> Unit,
+    onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
     onMoveToGroup: (String, String) -> Unit,
     onClearOverrides: (String) -> Unit,
     onSetHidden: (String, Boolean) -> Unit,
@@ -79,6 +80,7 @@ internal fun ChannelEditorDialog(
         editValue = when (field) {
             ChannelEditField.NAME -> item.channel.name
             ChannelEditField.GROUP -> item.channel.groupName
+            ChannelEditField.NUMBER -> item.channel.number.toString()
         }
     }
 
@@ -279,6 +281,7 @@ internal fun ChannelEditorDialog(
                                             selectedChannelIds + row.channel.id
                                         }
                                     },
+                                    onEditNumber = { beginEdit(row, ChannelEditField.NUMBER) },
                                     onRename = { beginEdit(row, ChannelEditField.NAME) },
                                     onMove = { beginEdit(row, ChannelEditField.GROUP) },
                                     onSetHidden = { onSetHidden(row.channel.id, it) },
@@ -295,10 +298,14 @@ internal fun ChannelEditorDialog(
                     }
                     else -> {
                     val editingName = editingField == ChannelEditField.NAME
+                    val editingNumber = editingField == ChannelEditField.NUMBER
                     Text(
                         stringResource(
-                            if (editingName) R.string.channel_editor_rename_title
-                            else R.string.channel_editor_group_title,
+                            when {
+                                editingName -> R.string.channel_editor_rename_title
+                                editingNumber -> R.string.channel_editor_number_title
+                                else -> R.string.channel_editor_group_title
+                            },
                         ),
                         color = colors.onBackground,
                         fontSize = 22.sp,
@@ -308,22 +315,31 @@ internal fun ChannelEditorDialog(
                     Spacer(Modifier.height(18.dp))
                     KeyRow(
                         label = stringResource(
-                            if (editingName) R.string.channel_editor_name_label
-                            else R.string.channel_editor_group_label,
+                            when {
+                                editingName -> R.string.channel_editor_name_label
+                                editingNumber -> R.string.channel_editor_number
+                                else -> R.string.channel_editor_group_label
+                            },
                         ),
                         value = editValue,
-                        onChange = { editValue = it.take(120) },
+                        onChange = { input ->
+                            editValue = if (editingNumber) input.filter { it.isDigit() }.take(6) else input.take(120)
+                        },
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        stringResource(
-                            R.string.channel_editor_provider_value,
-                            if (editingName) item.providerName else item.providerGroupName,
-                        ),
+                        if (editingNumber) {
+                            stringResource(R.string.channel_editor_number_hint, item.providerNumber)
+                        } else {
+                            stringResource(
+                                R.string.channel_editor_provider_value,
+                                if (editingName) item.providerName else item.providerGroupName,
+                            )
+                        },
                         color = colors.muted,
                         fontSize = 12.sp,
                     )
-                    if (!editingName) {
+                    if (!editingName && !editingNumber) {
                         Text(
                             stringResource(R.string.channel_editor_custom_group_hint),
                             color = colors.muted,
@@ -335,18 +351,27 @@ internal fun ChannelEditorDialog(
                         FocusButton(
                             label = stringResource(R.string.action_save),
                             onClick = {
-                                if (editingName) onRename(item.channel.id, editValue)
-                                else onMoveToGroup(item.channel.id, editValue)
+                                when {
+                                    editingName -> onRename(item.channel.id, editValue)
+                                    editingNumber -> onSetChannelNumber(item.channel.id, editValue.toIntOrNull())
+                                    else -> onMoveToGroup(item.channel.id, editValue)
+                                }
                                 editing = null
                             },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
                         FocusButton(
-                            label = stringResource(R.string.channel_editor_restore_provider),
+                            label = stringResource(
+                                if (editingNumber) R.string.channel_editor_restore_number
+                                else R.string.channel_editor_restore_provider,
+                            ),
                             onClick = {
-                                if (editingName) onRename(item.channel.id, "")
-                                else onMoveToGroup(item.channel.id, "")
+                                when {
+                                    editingName -> onRename(item.channel.id, "")
+                                    editingNumber -> onSetChannelNumber(item.channel.id, null)
+                                    else -> onMoveToGroup(item.channel.id, "")
+                                }
                                 editing = null
                             },
                             modifier = Modifier.weight(1f),
@@ -515,6 +540,7 @@ private fun ChannelEditorRow(
     item: ChannelEditorItem,
     selected: Boolean,
     onToggleSelected: () -> Unit,
+    onEditNumber: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onSetHidden: (Boolean) -> Unit,
@@ -533,6 +559,21 @@ private fun ChannelEditorRow(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (item.numberOverridden) colors.accent.copy(alpha = 0.25f) else colors.surface2)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "#${channel.number}",
+                color = if (item.numberOverridden) colors.accent else colors.onBackground,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 channel.name,
@@ -548,7 +589,7 @@ private fun ChannelEditorRow(
                     if (channel.hidden) append(" · ").append(stringResource(R.string.channel_editor_hidden))
                     if (channel.favorite) append(" · ").append(stringResource(R.string.channel_editor_favorite))
                     if (channel.locked) append(" · ").append(stringResource(R.string.channel_editor_locked))
-                    if (item.nameOverridden || item.groupOverridden) {
+                    if (item.nameOverridden || item.groupOverridden || item.numberOverridden) {
                         append(" · ").append(stringResource(R.string.channel_editor_customized))
                     }
                 },
@@ -564,6 +605,8 @@ private fun ChannelEditorRow(
             ),
             onClick = onToggleSelected,
         )
+        Spacer(Modifier.width(6.dp))
+        FocusButton(label = stringResource(R.string.channel_editor_number), onClick = onEditNumber)
         Spacer(Modifier.width(6.dp))
         FocusButton(label = stringResource(R.string.channel_editor_rename), onClick = onRename)
         Spacer(Modifier.width(6.dp))

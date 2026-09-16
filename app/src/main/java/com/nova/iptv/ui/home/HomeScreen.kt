@@ -1829,6 +1829,8 @@ fun ChannelActionsDialog(
     onGuide: () -> Unit,
     onHide: () -> Unit,
     onAssign: () -> Unit,
+    onChangeNumber: (() -> Unit)? = null,
+    onVirtualGroups: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -1843,16 +1845,89 @@ fun ChannelActionsDialog(
                 Column(Modifier.padding(20.dp)) {
                     Text(channel.name, color = colors.onBackground, fontSize = 18.sp)
                     Spacer(Modifier.height(12.dp))
-                    listOf(
-                        stringResource(R.string.action_watch) to onWatch,
-                        stringResource(if (channel.favorite) R.string.action_favorite_remove else R.string.action_favorite_add) to onFavorite,
-                        stringResource(R.string.action_open_guide) to onGuide,
-                        stringResource(R.string.action_record) to onDismiss,
-                        stringResource(R.string.action_hide) to onHide,
-                        stringResource(R.string.action_assign_epg) to onAssign,
-                    ).forEachIndexed { index, (label, act) ->
+                    val actions = buildList {
+                        add(stringResource(R.string.action_watch) to onWatch)
+                        add(stringResource(if (channel.favorite) R.string.action_favorite_remove else R.string.action_favorite_add) to onFavorite)
+                        add(stringResource(R.string.action_open_guide) to onGuide)
+                        add(stringResource(R.string.action_record) to onDismiss)
+                        onChangeNumber?.let { add(stringResource(R.string.channel_action_change_number) to it) }
+                        onVirtualGroups?.let { add(stringResource(R.string.channel_action_virtual_group) to it) }
+                        add(stringResource(R.string.action_hide) to onHide)
+                        add(stringResource(R.string.action_assign_epg) to onAssign)
+                    }
+                    actions.forEachIndexed { index, (label, act) ->
                         FocusButton(label, act, Modifier.then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).fillMaxWidth().padding(vertical = 4.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChangeChannelNumberDialog(
+    channel: Channel,
+    onSave: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    var input by remember { mutableStateOf(channel.number.toString()) }
+    val focusRequester = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(0.6f)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(380.dp)) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        stringResource(R.string.channel_action_change_number),
+                        color = colors.onBackground,
+                        fontSize = 18.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(channel.name, color = colors.muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface2, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("#", color = colors.accent, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = input,
+                            onValueChange = { input = it.filter(Char::isDigit).take(6) },
+                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                            textStyle = androidx.compose.ui.text.TextStyle(color = colors.onBackground, fontSize = 16.sp),
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        FocusButton(
+                            stringResource(R.string.action_save),
+                            {
+                                onSave(input.toIntOrNull())
+                                onDismiss()
+                            },
+                            Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FocusButton(
+                            stringResource(R.string.channel_editor_restore_number),
+                            {
+                                onSave(null)
+                                onDismiss()
+                            },
+                            Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FocusButton(stringResource(R.string.action_cancel), onDismiss, Modifier.fillMaxWidth())
                 }
             }
         }

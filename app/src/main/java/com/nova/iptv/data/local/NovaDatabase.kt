@@ -5,9 +5,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.nova.iptv.data.local.dao.ChannelDao
+import com.nova.iptv.data.local.dao.ChannelGroupPositionDao
 import com.nova.iptv.data.local.dao.ChannelOverrideDao
 import com.nova.iptv.data.local.dao.DiagnosticsDao
 import com.nova.iptv.data.local.dao.EpgSourceDao
+import com.nova.iptv.data.local.dao.VirtualGroupDao
 import com.nova.iptv.data.local.dao.EpisodeDao
 import com.nova.iptv.data.local.dao.HistoryDao
 import com.nova.iptv.data.local.dao.PlaylistDao
@@ -21,6 +23,7 @@ import com.nova.iptv.data.local.dao.VodDao
 import com.nova.iptv.data.local.dao.XmltvChannelDao
 import com.nova.iptv.data.local.entity.ChannelEntity
 import com.nova.iptv.data.local.entity.ChannelFts
+import com.nova.iptv.data.local.entity.ChannelGroupPositionEntity
 import com.nova.iptv.data.local.entity.ChannelOverrideEntity
 import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
@@ -34,6 +37,8 @@ import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
 import com.nova.iptv.data.local.entity.ProgramReminderEntity
+import com.nova.iptv.data.local.entity.VirtualGroupChannelEntity
+import com.nova.iptv.data.local.entity.VirtualGroupEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.VodFts
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
@@ -47,6 +52,9 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         ChannelEntity::class,
         ChannelFts::class,
         ChannelOverrideEntity::class,
+        ChannelGroupPositionEntity::class,
+        VirtualGroupEntity::class,
+        VirtualGroupChannelEntity::class,
         ProgramEntity::class,
         ProgramFts::class,
         VodEntity::class,
@@ -61,7 +69,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -69,6 +77,8 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun playlistLibraries(): PlaylistLibraryDao
     abstract fun channels(): ChannelDao
     abstract fun channelOverrides(): ChannelOverrideDao
+    abstract fun channelGroupPositions(): ChannelGroupPositionDao
+    abstract fun virtualGroups(): VirtualGroupDao
     abstract fun programs(): ProgramDao
     abstract fun vod(): VodDao
     abstract fun episodes(): EpisodeDao
@@ -389,6 +399,62 @@ abstract class NovaDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_playlist_library_sources_libraryId_position " +
                         "ON playlist_library_sources(libraryId, position)",
                 )
+            }
+        }
+
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE channel_overrides ADD COLUMN customNumber INTEGER DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_channel_overrides_customNumber ON channel_overrides(customNumber)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS channel_group_positions (
+                        playlistId TEXT NOT NULL,
+                        groupName TEXT NOT NULL,
+                        channelId TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        PRIMARY KEY(playlistId, groupName, channelId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_group_positions_playlistId_groupName " +
+                        "ON channel_group_positions(playlistId, groupName)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_group_positions_channelId " +
+                        "ON channel_group_positions(channelId)",
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS virtual_groups (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        createdAtMs INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_virtual_groups_sortOrder ON virtual_groups(sortOrder)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS virtual_group_channels (
+                        groupId TEXT NOT NULL,
+                        channelId TEXT NOT NULL,
+                        playlistId TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        addedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(groupId, channelId),
+                        FOREIGN KEY(groupId) REFERENCES virtual_groups(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_virtual_group_channels_groupId ON virtual_group_channels(groupId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_virtual_group_channels_channelId ON virtual_group_channels(channelId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_virtual_group_channels_playlistId ON virtual_group_channels(playlistId)")
             }
         }
     }

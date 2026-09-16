@@ -10,6 +10,7 @@ import androidx.room.RawQuery
 import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.nova.iptv.data.local.entity.ChannelEntity
+import com.nova.iptv.data.local.entity.ChannelGroupPositionEntity
 import com.nova.iptv.data.local.entity.ChannelOverrideEntity
 import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
@@ -22,6 +23,8 @@ import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
 import com.nova.iptv.data.local.entity.ProgramReminderEntity
+import com.nova.iptv.data.local.entity.VirtualGroupChannelEntity
+import com.nova.iptv.data.local.entity.VirtualGroupEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
 import com.nova.iptv.data.local.entity.XmltvChannelEntity
@@ -163,6 +166,9 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<ChannelEntity>
 
+    @Query("SELECT * FROM channels WHERE id IN (:ids)")
+    fun observeByIds(ids: List<String>): Flow<List<ChannelEntity>>
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND number = :number AND hidden = 0 LIMIT 1")
     suspend fun byNumber(playlistId: String, number: Int): ChannelEntity?
 
@@ -303,6 +309,9 @@ interface ChannelOverrideDao {
     @Query("SELECT * FROM channel_overrides WHERE playlistId = :playlistId")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelOverrideEntity>>
 
+    @Query("SELECT * FROM channel_overrides")
+    fun observeAll(): Flow<List<ChannelOverrideEntity>>
+
     @Query("SELECT * FROM channel_overrides WHERE playlistId = :playlistId")
     suspend fun byPlaylist(playlistId: String): List<ChannelOverrideEntity>
 
@@ -339,10 +348,106 @@ interface ChannelOverrideDao {
                 displayName = target?.displayName?.ifBlank { source.displayName } ?: source.displayName,
                 customGroupName = target?.customGroupName?.ifBlank { source.customGroupName }
                     ?: source.customGroupName,
+                customNumber = target?.customNumber ?: source.customNumber,
                 updatedAtMs = maxOf(source.updatedAtMs, target?.updatedAtMs ?: 0L),
             ),
         )
         delete(fromChannelId)
+    }
+}
+
+@Dao
+interface ChannelGroupPositionDao {
+    @Query("SELECT * FROM channel_group_positions WHERE playlistId = :playlistId AND groupName = :groupName ORDER BY position ASC")
+    fun observePositions(playlistId: String, groupName: String): Flow<List<ChannelGroupPositionEntity>>
+
+    @Query("SELECT * FROM channel_group_positions WHERE playlistId = :playlistId AND groupName = :groupName ORDER BY position ASC")
+    suspend fun byGroup(playlistId: String, groupName: String): List<ChannelGroupPositionEntity>
+
+    @Query("SELECT * FROM channel_group_positions WHERE playlistId = :playlistId")
+    suspend fun byPlaylist(playlistId: String): List<ChannelGroupPositionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ChannelGroupPositionEntity>)
+
+    @Query("DELETE FROM channel_group_positions WHERE playlistId = :playlistId AND groupName = :groupName")
+    suspend fun deleteByGroup(playlistId: String, groupName: String)
+
+    @Query("DELETE FROM channel_group_positions WHERE playlistId = :playlistId AND channelId = :channelId")
+    suspend fun deleteByChannel(playlistId: String, channelId: String)
+
+    @Query("DELETE FROM channel_group_positions WHERE playlistId = :playlistId")
+    suspend fun deleteByPlaylist(playlistId: String)
+
+    @Transaction
+    suspend fun reassign(fromChannelId: String, toChannelId: String, playlistId: String) {
+        if (fromChannelId == toChannelId) return
+        val current = byPlaylist(playlistId).filter { it.channelId == fromChannelId }
+        if (current.isEmpty()) return
+        deleteByChannel(playlistId, fromChannelId)
+        val updated = current.map { it.copy(channelId = toChannelId) }
+        upsertAll(updated)
+    }
+}
+
+@Dao
+interface VirtualGroupDao {
+    @Query("SELECT * FROM virtual_groups ORDER BY sortOrder ASC, name ASC")
+    fun observeAll(): Flow<List<VirtualGroupEntity>>
+
+    @Query("SELECT * FROM virtual_groups ORDER BY sortOrder ASC, name ASC")
+    suspend fun all(): List<VirtualGroupEntity>
+
+    @Query("SELECT * FROM virtual_groups WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): VirtualGroupEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: VirtualGroupEntity)
+
+    @Update
+    suspend fun update(entity: VirtualGroupEntity)
+
+    @Query("DELETE FROM virtual_groups WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM virtual_group_channels WHERE groupId = :groupId ORDER BY position ASC")
+    fun observeChannels(groupId: String): Flow<List<VirtualGroupChannelEntity>>
+
+    @Query("SELECT * FROM virtual_group_channels WHERE groupId = :groupId ORDER BY position ASC")
+    suspend fun channelsByGroup(groupId: String): List<VirtualGroupChannelEntity>
+
+    @Query("SELECT * FROM virtual_group_channels WHERE channelId = :channelId")
+    suspend fun groupsForChannel(channelId: String): List<VirtualGroupChannelEntity>
+
+    @Query("SELECT groupId FROM virtual_group_channels WHERE channelId = :channelId")
+    fun observeGroupsForChannel(channelId: String): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChannel(entity: VirtualGroupChannelEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChannels(entities: List<VirtualGroupChannelEntity>)
+
+    @Query("DELETE FROM virtual_group_channels WHERE groupId = :groupId AND channelId = :channelId")
+    suspend fun removeChannel(groupId: String, channelId: String)
+
+    @Query("DELETE FROM virtual_group_channels WHERE channelId = :channelId")
+    suspend fun removeChannelFromAll(channelId: String)
+
+    @Query("DELETE FROM virtual_group_channels WHERE playlistId = :playlistId")
+    suspend fun deleteByPlaylist(playlistId: String)
+
+    @Query("SELECT COUNT(*) FROM virtual_group_channels WHERE groupId = :groupId")
+    suspend fun countChannels(groupId: String): Int
+
+    @Transaction
+    suspend fun reassignChannelId(fromChannelId: String, toChannelId: String, playlistId: String) {
+        if (fromChannelId == toChannelId) return
+        val current = groupsForChannel(fromChannelId)
+        if (current.isEmpty()) return
+        removeChannelFromAll(fromChannelId)
+        val updated = current.map { it.copy(channelId = toChannelId, playlistId = playlistId) }
+        insertChannels(updated)
     }
 }
 

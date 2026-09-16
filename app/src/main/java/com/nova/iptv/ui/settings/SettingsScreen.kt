@@ -444,6 +444,14 @@ class SettingsViewModel @Inject constructor(
         playlists.renameChannel(channelId, displayName)
     }
 
+    fun setChannelNumber(channelId: String, number: Int?) = viewModelScope.launch {
+        playlists.setChannelNumber(channelId, number)
+    }
+
+    fun moveChannelPosition(playlistId: String, groupName: String, channelId: String, newPosition: Int) = viewModelScope.launch {
+        playlists.moveChannelPosition(playlistId, groupName, channelId, newPosition)
+    }
+
     fun moveChannelToGroup(channelId: String, groupName: String) = viewModelScope.launch {
         playlists.moveChannelToGroup(channelId, groupName)
     }
@@ -837,6 +845,7 @@ fun SettingsRoute(
             filter = channelEditorFilter,
             onFilterChange = vm::setChannelEditorFilter,
             onRename = vm::renameChannel,
+            onSetChannelNumber = vm::setChannelNumber,
             onMoveToGroup = vm::moveChannelToGroup,
             onClearOverrides = vm::clearChannelOverrides,
             onSetHidden = vm::setChannelHidden,

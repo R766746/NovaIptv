@@ -9,11 +9,15 @@ import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.recordings.RecordingRepository
+import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.local.entity.ChannelEntity
+import com.nova.iptv.data.local.entity.ChannelGroupPositionEntity
 import com.nova.iptv.data.local.entity.ChannelOverrideEntity
 import com.nova.iptv.data.local.entity.EpisodeEntity
 import com.nova.iptv.data.local.entity.PlaylistEntity
+import com.nova.iptv.data.local.entity.VirtualGroupChannelEntity
+import com.nova.iptv.data.local.entity.VirtualGroupEntity
 import com.nova.iptv.data.local.entity.VodEntity
 import com.nova.iptv.data.local.entity.WatchHistoryEntity
 import com.nova.iptv.domain.model.Channel
@@ -30,6 +34,8 @@ import com.nova.iptv.domain.model.PlaylistLibrary
 import com.nova.iptv.domain.model.BrowsingScope
 import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.SearchHit
+import com.nova.iptv.domain.model.VirtualGroup
+import com.nova.iptv.domain.model.VirtualGroupChannel
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.WatchHistory
 import kotlinx.coroutines.flow.Flow
@@ -130,8 +136,20 @@ interface PlaylistRepository {
     suspend fun unhideAllChannels(playlistId: String)
     suspend fun setEpgId(channelId: String, epgId: String)
     suspend fun renameChannel(channelId: String, displayName: String)
+    suspend fun setChannelNumber(channelId: String, number: Int?)
     suspend fun moveChannelToGroup(channelId: String, groupName: String)
     suspend fun clearChannelOverrides(channelId: String)
+    suspend fun reorderGroupChannels(playlistId: String, groupName: String, channelIds: List<String>)
+    suspend fun moveChannelPosition(playlistId: String, groupName: String, channelId: String, newPosition: Int)
+    fun virtualGroups(): Flow<List<VirtualGroup>>
+    fun virtualGroupChannels(groupId: String): Flow<List<Channel>>
+    suspend fun createVirtualGroup(name: String): String
+    suspend fun renameVirtualGroup(groupId: String, name: String)
+    suspend fun deleteVirtualGroup(groupId: String)
+    suspend fun addChannelToVirtualGroup(groupId: String, channelId: String, playlistId: String)
+    suspend fun removeChannelFromVirtualGroup(groupId: String, channelId: String)
+    suspend fun isChannelInVirtualGroup(groupId: String, channelId: String): Boolean
+    fun channelVirtualGroupIds(channelId: String): Flow<List<String>>
     suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean)
     suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean)
     suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean)
@@ -428,8 +446,10 @@ class PlaylistRepositoryImpl @Inject constructor(
                     channel = resolvedChannel(row, overrides, creds),
                     providerName = row.name,
                     providerGroupName = row.groupName,
+                    providerNumber = row.number,
                     nameOverridden = override?.displayName?.isNotBlank() == true,
                     groupOverridden = override?.customGroupName?.isNotBlank() == true,
+                    numberOverridden = override?.customNumber != null,
                 )
             }
         }
@@ -1038,6 +1058,8 @@ class PlaylistRepositoryImpl @Inject constructor(
             db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
             overrideMoves.forEach { (fromId, toId) ->
                 db.channelOverrides().reassign(fromId, toId, playlist.id)
+                db.channelGroupPositions().reassign(fromId, toId, playlist.id)
+                db.virtualGroups().reassignChannelId(fromId, toId, playlist.id)
             }
             db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
             report(liveTotal, 0, 0)
@@ -1099,6 +1121,12 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun setChannelNumber(channelId: String, number: Int?) {
+        updateChannelOverride(channelId) { row, channel ->
+            row.withCustomNumber(channel.number, number)
+        }
+    }
+
     override suspend fun moveChannelToGroup(channelId: String, groupName: String) {
         updateChannelOverride(channelId) { row, channel ->
             row.withCustomGroup(channel.groupName, groupName)
@@ -1108,6 +1136,120 @@ class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun clearChannelOverrides(channelId: String) {
         db.channelOverrides().delete(channelId)
     }
+
+    override suspend fun reorderGroupChannels(
+        playlistId: String,
+        groupName: String,
+        channelIds: List<String>,
+    ) {
+        if (playlistId.isBlank() || groupName.isBlank() || channelIds.isEmpty()) return
+        val entities = channelIds.mapIndexed { index, chId ->
+            ChannelGroupPositionEntity(
+                playlistId = playlistId,
+                groupName = groupName,
+                channelId = chId,
+                position = index + 1,
+            )
+        }
+        db.withTransaction {
+            db.channelGroupPositions().deleteByGroup(playlistId, groupName)
+            db.channelGroupPositions().upsertAll(entities)
+        }
+    }
+
+    override suspend fun moveChannelPosition(
+        playlistId: String,
+        groupName: String,
+        channelId: String,
+        newPosition: Int,
+    ) {
+        if (playlistId.isBlank() || groupName.isBlank() || channelId.isBlank()) return
+        val currentChannels = db.channels().allByEffectiveGroup(playlistId, groupName).map { it.id }
+        val currentPositions = db.channelGroupPositions().byGroup(playlistId, groupName).associateBy { it.channelId }
+        val sortedIds = currentChannels.sortedBy { currentPositions[it]?.position ?: Int.MAX_VALUE }.toMutableList()
+        val currentIndex = sortedIds.indexOf(channelId)
+        if (currentIndex < 0) return
+        sortedIds.removeAt(currentIndex)
+        val targetIndex = (newPosition - 1).coerceIn(0, sortedIds.size)
+        sortedIds.add(targetIndex, channelId)
+        reorderGroupChannels(playlistId, groupName, sortedIds)
+    }
+
+    override fun virtualGroups(): Flow<List<VirtualGroup>> =
+        db.virtualGroups().observeAll().map { groups ->
+            groups.map { vg ->
+                val count = db.virtualGroups().countChannels(vg.id)
+                vg.toModel(count)
+            }
+        }
+
+    override fun virtualGroupChannels(groupId: String): Flow<List<Channel>> =
+        db.virtualGroups().observeChannels(groupId).flatMapLatest { vgcList ->
+            if (vgcList.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+            else {
+                val ids = vgcList.map { it.channelId }
+                val positionMap = vgcList.associate { it.channelId to it.position }
+                combine(
+                    db.channels().observeByIds(ids),
+                    db.channelOverrides().observeAll(),
+                ) { channels, overrides ->
+                    val overrideMap = overrides.associateBy { it.channelId }
+                    channels.sortedBy { positionMap[it.id] ?: Int.MAX_VALUE }
+                        .map { row ->
+                            val creds = loadCreds(row.playlistId)
+                            resolvedChannel(row, overrideMap, creds)
+                        }
+                }
+            }
+        }
+
+    override suspend fun createVirtualGroup(name: String): String {
+        val safeName = name.trim().take(80).ifBlank { "Virtual Group" }
+        val id = "vg:" + java.util.UUID.randomUUID().toString().take(8)
+        val maxOrder = db.virtualGroups().all().maxOfOrNull { it.sortOrder } ?: 0
+        db.virtualGroups().insert(
+            VirtualGroupEntity(
+                id = id,
+                name = safeName,
+                sortOrder = maxOrder + 1,
+            )
+        )
+        return id
+    }
+
+    override suspend fun renameVirtualGroup(groupId: String, name: String) {
+        val group = db.virtualGroups().byId(groupId) ?: return
+        val safeName = name.trim().take(80)
+        if (safeName.isNotBlank()) {
+            db.virtualGroups().update(group.copy(name = safeName))
+        }
+    }
+
+    override suspend fun deleteVirtualGroup(groupId: String) {
+        db.virtualGroups().delete(groupId)
+    }
+
+    override suspend fun addChannelToVirtualGroup(groupId: String, channelId: String, playlistId: String) {
+        val currentCount = db.virtualGroups().countChannels(groupId)
+        db.virtualGroups().insertChannel(
+            VirtualGroupChannelEntity(
+                groupId = groupId,
+                channelId = channelId,
+                playlistId = playlistId,
+                position = currentCount + 1,
+            )
+        )
+    }
+
+    override suspend fun removeChannelFromVirtualGroup(groupId: String, channelId: String) {
+        db.virtualGroups().removeChannel(groupId, channelId)
+    }
+
+    override suspend fun isChannelInVirtualGroup(groupId: String, channelId: String): Boolean =
+        db.virtualGroups().channelsByGroup(groupId).any { it.channelId == channelId }
+
+    override fun channelVirtualGroupIds(channelId: String): Flow<List<String>> =
+        db.virtualGroups().observeGroupsForChannel(channelId)
 
     override suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean) {
         updateChannelFlags(channelIds) { ids -> db.channels().setFavoriteByIds(ids, favorite) }
