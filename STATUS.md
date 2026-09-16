@@ -194,4 +194,15 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: `AppSettings.kt`, `Models.kt`, `SettingsRepository.kt`, `BackupManager.kt`, `RemoteButtonPolicy.kt`, `RemoteButtonPolicyTest.kt`, `SettingsScreen.kt`, `strings.xml`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `GuideViewModel.kt`, `GuideScreen.kt`.
 - Verified: `testDebugUnitTest` 273/273 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly.
 
+## 2026-09-15: In-Player Live Mini-EPG Side Drawer with Instant Zap & Now/Next Progress
+
+- Implemented in-player translucent side drawer (460dp width) over live streams without interrupting video playback, hardware decoder, or audio focus.
+- Added reactive state machine in `PlayerViewModel.kt` (`QuickListState`, `QuickGroup`, `QuickChannelItem`, `openQuickChannelList`, `closeQuickChannelList`, `switchQuickListGroup`, `zapToQuickChannel`, `openQuickListContext`).
+- Built `MiniEpgDrawer.kt` with category carousel switcher, `TvLazyColumn` of channels, now/next titles, and real-time live progress bars (`Program.progress(now)`).
+- Integrated instant live background zapping with single-click OK, group cycling with D-pad Left/Right, and channel context dialog via long-press OK or Menu.
+- Created `MiniEpgStateTest.kt` verifying drawer state defaults, group modulo cycling, and progress math.
+- Files changed: `MiniEpgDrawer.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `strings.xml`, `MiniEpgStateTest.kt`.
+- Verified: `testDebugUnitTest` 277/277 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 23s.
+
+
 
