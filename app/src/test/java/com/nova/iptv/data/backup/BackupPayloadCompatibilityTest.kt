@@ -30,9 +30,67 @@ class BackupPayloadCompatibilityTest {
         )
 
         val restored = requireNotNull(adapter.fromJson(adapter.toJson(source)))
-        assertEquals(7, restored.version)
+        assertEquals(8, restored.version)
         assertEquals(source.channelStates, restored.channelStates)
         assertEquals("GUIDE", restored.settings["remoteRedAction"])
+    }
+
+    @Test
+    fun versionSevenBackupWithoutCustomizationsLoadsWithDefaults() {
+        val payload = adapter.fromJson(
+            """{"version":7,"playlists":[],"favorites":[],"watchlist":[],"channelOverrides":[{"channelId":"c1","playlistId":"p1","displayName":"Name","customGroupName":"Group"}],"channelStates":[],"settings":{}}""",
+        )
+
+        requireNotNull(payload)
+        assertEquals(7, payload.version)
+        val override = payload.channelOverrides.single()
+        assertEquals(null, override.customNumber)
+        assertTrue(payload.channelPositions.isEmpty())
+        assertTrue(payload.virtualGroups.isEmpty())
+    }
+
+    @Test
+    fun versionEightRoundTripPreservesCustomNumbersPositionsAndVirtualGroups() {
+        val source = BackupPayload(
+            version = 8,
+            channelOverrides = listOf(
+                BackupChannelOverride(
+                    channelId = "c1",
+                    playlistId = "p1",
+                    displayName = "Custom Name",
+                    customGroupName = "Favorites",
+                    customNumber = 42,
+                ),
+            ),
+            channelPositions = listOf(
+                BackupChannelPosition(
+                    playlistId = "p1",
+                    groupName = "Favorites",
+                    channelId = "c1",
+                    position = 1,
+                ),
+            ),
+            virtualGroups = listOf(
+                BackupVirtualGroup(
+                    id = "vg1",
+                    name = "My Sports",
+                    sortOrder = 1,
+                    channels = listOf(
+                        BackupVirtualGroupChannel(
+                            channelId = "c1",
+                            playlistId = "p1",
+                            position = 1,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val restored = requireNotNull(adapter.fromJson(adapter.toJson(source)))
+        assertEquals(8, restored.version)
+        assertEquals(42, restored.channelOverrides.single().customNumber)
+        assertEquals(source.channelPositions, restored.channelPositions)
+        assertEquals(source.virtualGroups, restored.virtualGroups)
     }
 
     @Test

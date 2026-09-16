@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.local.entity.ChannelGroupPositionEntity
+import com.nova.iptv.data.local.entity.VirtualGroupEntity
+import com.nova.iptv.data.local.entity.VirtualGroupChannelEntity
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.domain.model.AppSettings
@@ -22,13 +25,15 @@ import javax.inject.Singleton
 
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
-    val version: Int = 7,
+    val version: Int = 8,
     val playlists: List<BackupPlaylist> = emptyList(),
     val libraries: List<BackupLibrary> = emptyList(),
     val favorites: List<String> = emptyList(),
     val watchlist: List<String> = emptyList(),
     val channelOverrides: List<BackupChannelOverride> = emptyList(),
     val channelStates: List<BackupChannelState> = emptyList(),
+    val channelPositions: List<BackupChannelPosition> = emptyList(),
+    val virtualGroups: List<BackupVirtualGroup> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
 )
 
@@ -46,6 +51,30 @@ data class BackupChannelOverride(
     val playlistId: String,
     val displayName: String = "",
     val customGroupName: String = "",
+    val customNumber: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupChannelPosition(
+    val playlistId: String,
+    val groupName: String,
+    val channelId: String,
+    val position: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupVirtualGroup(
+    val id: String,
+    val name: String,
+    val sortOrder: Int = 0,
+    val channels: List<BackupVirtualGroupChannel> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupVirtualGroupChannel(
+    val channelId: String,
+    val playlistId: String,
+    val position: Int,
 )
 
 @JsonClass(generateAdapter = true)
@@ -144,8 +173,33 @@ class BackupManager @Inject constructor(
                     playlistId = override.playlistId,
                     displayName = override.displayName,
                     customGroupName = override.customGroupName,
+                    customNumber = override.customNumber,
                 )
             }
+        }
+        val channelPositions = pls.flatMap { playlist ->
+            playlists.snapshotChannelPositions(playlist.id).map { pos ->
+                BackupChannelPosition(
+                    playlistId = pos.playlistId,
+                    groupName = pos.groupName,
+                    channelId = pos.channelId,
+                    position = pos.position,
+                )
+            }
+        }
+        val virtualGroups = playlists.snapshotVirtualGroups().map { (group, channels) ->
+            BackupVirtualGroup(
+                id = group.id,
+                name = group.name,
+                sortOrder = group.sortOrder,
+                channels = channels.map { ch ->
+                    BackupVirtualGroupChannel(
+                        channelId = ch.channelId,
+                        playlistId = ch.playlistId,
+                        position = ch.position,
+                    )
+                },
+            )
         }
         val channelStates = pls.flatMap { playlist ->
             playlists.snapshotChannelStates(playlist.id).map { state ->
@@ -167,6 +221,8 @@ class BackupManager @Inject constructor(
             watchlist = watchlist,
             channelOverrides = channelOverrides,
             channelStates = channelStates,
+            channelPositions = channelPositions,
+            virtualGroups = virtualGroups,
             settings = mapOf(
                 "theme" to s.theme.name,
                 "accent" to s.accentArgb.toString(),
@@ -240,6 +296,7 @@ class BackupManager @Inject constructor(
             if (playlists.getChannel(override.channelId) != null) {
                 playlists.renameChannel(override.channelId, override.displayName)
                 playlists.moveChannelToGroup(override.channelId, override.customGroupName)
+                override.customNumber?.let { playlists.setChannelNumber(override.channelId, it) }
             }
         }
         if (payload.version >= CHANNEL_STATE_BACKUP_VERSION) {
@@ -258,6 +315,35 @@ class BackupManager @Inject constructor(
             if (hiddenChanges.enable.isNotEmpty()) playlists.setChannelsHidden(hiddenChanges.enable, true)
             if (lockedChanges.disable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.disable, false)
             if (lockedChanges.enable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.enable, true)
+        }
+        if (payload.version >= CHANNEL_CUSTOMIZATION_BACKUP_VERSION) {
+            val positions = payload.channelPositions.map { pos ->
+                ChannelGroupPositionEntity(
+                    playlistId = pos.playlistId,
+                    groupName = pos.groupName,
+                    channelId = pos.channelId,
+                    position = pos.position,
+                )
+            }
+            playlists.restoreChannelPositions(positions)
+
+            val vGroups = payload.virtualGroups.map { vg ->
+                val groupEntity = VirtualGroupEntity(
+                    id = vg.id,
+                    name = vg.name,
+                    sortOrder = vg.sortOrder,
+                )
+                val channelEntities = vg.channels.map { ch ->
+                    VirtualGroupChannelEntity(
+                        groupId = vg.id,
+                        channelId = ch.channelId,
+                        playlistId = ch.playlistId,
+                        position = ch.position,
+                    )
+                }
+                groupEntity to channelEntities
+            }
+            playlists.restoreVirtualGroups(vGroups)
         }
         settings.update { current ->
             current.copy(
@@ -317,9 +403,10 @@ class BackupManager @Inject constructor(
     }
 
     companion object {
-        internal const val CURRENT_BACKUP_VERSION = 7
+        internal const val CURRENT_BACKUP_VERSION = 8
         internal const val MIN_BACKUP_VERSION = 1
         internal const val CHANNEL_STATE_BACKUP_VERSION = 5
+        internal const val CHANNEL_CUSTOMIZATION_BACKUP_VERSION = 8
         internal const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
     }
 }

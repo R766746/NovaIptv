@@ -157,6 +157,10 @@ interface PlaylistRepository {
     suspend fun renameChannelGroup(playlistId: String, fromGroupName: String, toGroupName: String)
     suspend fun snapshotChannelOverrides(playlistId: String): List<ChannelOverride>
     suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
+    suspend fun snapshotChannelPositions(playlistId: String): List<ChannelGroupPositionEntity>
+    suspend fun snapshotVirtualGroups(): List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>>
+    suspend fun restoreChannelPositions(positions: List<ChannelGroupPositionEntity>)
+    suspend fun restoreVirtualGroups(groups: List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>>)
     suspend fun setWatchlist(id: String, flag: Boolean)
     suspend fun setRating(id: String, rating: Float)
     /** Null preserves cached episodes; a non-null list is an exact provider snapshot. */
@@ -1322,6 +1326,31 @@ class PlaylistRepositoryImpl @Inject constructor(
                 locked = channel.locked,
             )
         }
+
+    override suspend fun snapshotChannelPositions(playlistId: String): List<ChannelGroupPositionEntity> =
+        db.channelGroupPositions().byPlaylist(playlistId)
+
+    override suspend fun snapshotVirtualGroups(): List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>> {
+        val groups = db.virtualGroups().all()
+        return groups.map { g ->
+            g to db.virtualGroups().channelsByGroup(g.id)
+        }
+    }
+
+    override suspend fun restoreChannelPositions(positions: List<ChannelGroupPositionEntity>) {
+        if (positions.isEmpty()) return
+        db.channelGroupPositions().upsertAll(positions)
+    }
+
+    override suspend fun restoreVirtualGroups(groups: List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>>) {
+        if (groups.isEmpty()) return
+        groups.forEach { (group, channels) ->
+            db.virtualGroups().insert(group)
+            channels.forEach { ch ->
+                db.virtualGroups().insertChannel(ch)
+            }
+        }
+    }
 
     private suspend fun updateChannelOverride(
         channelId: String,

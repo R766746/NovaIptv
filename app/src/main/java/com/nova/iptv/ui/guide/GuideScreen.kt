@@ -89,7 +89,9 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.nova.iptv.nav.digitFromKey
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -183,6 +185,8 @@ fun GuideScreen(
     var assignFor by remember { mutableStateOf<Channel?>(null) }
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
+    var digitBuffer by remember { mutableStateOf("") }
+    var digitJob by remember { mutableStateOf<Job?>(null) }
     val windowEnd = state.windowStart + state.hours * 3_600_000L
     val nowFraction = guideNowFraction(state.now, state.windowStart, windowEnd)
 
@@ -195,6 +199,19 @@ fun GuideScreen(
             listState.animateScrollToItem(target)
             withFrameNanos { }
             runCatching { rowFocusRequesters[state.rows[target].channel.id]?.requestFocus() }
+        }
+    }
+
+    fun jumpToChannelNumber(digits: String) {
+        val targetNum = digits.toIntOrNull() ?: return
+        val targetIndex = findGuideRowIndexByNumber(state.rows, targetNum)
+        if (targetIndex >= 0) {
+            onFocusChannel(state.rows[targetIndex].channel)
+            scope.launch {
+                listState.animateScrollToItem(targetIndex)
+                withFrameNanos { }
+                runCatching { rowFocusRequesters[state.rows[targetIndex].channel.id]?.requestFocus() }
+            }
         }
     }
 
@@ -216,28 +233,58 @@ fun GuideScreen(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_CHANNEL_UP -> { stepChannel(-1); true }
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> { stepChannel(1); true }
-                    KeyEvent.KEYCODE_MENU -> {
-                        if (actionsFor == null && assignFor == null && !searchOpen && state.selected == null) {
-                            val target = state.focusedChannel ?: state.rows.firstOrNull()?.channel
-                            if (target != null) {
-                                actionsFor = target
-                                true
-                            } else false
-                        } else false
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val code = event.nativeKeyEvent.keyCode
+                    if (digitBuffer.isNotEmpty()) {
+                        if (code == KeyEvent.KEYCODE_BACK) {
+                            digitJob?.cancel()
+                            digitBuffer = ""
+                            return@onPreviewKeyEvent true
+                        }
+                        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                            digitJob?.cancel()
+                            jumpToChannelNumber(digitBuffer)
+                            digitBuffer = ""
+                            return@onPreviewKeyEvent true
+                        }
                     }
-                    else -> false
-                }
-            },
-    ) {
+                    when (code) {
+                        KeyEvent.KEYCODE_CHANNEL_UP -> { stepChannel(-1); true }
+                        KeyEvent.KEYCODE_CHANNEL_DOWN -> { stepChannel(1); true }
+                        KeyEvent.KEYCODE_MENU -> {
+                            if (actionsFor == null && assignFor == null && !searchOpen && state.selected == null) {
+                                val target = state.focusedChannel ?: state.rows.firstOrNull()?.channel
+                                if (target != null) {
+                                    actionsFor = target
+                                    true
+                                } else false
+                            } else false
+                        }
+                        else -> {
+                            if (!searchOpen && actionsFor == null && assignFor == null && state.selected == null) {
+                                val digit = digitFromKey(code)
+                                if (digit != null) {
+                                    val next = appendDigitBuffer(digitBuffer, digit)
+                                    digitBuffer = next
+                                    digitJob?.cancel()
+                                    digitJob = scope.launch {
+                                        delay(1200)
+                                        jumpToChannelNumber(next)
+                                        digitBuffer = ""
+                                    }
+                                    true
+                                } else false
+                            } else false
+                        }
+                    }
+                },
+        ) {
         NovaTopBar(clock24h = state.settings.clock24h)
         GuideToolbar(
             state = state,
@@ -283,6 +330,38 @@ fun GuideScreen(
                     }
                 }
                 nowFraction?.let { GuideNowLine(it) }
+            }
+        }
+    }
+        if (digitBuffer.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 90.dp, end = 40.dp),
+                contentAlignment = Alignment.TopEnd,
+            ) {
+                GlassPanel(
+                    modifier = Modifier.padding(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "#",
+                            color = colors.accent,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = digitBuffer,
+                            color = colors.onBackground,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
             }
         }
     }

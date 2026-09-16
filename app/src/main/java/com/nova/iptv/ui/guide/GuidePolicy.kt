@@ -24,3 +24,10 @@ fun isCatchupAvailable(channel: Channel, program: Program, nowMs: Long): Boolean
     if (!program.isPast(nowMs)) return false
     return catchupExpiresAt(channel, program)?.let { it == Long.MAX_VALUE || nowMs < it } == true
 }
+
+fun findGuideRowIndexByNumber(rows: List<com.nova.iptv.domain.model.GuideRow>, number: Int): Int =
+    rows.indexOfFirst { it.channel.number == number }
+
+fun appendDigitBuffer(current: String, digit: Int, maxDigits: Int = 4): String =
+    (current + digit).take(maxDigits)
+
