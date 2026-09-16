@@ -89,6 +89,7 @@ class HomeViewModel @Inject constructor(
     private val reminders: ReminderRepository,
     private val premiumActionGate: PremiumActionGate,
     private val xtreamApi: XtreamApi,
+    private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -589,7 +590,16 @@ class HomeViewModel @Inject constructor(
 
     fun selectPreviewChannel(id: String) {
         focusChannel(id)
-        viewModelScope.launch { previewChannel.value = playlists.getChannel(id) }
+        viewModelScope.launch { 
+            val ch = playlists.getChannel(id)
+            if (ch != null) {
+                val pl = playlists.getPlaylist(ch.playlistId)
+                val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, ch.streamUrl) }.getOrNull() ?: ch.streamUrl
+                previewChannel.value = ch.copy(streamUrl = resolvedUrl)
+            } else {
+                previewChannel.value = null
+            }
+        }
     }
 
     fun toggleFavorite(id: String) = viewModelScope.launch { playlists.toggleFavorite(id) }

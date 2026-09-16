@@ -84,4 +84,25 @@ class M3uParserTest {
         val timed = M3uParser.parseExtInf("#EXTINF:120 group-title=\"X\",M")
         assertTrue(M3uParser.isVod(timed, "http://x/1.ts"))
     }
+    @Test
+    fun headerFallbackInheritance() {
+        val m3u = """
+            #EXTM3U http-referrer="http://global-referrer.com/" user-agent="GlobalUA/1.0"
+            #EXTINF:-1,Channel 1 (No item tags)
+            http://stream1.com/
+            #EXTINF:-1 http-referrer="http://local-referrer.com/",Channel 2 (Local override)
+            http://stream2.com/
+        """.trimIndent()
+        val parsed = M3uParser.parseString(m3u, "p1")
+        assertEquals("http://global-referrer.com/", parsed.headerReferrer)
+        assertEquals("GlobalUA/1.0", parsed.headerUserAgent)
+        
+        val ch1 = parsed.channels[0]
+        assertEquals("http://global-referrer.com/", ch1.referrer)
+        assertEquals("GlobalUA/1.0", ch1.userAgent)
+        
+        val ch2 = parsed.channels[1]
+        assertEquals("http://local-referrer.com/", ch2.referrer)
+        assertEquals("GlobalUA/1.0", ch2.userAgent)
+    }
 }

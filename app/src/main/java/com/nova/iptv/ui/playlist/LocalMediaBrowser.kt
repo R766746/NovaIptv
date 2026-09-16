@@ -142,7 +142,7 @@ fun LocalMediaBrowser(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FocusIconButton(
-                    icon = Icons.Default.ArrowBack,
+                    icon = androidx.compose.material.icons.automirrored.filled.ArrowBack,
                     contentDescription = stringResource(R.string.action_cancel),
                     onClick = onBack,
                 )

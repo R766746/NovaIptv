@@ -8,6 +8,9 @@ import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.collection.LruCache
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Singleton
 class StreamResolver @Inject constructor(
@@ -23,8 +26,14 @@ class StreamResolver @Inject constructor(
         val expiresAtMs: Long,
     )
 
-    private val stalkerSessionCache = ConcurrentHashMap<String, CachedStalkerSession>()
-    private val stalkerUrlCache = ConcurrentHashMap<String, CachedStalkerUrl>()
+    private val stalkerSessionCache = LruCache<String, CachedStalkerSession>(50)
+    private val stalkerUrlCache = LruCache<String, CachedStalkerUrl>(2000)
+    
+    private val mutexStripes = Array(64) { Mutex() }
+    private suspend fun <T> withStripe(key: String, block: suspend () -> T): T {
+        val idx = (key.hashCode() and 0x7FFFFFFF) % mutexStripes.size
+        return mutexStripes[idx].withLock { block() }
+    }
 
     suspend fun resolveUrl(playlist: Playlist?, rawUrl: String): String {
         if (playlist == null || playlist.type != PlaylistType.STALKER || rawUrl.isBlank()) {
@@ -37,42 +46,45 @@ class StreamResolver @Inject constructor(
         val now = System.currentTimeMillis()
         val sourceKey = stalkerSourceKey(playlist)
         val linkKey = "$sourceKey|$cmd"
-        stalkerUrlCache[linkKey]?.takeIf { it.expiresAtMs > now }?.let { return it.url }
-        stalkerUrlCache.remove(linkKey)
-
-        val cachedSession = stalkerSessionCache[sourceKey]?.takeIf { it.expiresAtMs > now }
-        val session = cachedSession?.session ?: stalkerClient.authenticate(playlist.url, playlist.username)
-            .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
-            .also {
-                stalkerSessionCache[sourceKey] = CachedStalkerSession(
-                    session = it,
-                    expiresAtMs = now + STALKER_SESSION_CACHE_TTL_MS,
-                )
-            }
-
-        return try {
-            stalkerClient.resolveStreamUrl(session, cmd).also { resolved ->
-                stalkerUrlCache[linkKey] = CachedStalkerUrl(
-                    url = resolved,
-                    expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
-                )
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (firstFailure: Exception) {
-            stalkerSessionCache.remove(sourceKey)
+        
+        return withStripe(linkKey) {
+            stalkerUrlCache.get(linkKey)?.takeIf { it.expiresAtMs > now }?.let { return@withStripe it.url }
             stalkerUrlCache.remove(linkKey)
-            val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
-                .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
-            stalkerSessionCache[sourceKey] = CachedStalkerSession(
-                session = freshSession,
-                expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
-            )
-            stalkerClient.resolveStreamUrl(freshSession, cmd).also { resolved ->
-                stalkerUrlCache[linkKey] = CachedStalkerUrl(
-                    url = resolved,
-                    expiresAtMs = System.currentTimeMillis() + STALKER_URL_CACHE_TTL_MS,
-                )
+
+            val cachedSession = stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > now }
+            val session = cachedSession?.session ?: stalkerClient.authenticate(playlist.url, playlist.username)
+                .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
+                .also {
+                    stalkerSessionCache.put(sourceKey, CachedStalkerSession(
+                        session = it,
+                        expiresAtMs = now + STALKER_SESSION_CACHE_TTL_MS,
+                    ))
+                }
+
+            try {
+                stalkerClient.resolveStreamUrl(session, cmd).also { resolved ->
+                    stalkerUrlCache.put(linkKey, CachedStalkerUrl(
+                        url = resolved,
+                        expiresAtMs = now + STALKER_URL_CACHE_TTL_MS,
+                    ))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (firstFailure: Exception) {
+                stalkerSessionCache.remove(sourceKey)
+                stalkerUrlCache.remove(linkKey)
+                val freshSession = stalkerClient.authenticate(playlist.url, playlist.username)
+                    .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
+                stalkerSessionCache.put(sourceKey, CachedStalkerSession(
+                    session = freshSession,
+                    expiresAtMs = System.currentTimeMillis() + STALKER_SESSION_CACHE_TTL_MS,
+                ))
+                stalkerClient.resolveStreamUrl(freshSession, cmd).also { resolved ->
+                    stalkerUrlCache.put(linkKey, CachedStalkerUrl(
+                        url = resolved,
+                        expiresAtMs = System.currentTimeMillis() + STALKER_URL_CACHE_TTL_MS,
+                    ))
+                }
             }
         }
     }
@@ -80,7 +92,12 @@ class StreamResolver @Inject constructor(
     fun invalidateStalkerCaches(playlist: Playlist) {
         val sourceKey = stalkerSourceKey(playlist)
         stalkerSessionCache.remove(sourceKey)
-        stalkerUrlCache.keys.removeAll { it.startsWith("$sourceKey|") }
+        val keysToRemove = mutableListOf<String>()
+        val snapshot = stalkerUrlCache.snapshot()
+        for ((k, _) in snapshot) {
+            if (k.startsWith("$sourceKey|")) keysToRemove.add(k)
+        }
+        for (k in keysToRemove) stalkerUrlCache.remove(k)
     }
 
     private fun stalkerSourceKey(playlist: Playlist): String =
@@ -91,3 +108,4 @@ class StreamResolver @Inject constructor(
         const val STALKER_SESSION_CACHE_TTL_MS = 10 * 60 * 1000L
     }
 }
+

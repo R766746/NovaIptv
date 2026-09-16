@@ -184,9 +184,6 @@ interface ChannelDao {
     )
     suspend fun byResolvedNumber(playlistId: String, number: Int): ChannelEntity?
 
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND number = :number AND hidden = 0 LIMIT 1")
-    suspend fun byNumber(playlistId: String, number: Int): ChannelEntity?
-
     @Query(
         """
         SELECT c.* FROM channels c

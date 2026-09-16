@@ -64,6 +64,7 @@ class RecordingService : Service() {
     @Inject lateinit var client: OkHttpClient
     @Inject lateinit var sessionRegistry: RecordingSessionRegistry
     @Inject lateinit var providerCoordinator: ProviderConnectionCoordinator
+    @Inject lateinit var streamResolver: com.nova.iptv.data.player.StreamResolver
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val endRequests = ConcurrentHashMap<String, RecordingEndRequest>()
@@ -236,8 +237,9 @@ class RecordingService : Service() {
             return
         }
         session.lease = leaseResult.lease
-        val url = channel?.streamUrl.orEmpty()
         val playlist = channel?.let { playlists.getPlaylist(it.playlistId) }
+        val rawUrl = channel?.streamUrl.orEmpty()
+        val url = runCatching { streamResolver.resolveUrl(playlist, rawUrl) }.getOrNull() ?: rawUrl
         session.streamHeaders = headersFor(
             channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
             channel?.referrer?.ifBlank { null } ?: playlist?.referrer,

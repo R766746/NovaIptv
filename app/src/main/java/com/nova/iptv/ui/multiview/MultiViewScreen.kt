@@ -1,4 +1,4 @@
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.multiview
 
@@ -294,178 +294,6 @@ private fun MultiViewTile(
     }
 }
 
-@HiltViewModel
-class MultiViewViewModel @Inject constructor(
-    val playerManager: PlayerManager,
-    private val playlists: PlaylistRepository,
-    private val settings: SettingsRepository,
-    private val coordinator: ProviderConnectionCoordinator,
-    private val streamResolver: StreamResolver,
-) : ViewModel() {
-    private val playlistId = combine(settings.settings, playlists.browsingScopes()) { current, available ->
-        com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
-    }
-        .distinctUntilChanged()
-    private val pickerQuery = MutableStateFlow("")
-    val pickerQueryState = pickerQuery
-    private val pickerGroup = MutableStateFlow("all")
-    val pickerGroupState = pickerGroup
-    val favorites = playlistId.flatMapLatest {
-        playlists.favorites(it)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    private val _tileChannels = MutableStateFlow<List<Channel?>>(List(4) { null })
-    val tileChannels = _tileChannels
-    private val _layout = MutableStateFlow(2)
-    val layout = _layout
-    /** Provider-reported value shown as advice; it never blocks playback. */
-    val providerReportedLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
-        limits.reportedFor(id)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
-    /** Only an explicit user override may cap simultaneous tiles. */
-    val providerEnforcedLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
-        limits.enforcedFor(id)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
-    val channelGroups = playlistId
-        .flatMapLatest(playlists::channelGroups)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    val allChannels = combine(playlistId, pickerGroup, pickerQuery) { id, group, query -> Triple(id, group, query) }
-        .flatMapLatest { (id, group, query) -> playlists.pagedChannels(id, group, query) }
-        .cachedIn(viewModelScope)
-    val clock24h = settings.settings
-
-    init {
-        viewModelScope.launch {
-            val saved = settings.settings.first()
-            val activeId = playlistId.first()
-            _layout.value = ProviderConnectionPolicy.layoutFor(
-                requested = saved.multiViewLayout,
-                enforcedLimit = settings.providerConnectionLimits.value.enforcedFor(activeId),
-            )
-            val savedIds = if (saved.multiViewPlaylistId == activeId) {
-                listOf(
-                    saved.multiViewChannel1Id,
-                    saved.multiViewChannel2Id,
-                    saved.multiViewChannel3Id,
-                    saved.multiViewChannel4Id,
-                )
-            } else emptyList()
-            val restored = savedIds.map { id -> id.takeIf(String::isNotBlank)?.let { playlists.getChannel(it) } }
-            if (restored.any { it != null }) {
-                _tileChannels.value = List(4) { restored.getOrNull(it) }
-            } else {
-                val initial = favorites.filter { it.isNotEmpty() }.first().take(4)
-                if (_tileChannels.value.all { it == null }) {
-                    _tileChannels.value = List(4) { initial.getOrNull(it) }
-                }
-            }
-        }
-        viewModelScope.launch {
-            providerEnforcedLimit.collect { limit ->
-                val allowed = ProviderConnectionPolicy.layoutFor(_layout.value, limit)
-                if (allowed != _layout.value) setLayout(allowed)
-            }
-        }
-    }
-
-    fun setPickerQuery(value: String) {
-        pickerQuery.value = value
-    }
-
-    fun setPickerGroup(value: String) {
-        pickerGroup.value = value
-    }
-
-    suspend fun resolvePlaybackChannel(channel: Channel): Channel {
-        val resolved = playlists.resolveMultiViewChannel(channel)
-        val playlist = playlists.getPlaylist(resolved.playlistId)
-        if (playlist?.type == PlaylistType.STALKER) {
-            val streamUrl = streamResolver.resolveUrl(playlist, resolved.streamUrl)
-            return resolved.copy(streamUrl = streamUrl)
-        }
-        return resolved
-    }
-
-    fun selectTile(index: Int, channel: Channel) {
-        if (index !in 0..3) return
-        _tileChannels.value = _tileChannels.value.toMutableList().also { it[index] = channel }
-        persistTiles(channel.playlistId)
-    }
-
-    fun clearTile(index: Int) {
-        if (index !in 0..3) return
-        _tileChannels.value = _tileChannels.value.toMutableList().also { it[index] = null }
-        persistTiles()
-        viewModelScope.launch { releaseTileLease(index) }
-    }
-
-    fun swapTile(index: Int) {
-        if (index !in 0..3) return
-        val other = if (index % 2 == 0) index + 1 else index - 1
-        _tileChannels.value = _tileChannels.value.toMutableList().also {
-            val held = it[index]
-            it[index] = it[other]
-            it[other] = held
-        }
-        persistTiles()
-    }
-
-    fun setLayout(value: Int) {
-        _layout.value = ProviderConnectionPolicy.layoutFor(value, providerEnforcedLimit.value)
-        viewModelScope.launch {
-            settings.update { it.copy(multiViewLayout = _layout.value) }
-        }
-    }
-
-    private fun persistTiles(playlistId: String = settings.settings.value.lastPlaylistId) {
-        val ids = _tileChannels.value.map { it?.id.orEmpty() }
-        viewModelScope.launch {
-            settings.update { current ->
-                current.copy(
-                    multiViewPlaylistId = playlistId,
-                    multiViewChannel1Id = ids[0],
-                    multiViewChannel2Id = ids[1],
-                    multiViewChannel3Id = ids[2],
-                    multiViewChannel4Id = ids[3],
-                )
-            }
-        }
-    }
-
-    private val tileLeases = mutableMapOf<Int, ConnectionLease>()
-
-    suspend fun acquireTileLease(index: Int, channel: Channel): LeaseAcquireResult {
-        releaseTileLease(index)
-        val result = coordinator.acquire(
-            playlistId = channel.playlistId,
-            source = ConnectionSource.MULTIVIEW_TILE,
-            channelId = channel.id,
-            label = channel.name,
-        )
-        if (result is LeaseAcquireResult.Granted || result is LeaseAcquireResult.Warning) {
-            result.lease?.let { tileLeases[index] = it }
-        }
-        return result
-    }
-
-    suspend fun releaseTileLease(index: Int) {
-        tileLeases.remove(index)?.let { coordinator.release(it) }
-    }
-
-    suspend fun releaseAllTileLeases() {
-        val leases = tileLeases.values.toList()
-        tileLeases.clear()
-        leases.forEach { coordinator.release(it) }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        val leases = tileLeases.values.toList()
-        tileLeases.clear()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            leases.forEach { coordinator.release(it) }
-        }
-    }
-}
 
 @Composable
 fun MultiViewRoute(
@@ -728,7 +556,7 @@ fun MultiViewRoute(
                                 TvLazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                                     item {
                                         FocusButton(
-                                            label = if (pickerGroup == "all") "✓  ${stringResource(R.string.all_channels)}" else stringResource(R.string.all_channels),
+                                            label = if (pickerGroup == "all") "âœ“  ${stringResource(R.string.all_channels)}" else stringResource(R.string.all_channels),
                                             onClick = { vm.setPickerGroup("all") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -736,7 +564,7 @@ fun MultiViewRoute(
                                     items(pickerGroups, key = { it.name }) { group ->
                                         val label = "${group.name}  (${group.count})"
                                         FocusButton(
-                                            label = if (pickerGroup == "g:${group.name}") "✓  $label" else label,
+                                            label = if (pickerGroup == "g:${group.name}") "âœ“  $label" else label,
                                             onClick = { vm.setPickerGroup("g:${group.name}") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -832,3 +660,4 @@ fun MultiViewRoute(
         }
     }
 }
+

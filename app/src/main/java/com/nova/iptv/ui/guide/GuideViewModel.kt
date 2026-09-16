@@ -110,6 +110,7 @@ class GuideViewModel @Inject constructor(
     private val reminders: ReminderRepository,
     private val premiumActionGate: PremiumActionGate,
     val playerManager: PlayerManager,
+    private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -331,20 +332,39 @@ class GuideViewModel @Inject constructor(
     }
 
     fun focusChannel(channel: Channel) {
-        if (focusedCh.value?.id != channel.id) focusedCh.value = channel
+        if (focusedCh.value?.id != channel.id) {
+            focusedCh.value = channel
+            resolvePreviewUrl(channel)
+        }
         focusedProgramId.value = null
     }
 
     fun focusProgram(channel: Channel, program: Program) {
-        if (focusedCh.value?.id != channel.id) focusedCh.value = channel
+        if (focusedCh.value?.id != channel.id) {
+            focusedCh.value = channel
+            resolvePreviewUrl(channel)
+        }
         if (focusedProgramId.value != program.id) focusedProgramId.value = program.id
     }
 
     fun select(channel: Channel, program: Program?) {
         selectedCh.value = channel
         selected.value = program
-        focusedCh.value = channel
+        if (focusedCh.value?.id != channel.id) {
+            focusedCh.value = channel
+            resolvePreviewUrl(channel)
+        }
         focusedProgramId.value = program?.id
+    }
+
+    private fun resolvePreviewUrl(channel: Channel) {
+        viewModelScope.launch {
+            val pl = playlists.getPlaylist(channel.playlistId)
+            val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, channel.streamUrl) }.getOrNull() ?: channel.streamUrl
+            if (focusedCh.value?.id == channel.id) {
+                focusedCh.value = channel.copy(streamUrl = resolvedUrl)
+            }
+        }
     }
 
     fun dismiss() {

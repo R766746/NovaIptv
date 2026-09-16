@@ -1637,7 +1637,8 @@ class PlayerViewModel @Inject constructor(
         currentPlaybackLease?.let { lease ->
             val toRelease = lease
             currentPlaybackLease = null
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                 providerCoordinator.release(toRelease)
             }
         }

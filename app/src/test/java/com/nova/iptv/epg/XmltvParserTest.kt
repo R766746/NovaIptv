@@ -118,4 +118,34 @@ class EpgMatcherTest {
         assertEquals("bbc.uk", matches.first { it.channelId == "c2" }.xmltvId)
         assertEquals(MatchResult.Method.NORMALIZED_NAME, matches.first { it.channelId == "c2" }.method)
     }
+
+    @Test
+    fun multipleChannelsToSingleXmltvId() {
+        val matcher = EpgMatcher()
+        val channels = listOf(
+            com.nova.iptv.domain.model.Channel(
+                id = "c1", playlistId = "p", number = 1, name = "CNN HD",
+                groupName = "News", streamUrl = "u", epgId = "cnn.us",
+            ),
+            com.nova.iptv.domain.model.Channel(
+                id = "c2", playlistId = "p", number = 2, name = "CNN SD",
+                groupName = "News", streamUrl = "u2", epgId = "cnn.us",
+            ),
+            com.nova.iptv.domain.model.Channel(
+                id = "c3", playlistId = "p", number = 3, name = "CNN 4K",
+                groupName = "News", streamUrl = "u3", epgId = "cnn.us",
+            ),
+        )
+        val xml = listOf(
+            XmltvChannel("cnn.us", listOf("CNN"), ""),
+        )
+        val matches = matcher.match(channels, xml, "HD,SD,4K")
+        
+        // All 3 channels should successfully map to the same xmltvId "cnn.us"
+        assertEquals(3, matches.size)
+        assertTrue(matches.all { it.xmltvId == "cnn.us" })
+        assertEquals(MatchResult.Method.EXACT_ID, matches.first { it.channelId == "c1" }.method)
+        assertEquals(MatchResult.Method.EXACT_ID, matches.first { it.channelId == "c2" }.method)
+        assertEquals(MatchResult.Method.EXACT_ID, matches.first { it.channelId == "c3" }.method)
+    }
 }

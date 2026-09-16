@@ -916,7 +916,7 @@ private fun ListPlaylistsButton(onClick: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
         )
         Icon(
-            imageVector = Icons.Default.ArrowForward,
+            imageVector = androidx.compose.material.icons.automirrored.filled.ArrowForward,
             contentDescription = null,
             tint = colors.muted,
             modifier = Modifier.size(14.dp),
