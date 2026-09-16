@@ -203,6 +203,12 @@ package during cleanup. Use a disposable emulator or test device.
 - Created `MiniEpgStateTest.kt` verifying drawer state defaults, group modulo cycling, and progress math.
 - Files changed: `MiniEpgDrawer.kt`, `PlayerScreen.kt`, `PlayerViewModel.kt`, `strings.xml`, `MiniEpgStateTest.kt`.
 - Verified: `testDebugUnitTest` 277/277 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly in 23s.
+## 2026-09-15: Provider Subscription Health & Connection Limit Protection Engine
 
-
+- Implemented centralized, thread-safe `ProviderConnectionCoordinator` managing stream leases across Fullscreen Playback, Multi-View tiles, and Background Recordings.
+- Extended `ProviderAccountRepository` to parse and track Stalker portal subscription health, expiry countdowns, and active connections alongside Xtream.
+- Integrated automatic connection lease acquisition and release in `PlayerViewModel`, `MultiViewViewModel`, and `RecordingService`, protecting users against provider bans and dropped streams.
+- Added live local stream count, expiration countdown badges, and advisory warning banners when approaching or exceeding provider limits.
+- Files changed: `ProviderConnectionCoordinator.kt`, `ProviderConnectionCoordinatorTest.kt`, `RecordingService.kt`, `ProviderAccountRepository.kt`, `Models.kt`, `MultiViewScreen.kt`, `PlayerViewModel.kt`, `SettingsComponents.kt`, `SettingsScreen.kt`, `strings.xml`, `ProviderAccountParserTest.kt`.
+- Verified: `testDebugUnitTest` 285/285 passed (100%), `lintDebug` passed with 0 errors, `:app:assembleDebug` passed cleanly. Committed at `1f916ea`.
 
