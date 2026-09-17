@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,7 +135,7 @@ fun SearchRoute(
             },
     ) {
         NovaTopBar(settings.clock24h)
-        BasicTextField(
+        TvTextField(
             value = text,
             onValueChange = {
                 vm.query.value = it
@@ -145,17 +145,7 @@ fun SearchRoute(
                 .fillMaxWidth()
                 .background(colors.surface2, RoundedCornerShape(8.dp))
                 .padding(14.dp)
-                .focusRequester(focus)
-                .onPreviewKeyEvent { event ->
-                    val code = event.nativeKeyEvent.keyCode
-                    val activate = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                        code == KeyEvent.KEYCODE_ENTER ||
-                        code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                    if (activate && event.type == KeyEventType.KeyUp) {
-                        keyboard?.show()
-                        true
-                    } else false
-                },
+                .focusRequester(focus),
             textStyle = TextStyle(color = colors.onBackground, fontSize = 18.sp),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
@@ -226,3 +216,4 @@ fun SearchRoute(
         }
     }
 }
+

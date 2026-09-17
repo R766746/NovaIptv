@@ -5,7 +5,7 @@ package com.nova.iptv.ui.multiview
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -555,7 +555,7 @@ fun MultiViewRoute(
                                 TvLazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                                     item {
                                         FocusButton(
-                                            label = if (pickerGroup == "all") "âœ“  ${stringResource(R.string.all_channels)}" else stringResource(R.string.all_channels),
+                                            label = if (pickerGroup == "all") "Ã¢Å“â€œ  ${stringResource(R.string.all_channels)}" else stringResource(R.string.all_channels),
                                             onClick = { vm.setPickerGroup("all") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -563,7 +563,7 @@ fun MultiViewRoute(
                                     items(pickerGroups, key = { it.name }) { group ->
                                         val label = "${group.name}  (${group.count})"
                                         FocusButton(
-                                            label = if (pickerGroup == "g:${group.name}") "âœ“  $label" else label,
+                                            label = if (pickerGroup == "g:${group.name}") "Ã¢Å“â€œ  $label" else label,
                                             onClick = { vm.setPickerGroup("g:${group.name}") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -579,10 +579,9 @@ fun MultiViewRoute(
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BasicTextField(
+                            TvTextField(
                                 value = pickerQuery,
                                 onValueChange = vm::setPickerQuery,
-                                readOnly = !pickerSearchEditing,
                                 singleLine = true,
                                 textStyle = TextStyle(color = colors.onBackground, fontSize = 15.sp),
                                 cursorBrush = SolidColor(colors.accent),
@@ -596,7 +595,7 @@ fun MultiViewRoute(
                                             true
                                         } else false
                                     },
-                                decorationBox = { inner ->
+                                decorationBox = @Composable { inner ->
                                     Box {
                                         if (pickerQuery.isBlank()) {
                                             Text(stringResource(R.string.multiview_search_hint), color = colors.muted, fontSize = 15.sp)
@@ -659,4 +658,5 @@ fun MultiViewRoute(
         }
     }
 }
+
 

@@ -479,8 +479,12 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleSheet() {
         val open = !_state.value.sheet
-        _state.value = _state.value.copy(sheet = open, overlay = true)
-        if (!open) bumpOverlay()
+        if (open) {
+            _state.value = _state.value.copy(sheet = true, overlay = true)
+        } else {
+            _state.value = _state.value.copy(sheet = false, overlay = false)
+            hideJob?.cancel()
+        }
     }
 
     fun addCurrentChannelToMultiView() {

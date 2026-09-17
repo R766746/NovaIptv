@@ -1,4 +1,4 @@
-﻿package com.nova.iptv.ui.home
+package com.nova.iptv.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +55,7 @@ fun ChannelVirtualGroupsDialog(
     var creatingGroup by remember { mutableStateOf(false) }
     var newGroupName by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    val doneFocus = remember { FocusRequester() }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LaunchedEffect(Unit) {
@@ -82,7 +83,7 @@ fun ChannelVirtualGroupsDialog(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BasicTextField(
+                            TvTextField(
                                 value = newGroupName,
                                 onValueChange = { newGroupName = it },
                                 modifier = Modifier.weight(1f).focusRequester(focusRequester),
@@ -100,6 +101,7 @@ fun ChannelVirtualGroupsDialog(
                                         onCreateGroup(name)
                                         newGroupName = ""
                                         creatingGroup = false
+                                        runCatching { doneFocus.requestFocus() }
                                     }
                                 },
                                 Modifier.weight(1f),
@@ -107,7 +109,10 @@ fun ChannelVirtualGroupsDialog(
                             Spacer(Modifier.width(8.dp))
                             FocusButton(
                                 stringResource(R.string.action_cancel),
-                                { creatingGroup = false },
+                                {
+                                    creatingGroup = false
+                                    runCatching { doneFocus.requestFocus() }
+                                },
                                 Modifier.weight(1f),
                             )
                         }
@@ -149,7 +154,7 @@ fun ChannelVirtualGroupsDialog(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    FocusButton(stringResource(R.string.action_done), onDismiss, Modifier.fillMaxWidth())
+                    FocusButton(stringResource(R.string.action_done), onDismiss, Modifier.fillMaxWidth().focusRequester(doneFocus))
                 }
             }
         }

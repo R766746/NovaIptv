@@ -571,16 +571,18 @@ fun PlayerScreen(
             .focusRequester(playerSurfaceFocus)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    when {
-                        state.scrubbing || state.seekHolding -> onCancelScrub()
-                        state.quickList.contextChannel != null -> onDismissQuickListContext()
-                        state.quickList.mode == QuickListMode.ARCHIVE -> onCloseChannelArchive()
-                        state.quickList.visible -> onDismissQuickList()
-                        state.sheet && subMenu != null -> subMenu = null
-                        state.sheet -> onCloseSheet()
-                        state.overlay -> onHideOverlay()
-                        else -> onBack()
+                if (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        when {
+                            state.scrubbing || state.seekHolding -> onCancelScrub()
+                            state.quickList.contextChannel != null -> onDismissQuickListContext()
+                            state.quickList.mode == QuickListMode.ARCHIVE -> onCloseChannelArchive()
+                            state.quickList.visible -> onDismissQuickList()
+                            state.sheet && subMenu != null -> subMenu = null
+                            state.sheet -> onCloseSheet()
+                            state.overlay -> onHideOverlay()
+                            else -> onBack()
+                        }
                     }
                     true
                 } else if (ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {

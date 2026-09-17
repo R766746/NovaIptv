@@ -1,4 +1,4 @@
-package com.nova.iptv.ui.recordings
+﻿package com.nova.iptv.ui.recordings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,7 +136,7 @@ internal fun ManualRecordingDialog(
                                     contentType = { "manual-channel" },
                                 ) { index ->
                                     val channel = channels[index] ?: return@items
-                                    val selectedPrefix = if (selected?.id == channel.id) "✓  " else ""
+                                    val selectedPrefix = if (selected?.id == channel.id) "âœ“  " else ""
                                     FocusButton(
                                         label = "$selectedPrefix${channel.name}",
                                         onClick = { selected = channel },
@@ -279,21 +279,21 @@ internal fun ManualRecordingDialog(
                         Text(stringResource(R.string.rec_repeat), color = colors.muted, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth()) {
                             FocusButton(
-                                if (recurrence == null) "✓ ${stringResource(R.string.rec_repeat_once)}"
+                                if (recurrence == null) "âœ“ ${stringResource(R.string.rec_repeat_once)}"
                                 else stringResource(R.string.rec_repeat_once),
                                 onClick = { recurrence = null },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(6.dp))
                             FocusButton(
-                                if (recurrence == RecordingRecurrence.DAILY) "✓ ${stringResource(R.string.rec_repeat_daily)}"
+                                if (recurrence == RecordingRecurrence.DAILY) "âœ“ ${stringResource(R.string.rec_repeat_daily)}"
                                 else stringResource(R.string.rec_repeat_daily),
                                 onClick = { recurrence = RecordingRecurrence.DAILY },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(6.dp))
                             FocusButton(
-                                if (recurrence == RecordingRecurrence.WEEKLY) "✓ ${stringResource(R.string.rec_repeat_weekly)}"
+                                if (recurrence == RecordingRecurrence.WEEKLY) "âœ“ ${stringResource(R.string.rec_repeat_weekly)}"
                                 else stringResource(R.string.rec_repeat_weekly),
                                 onClick = { recurrence = RecordingRecurrence.WEEKLY },
                                 modifier = Modifier.weight(1f),
@@ -340,7 +340,7 @@ private fun ManualChannelSearchField(
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
     Text(stringResource(R.string.rec_manual_search_channel), color = colors.muted, fontSize = 12.sp)
-    BasicTextField(
+    TvTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier
@@ -359,3 +359,4 @@ private fun ManualChannelSearchField(
         singleLine = true,
     )
 }
+

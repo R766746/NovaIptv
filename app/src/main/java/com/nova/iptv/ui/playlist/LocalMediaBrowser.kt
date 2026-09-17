@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -65,6 +65,7 @@ import com.nova.iptv.R
 import com.nova.iptv.data.local.media.LocalMediaItem
 import com.nova.iptv.data.local.media.StorageNodeItem
 import com.nova.iptv.nav.dpadClickable
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
 import androidx.tv.material3.Icon
@@ -350,8 +351,7 @@ private fun VideoCard(
         Modifier
             .fillMaxWidth()
             .height(115.dp)
-            .scaleOnFocus(1.04f)
-            .glowBorderOnFocus(radius = 12.dp)
+            .focusHighlight(cornerRadius = 12.dp, tint = colors.surface2.copy(alpha = 0.5f))
             .dpadClickable(onClick = onClick),
     ) {
         Row(
@@ -401,7 +401,7 @@ private fun VideoCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text("•", color = colors.muted, fontSize = 11.sp)
+                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
                     }
                     if (item.durationMs > 0L) {
                         Text(
@@ -410,7 +410,7 @@ private fun VideoCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("•", color = colors.muted, fontSize = 11.sp)
+                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
                     }
                     Text(
                         item.formattedSize,
@@ -433,8 +433,7 @@ private fun AudioCard(
         Modifier
             .fillMaxWidth()
             .height(95.dp)
-            .scaleOnFocus(1.04f)
-            .glowBorderOnFocus(radius = 12.dp)
+            .focusHighlight(cornerRadius = 12.dp, tint = colors.surface2.copy(alpha = 0.5f))
             .dpadClickable(onClick = onClick),
     ) {
         Row(
@@ -483,7 +482,7 @@ private fun AudioCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("•", color = colors.muted, fontSize = 11.sp)
+                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
                     }
                     Text(
                         item.formattedSize,
@@ -517,8 +516,7 @@ private fun StorageNodeCard(
         Modifier
             .fillMaxWidth()
             .height(90.dp)
-            .scaleOnFocus(1.04f)
-            .glowBorderOnFocus(radius = 12.dp)
+            .focusHighlight(cornerRadius = 12.dp, tint = colors.surface2.copy(alpha = 0.5f))
             .dpadClickable(onClick = onClick),
     ) {
         Row(
@@ -558,7 +556,7 @@ private fun StorageNodeCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (node.isPlaylistFile) {
-                        "${stringResource(R.string.local_media_import_playlist)} • ${node.formattedSize}"
+                        "${stringResource(R.string.local_media_import_playlist)} â€¢ ${node.formattedSize}"
                     } else {
                         node.formattedSize
                     },
@@ -577,8 +575,7 @@ private fun UpDirectoryCard(onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .scaleOnFocus(1.03f)
-            .glowBorderOnFocus(radius = 10.dp)
+            .focusHighlight(cornerRadius = 10.dp, tint = colors.surface2.copy(alpha = 0.5f))
             .dpadClickable(onClick = onClick),
     ) {
         Row(
@@ -612,17 +609,17 @@ private fun TabButton(
     onClick: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
+    val tint = if (selected) colors.accent.copy(alpha = 0.25f) else colors.surface2
     Row(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.25f) else colors.surface2)
+            .background(tint)
             .border(
                 1.dp,
                 if (selected) colors.accent else colors.muted.copy(alpha = 0.2f),
                 RoundedCornerShape(10.dp),
             )
-            .scaleOnFocus(1.05f)
-            .glowBorderOnFocus(radius = 10.dp)
+            .focusHighlight(cornerRadius = 10.dp, tint = tint)
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -671,7 +668,7 @@ private fun SearchField(
             tint = if (focused) colors.accent else colors.muted,
             modifier = Modifier.size(18.dp),
         )
-        BasicTextField(
+        TvTextField(
             value = query,
             onValueChange = onQueryChange,
             modifier = Modifier
@@ -828,3 +825,4 @@ private fun FocusIconButton(
         )
     }
 }
+

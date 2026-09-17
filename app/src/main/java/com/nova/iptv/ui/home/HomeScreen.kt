@@ -1,4 +1,4 @@
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.home
 
@@ -7,7 +7,7 @@ import android.view.ViewGroup
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -594,7 +594,7 @@ fun HomeScreen(
                                 // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
                                 if (pagedItems != null) {
-                                    // key() is not ColumnScope — do not use Modifier.weight here.
+                                    // key() is not ColumnScope â€” do not use Modifier.weight here.
                                     key(contentListKey) {
                                         PagedVodPane(
                                             items = pagedItems,
@@ -987,8 +987,8 @@ private fun GroupPane(
                     Spacer(Modifier.width(9.dp))
                     Text(
                         when {
-                            reordering && !fixed -> "↕  ${g.label}"
-                            g.pinned -> "★  ${g.label}"
+                            reordering && !fixed -> "â†•  ${g.label}"
+                            g.pinned -> "â˜…  ${g.label}"
                             else -> g.label
                         },
                         color = if (focused) onTint else colors.onBackground,
@@ -1621,7 +1621,7 @@ private fun FolderPosHeadline(
     }
     val pos = (index.intValue + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
     Text(
-        text = "$label  ·  $pos / $total",
+        text = "$label  Â·  $pos / $total",
         color = colors.onBackground,
         fontSize = if (compact) 16.sp else 15.sp,
         fontWeight = FontWeight.Bold,
@@ -1678,7 +1678,7 @@ private fun PagedVodPane(
     val gridState = remember(listKey) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     // Atomic so onPreviewKeyEvent can close the gate on this same KeyEvent,
     // before LazyGrid composes newly revealed posters. Snapshot state would
-    // only flip on the next frame — too late, Coil already started.
+    // only flip on the next frame â€” too late, Coil already started.
     val posterLoadGate = remember { AtomicBoolean(true) }
     val lastNavAt = remember { longArrayOf(0L) }
     var resumeImagesTick by remember { mutableIntStateOf(0) }
@@ -1764,7 +1764,7 @@ private fun PagedVodPane(
     ) {
         items(
             count = items.itemCount,
-            // Index-only: peek() going null → item used to flip
+            // Index-only: peek() going null â†’ item used to flip
             // vod-slot-N to id~N and crash the grid mid-hold.
             key = { idx -> "vod-$idx" },
             contentType = { "poster" },
@@ -1944,7 +1944,7 @@ fun ChangeChannelNumberDialog(
                     ) {
                         Text("#", color = colors.accent, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
-                        androidx.compose.foundation.text.BasicTextField(
+                        TvTextField(
                             value = input,
                             onValueChange = { input = it.filter(Char::isDigit).take(6) },
                             modifier = Modifier.weight(1f).focusRequester(focusRequester),
@@ -2005,7 +2005,7 @@ fun AssignEpgDialog(
                         Modifier.fillMaxWidth().background(colors.surface2, RoundedCornerShape(6.dp)).padding(start = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        androidx.compose.foundation.text.BasicTextField(
+                        TvTextField(
                             value = q,
                             onValueChange = { q = it },
                             modifier = Modifier.weight(1f).padding(vertical = 8.dp),
@@ -2034,3 +2034,4 @@ fun AssignEpgDialog(
         }
     }
 }
+

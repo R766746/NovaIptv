@@ -1,4 +1,4 @@
-package com.nova.iptv.ui.playlist
+﻿package com.nova.iptv.ui.playlist
 
 import android.content.Context
 import android.content.Intent
@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1395,7 +1395,7 @@ private fun Field(
     var focused by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold)
-        BasicTextField(
+        TvTextField(
             value = value,
             onValueChange = onChange,
             modifier = Modifier
@@ -1415,3 +1415,4 @@ private fun Field(
         )
     }
 }
+

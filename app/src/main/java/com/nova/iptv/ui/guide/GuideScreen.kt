@@ -1,4 +1,4 @@
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.guide
 
@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -535,7 +535,7 @@ private fun GuideToolbar(
             val refreshed = if (state.lastEpgAtMs > 0) formatDateTime(state.lastEpgAtMs) else stringResource(R.string.guide_never_refreshed)
             Text(
                 stringResource(R.string.guide_health, state.matchedChannels, total, percent, refreshed) +
-                    state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
+                    state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  Â·  $it" }.orEmpty(),
                 color = if (state.refreshing) colors.accent else colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -861,20 +861,20 @@ private fun ProgramInfoDialog(
                 Column(Modifier.padding(24.dp)) {
                     Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${channel?.name.orEmpty()}  ·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
+                        "${channel?.name.orEmpty()}  Â·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
                         color = colors.muted,
                         fontSize = 13.sp,
                     )
                     val categoryLabel = program.categories
                         .ifEmpty { program.category.takeIf(String::isNotBlank)?.let(::listOf).orEmpty() }
                         .distinct()
-                        .joinToString(" · ")
+                        .joinToString(" Â· ")
                     if (categoryLabel.isNotBlank()) {
                         Text(categoryLabel, color = colors.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                     val metadata = listOf(program.episode, program.subTitle, program.rating).filter(String::isNotBlank)
                     if (metadata.isNotEmpty()) {
-                        Text(metadata.joinToString("  ·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(metadata.joinToString("  Â·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (catchupAvailable && expiresAt != null && expiresAt != Long.MAX_VALUE) {
                         Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accent, fontSize = 11.sp)
@@ -958,7 +958,7 @@ private fun GuideSearchDialog(
                 Column(Modifier.padding(20.dp)) {
                     Text(stringResource(R.string.guide_search_title), color = colors.onBackground, fontSize = 19.sp)
                     Spacer(Modifier.height(8.dp))
-                    BasicTextField(
+                    TvTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
@@ -979,7 +979,7 @@ private fun GuideSearchDialog(
                                 contentType = { _, _ -> "program-result" },
                             ) { _, program ->
                                 FocusButton(
-                                    "${program.title}  ·  ${formatDateTime(program.startMs)}",
+                                    "${program.title}  Â·  ${formatDateTime(program.startMs)}",
                                     { onPick(program) },
                                     Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                 )
@@ -996,3 +996,4 @@ private fun GuideSearchDialog(
 private fun formatDay(epochMs: Long): String = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(epochMs))
 
 private fun formatDateTime(epochMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))
+

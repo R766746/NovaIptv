@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.theme.LocalNovaPalette
+import kotlinx.coroutines.launch
 
 private enum class ChannelEditField { NAME, GROUP, NUMBER }
 
@@ -57,6 +59,7 @@ internal fun ChannelEditorDialog(
     onMoveToGroup: (String, String) -> Unit,
     onClearOverrides: (String) -> Unit,
     onSetHidden: (String, Boolean) -> Unit,
+    getMatchingChannelIds: suspend () -> Set<String>,
     onBulkFavorite: (Set<String>, Boolean) -> Unit,
     onBulkHidden: (Set<String>, Boolean) -> Unit,
     onBulkLocked: (Set<String>, Boolean) -> Unit,
@@ -66,6 +69,7 @@ internal fun ChannelEditorDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
+    val coroutineScope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<ChannelEditorItem?>(null) }
     var editingField by remember { mutableStateOf(ChannelEditField.NAME) }
     var editValue by remember { mutableStateOf("") }
@@ -221,10 +225,12 @@ internal fun ChannelEditorDialog(
                                     else R.string.channel_editor_select_shown,
                                 ),
                                 onClick = {
-                                    selectedChannelIds = if (allShownSelected) {
-                                        selectedChannelIds - shownIds
+                                    if (allShownSelected) {
+                                        selectedChannelIds = selectedChannelIds - shownIds
                                     } else {
-                                        selectedChannelIds + shownIds
+                                        coroutineScope.launch {
+                                            selectedChannelIds = selectedChannelIds + getMatchingChannelIds()
+                                        }
                                     }
                                 },
                             )

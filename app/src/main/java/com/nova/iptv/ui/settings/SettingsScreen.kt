@@ -197,6 +197,11 @@ class SettingsViewModel @Inject constructor(
         if (playlistId.isBlank()) flowOf(androidx.paging.PagingData.empty())
         else playlists.editableChannels(playlistId, query, filter)
     }.cachedIn(viewModelScope)
+    suspend fun getMatchingChannelIds(): Set<String> {
+        val playlistId = _channelEditorPlaylistId.value
+        if (playlistId.isBlank()) return emptySet()
+        return playlists.editableChannelIds(playlistId, _channelEditorQuery.value, _channelEditorFilter.value)
+    }
     val groupManagerGroups = combine(
         _groupManagerPlaylistId,
         settings.settings,
@@ -849,6 +854,7 @@ fun SettingsRoute(
             onMoveToGroup = vm::moveChannelToGroup,
             onClearOverrides = vm::clearChannelOverrides,
             onSetHidden = vm::setChannelHidden,
+            getMatchingChannelIds = vm::getMatchingChannelIds,
             onBulkFavorite = vm::setChannelsFavorite,
             onBulkHidden = vm::setChannelsHidden,
             onBulkLocked = vm::setChannelsLocked,

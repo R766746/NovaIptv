@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -793,22 +793,10 @@ internal fun KeyRow(
     label: String,
     value: String,
     onChange: (String) -> Unit,
-    placeholder: String = "",
     secret: Boolean = false,
+    placeholder: String = "",
 ) {
     val colors = LocalNovaPalette.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    var editing by remember { mutableStateOf(false) }
-    var fieldWasFocused by remember { mutableStateOf(false) }
-    val fieldFocus = remember { FocusRequester() }
-    LaunchedEffect(editing) {
-        if (editing) {
-            fieldWasFocused = false
-            withFrameNanos { }
-            runCatching { fieldFocus.requestFocus() }
-            keyboard?.show()
-        }
-    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -819,71 +807,41 @@ internal fun KeyRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        if (!editing) {
-            Box(
-                Modifier
-                    .width(320.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.background.copy(alpha = 0.55f))
-                    .focusHighlight(
-                        focusedScale = 1.0f,
-                        cornerRadius = 0.dp,
-                        tint = colors.accent.copy(alpha = 0.18f),
-                        unfocusedTint = Color.Transparent,
-                    )
-                    .dpadClickable { editing = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    if (value.isBlank()) placeholder.ifBlank { stringResource(R.string.key_press_ok) }
-                    else if (secret) "•".repeat(value.length.coerceAtMost(16)) else value,
-                    color = if (value.isBlank()) colors.muted else colors.onBackground,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        
+        TvTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
+            cursorBrush = SolidColor(colors.accent),
+            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            modifier = Modifier
+                .width(320.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.background.copy(alpha = 0.55f))
+                .focusHighlight(
+                    focusedScale = 1.0f,
+                    cornerRadius = 0.dp,
+                    tint = colors.accent.copy(alpha = 0.18f),
+                    unfocusedTint = Color.Transparent,
                 )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            decorationBox = { innerTextField ->
+                androidx.compose.foundation.layout.Box {
+                    if (value.isBlank()) {
+                        Text(
+                            placeholder.ifBlank { stringResource(R.string.key_press_ok) },
+                            color = colors.muted,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
             }
-        } else {
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
-                cursorBrush = SolidColor(colors.accent),
-                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        editing = false
-                        keyboard?.hide()
-                    },
-                ),
-                modifier = Modifier
-                    .width(320.dp)
-                    .focusRequester(fieldFocus)
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            fieldWasFocused = true
-                        } else if (fieldWasFocused) {
-                            editing = false
-                            fieldWasFocused = false
-                            keyboard?.hide()
-                        }
-                    }
-                    .onPreviewKeyEvent { event ->
-                        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK &&
-                            event.type == KeyEventType.KeyDown
-                        ) {
-                            editing = false
-                            keyboard?.hide()
-                            true
-                        } else false
-                    }
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.background.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            )
-        }
+        )
     }
 }
 
@@ -895,3 +853,4 @@ internal fun DiagRow(label: String, value: String) {
         Text(value, color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
+

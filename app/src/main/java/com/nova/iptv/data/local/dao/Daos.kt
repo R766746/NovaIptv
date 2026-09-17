@@ -75,6 +75,9 @@ interface ChannelDao {
     @RawQuery(observedEntities = [ChannelEntity::class, ChannelOverrideEntity::class, WatchHistoryEntity::class])
     fun pagingSource(query: SupportSQLiteQuery): PagingSource<Int, ChannelEntity>
 
+    @RawQuery
+    suspend fun queryIds(query: SupportSQLiteQuery): List<String>
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
 

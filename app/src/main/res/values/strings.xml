@@ -391,8 +391,8 @@
     <string name="channel_editor_reset_both">Reset name and group</string>
     <string name="channel_editor_select">Select</string>
     <string name="channel_editor_selected">Selected</string>
-    <string name="channel_editor_select_shown">Select shown</string>
-    <string name="channel_editor_unselect_shown">Unselect shown</string>
+    <string name="channel_editor_select_shown">Select all matching</string>
+    <string name="channel_editor_unselect_shown">Unselect all matching</string>
     <string name="channel_editor_clear_selection">Clear</string>
     <string name="channel_editor_bulk_actions">Actions</string>
     <string name="channel_editor_bulk_title">Bulk channel actions</string>

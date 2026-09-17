@@ -78,6 +78,11 @@ interface PlaylistRepository {
         query: String = "",
         filter: ChannelEditorFilter = ChannelEditorFilter.ALL,
     ): Flow<PagingData<ChannelEditorItem>>
+    suspend fun editableChannelIds(
+        playlistId: String,
+        query: String = "",
+        filter: ChannelEditorFilter = ChannelEditorFilter.ALL,
+    ): Set<String>
     fun favorites(playlistId: String): Flow<List<Channel>>
     fun groups(playlistId: String): Flow<List<String>>
     fun channelGroups(playlistId: String): Flow<List<CatalogGroup>>
@@ -389,18 +394,16 @@ class PlaylistRepositoryImpl @Inject constructor(
                     ORDER BY $order
                 """.trimIndent()
             }
-            combine(
-                Pager(
-                    PagingConfig(
-                        pageSize = 80,
-                        initialLoadSize = 160,
-                        prefetchDistance = 80,
-                        enablePlaceholders = false,
-                        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                    ),
-                ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-                scopeResolution(sources),
-            ) { page, resolution ->
+            Pager(
+                PagingConfig(
+                    pageSize = 80,
+                    initialLoadSize = 160,
+                    prefetchDistance = 80,
+                    enablePlaceholders = false,
+                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                ),
+            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
+                val resolution = scopeResolution(sources).first()
                 page.map { row ->
                     resolvedChannel(
                         row,
@@ -433,18 +436,16 @@ class PlaylistRepositoryImpl @Inject constructor(
             ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName) COLLATE NOCASE,
                 COALESCE(NULLIF(o.displayName, ''), c.name) COLLATE NOCASE
         """.trimIndent()
-        return combine(
-            Pager(
-                PagingConfig(
-                    pageSize = 60,
-                    initialLoadSize = 120,
-                    prefetchDistance = 40,
-                    enablePlaceholders = false,
-                ),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-            overrideFlow(playlistId),
-            credsFlow(playlistId),
-        ) { page, overrides, creds ->
+        return Pager(
+            PagingConfig(
+                pageSize = 60,
+                initialLoadSize = 120,
+                prefetchDistance = 40,
+                enablePlaceholders = false,
+            ),
+        ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
+            val overrides = overrideFlow(playlistId).first()
+            val creds = credsFlow(playlistId).first()
             page.map { row ->
                 val override = overrides[row.id]
                 ChannelEditorItem(
@@ -458,6 +459,28 @@ class PlaylistRepositoryImpl @Inject constructor(
                 )
             }
         }
+    }
+
+    override suspend fun editableChannelIds(
+        playlistId: String,
+        query: String,
+        filter: ChannelEditorFilter,
+    ): Set<String> {
+        if (playlistId.isBlank()) return emptySet()
+        val args = mutableListOf<Any>(playlistId)
+        val visibilityClause = when (filter) {
+            ChannelEditorFilter.ALL -> ""
+            ChannelEditorFilter.VISIBLE -> "AND c.hidden = 0"
+            ChannelEditorFilter.HIDDEN -> "AND c.hidden = 1"
+        }
+        val search = channelSearchClause(query, includeGroups = true)
+        args.addAll(search.args)
+        val sql = """
+            SELECT c.id FROM channels c
+            LEFT JOIN channel_overrides o ON o.channelId = c.id
+            WHERE c.playlistId = ? $visibilityClause ${search.sql}
+        """.trimIndent()
+        return db.channels().queryIds(SimpleSQLiteQuery(sql, args.toTypedArray())).toSet()
     }
 
     override fun favorites(playlistId: String): Flow<List<Channel>> =
@@ -582,18 +605,16 @@ class PlaylistRepositoryImpl @Inject constructor(
             }
             if (libraryId != null) args += libraryId
             val sql = "SELECT v.* FROM vod v WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
-            combine(
-                Pager(
-                    PagingConfig(
-                        pageSize = 160,
-                        initialLoadSize = 320,
-                        prefetchDistance = 160,
-                        enablePlaceholders = false,
-                        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                    ),
-                ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow,
-                scopeResolution(sources),
-            ) { page, resolution ->
+            Pager(
+                PagingConfig(
+                    pageSize = 160,
+                    initialLoadSize = 320,
+                    prefetchDistance = 160,
+                    enablePlaceholders = false,
+                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+                ),
+            ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
+                val resolution = scopeResolution(sources).first()
                 page.map { row ->
                     XtreamUrls.playable(
                         row.toModel(),

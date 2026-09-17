@@ -276,3 +276,9 @@ package during cleanup. Use a disposable emulator or test device.
 - **SQL and Tests**: Resolved channelByNumber scope gap structurally via Kotlin list mapping instead of fragile SQLite matching. Cleaned up unused SQL, updated DirectNumericZapTest.
 - Files changed: STATUS.md, Daos.kt, StreamResolver.kt, PlaylistRepository.kt.
 - Verified: testDebugUnitTest (306 passed), lintDebug, assembleDebug. Committed at e2440d4.
+
+### 2026-09-16 (Wave 3 UI Fixes)
+- **KeyRow Rewrite**: Removed legacy state and Box overlay logic from Settings KeyRow. Completely delegated masking, focus cycling, and back-button capture to native TvTextField via a custom decorationBox for placeholders, fixing bugs where Android TV swallowed the text field on first click.
+- **Player Options Back Button Trap Fix**: Discovered that pressing BACK while the player settings sheet was open consumed the KeyDown event to hide the sheet, but let the KeyUp event fall through to the root onKey else-branch, triggering umpOverlay() and instantly reopening the controls layer. Fixed onPreviewKeyEvent to trap both Down and Up for KEYCODE_BACK, and updated 	oggleSheet() to ensure closing the sheet also hides the overlay instantly.
+- Verified: Assembled and ran flawlessly on connected MiTV. 	estDebugUnitTest and lintDebug pass.
+

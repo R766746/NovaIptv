@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -84,7 +84,6 @@ internal fun VodToolbar(
     val keyboard = LocalSoftwareKeyboardController.current
     var searchFocused by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchEditing by rememberSaveable { mutableStateOf(false) }
     var sortOpen by rememberSaveable { mutableStateOf(false) }
     val searchFieldFocus = remember { FocusRequester() }
     val searchIconFocus = remember { FocusRequester() }
@@ -95,12 +94,6 @@ internal fun VodToolbar(
         if (searchOpen) {
             withFrameNanos { }
             runCatching { searchFieldFocus.requestFocus() }
-        }
-    }
-    LaunchedEffect(searchEditing) {
-        if (searchEditing) {
-            withFrameNanos { }
-            keyboard?.show()
         }
     }
     var toolbarHasFocus by remember { mutableStateOf(false) }
@@ -122,7 +115,6 @@ internal fun VodToolbar(
                 runCatching { sortIconFocus.requestFocus() }
             }
             searchOpen -> {
-                searchEditing = false
                 keyboard?.hide()
                 if (query.isBlank()) searchOpen = false
                 onExit()
@@ -146,15 +138,6 @@ internal fun VodToolbar(
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
                 when {
-                    searchOpen && code == KeyEvent.KEYCODE_BACK -> {
-                        if (event.type == KeyEventType.KeyDown) {
-                            searchEditing = false
-                            keyboard?.hide()
-                            if (query.isBlank()) searchOpen = false
-                            onExit()
-                        }
-                        true
-                    }
                     searchFocused && code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown -> {
                         runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
                         true
@@ -165,10 +148,9 @@ internal fun VodToolbar(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (searchOpen) {
-                BasicTextField(
+                TvTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    readOnly = !searchEditing,
                     singleLine = true,
                     textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
                     cursorBrush = SolidColor(colors.accent),
@@ -183,13 +165,6 @@ internal fun VodToolbar(
                             val code = event.nativeKeyEvent.keyCode
                             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown) {
                                 runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
-                                return@onPreviewKeyEvent true
-                            }
-                            val activate = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                code == KeyEvent.KEYCODE_ENTER ||
-                                code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                            if (activate && event.type == KeyEventType.KeyUp) {
-                                searchEditing = true
                                 true
                             } else false
                         }
@@ -197,7 +172,7 @@ internal fun VodToolbar(
                         .background(colors.surface2.copy(alpha = 0.94f), RoundedCornerShape(0.dp))
                         .border(1.dp, if (searchFocused) colors.accent else colors.muted.copy(alpha = 0.4f), RoundedCornerShape(0.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    decorationBox = { inner ->
+                    decorationBox = @Composable { inner ->
                         Box {
                             if (query.isEmpty()) Text(stringResource(R.string.search_posters_hint), color = colors.muted, fontSize = 14.sp)
                             inner()
@@ -228,7 +203,6 @@ internal fun VodToolbar(
                 active = searchOpen,
                 onClick = {
                     if (searchOpen) {
-                        searchEditing = false
                         keyboard?.hide()
                         searchOpen = false
                     } else {
@@ -366,10 +340,11 @@ internal fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (selected) "✓  $label" else label,
+            if (selected) "âœ“  $label" else label,
             color = if (focused) onTint else colors.onBackground,
             fontSize = 13.sp,
             fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,
         )
     }
 }
+
