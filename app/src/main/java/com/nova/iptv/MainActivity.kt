@@ -184,7 +184,9 @@ private fun Intent?.toSearchTarget(): PlayTarget? {
         val pathSegment = dataUri.lastPathSegment ?: return null
         return when {
             pathSegment.startsWith("channel:") -> PlayTarget.live(pathSegment.removePrefix("channel:"))
-            pathSegment.startsWith("vod:") -> PlayTarget.vod(pathSegment.removePrefix("vod:"), "", "")
+            pathSegment.startsWith("movie:") -> PlayTarget.vod(pathSegment.removePrefix("movie:"))
+            pathSegment.startsWith("series:") -> PlayTarget.episode(pathSegment.removePrefix("series:"))
+            pathSegment.startsWith("vod:") -> PlayTarget.vod(pathSegment.removePrefix("vod:"))
             else -> PlayTarget.live(pathSegment)
         }
     }

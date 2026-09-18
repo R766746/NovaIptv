@@ -1355,6 +1355,7 @@ fun SettingsScreen(
                                 label = stringResource(R.string.opensubtitles_password),
                                 value = settings.openSubtitlesPassword,
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
+                                secret = true,
                             )
                             Text(stringResource(R.string.opensubtitles_account_hint), color = colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(18.dp))

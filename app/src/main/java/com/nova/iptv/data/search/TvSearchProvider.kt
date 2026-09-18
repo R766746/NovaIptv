@@ -57,7 +57,7 @@ class TvSearchProvider : ContentProvider() {
             SELECT id, name AS title, groupName AS subtitle, logoUrl AS image, 'channel' AS itemType 
             FROM channels WHERE name LIKE ? AND hidden = 0
             UNION ALL
-            SELECT id, title, (CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END) AS subtitle, posterUrl AS image, 'vod' AS itemType 
+            SELECT id, title, (CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END) AS subtitle, posterUrl AS image, (CASE WHEN kind = 'SERIES' THEN 'series' ELSE 'movie' END) AS itemType 
             FROM vod WHERE title LIKE ?
             LIMIT 30
         """.trimIndent()

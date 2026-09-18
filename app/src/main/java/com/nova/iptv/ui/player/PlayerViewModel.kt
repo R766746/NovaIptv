@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -287,13 +288,16 @@ class PlayerViewModel @Inject constructor(
                     url = playlists.getVod(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
                 target.kind.equals("SERIES", true) -> {
-                    url = playlists.getEpisode(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                    val ep = playlists.getEpisode(target.id)
+                        ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                    url = ep?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
             }
             if (target.kind.equals("SERIES", true)) {
                 val episode = playlists.getEpisode(target.id)
+                    ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
                 if (episode != null) {
-                    episodeQueue = playlists.episodes(episode.seriesId).first()
+                    episodeQueue = runCatching { playlists.episodes(episode.seriesId).first() }.getOrDefault(emptyList())
                     episodeIndex = episodeQueue.indexOfFirst { it.id == episode.id }
                 } else {
                     episodeQueue = emptyList()
@@ -349,7 +353,8 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             }
-            val play = target.copy(url = url, title = target.title ?: channel?.name)
+            val resolvedTitle = target.title?.takeIf { it.isNotBlank() } ?: channel?.name ?: playlists.getVod(target.id)?.title
+            val play = target.copy(url = url, title = resolvedTitle)
             if (ExternalPlayerPolicy.shouldHandOff(play.kind, s.externalPlayerVodOnly) && !url.isNullOrBlank()) {
                 val opened = playerManager.openExternal(url, s.externalPlayerPackage.ifBlank { null })
                 if (opened) {
@@ -374,7 +379,7 @@ class PlayerViewModel @Inject constructor(
                 isLive = play.kind.equals("LIVE", true),
                 isCatchup = play.kind.equals("CATCHUP", true),
                 clock24h = s.clock24h,
-                seekable = !play.kind.equals("LIVE", true),
+                seekable = if (play.kind.equals("LIVE", true)) playerManager.isLiveSeekable.value else true,
                 aspect = s.aspect,
                 subtitleSize = s.subtitleSize,
                 hasPreviousEpisode = episodeIndex > 0,

@@ -844,7 +844,7 @@ private fun SmartForm(
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     val colors = LocalNovaPalette.current
 
-    val lowerUrl = url.lowercase()
+    val lowerUrl = url.trim().lowercase()
     val detectedType = forceType ?: when {
         lowerUrl.contains("player_api.php") || lowerUrl.contains("get.php") -> "XTREAM"
         lowerUrl.endsWith("/c/") || lowerUrl.endsWith("/c") || lowerUrl.contains("stalker") || lowerUrl.contains("portal.php") -> "STALKER"
@@ -853,13 +853,18 @@ private fun SmartForm(
     }
 
     LaunchedEffect(url) {
-        if (url.contains("get.php?", ignoreCase = true) || url.contains("player_api.php?", ignoreCase = true)) {
+        val trimmed = url.trim()
+        if (trimmed.contains("get.php?", ignoreCase = true) || trimmed.contains("player_api.php?", ignoreCase = true)) {
             runCatching {
-                val parsed = android.net.Uri.parse(url)
-                val u = parsed.getQueryParameter("username")
-                val p = parsed.getQueryParameter("password")
-                if (!u.isNullOrBlank() && user.isBlank()) user = u
-                if (!p.isNullOrBlank() && pass.isBlank()) pass = p
+                val parsed = android.net.Uri.parse(trimmed)
+                val u = parsed.getQueryParameter("username") ?: parsed.getQueryParameter("user")
+                val p = parsed.getQueryParameter("password") ?: parsed.getQueryParameter("pass")
+                if (!u.isNullOrBlank()) user = u
+                if (!p.isNullOrBlank()) pass = p
+                val cleanUrl = trimmed.substringBefore('?')
+                if (cleanUrl != trimmed && cleanUrl.isNotBlank()) {
+                    url = cleanUrl
+                }
             }
         }
     }

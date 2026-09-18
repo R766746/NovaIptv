@@ -320,15 +320,16 @@ package during cleanup. Use a disposable emulator or test device.
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
 
 ## 2026-09-18: Audit Resolution & Hardening (Commit a995e96 Follow-up)
-- **What changed**: Resolved all findings from `AUDIT_a995e96_IMPLEMENTATION_REVIEW_2026-09-18.md`:
-  - Masked password field (`secret = true`) in `AddPlaylistScreen.kt`.
+- **What changed**: Resolved all findings from `AUDIT_a995e96_IMPLEMENTATION_REVIEW_2026-09-18.md` and subsequent subagent verification:
+  - Masked password field (`secret = true`) in `AddPlaylistScreen.kt` and OpenSubtitles password in `SettingsScreen.kt`.
+  - Added URL trimming and stripped extracted query credentials from the URL text field upon detection.
   - Added `@UnstableApi` annotations to all `Sync*` classes, eliminating all 42 `lintDebug` errors.
-  - Fixed stale live seekability bug in `PlayerViewModel.kt` (`bind()`).
+  - Fixed stale live seekability bug in `PlayerViewModel.kt` across both entry points in `bind()`.
   - Bounded PTS sync offsets to `[-5000L, 5000L]`, added Reset button, and auto-reset offsets on target change.
   - Gated live stream cache behind `AppSettings.liveTimeshiftBuffer` and relocated to `context.filesDir`.
-  - Expanded global TV search to channels and VOD with deep-linking in `MainActivity.kt`.
+  - Expanded global TV search to channels, movies, and series with episode resolution in `MainActivity.kt` and `PlayerViewModel.kt`.
   - Scoped `dummy.srt` pre-seeding to VOD items only.
   - Added unit tests `SyncSampleStreamTest` and `SyncMediaSourceTest`.
-- **Files touched**: AddPlaylistScreen.kt, PlayerViewModel.kt, PlayerManager.kt, PlayerScreen.kt, AppSettings.kt, StreamCacheManager.kt, TvSearchProvider.kt, MainActivity.kt, NovaNavHost.kt, searchable.xml, strings.xml, SyncSampleStreamTest.kt, SyncMediaSourceTest.kt.
+- **Files touched**: AddPlaylistScreen.kt, PlayerViewModel.kt, PlayerManager.kt, PlayerScreen.kt, AppSettings.kt, StreamCacheManager.kt, TvSearchProvider.kt, MainActivity.kt, NovaNavHost.kt, SettingsScreen.kt, searchable.xml, strings.xml, SyncSampleStreamTest.kt, SyncMediaSourceTest.kt.
 - **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed; installed and verified on connected Xiaomi TV (`GUSA2329011748`).
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
