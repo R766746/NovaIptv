@@ -16,10 +16,16 @@ object StreamCacheManager {
     @Synchronized
     fun getCache(context: Context): SimpleCache {
         return cache ?: run {
-            val cacheDir = File(context.cacheDir, "media3_live_cache")
+            val cacheDir = File(context.filesDir, "media3_live_cache")
             val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_SIZE_BYTES)
             val databaseProvider = StandaloneDatabaseProvider(context)
             SimpleCache(cacheDir, evictor, databaseProvider).also { cache = it }
         }
+    }
+
+    @Synchronized
+    fun release() {
+        cache?.runCatching { release() }
+        cache = null
     }
 }

@@ -256,11 +256,13 @@ class PlayerViewModel @Inject constructor(
         // database/provider lookup. A held remote key must not seek the old
         // movie while the new player is still preparing.
         val targetIsLive = target.kind.equals("LIVE", true)
+        playerManager.currentAudioDelayMs.value = 0L
+        playerManager.currentSubtitleDelayMs.value = 0L
         _state.value = _state.value.copy(
             target = target,
             isLive = targetIsLive,
             isCatchup = target.kind.equals("CATCHUP", true),
-            seekable = !targetIsLive,
+            seekable = if (targetIsLive) playerManager.isLiveSeekable.value else true,
             position = 0L,
             duration = 0L,
             bufferedPosition = 0L,

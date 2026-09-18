@@ -128,6 +128,8 @@ class PlayerManager @Inject constructor(
     fun play(target: PlayTarget, headers: Map<String, String>) {
         cancelLiveRetry()
         _error.value = null
+        currentAudioDelayMs.value = 0L
+        currentSubtitleDelayMs.value = 0L
         _target.value = target
         if (tryPromotePreview(target, headers)) {
             engineKind = EngineKind.LIVE
@@ -872,7 +874,7 @@ class PlayerManager @Inject constructor(
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
         val defaultDataSourceFactory = DefaultDataSource.Factory(context, http)
         
-        val finalDataSourceFactory = if (kind == EngineKind.LIVE) {
+        val finalDataSourceFactory = if (kind == EngineKind.LIVE && s.liveTimeshiftBuffer) {
             androidx.media3.datasource.cache.CacheDataSource.Factory()
                 .setCache(StreamCacheManager.getCache(context))
                 .setUpstreamDataSourceFactory(defaultDataSourceFactory)
@@ -944,18 +946,20 @@ class PlayerManager @Inject constructor(
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             .setRequestMetadata(request)
-            // Pre-seed a silent dummy subtitle so every MediaItem starts with a MergingMediaSource.
+        if (!live && !title.equals("preview", true)) {
+            // Pre-seed a silent dummy subtitle so VOD starts with a MergingMediaSource.
             // When the user sideloads a real subtitle via replaceMediaItem(), ExoPlayer recognises
             // the video URI is unchanged and performs a hot-swap of the subtitle sidecar — no
             // pipeline teardown, no position reset, no blackout. URI must use "asset:///" scheme
             // (resolved by DefaultDataSource → AssetDataSource); "file:///android_asset/" is not resolvable.
-            .setSubtitleConfigurations(listOf(
+            builder.setSubtitleConfigurations(listOf(
                 MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse("asset:///dummy.srt"))
                     .setMimeType(MimeTypes.APPLICATION_SUBRIP)
                     .setLanguage("und")
                     .setLabel("None")
                     .build()
             ))
+        }
         if (mediaId.isNotBlank()) builder.setMediaId(mediaId)
         if (mime != null) builder.setMimeType(mime)
         // Headers live on the per-player OkHttp factory, not on MediaItem.

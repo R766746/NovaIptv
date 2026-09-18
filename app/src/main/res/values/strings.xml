@@ -916,4 +916,16 @@
     <string name="mini_epg_back_to_channels">Channels</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
+
+    <string name="player_audio_sync_offset">Audio Sync Offset</string>
+    <string name="player_sub_sync_offset">Subtitle Sync Offset</string>
+    <string name="player_sync_offset_ms">%1$s%2$d ms</string>
+    <string name="player_sync_offset_minus">-100ms</string>
+    <string name="player_sync_offset_plus">+100ms</string>
+    <string name="player_sync_reset">Reset (0ms)</string>
+    <string name="settings_live_timeshift_buffer">Live Timeshift Buffer</string>
+    <string name="settings_live_timeshift_buffer_desc">Cache live stream to disk to allow rewinding and pausing broadcasts.</string>
+    <string name="playlist_detected_format">Detected Format: %1$s</string>
+    <string name="playlist_format_override">Override</string>
+    <string name="playlist_advanced_settings">Advanced Settings</string>
 </resources>

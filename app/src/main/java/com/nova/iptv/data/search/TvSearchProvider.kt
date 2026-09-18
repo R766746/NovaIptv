@@ -52,18 +52,27 @@ class TvSearchProvider : ContentProvider() {
             .fromApplication(ctx, SearchProviderEntryPoint::class.java)
             .database()
 
-        // Use @RawQuery DAO — db.query(SupportSQLiteQuery) is @RestrictTo(LIBRARY_GROUP_PREFIX)
-        // Column names are camelCase — Room does not apply snake_case by default (no @ColumnInfo)
-        val sql = "SELECT id, name, groupName, logoUrl FROM channels WHERE name LIKE ? AND hidden = 0 LIMIT 20"
-        val cursor = db.channels().searchRaw(SimpleSQLiteQuery(sql, arrayOf("%$query%")))
+        // Query both channels and VOD (movies/series) for comprehensive TV global search
+        val sql = """
+            SELECT id, name AS title, groupName AS subtitle, logoUrl AS image, 'channel' AS itemType 
+            FROM channels WHERE name LIKE ? AND hidden = 0
+            UNION ALL
+            SELECT id, title, (CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END) AS subtitle, posterUrl AS image, 'vod' AS itemType 
+            FROM vod WHERE title LIKE ?
+            LIMIT 30
+        """.trimIndent()
+        val cursor = db.channels().searchRaw(SimpleSQLiteQuery(sql, arrayOf("%$query%", "%$query%")))
 
         cursor.use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
                 val name = c.getString(1)
                 val groupName = c.getString(2)
-                val logoUrl = c.getString(3)
-                matrix.addRow(arrayOf(id, name, groupName, logoUrl, "video/mp4", 1920, 1080))
+                val rawImage = c.getString(3)
+                val itemType = c.getString(4)
+                val image = rawImage.takeIf { !it.isNullOrBlank() }
+                val dataId = "$itemType:$id"
+                matrix.addRow(arrayOf(dataId, name, groupName, image, "video/mp4", 1920, 1080))
             }
         }
         return matrix

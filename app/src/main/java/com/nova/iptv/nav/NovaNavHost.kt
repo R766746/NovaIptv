@@ -95,13 +95,15 @@ fun NovaNav(
     onReminderConsumed: () -> Unit = {},
     watchNextLaunch: PlayTarget? = null,
     onWatchNextConsumed: () -> Unit = {},
+    searchLaunch: PlayTarget? = null,
+    onSearchConsumed: () -> Unit = {},
     vm: RootViewModel = hiltViewModel(),
 ) {
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
-        val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
-        val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
-        val pendingPremiumFeature by vm.premiumActionGate.pendingFeature.collectAsStateWithLifecycle()
+    val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
+    val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
+    val pendingPremiumFeature by vm.premiumActionGate.pendingFeature.collectAsStateWithLifecycle()
     NovaTheme(settings) {
         val nav = rememberNavController()
         val ctx = LocalContext.current
@@ -148,7 +150,8 @@ fun NovaNav(
 
         LaunchedEffect(watchNextLaunch, loadedSettings, playlists, route) {
             val target = watchNextLaunch ?: return@LaunchedEffect
-            val readySettings = loadedSettings ?: return@LaunchedEffect
+            val readySettings = loadedSettings
+            if (readySettings == null) return@LaunchedEffect
             if (playlists == null || route == Routes.Splash) return@LaunchedEffect
             if (!readySettings.tvHomeContinueWatching || readySettings.parentalEnabled) {
                 onWatchNextConsumed()
@@ -156,6 +159,13 @@ fun NovaNav(
             }
             nav.navigate(Routes.player(target)) { launchSingleTop = true }
             onWatchNextConsumed()
+        }
+
+        LaunchedEffect(searchLaunch, loadedSettings, playlists, route) {
+            val target = searchLaunch ?: return@LaunchedEffect
+            if (playlists == null || route == Routes.Splash) return@LaunchedEffect
+            nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            onSearchConsumed()
         }
 
         BackHandler(enabled = true) {

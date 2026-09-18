@@ -1,10 +1,12 @@
 package com.nova.iptv.data.player
 
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaPeriod
 import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 
+@UnstableApi
 class SyncMediaPeriod(
     val upstream: MediaPeriod,
     val audioDelayProvider: () -> Long,

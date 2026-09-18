@@ -29,6 +29,7 @@ data class AppSettings(
     // than VOD. Medium is still a modest 15–30 second buffer on normal RAM
     // devices; low-RAM devices use the capped profile in PlayerManager.
     val liveBufferSize: BufferSize = BufferSize.MEDIUM,
+    val liveTimeshiftBuffer: Boolean = false,
     val afr: Boolean = false,
     val liveAfr: Boolean = false,
     val liveTunneling: Boolean = false,

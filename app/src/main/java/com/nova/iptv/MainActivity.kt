@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var reminderRepository: ReminderRepository
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
     private val watchNextLaunch = MutableStateFlow<PlayTarget?>(null)
+    private val searchLaunch = MutableStateFlow<PlayTarget?>(null)
     private val _pictureInPictureMode = MutableStateFlow(false)
     internal val pictureInPictureMode = _pictureInPictureMode.asStateFlow()
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         reminderLaunch.value = intent.toReminderLaunch()
         watchNextLaunch.value = intent.toWatchNextTarget()
+        searchLaunch.value = intent.toSearchTarget()
         enableEdgeToEdge()
         hideSystemBars()
         lifecycleScope.launch {
@@ -67,11 +69,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val reminder by reminderLaunch.collectAsState()
             val watchNext by watchNextLaunch.collectAsState()
+            val search by searchLaunch.collectAsState()
             NovaApp(
                 reminderLaunch = reminder,
                 onReminderConsumed = { reminderLaunch.value = null },
                 watchNextLaunch = watchNext,
                 onWatchNextConsumed = { watchNextLaunch.value = null },
+                searchLaunch = search,
+                onSearchConsumed = { searchLaunch.value = null },
             )
         }
         reminderNotifier.ensureChannel()
@@ -83,6 +88,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         reminderLaunch.value = intent.toReminderLaunch()
         watchNextLaunch.value = intent.toWatchNextTarget()
+        searchLaunch.value = intent.toSearchTarget()
     }
 
     override fun onStop() {
@@ -171,17 +177,35 @@ private fun Intent?.toWatchNextTarget(): PlayTarget? {
     )
 }
 
+private fun Intent?.toSearchTarget(): PlayTarget? {
+    if (this == null) return null
+    if (action == Intent.ACTION_VIEW) {
+        val dataUri = data ?: return null
+        val pathSegment = dataUri.lastPathSegment ?: return null
+        return when {
+            pathSegment.startsWith("channel:") -> PlayTarget.live(pathSegment.removePrefix("channel:"))
+            pathSegment.startsWith("vod:") -> PlayTarget.vod(pathSegment.removePrefix("vod:"), "", "")
+            else -> PlayTarget.live(pathSegment)
+        }
+    }
+    return null
+}
+
 @androidx.compose.runtime.Composable
 fun NovaApp(
     reminderLaunch: ReminderLaunch? = null,
     onReminderConsumed: () -> Unit = {},
     watchNextLaunch: PlayTarget? = null,
     onWatchNextConsumed: () -> Unit = {},
+    searchLaunch: PlayTarget? = null,
+    onSearchConsumed: () -> Unit = {},
 ) {
     NovaNav(
         reminderLaunch = reminderLaunch,
         onReminderConsumed = onReminderConsumed,
         watchNextLaunch = watchNextLaunch,
         onWatchNextConsumed = onWatchNextConsumed,
+        searchLaunch = searchLaunch,
+        onSearchConsumed = onSearchConsumed,
     )
 }

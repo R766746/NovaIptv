@@ -847,9 +847,21 @@ private fun SmartForm(
     val lowerUrl = url.lowercase()
     val detectedType = forceType ?: when {
         lowerUrl.contains("player_api.php") || lowerUrl.contains("get.php") -> "XTREAM"
-        lowerUrl.endsWith("/c/") || lowerUrl.endsWith("/c") || mac.isNotEmpty() -> "STALKER"
+        lowerUrl.endsWith("/c/") || lowerUrl.endsWith("/c") || lowerUrl.contains("stalker") || lowerUrl.contains("portal.php") -> "STALKER"
         lowerUrl.contains("1stream") -> "1STREAM"
         else -> "M3U"
+    }
+
+    LaunchedEffect(url) {
+        if (url.contains("get.php?", ignoreCase = true) || url.contains("player_api.php?", ignoreCase = true)) {
+            runCatching {
+                val parsed = android.net.Uri.parse(url)
+                val u = parsed.getQueryParameter("username")
+                val p = parsed.getQueryParameter("password")
+                if (!u.isNullOrBlank() && user.isBlank()) user = u
+                if (!p.isNullOrBlank() && pass.isBlank()) pass = p
+            }
+        }
     }
 
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -868,8 +880,8 @@ private fun SmartForm(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Detected Format: $detectedType", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            FocusButton("Override", onClick = {
+            Text(stringResource(R.string.playlist_detected_format, detectedType), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            FocusButton(stringResource(R.string.playlist_format_override), onClick = {
                 forceType = when (detectedType) {
                     "M3U" -> "XTREAM"
                     "XTREAM" -> "STALKER"
@@ -881,14 +893,14 @@ private fun SmartForm(
 
         if (detectedType == "XTREAM" || detectedType == "1STREAM") {
             Field(stringResource(R.string.field_username), user) { user = it }
-            Field(stringResource(R.string.field_password), pass) { pass = it }
+            Field(stringResource(R.string.field_password), pass, secret = true) { pass = it }
         } else if (detectedType == "STALKER") {
             Field(stringResource(R.string.field_mac_address), mac) { mac = it }
         } else {
             // M3U advanced
             Row(Modifier.fillMaxWidth()) {
                 Text(
-                    "Advanced Settings",
+                    stringResource(R.string.playlist_advanced_settings),
                     color = colors.muted,
                     fontSize = 12.sp,
                     modifier = Modifier.dpadClickable { showAdvanced = !showAdvanced }.padding(vertical = 8.dp)

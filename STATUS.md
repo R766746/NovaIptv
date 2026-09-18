@@ -289,7 +289,7 @@ package during cleanup. Use a disposable emulator or test device.
 - Added missing Room migration tests: Migration1To4Test.kt, Migration9To10Test.kt, and Migration10To11Test.kt.
 - Confirmed that the GlobalScope lint issue was resolved by a prior commit (which added @OptIn).
 - Verified lintDebug passes with 0 errors.
-- Committed at $(git rev-parse --short HEAD).
+- Committed at `45ac0b3`.
 
 ## 2026-09-17: UX Verification and Iteration (Laws of UX)
 - Implemented comprehensive UI/UX improvements based on the UX_CONSOLIDATED_REVIEW_AND_PLAN report.
@@ -300,20 +300,35 @@ package during cleanup. Use a disposable emulator or test device.
 - Files changed: PlayerScreen.kt, HomeViewModel.kt, SettingsScreen.kt, AddPlaylistScreen.kt, FocusKit.kt, GuideScreen.kt, HomeScreen.kt, Models.kt, AppSettings.kt, strings.xml, NovaNavHost.kt, task.md.
 - Verified: testDebugUnitTest and assembleDebug executed successfully.
 
- # # #   2 0 2 6 - 0 9 - 1 7 :   M o r e   L i k e   T h i s   R e c o m m e n d a t i o n s   U I   a n d   A l g o r i t h m 
- -   U p g r a d e d   \ G e n r e S i m i l a r i t y . k t \   t o   u s e   T F - I D F   a n d   C o s i n e   s i m i l a r i t y   f o r   r e c o m m e n d a t i o n s . 
- -   F a c t o r e d   i n   C a s t   a n d   D i r e c t o r   m a t c h   w e i g h t i n g   f o r   b e t t e r   s e q u e l / u n i v e r s e   s u r f a c i n g . 
- -   R e m o v e d   \ O R D E R   B Y   p k \   b o t t l e n e c k   i n   \ D a o s . k t \   a n d   i m p l e m e n t e d   a n   i n - m e m o r y   I D F   c a c h e   i n   \ P l a y l i s t R e p o s i t o r y . k t \ . 
- -   R e w r o t e   t h e   M L T   U I   i n   \ V o d S c r e e n s . k t \   t o   u s e   a   b o u n d e d   2 - r o w   \ L a z y H o r i z o n t a l G r i d \   ( 4 5 0 . d p )   t o   p r e v e n t   C o m p o s e   T V   c r a s h e s . 
- -   V e r i f i e d   v i a   \ 	 e s t D e b u g U n i t T e s t \   ( \ G e n r e S i m i l a r i t y T e s t . k t \ )   a n d   d e p l o y e d   t o   X i a o m i   T V   v i a   \ i n s t a l l D e b u g \ .  
- 
+## 2026-09-17: More Like This Recommendations UI and Algorithm
+- Upgraded `GenreSimilarity.kt` to use TF-IDF and Cosine similarity for recommendations.
+- Factored in Cast and Director match weighting for better sequel/universe surfacing.
+- Removed `ORDER BY pk` bottleneck in `Daos.kt` and implemented an in-memory IDF cache in `PlaylistRepository.kt`.
+- Rewrote the MLT UI in `VodScreens.kt` to use a bounded 2-row `LazyHorizontalGrid` (450.dp) to prevent Compose TV crashes.
+- Verified via `testDebugUnitTest` (`GenreSimilarityTest.kt`) and deployed to Xiaomi TV via `installDebug`.
+
 ## 2026-09-17: Gaps & Bug Fix Implementation
 - **What changed**: Implemented Local Live Timeshift cache (500MB), Audio/Subtitle PTS sync wrappers, Global Android TV Voice Search, and fixed the Sideload Subtitle Blackout bug (using replaceMediaItem). Deferred FFmpeg extension.
 - **Files touched**: StreamCacheManager.kt, PlayerManager.kt, SyncMediaPeriod.kt, searchable.xml, AndroidManifest.xml.
-- **Verification**: ./gradlew :app:assembleDebug and db shell am start executed successfully.
+- **Verification**: `./gradlew :app:assembleDebug` and `adb shell am start` executed successfully.
 - **Remains**: Expose the new Audio/Subtitle delay states to the Compose UI (PlayerScreen.kt); implement the database migrations for EPG offsets.
-### 2026-09-18: Sync UI & ExoPlayer Delegate Crash Fix
-- **What changed**: Wired the Audio & Subtitle Sync Offset controls into the Compose PlayerScreen overlay. Fixed a severe ExoPlayer ClassCastException caused by Kotlin's interface delegation (y upstream) failing to delegate Java 8 default interface methods (canUpdateMediaItem), which previously resulted in a full pipeline teardown and playback restart when sideloading subtitles.
+
+## 2026-09-18: Sync UI & ExoPlayer Delegate Crash Fix
+- **What changed**: Wired the Audio & Subtitle Sync Offset controls into the Compose PlayerScreen overlay. Fixed a severe ExoPlayer ClassCastException caused by Kotlin's interface delegation (`by upstream`) failing to delegate Java 8 default interface methods (`canUpdateMediaItem`), which previously resulted in a full pipeline teardown and playback restart when sideloading subtitles.
 - **Files touched**: PlayerScreen.kt, PlayerManager.kt, SyncMediaSource.kt, SyncMediaPeriod.kt, SyncSampleStream.kt.
-- **Verification**: ./gradlew :app:assembleDebug and verified flawless hot-swap on connected Xiaomi TV.
+- **Verification**: `./gradlew :app:assembleDebug` and verified flawless hot-swap on connected Xiaomi TV.
+- **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
+
+## 2026-09-18: Audit Resolution & Hardening (Commit a995e96 Follow-up)
+- **What changed**: Resolved all findings from `AUDIT_a995e96_IMPLEMENTATION_REVIEW_2026-09-18.md`:
+  - Masked password field (`secret = true`) in `AddPlaylistScreen.kt`.
+  - Added `@UnstableApi` annotations to all `Sync*` classes, eliminating all 42 `lintDebug` errors.
+  - Fixed stale live seekability bug in `PlayerViewModel.kt` (`bind()`).
+  - Bounded PTS sync offsets to `[-5000L, 5000L]`, added Reset button, and auto-reset offsets on target change.
+  - Gated live stream cache behind `AppSettings.liveTimeshiftBuffer` and relocated to `context.filesDir`.
+  - Expanded global TV search to channels and VOD with deep-linking in `MainActivity.kt`.
+  - Scoped `dummy.srt` pre-seeding to VOD items only.
+  - Added unit tests `SyncSampleStreamTest` and `SyncMediaSourceTest`.
+- **Files touched**: AddPlaylistScreen.kt, PlayerViewModel.kt, PlayerManager.kt, PlayerScreen.kt, AppSettings.kt, StreamCacheManager.kt, TvSearchProvider.kt, MainActivity.kt, NovaNavHost.kt, searchable.xml, strings.xml, SyncSampleStreamTest.kt, SyncMediaSourceTest.kt.
+- **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed; installed and verified on connected Xiaomi TV (`GUSA2329011748`).
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).

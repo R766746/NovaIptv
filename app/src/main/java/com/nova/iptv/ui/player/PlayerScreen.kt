@@ -1243,24 +1243,41 @@ fun PlayerScreen(
                             
                             if (isAudio || (!isVideo && !isAudio)) {
                                 val currentOffset = if (isAudio) audioDelayMs else subtitleDelayMs
-                                val label = if (isAudio) "AUDIO SYNC OFFSET" else "SUBTITLE SYNC OFFSET"
+                                val label = stringResource(if (isAudio) R.string.player_audio_sync_offset else R.string.player_sub_sync_offset).uppercase()
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 16.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                                    FocusButton(label = "-100ms", onClick = { 
-                                        if (isAudio) playerManager.currentAudioDelayMs.value -= 100L 
-                                        else playerManager.currentSubtitleDelayMs.value -= 100L 
+                                    FocusButton(label = stringResource(R.string.player_sync_offset_minus), onClick = { 
+                                        if (isAudio) {
+                                            playerManager.currentAudioDelayMs.value = (playerManager.currentAudioDelayMs.value - 100L).coerceIn(-5000L, 5000L)
+                                        } else {
+                                            playerManager.currentSubtitleDelayMs.value = (playerManager.currentSubtitleDelayMs.value - 100L).coerceIn(-5000L, 5000L)
+                                        }
                                     }, modifier = Modifier.weight(1f))
                                     Text(
-                                        text = "${if (currentOffset > 0L) "+" else ""}$currentOffset ms",
+                                        text = stringResource(R.string.player_sync_offset_ms, if (currentOffset > 0L) "+" else "", currentOffset),
                                         color = colors.onBackground,
                                         fontSize = 14.sp,
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     )
-                                    FocusButton(label = "+100ms", onClick = { 
-                                        if (isAudio) playerManager.currentAudioDelayMs.value += 100L 
-                                        else playerManager.currentSubtitleDelayMs.value += 100L 
+                                    FocusButton(label = stringResource(R.string.player_sync_offset_plus), onClick = { 
+                                        if (isAudio) {
+                                            playerManager.currentAudioDelayMs.value = (playerManager.currentAudioDelayMs.value + 100L).coerceIn(-5000L, 5000L)
+                                        } else {
+                                            playerManager.currentSubtitleDelayMs.value = (playerManager.currentSubtitleDelayMs.value + 100L).coerceIn(-5000L, 5000L)
+                                        }
                                     }, modifier = Modifier.weight(1f))
+                                }
+                                if (currentOffset != 0L) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    FocusButton(
+                                        label = stringResource(R.string.player_sync_reset),
+                                        onClick = {
+                                            if (isAudio) playerManager.currentAudioDelayMs.value = 0L
+                                            else playerManager.currentSubtitleDelayMs.value = 0L
+                                        },
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                    )
                                 }
                             }
                         }
