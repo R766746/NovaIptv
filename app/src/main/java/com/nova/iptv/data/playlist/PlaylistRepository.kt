@@ -642,14 +642,38 @@ class PlaylistRepositoryImpl @Inject constructor(
             if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
         }
 
+    private val genreIdfCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, Double>>()
+
     override suspend fun similarVod(item: VodItem, limit: Int): List<VodItem> {
         if (item.playlistId.isBlank() || limit <= 0) return emptyList()
         val creds = loadCreds(item.playlistId)
         val semanticGenres = item.metadataGenres
         if (semanticGenres.isNotEmpty()) {
-            val candidateLimit = (limit * 6).coerceAtLeast(48)
+            val cacheKey = "${item.playlistId}_${item.kind.name}"
+            var idfMap = genreIdfCache[cacheKey]
+            if (idfMap == null) {
+                val csvList = db.vod().getAllMetadataGenresCsv(item.playlistId, item.kind.name)
+                val df = mutableMapOf<String, Int>()
+                var total = 0
+                csvList.forEach { csv ->
+                    if (csv.isNotBlank()) {
+                        total++
+                        csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct().forEach {
+                            df[it] = (df[it] ?: 0) + 1
+                        }
+                    }
+                }
+                val newIdf = mutableMapOf<String, Double>()
+                for ((genre, count) in df) {
+                    newIdf[genre] = kotlin.math.ln(1.0 + total.toDouble() / count.toDouble())
+                }
+                idfMap = newIdf
+                genreIdfCache[cacheKey] = idfMap
+            }
+
+            val candidateLimit = 500
             val candidates = semanticGenres.take(6).flatMap { genre ->
-                db.vod().similarByMetadataGenre(
+                db.vod().candidatesByMetadataGenre(
                     playlistId = item.playlistId,
                     kind = item.kind.name,
                     genre = genre,
@@ -659,12 +683,15 @@ class PlaylistRepositoryImpl @Inject constructor(
             }.distinctBy { it.id }.map(VodEntity::toModel)
 
             if (candidates.isNotEmpty()) {
-                return candidates.sortedWith(
-                    compareByDescending<VodItem> { GenreSimilarity.score(item, it) }
+                val scored = candidates.sortedWith(
+                    compareByDescending<VodItem> { GenreSimilarity.score(item, it, idfMap) }
                         .thenByDescending { it.rating.toFloatOrNull() ?: 0f }
                         .thenByDescending { it.year }
                         .thenBy { it.title.lowercase() },
-                ).take(limit).map { XtreamUrls.playable(it, creds) }
+                )
+                if (GenreSimilarity.score(item, scored.first(), idfMap) > 0.0) {
+                    return scored.take(limit).map { XtreamUrls.playable(it, creds) }
+                }
             }
         }
         if (item.genresCsv.isBlank()) return emptyList()

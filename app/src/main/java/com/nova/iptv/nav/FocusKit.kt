@@ -75,7 +75,7 @@ fun Modifier.tvFocusable(
 }
 
 fun Modifier.scaleOnFocus(
-    focusedScale: Float = 1.04f,
+    focusedScale: Float = 1.05f,
     extraY: Dp = 0.dp,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }

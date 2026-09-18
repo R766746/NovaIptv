@@ -163,6 +163,9 @@
     <string name="player_external">Open external player</string>
     <string name="player_external_unavailable">No compatible external player was found. Check the external player package in Settings.</string>
     <string name="player_error">Playback failed</string>
+    <string name="player_submenu_playback">Playback</string>
+    <string name="player_submenu_picture">Picture &amp; Sound</string>
+    <string name="player_submenu_tools">Tools</string>
     <string name="player_error_provider_rejected">The provider rejected this stream. Check your credentials, subscription, and connection limit.</string>
     <string name="player_no_timeshift">Provider does not support timeshift</string>
     <string name="player_start_over">Start over</string>
@@ -558,6 +561,7 @@
     <string name="remote_action_options">Player options</string>
     <string name="remote_action_multiview">Multi-view</string>
     <string name="remote_action_picture_in_picture">Picture-in-picture</string>
+    <string name="remote_action_context_menu">Context Menu</string>
     <string name="player_picture_in_picture">Picture-in-picture</string>
     <string name="player_picture_in_picture_unavailable">Picture-in-picture is not available on this device</string>
     <string name="player_live_buffer">Live buffer</string>

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -140,16 +142,16 @@ class DetailViewModel @Inject constructor(
             enrichFromXtream(vod)
             enrichArtwork(item ?: vod)
             val enriched = item ?: vod
-            var recommendations = repo.similarVod(enriched)
+            var recommendations = repo.similarVod(enriched, 24)
             if (
                 enriched.metadataGenres.isNotEmpty() &&
-                recommendations.none { GenreSimilarity.score(enriched, it) > 0 }
+                recommendations.none { GenreSimilarity.score(enriched, it, emptyMap()) > 0.0 }
             ) {
                 // Databases upgraded from v5 have an empty semantic-genre
                 // column. Hydrate it once from the provider's list endpoint so
                 // recommendations improve without requiring a manual refresh.
                 hydrateCatalogGenres(enriched)
-                recommendations = repo.similarVod(enriched)
+                recommendations = repo.similarVod(enriched, 24)
             }
             similar = recommendations
         }
@@ -619,16 +621,25 @@ fun DetailRoute(
             } else if (vm.similar.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.more_like_this), color = colors.onBackground, fontSize = 16.sp)
-                Row {
-                    vm.similar.take(6).forEach { s ->
+                LazyHorizontalGrid(
+                    rows = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(450.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(end = 28.dp, bottom = 8.dp)
+                ) {
+                    items(vm.similar.size, key = { vm.similar[it].id }, contentType = { "poster" }) { index ->
+                        val s = vm.similar[index]
                         PosterCard(
-                            s.title,
-                            s.year,
-                            s.posterUrl,
-                            s.rating,
-                            0f,
-                            { onOpen(kind, s.id) },
-                            Modifier.padding(6.dp),
+                            title = s.title,
+                            year = s.year,
+                            posterUrl = s.posterUrl,
+                            rating = s.rating,
+                            progress = history[s.id]?.fraction ?: 0f,
+                            onClick = { onOpen(kind, s.id) },
+                            posterWidth = 112.dp,
                             dateLabel = s.dateLabel(),
                         )
                     }

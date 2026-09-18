@@ -348,8 +348,14 @@ fun NovaNav(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable(Routes.AddPlaylist) {
+                composable(
+                    route = "${Routes.AddPlaylist}?mode={mode}",
+                    arguments = listOf(androidx.navigation.navArgument("mode") { defaultValue = "pick" })
+                ) { backStackEntry ->
+                    val modeParam = backStackEntry.arguments?.getString("mode") ?: "pick"
+                    val initialMode = if (modeParam == "mobile") com.nova.iptv.ui.playlist.AddMode.MOBILE_LOGIN else com.nova.iptv.ui.playlist.AddMode.PICK
                     AddPlaylistRoute(
+                        initialMode = initialMode,
                         onDone = {
                             nav.navigate(Routes.Home) {
                                 popUpTo(0) { inclusive = true }

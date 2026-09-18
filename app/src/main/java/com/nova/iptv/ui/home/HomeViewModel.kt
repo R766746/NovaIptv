@@ -218,6 +218,7 @@ class HomeViewModel @Inject constructor(
         if (snap.cat != HomeCategory.MOVIES && snap.cat != HomeCategory.SERIES) return@combine emptyList<GroupItem>()
         withContext(Dispatchers.Default) {
             val kind = if (snap.cat == HomeCategory.MOVIES) VodKind.MOVIE.name else VodKind.SERIES.name
+            val continueItem = GroupItem("continue", context.getString(R.string.group_continue), snap.hist.count { it.kind.name == kind })
             if (snap.cat == HomeCategory.MOVIES) {
                 val pinnedIds = GroupOrder.pinnedNames(
                     settings.groupOrderJson,
@@ -229,17 +230,17 @@ class HomeViewModel @Inject constructor(
                     // blank category were missing from "All" but still shown.
                     add(GroupItem("all", context.getString(R.string.group_all), movieTotal))
                     add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.first))
-                    add(GroupItem("continue", context.getString(R.string.group_continue), snap.hist.count { it.kind.name == kind }))
                     snap.movies.forEach {
                         val id = "genre:${it.name}"
                         add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
                     }
                 }
-                return@withContext GroupOrder.apply(
+                val sorted = GroupOrder.apply(
                     built,
                     GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid),
                     pinnedIds,
                 ) { it.id }
+                return@withContext listOf(continueItem) + sorted
             }
             val pinnedIds = GroupOrder.pinnedNames(
                 settings.groupOrderJson,
@@ -249,17 +250,17 @@ class HomeViewModel @Inject constructor(
             val built = buildList {
                 add(GroupItem("all", context.getString(R.string.group_all), seriesTotal))
                 add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.second))
-                add(GroupItem("continue", context.getString(R.string.group_continue), snap.hist.count { it.kind.name == kind }))
                 snap.series.forEach {
                     val id = "genre:${it.name}"
                     add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
                 }
             }
-            GroupOrder.apply(
+            val sorted = GroupOrder.apply(
                 built,
                 GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid),
                 pinnedIds,
             ) { it.id }
+            listOf(continueItem) + sorted
         }
     }
 

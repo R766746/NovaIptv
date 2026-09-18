@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LiveTv
@@ -223,6 +224,7 @@ fun LogoTile(
                 contentDescription = name,
                 modifier = Modifier.fillMaxSize().padding(4.dp),
                 contentScale = ContentScale.Fit,
+                error = androidx.compose.ui.graphics.painter.ColorPainter(Color.Transparent)
             )
         } else {
             Initials(initials)
@@ -350,7 +352,13 @@ fun ChannelRow(
 }
 
 @Composable
-fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+fun EmptyState(
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
     val colors = LocalNovaPalette.current
     Column(
         modifier.padding(28.dp),
@@ -367,6 +375,14 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
         Text(title, color = colors.onBackground, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(body, color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            FocusButton(
+                label = actionLabel,
+                onClick = onAction,
+                modifier = Modifier.width(160.dp)
+            )
+        }
     }
 }
 
@@ -444,6 +460,8 @@ fun PosterCard(
                     contentDescription = title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    placeholder = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2),
+                    error = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2)
                 )
             } else {
                 Text(
@@ -646,6 +664,25 @@ private fun PinKey(label: String, onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 @Composable
+fun ProgressBar(progress: Float, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(colors.surface2)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .background(colors.accent)
+        )
+    }
+}
+
+@Composable
 fun CenteredProgressIndicator(modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     val transition = rememberInfiniteTransition(label = "loading")
@@ -701,6 +738,7 @@ fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
             )
             .clip(RoundedCornerShape(0.dp))
             .dpadClickable(onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

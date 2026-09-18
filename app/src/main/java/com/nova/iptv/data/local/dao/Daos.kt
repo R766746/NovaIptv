@@ -78,6 +78,9 @@ interface ChannelDao {
     @RawQuery
     suspend fun queryIds(query: SupportSQLiteQuery): List<String>
 
+    @RawQuery
+    fun searchRaw(query: SupportSQLiteQuery): android.database.Cursor
+
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
 
@@ -677,17 +680,20 @@ interface VodDao {
               ',' || LOWER(REPLACE(metadataGenresCsv, ', ', ',')) || ',',
               ',' || LOWER(:genre) || ','
           ) > 0
-        ORDER BY pk
+        ORDER BY pk DESC
         LIMIT :limit
         """,
     )
-    suspend fun similarByMetadataGenre(
+    suspend fun candidatesByMetadataGenre(
         playlistId: String,
         kind: String,
         genre: String,
         excludedId: String,
         limit: Int,
     ): List<VodEntity>
+
+    @Query("SELECT metadataGenresCsv FROM vod WHERE playlistId = :playlistId AND kind = :kind")
+    suspend fun getAllMetadataGenresCsv(playlistId: String, kind: String): List<String>
 
     @Query("SELECT * FROM vod WHERE (:playlistId = '' OR playlistId = :playlistId) AND posterUrl = '' ORDER BY pk LIMIT :limit")
     suspend fun missingPosters(playlistId: String, limit: Int): List<VodEntity>

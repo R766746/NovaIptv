@@ -84,6 +84,12 @@ class PlayerManager @Inject constructor(
     val completed: SharedFlow<PlayTarget> = _completed
     private var queuedTarget: PlayTarget? = null
 
+    private val _isLiveSeekable = MutableStateFlow(false)
+    val isLiveSeekable: StateFlow<Boolean> = _isLiveSeekable
+
+    val currentAudioDelayMs = MutableStateFlow(0L)
+    val currentSubtitleDelayMs = MutableStateFlow(0L)
+
     fun mainPlayer(): ExoPlayer = mainPlayer(engineKind ?: EngineKind.VOD)
 
     private fun mainPlayer(kind: EngineKind): ExoPlayer {
@@ -324,9 +330,11 @@ class PlayerManager @Inject constructor(
                     _target.value?.kind.equals("LIVE", true) && player === main
                 ) {
                     livePlayerReady(player)
+                    _isLiveSeekable.value = player.isCurrentMediaItemSeekable
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (_target.value?.kind.equals("LIVE", true) && player === main) {
+                        _isLiveSeekable.value = false
                         scheduleLiveRetry(player, LivePlayerRole.MAIN)
                     } else {
                         _target.value?.let { _completed.tryEmit(it) }
@@ -441,6 +449,7 @@ class PlayerManager @Inject constructor(
         cancelLiveRetry(player)
         if (player === main && _target.value?.kind.equals("LIVE", true)) {
             _error.value = null
+            _isLiveSeekable.value = player.isCurrentMediaItemSeekable
         }
     }
 
@@ -660,6 +669,7 @@ class PlayerManager @Inject constructor(
         engineKind = null
         _isPlaying.value = false
         _target.value = null
+        _isLiveSeekable.value = false
         _preferredDisplayModeId.value = 0
         budget.releaseFullscreen()
     }
@@ -793,8 +803,6 @@ class PlayerManager @Inject constructor(
     fun setSideloadedSubtitle(uri: android.net.Uri, language: String, label: String): Boolean {
         val player = main ?: return false
         val current = player.currentMediaItem ?: return false
-        val position = player.currentPosition.coerceAtLeast(0L)
-        val keepPlaying = player.playWhenReady
         val mime = when {
             uri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
             else -> MimeTypes.APPLICATION_SUBRIP
@@ -806,9 +814,10 @@ class PlayerManager @Inject constructor(
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
         return runCatching {
-            player.setMediaItem(current.buildUpon().setSubtitleConfigurations(listOf(config)).build(), position)
-            player.prepare()
-            player.playWhenReady = keepPlaying
+            // replaceMediaItem keeps the video pipeline intact — no position reset, no blackout.
+            // The dummy asset:///dummy.srt pre-seeded in mediaItem() ensures the MergingMediaSource
+            // already exists, so this is a true hot-swap and not a full re-prepare.
+            player.replaceMediaItem(player.currentMediaItemIndex, current.buildUpon().setSubtitleConfigurations(listOf(config)).build())
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setPreferredTextLanguage(language)
@@ -861,8 +870,28 @@ class PlayerManager @Inject constructor(
         val http = OkHttpDataSource.Factory(okHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
-        val dataSourceFactory = DefaultDataSource.Factory(context, http)
-        val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
+        val defaultDataSourceFactory = DefaultDataSource.Factory(context, http)
+        
+        val finalDataSourceFactory = if (kind == EngineKind.LIVE) {
+            androidx.media3.datasource.cache.CacheDataSource.Factory()
+                .setCache(StreamCacheManager.getCache(context))
+                .setUpstreamDataSourceFactory(defaultDataSourceFactory)
+                .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            defaultDataSourceFactory
+        }
+
+        val baseMediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(finalDataSourceFactory)
+        val syncMediaSourceFactory = object : androidx.media3.exoplayer.source.MediaSource.Factory by baseMediaSourceFactory {
+            override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
+                val upstream = baseMediaSourceFactory.createMediaSource(mediaItem)
+                return SyncMediaSource(
+                    upstream = upstream,
+                    audioDelayProvider = { currentAudioDelayMs.value },
+                    subtitleDelayProvider = { currentSubtitleDelayMs.value }
+                )
+            }
+        }
         val afrOn = when {
             role != PlayerRole.FULLSCREEN -> false
             kind == EngineKind.LIVE -> s.liveAfr
@@ -870,7 +899,7 @@ class PlayerManager @Inject constructor(
         }
         val builder = ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(mediaSourceFactory)
+            .setMediaSourceFactory(syncMediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -915,6 +944,18 @@ class PlayerManager @Inject constructor(
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             .setRequestMetadata(request)
+            // Pre-seed a silent dummy subtitle so every MediaItem starts with a MergingMediaSource.
+            // When the user sideloads a real subtitle via replaceMediaItem(), ExoPlayer recognises
+            // the video URI is unchanged and performs a hot-swap of the subtitle sidecar — no
+            // pipeline teardown, no position reset, no blackout. URI must use "asset:///" scheme
+            // (resolved by DefaultDataSource → AssetDataSource); "file:///android_asset/" is not resolvable.
+            .setSubtitleConfigurations(listOf(
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse("asset:///dummy.srt"))
+                    .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                    .setLanguage("und")
+                    .setLabel("None")
+                    .build()
+            ))
         if (mediaId.isNotBlank()) builder.setMediaId(mediaId)
         if (mime != null) builder.setMimeType(mime)
         // Headers live on the per-player OkHttp factory, not on MediaItem.

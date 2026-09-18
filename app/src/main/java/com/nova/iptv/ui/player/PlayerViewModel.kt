@@ -235,6 +235,16 @@ class PlayerViewModel @Inject constructor(
                 refreshRecordingState()
             }
         }
+        viewModelScope.launch {
+            // Mirror ExoPlayer's live seekable window into state.seekable so
+            // ensureSeekableDuration() and executeAction(SEEK_BACKWARD/FORWARD) unblock
+            // when the DVR buffer / EVENT playlist is available.
+            playerManager.isLiveSeekable.collect { liveSeekable ->
+                if (_state.value.isLive) {
+                    _state.value = _state.value.copy(seekable = liveSeekable)
+                }
+            }
+        }
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {

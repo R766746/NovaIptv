@@ -71,6 +71,7 @@ enum class RemoteButtonAction {
     SEEK_BACKWARD,
     OPTIONS,
     PICTURE_IN_PICTURE,
+    CONTEXT_MENU,
 }
 
 enum class EpgRowHeight { COMPACT, NORMAL, TALL }

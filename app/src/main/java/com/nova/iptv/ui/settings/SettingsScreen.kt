@@ -134,7 +134,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
 
-enum class SettingsSection { PLAYLISTS, EPG, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL, SUBSCRIPTION, ABOUT }
+enum class SettingsSection { PLAYLISTS, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL }
 
 data class EpgRefreshUi(val message: String = "", val active: Boolean = false)
 
@@ -879,15 +879,12 @@ fun SettingsRoute(
 @Composable
 private fun sectionLabel(sec: SettingsSection): String = when (sec) {
     SettingsSection.PLAYLISTS -> stringResource(R.string.sec_playlists)
-    SettingsSection.EPG -> stringResource(R.string.sec_epg)
     SettingsSection.APPEARANCE -> stringResource(R.string.sec_appearance)
     SettingsSection.GUIDE -> stringResource(R.string.sec_tv_guide)
     SettingsSection.PLAYER -> stringResource(R.string.sec_player)
     SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
     SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
     SettingsSection.GENERAL -> stringResource(R.string.sec_general)
-    SettingsSection.SUBSCRIPTION -> stringResource(R.string.sec_subscription)
-    SettingsSection.ABOUT -> stringResource(R.string.sec_about)
 }
 
 @Composable
@@ -1115,87 +1112,6 @@ fun SettingsScreen(
                             onChannelEditor = onChannelEditor,
                             onUpdate = onUpdate,
                         )
-                        SettingsSection.EPG -> {
-                            val activePlaylist = playlists.firstOrNull { it.id == settings.lastPlaylistId }
-                                ?: playlists.firstOrNull()
-                            Text(
-                                stringResource(
-                                    R.string.epg_source_playlist,
-                                    activePlaylist?.name ?: stringResource(R.string.epg_source_no_playlist),
-                                ),
-                                color = colors.onBackground,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(stringResource(R.string.epg_source_hint), color = colors.muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(10.dp))
-                            KeyRow(
-                                label = stringResource(R.string.epg_source_url),
-                                value = epgUrl,
-                                onChange = { epgUrl = it },
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                FocusButton(
-                                    label = stringResource(R.string.epg_source_add_url),
-                                    onClick = {
-                                        onAddEpgSource(epgUrl, "")
-                                        if (epgUrl.startsWith("http://") || epgUrl.startsWith("https://")) epgUrl = ""
-                                    },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                FocusButton(
-                                    label = stringResource(R.string.epg_source_choose_file),
-                                    onClick = {
-                                        if (hasEpgFilePicker()) {
-                                            epgPickerUnavailable = false
-                                            openEpgDocument.launch(
-                                                arrayOf("application/xml", "text/xml", "application/gzip", "application/x-gzip", "*/*"),
-                                            )
-                                        } else {
-                                            epgPickerUnavailable = true
-                                        }
-                                    },
-                                )
-                            }
-                            if (epgPickerUnavailable) {
-                                Text(stringResource(R.string.epg_source_picker_unavailable), color = colors.danger, fontSize = 12.sp)
-                            }
-                            if (epgSourceMessage.isNotBlank()) {
-                                Text(epgSourceMessage, color = colors.accent, fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.epg_sources), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                            if (epgSources.isEmpty()) {
-                                Text(stringResource(R.string.epg_source_none), color = colors.muted, fontSize = 12.sp)
-                            } else {
-                                epgSources.forEach { source ->
-                                    EpgSourceRow(
-                                        source = source,
-                                        onToggle = { onToggleEpgSource(source) },
-                                        onDelete = { onDeleteEpgSource(source) },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
-                            ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
-                            CycleRow(stringResource(R.string.guide_hours), listOf(2, 4, 6, 12), settings.epgHours) { onUpdate { s -> s.copy(epgHours = it) } }
-                            CycleRow(stringResource(R.string.epg_past_days), listOf(1, 2, 3, 7), settings.epgPastDays) { onUpdate { s -> s.copy(epgPastDays = it) } }
-                            CycleRow(stringResource(R.string.epg_timeshift), listOf(-6, -3, 0, 1, 3, 6), settings.epgTimeShiftHours) { onUpdate { s -> s.copy(epgTimeShiftHours = it) } }
-                            FocusButton(label = stringResource(R.string.epg_refresh_now), onClick = { onEpgNow(ctx) })
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (epgRefresh.active) {
-                                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(28.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                }
-                                Text(
-                                    epgRefresh.message,
-                                    color = if (epgRefresh.active) colors.accent else colors.muted,
-                                    fontSize = 13.sp,
-                                )
-                            }
-                        }
                         SettingsSection.APPEARANCE -> {
                             CycleRow(
                                 stringResource(R.string.appearance_theme),
@@ -1284,6 +1200,89 @@ fun SettingsScreen(
                             ToggleRow(stringResource(R.string.guide_grid_lines), settings.epgGridLines) { onUpdate { s -> s.copy(epgGridLines = it) } }
                             ToggleRow(stringResource(R.string.guide_preview), settings.preview) { onUpdate { s -> s.copy(preview = it) } }
                             ToggleRow(stringResource(R.string.guide_autoplay), settings.autoplayPreview) { onUpdate { s -> s.copy(autoplayPreview = it) } }
+                            
+                            Spacer(Modifier.height(24.dp))
+                            Text(stringResource(R.string.sec_epg).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                            Spacer(Modifier.height(8.dp))
+                            
+                            val activePlaylist = playlists.firstOrNull { it.id == settings.lastPlaylistId }
+                                ?: playlists.firstOrNull()
+                            Text(
+                                stringResource(
+                                    R.string.epg_source_playlist,
+                                    activePlaylist?.name ?: stringResource(R.string.epg_source_no_playlist),
+                                ),
+                                color = colors.onBackground,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(stringResource(R.string.epg_source_hint), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(10.dp))
+                            KeyRow(
+                                label = stringResource(R.string.epg_source_url),
+                                value = epgUrl,
+                                onChange = { epgUrl = it },
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FocusButton(
+                                    label = stringResource(R.string.epg_source_add_url),
+                                    onClick = {
+                                        onAddEpgSource(epgUrl, "")
+                                        if (epgUrl.startsWith("http://") || epgUrl.startsWith("https://")) epgUrl = ""
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                FocusButton(
+                                    label = stringResource(R.string.epg_source_choose_file),
+                                    onClick = {
+                                        if (hasEpgFilePicker()) {
+                                            epgPickerUnavailable = false
+                                            openEpgDocument.launch(
+                                                arrayOf("application/xml", "text/xml", "application/gzip", "application/x-gzip", "*/*"),
+                                            )
+                                        } else {
+                                            epgPickerUnavailable = true
+                                        }
+                                    },
+                                )
+                            }
+                            if (epgPickerUnavailable) {
+                                Text(stringResource(R.string.epg_source_picker_unavailable), color = colors.danger, fontSize = 12.sp)
+                            }
+                            if (epgSourceMessage.isNotBlank()) {
+                                Text(epgSourceMessage, color = colors.accent, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(stringResource(R.string.epg_sources), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            if (epgSources.isEmpty()) {
+                                Text(stringResource(R.string.epg_source_none), color = colors.muted, fontSize = 12.sp)
+                            } else {
+                                epgSources.forEach { source ->
+                                    EpgSourceRow(
+                                        source = source,
+                                        onToggle = { onToggleEpgSource(source) },
+                                        onDelete = { onDeleteEpgSource(source) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
+                            ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
+                            CycleRow(stringResource(R.string.epg_past_days), listOf(1, 2, 3, 7), settings.epgPastDays) { onUpdate { s -> s.copy(epgPastDays = it) } }
+                            CycleRow(stringResource(R.string.epg_timeshift), listOf(-6, -3, 0, 1, 3, 6), settings.epgTimeShiftHours) { onUpdate { s -> s.copy(epgTimeShiftHours = it) } }
+                            FocusButton(label = stringResource(R.string.epg_refresh_now), onClick = { onEpgNow(ctx) })
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (epgRefresh.active) {
+                                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(28.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Text(
+                                    epgRefresh.message,
+                                    color = if (epgRefresh.active) colors.accent else colors.muted,
+                                    fontSize = 13.sp,
+                                )
+                            }
                         }
                         SettingsSection.PLAYER -> {
                             val remoteActionLabels = mapOf(
@@ -1303,6 +1302,7 @@ fun SettingsScreen(
                                 RemoteButtonAction.OPTIONS to stringResource(R.string.remote_action_options),
                                 RemoteButtonAction.MULTI_VIEW to stringResource(R.string.remote_action_multiview),
                                 RemoteButtonAction.PICTURE_IN_PICTURE to stringResource(R.string.remote_action_picture_in_picture),
+                                RemoteButtonAction.CONTEXT_MENU to stringResource(R.string.remote_action_context_menu),
                             )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
@@ -1615,8 +1615,11 @@ fun SettingsScreen(
                             FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
                             FocusButton(label = stringResource(R.string.clear_history), onClick = { confirmClearHistory = true })
                             FocusButton(label = stringResource(R.string.reset_settings), onClick = onReset)
-                        }
-                        SettingsSection.SUBSCRIPTION -> {
+                            
+                            Spacer(Modifier.height(24.dp))
+                            Text(stringResource(R.string.sec_subscription).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                            Spacer(Modifier.height(8.dp))
+                            
                             Text(
                                 stringResource(R.string.subscription_settings_description),
                                 color = colors.muted,
@@ -1627,8 +1630,11 @@ fun SettingsScreen(
                                 label = stringResource(R.string.subscription_open),
                                 onClick = onSubscription,
                             )
-                        }
-                        SettingsSection.ABOUT -> {
+                            
+                            Spacer(Modifier.height(24.dp))
+                            Text(stringResource(R.string.sec_about).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                            Spacer(Modifier.height(8.dp))
+                            
                             Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = colors.onBackground, fontSize = 16.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(R.string.about_player_only), color = colors.muted, fontSize = 14.sp)

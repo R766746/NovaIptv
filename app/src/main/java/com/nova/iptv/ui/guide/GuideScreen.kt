@@ -1,4 +1,4 @@
-﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.guide
 
@@ -493,9 +493,17 @@ private fun GuideToolbar(
     initialFocus: FocusRequester,
 ) {
     val colors = LocalNovaPalette.current
-    Row(Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TvLazyRow(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TvLazyRow(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                item { FocusButton(stringResource(R.string.guide_search), onSearch) }
+                item { FocusButton(stringResource(R.string.guide_previous_day), { onShiftDay(-1) }) }
+                item { FocusButton(stringResource(R.string.guide_earlier), { onShift(-1) }) }
+                item { FocusButton(stringResource(R.string.guide_now), onNow) }
+                item { FocusButton(stringResource(R.string.guide_later), { onShift(1) }) }
+                item { FocusButton(stringResource(R.string.guide_next_day), { onShiftDay(1) }) }
+                item { FocusButton(stringResource(R.string.epg_refresh_now), onRefresh) }
+
                 item {
                     GuideFilterChip(
                         stringResource(R.string.group_all_channels),
@@ -513,18 +521,6 @@ private fun GuideToolbar(
                     }
                     GuideFilterChip(displayName, state.selectedGroup == group) { onGroup(group) }
                 }
-            }
-            TvLazyRow(
-                Modifier.fillMaxWidth().height(42.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                item { FocusButton(stringResource(R.string.guide_previous_day), { onShiftDay(-1) }) }
-                item { FocusButton(stringResource(R.string.guide_earlier), { onShift(-1) }) }
-                item { FocusButton(stringResource(R.string.guide_now), onNow) }
-                item { FocusButton(stringResource(R.string.guide_later), { onShift(1) }) }
-                item { FocusButton(stringResource(R.string.guide_next_day), { onShiftDay(1) }) }
-                item { FocusButton(stringResource(R.string.guide_search), onSearch) }
-                item { FocusButton(stringResource(R.string.epg_refresh_now), onRefresh) }
             }
             val total = state.rows.size
             val percent = if (total == 0) {

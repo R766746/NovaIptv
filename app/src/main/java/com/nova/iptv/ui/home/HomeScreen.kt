@@ -1,4 +1,4 @@
-﻿@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 
 package com.nova.iptv.ui.home
 
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
@@ -195,6 +196,7 @@ fun HomeRoute(
         onAssignEpg = vm::assignEpg,
         onSearchEpg = vm::searchEpgNames,
         onAddPlaylist = { onNavigate(Routes.AddPlaylist) },
+        onMobileSetup = { onNavigate(Routes.AddPlaylist + "?mode=mobile") },
         onSetChannelNumber = vm::setChannelNumber,
         virtualGroups = vm.virtualGroups.collectAsStateWithLifecycle().value,
         channelVirtualGroupIds = vm::channelVirtualGroupIds,
@@ -233,6 +235,7 @@ fun HomeScreen(
     onAssignEpg: (String, String) -> Unit,
     onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
     onAddPlaylist: () -> Unit,
+    onMobileSetup: () -> Unit = {},
     onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
     virtualGroups: List<VirtualGroup> = emptyList(),
     channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
@@ -713,7 +716,7 @@ fun HomeScreen(
         }
 
         if (state.firstRun) {
-            FirstRunCard(onAdd = onAddPlaylist)
+            FirstRunCard(onAdd = onAddPlaylist, onMobileSetup = onMobileSetup)
         }
 
         actionsFor?.let { ch ->
@@ -1837,7 +1840,7 @@ private fun PagedVodPane(
 }
 
 @Composable
-private fun FirstRunCard(onAdd: () -> Unit) {
+private fun FirstRunCard(onAdd: () -> Unit, onMobileSetup: () -> Unit) {
     val colors = LocalNovaPalette.current
     val addFocus = remember { FocusRequester() }
     Dialog(
@@ -1857,7 +1860,10 @@ private fun FirstRunCard(onAdd: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.first_run_legal), color = colors.muted, fontSize = 12.sp)
                     Spacer(Modifier.height(20.dp))
-                    FocusButton(stringResource(R.string.first_run_add), onAdd, Modifier.focusRequester(addFocus))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FocusButton(stringResource(R.string.first_run_add), onAdd, Modifier.focusRequester(addFocus))
+                        FocusButton(stringResource(R.string.playlist_type_mobile_short), onMobileSetup)
+                    }
                 }
             }
         }

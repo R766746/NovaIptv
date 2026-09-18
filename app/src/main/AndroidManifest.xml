@@ -75,8 +75,6 @@
             android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.NovaIptv">
-            <!-- Keep both launcher filters: TV launchers query Leanback while
-                 phone/tablet launchers query the standard Launcher category. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
@@ -85,7 +83,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
         </activity>
+
+        <provider
+            android:name="com.nova.iptv.data.search.TvSearchProvider"
+            android:authorities="studio.vesper.player.search"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
 
         <service
             android:name=".data.recordings.RecordingService"

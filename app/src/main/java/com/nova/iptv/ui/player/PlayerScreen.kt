@@ -227,6 +227,9 @@ fun PlayerRoute(
                             vm.showPictureInPictureUnavailable(pictureInPictureUnavailable)
                         }
                     }
+                    RemoteButtonAction.CONTEXT_MENU -> {
+                        state.channel?.let { vm.openQuickListContext(it) }
+                    }
                 }
                 return true
             }
@@ -506,6 +509,8 @@ fun PlayerScreen(
     onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
     onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
 ) {
+    val audioDelayMs by playerManager.currentAudioDelayMs.collectAsStateWithLifecycle()
+    val subtitleDelayMs by playerManager.currentSubtitleDelayMs.collectAsStateWithLifecycle()
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
     val zapFade = remember { Animatable(0f) }
@@ -773,10 +778,10 @@ fun PlayerScreen(
                                     color = Color.White.copy(0.85f),
                                     fontSize = 14.sp,
                                 )
-                                Text(
-                                    text = stringResource(R.string.player_open_guide_for_epg),
-                                    color = Color.White.copy(0.6f),
-                                    fontSize = 12.sp,
+                                Spacer(Modifier.height(8.dp))
+                                com.nova.iptv.ui.components.FocusButton(
+                                    label = stringResource(R.string.player_open_guide_for_epg),
+                                    onClick = onGuide
                                 )
                             }
                             state.nowNext.next?.let {
@@ -1006,6 +1011,7 @@ fun PlayerScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FocusButton(label = stringResource(R.string.player_retry), onClick = onRetry)
                             FocusButton(label = stringResource(R.string.player_external), onClick = onExternal)
+                            FocusButton(label = stringResource(R.string.action_open_guide), onClick = onGuide)
                         }
                     }
                 }
@@ -1022,76 +1028,26 @@ fun PlayerScreen(
                 ) {
                     if (subMenu == null) {
                         Text(stringResource(R.string.player_options_header), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
-                        FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())
                         if (state.isLive) {
-                            FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
-                            FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
-                            if (state.previousChannelId.isNotBlank()) {
-                                FocusButton(
-                                    label = stringResource(R.string.player_last_channel),
-                                    onClick = onLastChannel,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            if (state.channel != null) {
-                                FocusButton(
-                                    label = stringResource(R.string.action_hide),
-                                    onClick = { confirmHideChannel = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            FocusButton(label = stringResource(R.string.player_submenu_playback), onClick = { subMenu = "playback" }, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())
                         }
-                        if (state.isLive && state.nowNext.now != null) {
-                            FocusButton(
-                                label = stringResource(
-                                    if (state.activeRecordingId != null) R.string.overlay_stop_recording
-                                    else R.string.overlay_record,
-                                ),
-                                onClick = {
-                                    if (state.activeRecordingId != null) confirmStopRecording = true
-                                    else onRecord()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (state.isLive) {
-                            FocusButton(label = stringResource(R.string.player_start_over), onClick = onStartOver, modifier = Modifier.fillMaxWidth())
-                        }
-                        FocusButton(label = stringResource(R.string.overlay_audio), onClick = { subMenu = "audio" }, modifier = Modifier.fillMaxWidth())
-                        FocusButton(label = stringResource(R.string.overlay_subtitles), onClick = { subMenu = "sub" }, modifier = Modifier.fillMaxWidth())
-                            FocusButton(label = stringResource(R.string.player_video_quality), onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
-                            FocusButton(
-                                label = stringResource(R.string.player_aspect_value, state.aspect.name.replace('_', ':')),
-                                onClick = onCycleAspect,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        if (pictureInPictureSupported) {
-                            FocusButton(
-                                label = stringResource(R.string.player_picture_in_picture),
-                                onClick = onEnterPictureInPicture,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        val sleepMinutes = ((state.sleepTimerEndAtMs - System.currentTimeMillis() + 59_999L) / 60_000L)
-                            .coerceAtLeast(0L)
-                        FocusButton(
-                            label = if (sleepMinutes > 0L) {
-                                stringResource(R.string.player_sleep_timer_active, sleepMinutes)
-                            } else {
-                                stringResource(R.string.player_sleep_timer)
-                            },
-                            onClick = { subMenu = "sleep" },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        FocusButton(label = stringResource(R.string.player_submenu_picture), onClick = { subMenu = "picture" }, modifier = if (!state.isLive) Modifier.focusRequester(sheetFocus).fillMaxWidth() else Modifier.fillMaxWidth())
+                        FocusButton(label = stringResource(R.string.player_submenu_tools), onClick = { subMenu = "tools" }, modifier = Modifier.fillMaxWidth())
                     } else {
                         val isAudio = subMenu == "audio"
                         val isVideo = subMenu == "video"
                         val isSleep = subMenu == "sleep"
+                        val isPlayback = subMenu == "playback"
+                        val isPicture = subMenu == "picture"
+                        val isTools = subMenu == "tools"
                         Text(
                             when {
                                 isAudio -> stringResource(R.string.overlay_audio).uppercase()
                                 isVideo -> stringResource(R.string.player_video_quality).uppercase()
                                 isSleep -> stringResource(R.string.player_sleep_timer).uppercase()
+                                isPlayback -> stringResource(R.string.player_submenu_playback).uppercase()
+                                isPicture -> stringResource(R.string.player_submenu_picture).uppercase()
+                                isTools -> stringResource(R.string.player_submenu_tools).uppercase()
                                 else -> stringResource(R.string.overlay_subtitles).uppercase()
                             },
                             color = colors.muted,
@@ -1100,10 +1056,86 @@ fun PlayerScreen(
                         )
                         FocusButton(
                             label = stringResource(R.string.cd_back),
-                            onClick = { subMenu = null },
+                            onClick = { 
+                                subMenu = when (subMenu) {
+                                    "audio", "video", "sub" -> "picture"
+                                    "sleep" -> "tools"
+                                    else -> null 
+                                }
+                            },
                             modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth(),
                         )
                         
+                        if (isPlayback) {
+                            if (state.isLive) {
+                                FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
+                                if (state.previousChannelId.isNotBlank()) {
+                                    FocusButton(
+                                        label = stringResource(R.string.player_last_channel),
+                                        onClick = onLastChannel,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (state.channel != null) {
+                                    FocusButton(
+                                        label = stringResource(R.string.action_hide),
+                                        onClick = { confirmHideChannel = true },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            if (state.isLive && state.nowNext.now != null) {
+                                FocusButton(
+                                    label = stringResource(
+                                        if (state.activeRecordingId != null) R.string.overlay_stop_recording
+                                        else R.string.overlay_record,
+                                    ),
+                                    onClick = {
+                                        if (state.activeRecordingId != null) confirmStopRecording = true
+                                        else onRecord()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (state.isLive) {
+                                FocusButton(label = stringResource(R.string.player_start_over), onClick = onStartOver, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        
+                        if (isPicture) {
+                            FocusButton(label = stringResource(R.string.overlay_audio), onClick = { subMenu = "audio" }, modifier = Modifier.fillMaxWidth())
+                            FocusButton(label = stringResource(R.string.overlay_subtitles), onClick = { subMenu = "sub" }, modifier = Modifier.fillMaxWidth())
+                            FocusButton(label = stringResource(R.string.player_video_quality), onClick = { subMenu = "video" }, modifier = Modifier.fillMaxWidth())
+                            FocusButton(
+                                label = stringResource(R.string.player_aspect_value, state.aspect.name.replace('_', ':')),
+                                onClick = onCycleAspect,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        
+                        if (isTools) {
+                            FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.fillMaxWidth())
+                            if (state.isLive) {
+                                FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
+                            }
+                            if (pictureInPictureSupported) {
+                                FocusButton(
+                                    label = stringResource(R.string.player_picture_in_picture),
+                                    onClick = onEnterPictureInPicture,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            val sleepMinutes = ((state.sleepTimerEndAtMs - System.currentTimeMillis() + 59_999L) / 60_000L).coerceAtLeast(0L)
+                            FocusButton(
+                                label = if (sleepMinutes > 0L) {
+                                    stringResource(R.string.player_sleep_timer_active, sleepMinutes)
+                                } else {
+                                    stringResource(R.string.player_sleep_timer)
+                                },
+                                onClick = { subMenu = "sleep" },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         if (isSleep) {
                             if (state.sleepTimerEndAtMs > System.currentTimeMillis()) {
                                 FocusButton(
@@ -1206,6 +1238,29 @@ fun PlayerScreen(
                                         modifier = Modifier.fillMaxWidth()
                                         )
                                     }
+                                }
+                            }
+                            
+                            if (isAudio || (!isVideo && !isAudio)) {
+                                val currentOffset = if (isAudio) audioDelayMs else subtitleDelayMs
+                                val label = if (isAudio) "AUDIO SYNC OFFSET" else "SUBTITLE SYNC OFFSET"
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 16.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                                    FocusButton(label = "-100ms", onClick = { 
+                                        if (isAudio) playerManager.currentAudioDelayMs.value -= 100L 
+                                        else playerManager.currentSubtitleDelayMs.value -= 100L 
+                                    }, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = "${if (currentOffset > 0L) "+" else ""}$currentOffset ms",
+                                        color = colors.onBackground,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
+                                    FocusButton(label = "+100ms", onClick = { 
+                                        if (isAudio) playerManager.currentAudioDelayMs.value += 100L 
+                                        else playerManager.currentSubtitleDelayMs.value += 100L 
+                                    }, modifier = Modifier.weight(1f))
                                 }
                             }
                         }

@@ -808,12 +808,12 @@ private fun FocusIconButton(
     val colors = LocalNovaPalette.current
     Box(
         Modifier
-            .size(36.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(colors.surface2)
             .border(1.dp, colors.muted.copy(alpha = 0.2f), CircleShape)
             .scaleOnFocus(1.1f)
-            .glowBorderOnFocus(radius = 18.dp)
+            .glowBorderOnFocus(radius = 24.dp)
             .dpadClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
