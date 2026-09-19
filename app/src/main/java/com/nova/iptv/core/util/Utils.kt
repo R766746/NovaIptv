@@ -187,3 +187,11 @@ fun colorFromName(name: String): Int {
     )
     return palette[Math.floorMod(hash, palette.size)]
 }
+
+fun isTvDevice(context: Context): Boolean {
+    val pm = context.packageManager
+    val isLeanback = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+    val isTvUiMode = uiModeManager?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    return isLeanback || isTvUiMode
+}

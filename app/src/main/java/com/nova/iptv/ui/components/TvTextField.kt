@@ -13,10 +13,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
+import com.nova.iptv.core.util.isTvDevice
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -25,6 +31,7 @@ fun TvTextField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    readOnly: Boolean = false,
     textStyle: TextStyle = TextStyle.Default,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -38,56 +45,59 @@ fun TvTextField(
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit =
         @Composable { innerTextField -> innerTextField() }
 ) {
-    var isEditing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val isTv = remember(context) { isTvDevice(context) }
+    var isEditing by remember(isTv) { mutableStateOf(!isTv) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val focusManager = LocalFocusManager.current
     var isRefocusing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isEditing) {
-        if (isEditing) {
-            isRefocusing = true
-            focusManager.clearFocus(force = true)
-            focusRequester.requestFocus()
-            isRefocusing = false
-            kotlinx.coroutines.delay(50)
-            keyboard?.show()
-        } else {
-            keyboard?.hide()
+    LaunchedEffect(isEditing, isTv) {
+        if (isTv) {
+            if (isEditing) {
+                isRefocusing = true
+                focusManager.clearFocus(force = true)
+                focusRequester.requestFocus()
+                isRefocusing = false
+                kotlinx.coroutines.delay(50)
+                keyboard?.show()
+            } else {
+                keyboard?.hide()
+            }
         }
     }
 
-    val defaultKeyboardActions = remember(keyboardActions, keyboard) {
+    val defaultKeyboardActions = remember(keyboardActions, keyboard, isTv, focusManager) {
         KeyboardActions(
             onDone = {
-                isEditing = false
+                if (isTv) isEditing = false
                 keyboard?.hide()
+                focusManager.clearFocus()
                 keyboardActions.onDone?.invoke(this)
             },
             onSearch = {
-                isEditing = false
+                if (isTv) isEditing = false
                 keyboard?.hide()
                 keyboardActions.onSearch?.invoke(this)
             },
             onGo = {
-                isEditing = false
+                if (isTv) isEditing = false
                 keyboard?.hide()
                 keyboardActions.onGo?.invoke(this)
             },
             onNext = {
-                isEditing = false
-                keyboard?.hide()
+                if (isTv) isEditing = false
                 focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                 keyboardActions.onNext?.invoke(this)
             },
             onPrevious = {
-                isEditing = false
-                keyboard?.hide()
+                if (isTv) isEditing = false
                 focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
                 keyboardActions.onPrevious?.invoke(this)
             },
             onSend = {
-                isEditing = false
+                if (isTv) isEditing = false
                 keyboard?.hide()
                 keyboardActions.onSend?.invoke(this)
             },
@@ -96,15 +106,31 @@ fun TvTextField(
 
     BasicTextField(
         value = value,
-        onValueChange = { if (isEditing) onValueChange(it) },
+        onValueChange = { if (!isTv || isEditing) onValueChange(it) },
         modifier = modifier
+            .pointerInput(isTv) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            if (isTv && !isEditing) {
+                                isEditing = true
+                            }
+                            keyboard?.show()
+                        }
+                    }
+                }
+            }
             .focusRequester(focusRequester)
             .onFocusChanged {
-                if (!it.isFocused && !isRefocusing) {
+                if (isTv && !it.isFocused && !isRefocusing) {
                     isEditing = false
                 }
             }
             .onPreviewKeyEvent { event ->
+                if (!isTv) {
+                    return@onPreviewKeyEvent false
+                }
                 val code = event.nativeKeyEvent.keyCode
                 val isCenter = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
                         code == android.view.KeyEvent.KEYCODE_ENTER ||
@@ -169,7 +195,7 @@ fun TvTextField(
                 }
             },
         enabled = enabled,
-        readOnly = !isEditing,
+        readOnly = readOnly || (isTv && !isEditing),
         textStyle = textStyle,
         keyboardOptions = keyboardOptions,
         keyboardActions = defaultKeyboardActions,

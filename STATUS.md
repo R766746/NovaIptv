@@ -343,3 +343,13 @@ package during cleanup. Use a disposable emulator or test device.
 - **Files touched**: strings.xml, AddPlaylistScreen.kt, SettingsComponents.kt, TvTextField.kt, AndroidManifest.xml.
 - **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed; verified live on Xiaomi TV (`GUSA2329011748`).
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
+
+## 2026-09-18: Mobile Touchscreen Input Compatibility
+- **What changed**:
+  - Added `isTvDevice(context: Context)` utility function in `Utils.kt` (checking `FEATURE_LEANBACK` and `UI_MODE_TYPE_TELEVISION`).
+  - Updated `TvTextField.kt` to dynamically adjust between Mobile (Touchscreen) and Android TV (D-pad remote) environments:
+    - **Mobile**: Always editable (`readOnly = false`), immediate soft keyboard display on touch tap via native `BasicTextField` + `PointerEventPass.Initial` press hook, natural cursor positioning and text selection, non-intercepted key events, and IME action dismissals.
+    - **Android TV**: 100% preserves D-pad remote focus lifecycle (highlight without opening keyboard on arrow navigation, explicit Center/OK click-to-edit, Back/Up/Down exit editing, and air-mouse/touch-to-edit support).
+- **Files touched**: Utils.kt, TvTextField.kt, STATUS.md.
+- **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed.
+- **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
