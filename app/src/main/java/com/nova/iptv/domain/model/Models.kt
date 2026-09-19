@@ -11,8 +11,6 @@ val PlaylistType.isXtreamLike: Boolean get() = this == PlaylistType.XTREAM || th
 
 enum class VodKind { MOVIE, SERIES }
 
-enum class CatalogSort { PROVIDER, TITLE, NEWEST }
-
 @Immutable
 data class CatalogGroup(val name: String, val count: Int)
 
@@ -39,44 +37,6 @@ enum class RecordingFailureReason {
 enum class RecordingRecurrence { DAILY, WEEKLY }
 
 enum class WatchKind { LIVE, MOVIE, SERIES, CATCHUP, RECORDING, STREAM, LOCAL_MEDIA }
-
-enum class ListStyle { LIST, COMPACT, LOGOS }
-
-enum class PosterSize { SMALL, MEDIUM, LARGE }
-
-enum class ThemeName { MIDNIGHT, DARK, CINEMA, LIGHT }
-
-enum class AnimSpeed { OFF, NORMAL, FAST }
-
-enum class BufferSize { NONE, SMALL, MEDIUM, LARGE }
-
-enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
-
-enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
-
-enum class RemoteButtonAction {
-    NONE,
-    SHOW_CONTROLS,
-    QUICK_CHANNEL_LIST,
-    GUIDE,
-    LAST_CHANNEL,
-    ASPECT,
-    AUDIO_TRACK,
-    CAPTIONS,
-    MULTI_VIEW,
-    RECORD,
-    CHANNEL_UP,
-    CHANNEL_DOWN,
-    SEEK_FORWARD,
-    SEEK_BACKWARD,
-    OPTIONS,
-    PICTURE_IN_PICTURE,
-    CONTEXT_MENU,
-}
-
-enum class EpgRowHeight { COMPACT, NORMAL, TALL }
-
-enum class HomeCategory { LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
 
 @Immutable
 data class Playlist(
@@ -279,13 +239,52 @@ data class Program(
     }
     fun isNow(now: Long): Boolean = now in startMs until endMs
     fun isPast(now: Long): Boolean = endMs <= now
+
+    fun toCoreDomain(): com.nova.iptv.domain.model.Program = com.nova.iptv.domain.model.Program(
+        id = id,
+        channelId = channelId,
+        title = title,
+        description = description,
+        category = category,
+        startMs = startMs,
+        endMs = endMs,
+        catchup = catchup,
+        subTitle = subTitle,
+        episode = episode,
+        rating = rating,
+        categories = categories,
+    )
 }
 
 @Immutable
 data class NowNext(
     val now: Program?,
     val next: Program?,
-)
+) {
+    fun toCoreDomain(): com.nova.iptv.domain.model.NowNext = com.nova.iptv.domain.model.NowNext(
+        now = now?.toCoreDomain(),
+        next = next?.toCoreDomain(),
+    )
+}
+
+@Immutable
+data class EpgSource(
+    val id: String,
+    val playlistId: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val timeShiftHours: Int = 0,
+    val name: String = "",
+) {
+    fun toCoreDomain(): com.nova.iptv.domain.model.EpgSource = com.nova.iptv.domain.model.EpgSource(
+        id = id,
+        playlistId = playlistId,
+        url = url,
+        enabled = enabled,
+        timeShiftHours = timeShiftHours,
+        name = name,
+    )
+}
 
 data class VodItem(
     val id: String,
@@ -424,15 +423,7 @@ data class WatchHistory(
     }
 }
 
-@Immutable
-data class EpgSource(
-    val id: String,
-    val playlistId: String,
-    val url: String,
-    val enabled: Boolean = true,
-    val timeShiftHours: Int = 0,
-    val name: String = "",
-)
+// EpgSource is imported from pure :core-domain above
 
 @Immutable
 data class SearchHit(

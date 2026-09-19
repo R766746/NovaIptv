@@ -25,3 +25,5 @@ rootProject.name = "NovaIptv"
 include(":app")
 include(":baselineprofile")
 include(":core-import")
+include(":core-domain")
+include(":core-domain")

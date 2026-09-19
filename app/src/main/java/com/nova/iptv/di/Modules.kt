@@ -194,6 +194,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun epg(impl: EpgRepositoryImpl): EpgRepository
+
+    @Binds
+    @Singleton
+    abstract fun settingsAccess(impl: com.nova.iptv.data.local.SettingsRepository): com.nova.iptv.domain.contract.SettingsAccess
 }
 
 @Module

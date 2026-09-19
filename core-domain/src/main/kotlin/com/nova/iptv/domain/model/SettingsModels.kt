@@ -1,6 +1,36 @@
 package com.nova.iptv.domain.model
 
-import androidx.compose.ui.graphics.Color
+enum class ListStyle { LIST, COMPACT, LOGOS }
+enum class PosterSize { SMALL, MEDIUM, LARGE }
+enum class ThemeName { MIDNIGHT, DARK, CINEMA, LIGHT }
+enum class AnimSpeed { OFF, NORMAL, FAST }
+enum class BufferSize { NONE, SMALL, MEDIUM, LARGE }
+enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
+enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
+
+enum class RemoteButtonAction {
+    NONE,
+    SHOW_CONTROLS,
+    QUICK_CHANNEL_LIST,
+    GUIDE,
+    LAST_CHANNEL,
+    ASPECT,
+    AUDIO_TRACK,
+    CAPTIONS,
+    MULTI_VIEW,
+    RECORD,
+    CHANNEL_UP,
+    CHANNEL_DOWN,
+    SEEK_FORWARD,
+    SEEK_BACKWARD,
+    OPTIONS,
+    PICTURE_IN_PICTURE,
+    CONTEXT_MENU,
+}
+
+enum class EpgRowHeight { COMPACT, NORMAL, TALL }
+enum class HomeCategory { LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
+enum class CatalogSort { PROVIDER, TITLE, NEWEST }
 
 data class AppSettings(
     val theme: ThemeName = ThemeName.MIDNIGHT,
@@ -25,9 +55,6 @@ data class AppSettings(
     val autoplayPreview: Boolean = false,
     val overlayTimeoutSec: Int = 5,
     val bufferSize: BufferSize = BufferSize.MEDIUM,
-    // Live streams are long-running and more sensitive to short network dips
-    // than VOD. Medium is still a modest 15–30 second buffer on normal RAM
-    // devices; low-RAM devices use the capped profile in PlayerManager.
     val liveBufferSize: BufferSize = BufferSize.MEDIUM,
     val liveTimeshiftBuffer: Boolean = false,
     val afr: Boolean = false,
@@ -87,12 +114,10 @@ data class AppSettings(
     val openSubtitlesPassword: String = "",
     val subtitleLanguage: String = "en",
     val openSubtitlesAuto: Boolean = false,
-    /** Encoded folder order: see [com.nova.iptv.core.util.GroupOrder]. */
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",
     val debugEpgTimes: Boolean = false,
 ) {
-    val accent: Color get() = Color(accentArgb)
     val previewAllowed: Boolean get() = preview
 }
 

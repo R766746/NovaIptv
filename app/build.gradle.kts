@@ -269,6 +269,7 @@ afterEvaluate {
 
 dependencies {
     implementation(project(":core-import"))
+    implementation(project(":core-domain"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

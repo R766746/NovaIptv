@@ -38,13 +38,15 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+import com.nova.iptv.domain.contract.SettingsAccess
+
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "nova_settings")
 
 @Singleton
 class SettingsRepository @Inject constructor(
     @ApplicationContext context: Context,
     private val vault: PasswordVault,
-) {
+) : SettingsAccess {
     private val store = context.settingsStore
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val settingsWriteLock = Mutex()
@@ -52,14 +54,14 @@ class SettingsRepository @Inject constructor(
     private var pinGuardInitialized = false
     private var pinGuard = PinGuardState()
 
-    val loadedSettings: StateFlow<AppSettings?> = store.data
+    override val loadedSettings: StateFlow<AppSettings?> = store.data
         .map<Preferences, AppSettings?> { preferences ->
             initializePinGuard(preferences)
             preferences.toSettings()
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val settings: StateFlow<AppSettings> = loadedSettings
+    override val settings: StateFlow<AppSettings> = loadedSettings
         .map { it ?: AppSettings() }
         .stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
@@ -72,7 +74,7 @@ class SettingsRepository @Inject constructor(
         }
         .stateIn(scope, SharingStarted.Eagerly, ProviderConnectionLimits())
 
-    suspend fun update(transform: (AppSettings) -> AppSettings) = settingsWriteLock.withLock {
+    override suspend fun update(transform: (AppSettings) -> AppSettings) = settingsWriteLock.withLock {
         // Read from the DataStore transaction itself. The public StateFlow starts
         // with a UI placeholder and may lag a completed write, so it must never
         // be the source for a read-modify-write operation.

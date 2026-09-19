@@ -353,3 +353,15 @@ package during cleanup. Use a disposable emulator or test device.
 - **Files touched**: Utils.kt, TvTextField.kt, STATUS.md.
 - **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed.
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
+
+## 2026-09-19: Architecture Phase 3 - Core Domain Extraction (EPG & Settings Verticals)
+- **What changed**:
+  - Created new pure Kotlin/JVM module `:core-domain`.
+  - Extracted pure EPG models (`Program`, `NowNext`, `EpgSource`) and contracts (`EpgCatalog`) into `:core-domain`.
+  - Implemented `EpgCatalogAdapter` and mapping in `:app`.
+  - Extracted pure Settings models (`AppSettings`, enums) and contract (`SettingsAccess`) into `:core-domain`.
+  - Updated `SettingsRepository` in `:app` to implement `SettingsAccess` and bound via Hilt in `Modules.kt`.
+- **Files touched**: settings.gradle.kts, gradle/libs.versions.toml, app/build.gradle.kts, core-domain/build.gradle.kts, core-domain/src/main/kotlin/com/nova/iptv/domain/**, app/src/main/java/com/nova/iptv/**, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed.
+- **Remains**: Playlist/Catalog domain vertical extraction, Playback vertical extraction.
+
