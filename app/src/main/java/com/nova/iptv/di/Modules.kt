@@ -210,6 +210,14 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun recordingScheduler(impl: com.nova.iptv.data.recordings.RecordingRepository): com.nova.iptv.domain.contract.RecordingScheduler
+
+    @Binds
+    @Singleton
+    abstract fun playbackSession(impl: com.nova.iptv.data.player.Media3PlaybackAdapter): com.nova.iptv.domain.contract.PlaybackSession
+
+    @Binds
+    @Singleton
+    abstract fun playbackController(impl: com.nova.iptv.data.player.Media3PlaybackAdapter): com.nova.iptv.domain.contract.PlaybackController
 }
 
 @Module

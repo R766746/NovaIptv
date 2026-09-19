@@ -376,4 +376,15 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed.
 - **Remains**: Playback vertical extraction.
 
+## 2026-09-19: Architecture Phase 3 - Core Domain Extraction (Playback Vertical Phase 1)
+- **What changed**:
+  - Extracted pure playback domain models (`PlaybackState`, `PlayableItem`, `MediaTrack`, `TrackType`, `PlaybackError`) into `:core-domain`.
+  - Defined pure `PlaybackSession`, `PlaybackController`, and `PlaybackEvent` contract interfaces in `:core-domain`.
+  - Created `Media3PlaybackAdapter` in `:app` implementing both `PlaybackSession` and `PlaybackController`, wrapping existing `PlayerManager` without modifying its internal Media3 pipelines or leaking Media3 to `:core-domain`.
+  - Registered `@Singleton` Hilt bindings for `PlaybackSession` and `PlaybackController` in `app/src/main/java/com/nova/iptv/di/Modules.kt`.
+- **Files touched**: core-domain/src/main/kotlin/com/nova/iptv/domain/**, app/src/main/java/com/nova/iptv/data/player/Media3PlaybackAdapter.kt, app/src/main/java/com/nova/iptv/di/Modules.kt, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: Complete migration of PlayerViewModel to consume pure Playback contracts (Phase 2).
+
+
 
