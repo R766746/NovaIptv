@@ -1,5 +1,7 @@
 package com.nova.iptv.ui.settings
 
+import com.nova.iptv.domain.contract.SettingsAccess
+
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -148,7 +150,7 @@ data class ProviderStatusUi(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
-    val settings: SettingsRepository,
+    val settings: SettingsAccess,
     val playlists: PlaylistRepository,
     private val importer: PlaylistImporter,
     private val epg: EpgRepository,

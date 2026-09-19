@@ -65,7 +65,7 @@ class SettingsRepository @Inject constructor(
         .map { it ?: AppSettings() }
         .stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
-    val providerConnectionLimits: StateFlow<ProviderConnectionLimits> = store.data
+    override val providerConnectionLimits: StateFlow<ProviderConnectionLimits> = store.data
         .map { preferences ->
             ProviderConnectionLimits(
                 reported = decodeProviderLimits(preferences[Keys.providerReportedLimits]),
@@ -178,13 +178,13 @@ class SettingsRepository @Inject constructor(
         Unit
     }
 
-    suspend fun setPin(pin: String) {
+    override suspend fun setPin(pin: String) {
         resetPinGuard()
         val salt = UUID.randomUUID().toString()
         update { it.copy(parentalPinHash = hashPin(pin, salt), parentalPinSalt = salt, parentalEnabled = true) }
     }
 
-    suspend fun verifyPin(pin: String): Boolean {
+    override suspend fun verifyPin(pin: String): Boolean {
         val s = loadedSettings.value ?: return false
         if (s.parentalPinHash.isEmpty()) return true
         return pinAttemptLock.withLock {
@@ -198,15 +198,15 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    suspend fun setReportedProviderConnectionLimit(playlistId: String, limit: Int?) {
+    override suspend fun setReportedProviderConnectionLimit(playlistId: String, limit: Int?) {
         updateProviderLimit(Keys.providerReportedLimits, playlistId, limit)
     }
 
-    suspend fun setManualProviderConnectionLimit(playlistId: String, limit: Int?) {
+    override suspend fun setManualProviderConnectionLimit(playlistId: String, limit: Int?) {
         updateProviderLimit(Keys.providerManualLimits, playlistId, limit)
     }
 
-    suspend fun clearProviderConnectionLimits(playlistId: String) {
+    override suspend fun clearProviderConnectionLimits(playlistId: String) {
         if (playlistId.isBlank()) return
         store.edit { preferences ->
             listOf(Keys.providerReportedLimits, Keys.providerManualLimits).forEach { key ->

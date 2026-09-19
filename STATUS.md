@@ -396,6 +396,17 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: TV & Mobile presentation decoupled layers (Phase 4).
 
+## 2026-09-19: Architecture Phase 3 - Presentation Layer Contract Injection (Batch 1: Settings & Home ViewModels)
+- **What changed**:
+  - Expanded `SettingsAccess` contract in `:core-domain` to cover full presentation needs (`setPin`, `verifyPin`, provider connection limit setters).
+  - Refactored `SettingsViewModel` to inject `SettingsAccess` instead of concrete `SettingsRepository`.
+  - Refactored `HomeViewModel` to inject `SettingsAccess` instead of concrete `SettingsRepository`.
+  - Presentation layer ViewModels in Batch 1 now depend strictly on pure `:core-domain` contracts.
+- **Files touched**: core-domain/src/main/kotlin/com/nova/iptv/domain/contract/SettingsAccess.kt, app/src/main/java/com/nova/iptv/ui/settings/SettingsScreen.kt, app/src/main/java/com/nova/iptv/ui/home/HomeViewModel.kt, app/src/main/java/com/nova/iptv/data/local/SettingsRepository.kt, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: Contract injection for GuideViewModel, MultiViewViewModel, and PlayerViewModel.
+
+
 
 
 
