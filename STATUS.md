@@ -333,3 +333,13 @@ package during cleanup. Use a disposable emulator or test device.
 - **Files touched**: AddPlaylistScreen.kt, PlayerViewModel.kt, PlayerManager.kt, PlayerScreen.kt, AppSettings.kt, StreamCacheManager.kt, TvSearchProvider.kt, MainActivity.kt, NovaNavHost.kt, SettingsScreen.kt, searchable.xml, strings.xml, SyncSampleStreamTest.kt, SyncMediaSourceTest.kt.
 - **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed; installed and verified on connected Xiaomi TV (`GUSA2329011748`).
 - **Remains**: EPG Timezone offsets database schema migrations (Schema 18).
+
+## 2026-09-18: Password Visibility Toggle, D-Pad Navigation & Search Provider Unrestriction
+- **What changed**:
+  - Added password reveal ("eye") toggle button to `AddPlaylistScreen.kt` and `SettingsComponents.kt` (`KeyRow`) with dedicated focus states and D-pad interaction.
+  - Resolved D-pad focus entrapment in `TvTextField.kt`: Added explicit DPAD directional navigation (`moveFocus`) when not editing, automatic dismissal and keyboard hiding on single-line Center press or DPAD Up/Down, and wired `defaultKeyboardActions` to dismiss IME cleanly on action triggers.
+  - Removed `android:readPermission="android.permission.GLOBAL_SEARCH"` on `TvSearchProvider` in `AndroidManifest.xml` (with `tools:ignore="ExportedContentProvider"`), allowing Android TV search clients to query channel and VOD suggestions.
+  - Investigated Google TV home screen recommendations architecture: Confirmed that "Top picks for you" rows are cloud-driven server-side partner integrations (Google Media Actions) rather than local APK/debug limitations.
+- **Files touched**: strings.xml, AddPlaylistScreen.kt, SettingsComponents.kt, TvTextField.kt, AndroidManifest.xml.
+- **Verification**: `./gradlew testDebugUnitTest` (316 tests / 0 failures), `./gradlew lintDebug` (0 errors), `./gradlew :app:assembleDebug` passed; verified live on Xiaomi TV (`GUSA2329011748`).
+- **Remains**: EPG Timezone offsets database schema migrations (Schema 18).

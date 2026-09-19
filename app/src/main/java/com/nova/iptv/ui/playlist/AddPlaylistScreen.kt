@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1125,26 +1127,59 @@ private fun Field(
 ) {
     val colors = LocalNovaPalette.current
     var focused by rememberSaveable { mutableStateOf(false) }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold)
-        TvTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                .background(colors.surface2, RoundedCornerShape(10.dp))
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) colors.accent else colors.muted.copy(alpha = 0.28f),
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
-            cursorBrush = SolidColor(colors.accent),
-            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            singleLine = true,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TvTextField(
+                value = value,
+                onValueChange = onChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused }
+                    .background(colors.surface2, RoundedCornerShape(10.dp))
+                    .border(
+                        width = if (focused) 2.dp else 1.dp,
+                        color = if (focused) colors.accent else colors.muted.copy(alpha = 0.28f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
+                cursorBrush = SolidColor(colors.accent),
+                visualTransformation = if (secret && !passwordVisible) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                singleLine = true,
+            )
+            if (secret) {
+                var eyeFocused by rememberSaveable { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (eyeFocused) colors.accent.copy(alpha = 0.15f) else colors.surface2)
+                        .border(
+                            width = if (eyeFocused) 2.dp else 1.dp,
+                            color = if (eyeFocused) colors.accent else colors.muted.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .onFocusChanged { eyeFocused = it.isFocused }
+                        .dpadClickable { passwordVisible = !passwordVisible },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = stringResource(
+                            if (passwordVisible) R.string.action_hide_password else R.string.action_show_password
+                        ),
+                        tint = if (eyeFocused) colors.accent else colors.muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

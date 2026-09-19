@@ -57,6 +57,43 @@ fun TvTextField(
         }
     }
 
+    val defaultKeyboardActions = remember(keyboardActions, keyboard) {
+        KeyboardActions(
+            onDone = {
+                isEditing = false
+                keyboard?.hide()
+                keyboardActions.onDone?.invoke(this)
+            },
+            onSearch = {
+                isEditing = false
+                keyboard?.hide()
+                keyboardActions.onSearch?.invoke(this)
+            },
+            onGo = {
+                isEditing = false
+                keyboard?.hide()
+                keyboardActions.onGo?.invoke(this)
+            },
+            onNext = {
+                isEditing = false
+                keyboard?.hide()
+                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                keyboardActions.onNext?.invoke(this)
+            },
+            onPrevious = {
+                isEditing = false
+                keyboard?.hide()
+                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+                keyboardActions.onPrevious?.invoke(this)
+            },
+            onSend = {
+                isEditing = false
+                keyboard?.hide()
+                keyboardActions.onSend?.invoke(this)
+            },
+        )
+    }
+
     BasicTextField(
         value = value,
         onValueChange = { if (isEditing) onValueChange(it) },
@@ -75,23 +112,67 @@ fun TvTextField(
                 val isBack = code == android.view.KeyEvent.KEYCODE_BACK ||
                         code == android.view.KeyEvent.KEYCODE_ESCAPE
                 
-                if (isCenter && !isEditing) {
-                    if (event.type == KeyEventType.KeyUp) {
-                        isEditing = true
+                when {
+                    isCenter && !isEditing -> {
+                        if (event.type == KeyEventType.KeyUp) {
+                            isEditing = true
+                        }
+                        true
                     }
-                    true
-                } else if (isBack && isEditing) {
-                    if (event.type == KeyEventType.KeyUp) {
-                        isEditing = false
+                    isCenter && isEditing && singleLine -> {
+                        if (event.type == KeyEventType.KeyUp) {
+                            isEditing = false
+                            keyboard?.hide()
+                        }
+                        true
                     }
-                    true
-                } else false
+                    isBack && isEditing -> {
+                        if (event.type == KeyEventType.KeyUp) {
+                            isEditing = false
+                            keyboard?.hide()
+                        }
+                        true
+                    }
+                    code == android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            if (isEditing) {
+                                isEditing = false
+                                keyboard?.hide()
+                            }
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                        }
+                        true
+                    }
+                    code == android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            if (isEditing) {
+                                isEditing = false
+                                keyboard?.hide()
+                            }
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+                        }
+                        true
+                    }
+                    code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && !isEditing -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                        }
+                        true
+                    }
+                    code == android.view.KeyEvent.KEYCODE_DPAD_LEFT && !isEditing -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Left)
+                        }
+                        true
+                    }
+                    else -> false
+                }
             },
         enabled = enabled,
         readOnly = !isEditing,
         textStyle = textStyle,
         keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
+        keyboardActions = defaultKeyboardActions,
         singleLine = singleLine,
         maxLines = maxLines,
         minLines = minLines,

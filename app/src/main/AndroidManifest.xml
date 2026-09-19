@@ -96,7 +96,7 @@
             android:authorities="studio.vesper.player.search"
             android:exported="true"
             android:grantUriPermissions="true"
-            android:readPermission="android.permission.GLOBAL_SEARCH" />
+            tools:ignore="ExportedContentProvider" />
 
         <service
             android:name=".data.recordings.RecordingService"

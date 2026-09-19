@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -33,6 +39,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.tv.material3.Icon
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -797,6 +804,7 @@ internal fun KeyRow(
     placeholder: String = "",
 ) {
     val colors = LocalNovaPalette.current
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -805,6 +813,7 @@ internal fun KeyRow(
             .background(colors.surface2.copy(alpha = 0.30f))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         
@@ -814,10 +823,10 @@ internal fun KeyRow(
             singleLine = true,
             textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
             cursorBrush = SolidColor(colors.accent),
-            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            visualTransformation = if (secret && !passwordVisible) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             modifier = Modifier
-                .width(320.dp)
+                .width(if (secret) 276.dp else 320.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.background.copy(alpha = 0.55f))
                 .focusHighlight(
@@ -842,6 +851,32 @@ internal fun KeyRow(
                 }
             }
         )
+        if (secret) {
+            var eyeFocused by rememberSaveable { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (eyeFocused) colors.accent.copy(alpha = 0.15f) else colors.background.copy(alpha = 0.55f))
+                    .border(
+                        width = if (eyeFocused) 1.5.dp else 0.dp,
+                        color = if (eyeFocused) colors.accent else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .onFocusChanged { eyeFocused = it.isFocused }
+                    .dpadClickable { passwordVisible = !passwordVisible },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = stringResource(
+                        if (passwordVisible) R.string.action_hide_password else R.string.action_show_password
+                    ),
+                    tint = if (eyeFocused) colors.accent else colors.muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
