@@ -7,9 +7,11 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.nova.iptv.R
 import com.nova.iptv.core.util.newId
-import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.EpgCatalog
+import com.nova.iptv.domain.contract.RecordingScheduler
+import com.nova.iptv.domain.contract.SettingsAccess
 import com.nova.iptv.data.billing.PremiumActionGate
-import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.CatchupUrlBuilder
 import com.nova.iptv.data.player.ExternalPlayerPolicy
 import com.nova.iptv.data.player.OnlineSubtitleHit
@@ -167,12 +169,12 @@ internal object LastChannelPolicy {
 class PlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     val playerManager: PlayerManager,
-    private val playlists: PlaylistRepository,
-    private val epg: EpgRepository,
-    val settings: SettingsRepository,
+    private val playlists: PlaylistCatalog,
+    private val epg: EpgCatalog,
+    val settings: SettingsAccess,
     private val zapUseCase: ZapChannelUseCase,
     private val catchupBuilder: CatchupUrlBuilder,
-    private val recordings: RecordingRepository,
+    private val recordings: RecordingScheduler,
     private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
     private val streamResolver: StreamResolver,
@@ -1598,10 +1600,12 @@ class PlayerViewModel @Inject constructor(
                                 context.getString(com.nova.iptv.R.string.rec_schedule_best_effort)
                             },
                         )
-                        if (!exactAccess) {
-                            recordings.exactAlarmPermissionIntent()?.let { intent ->
-                                runCatching { context.startActivity(intent) }
-                            }
+                        if (!exactAccess && android.os.Build.VERSION.SDK_INT >= 31) {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                android.net.Uri.parse("package:${context.packageName}"),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(intent) }
                         }
                     }
                     .onFailure {

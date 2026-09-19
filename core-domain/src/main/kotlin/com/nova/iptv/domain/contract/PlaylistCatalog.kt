@@ -72,4 +72,6 @@ interface PlaylistCatalog {
     suspend fun createVirtualGroup(name: String): String
     suspend fun addChannelToVirtualGroup(groupId: String, channelId: String, playlistId: String)
     suspend fun removeChannelFromVirtualGroup(groupId: String, channelId: String)
+
+    suspend fun recordWatch(history: WatchHistory)
 }

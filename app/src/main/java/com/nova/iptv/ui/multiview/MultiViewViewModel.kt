@@ -1,4 +1,4 @@
-﻿package com.nova.iptv.ui.multiview
+package com.nova.iptv.ui.multiview
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,9 +67,9 @@ import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
+import com.nova.iptv.domain.contract.SettingsAccess
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.core.perf.ProviderConnectionPolicy
-import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.player.headersFor
@@ -102,7 +102,7 @@ import javax.inject.Inject
 class MultiViewViewModel @Inject constructor(
     val playerManager: PlayerManager,
     private val playlists: PlaylistRepository,
-    private val settings: SettingsRepository,
+    private val settings: SettingsAccess,
     private val coordinator: ProviderConnectionCoordinator,
     private val streamResolver: StreamResolver,
 ) : ViewModel() {

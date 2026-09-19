@@ -417,6 +417,17 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: MultiViewViewModel and PlayerViewModel contract injection (Final Batch).
 
+## 2026-09-19: Architecture Phase 3 - Presentation Layer Contract Injection Complete (MultiView & Player ViewModels)
+- **What changed**:
+  - Refactored `MultiViewViewModel` to inject pure `SettingsAccess` contract instead of concrete `SettingsRepository`.
+  - Refactored `PlayerViewModel` to inject pure contracts: `PlaylistCatalog`, `EpgCatalog`, `SettingsAccess`, and `RecordingScheduler` instead of concrete `PlaylistRepository`, `EpgRepository`, `SettingsRepository`, and `RecordingRepository`.
+  - Refactored exact alarm permission launching in `PlayerViewModel` to native Android intent within UI context, eliminating leaky repository dependency.
+  - Phase 3 ViewModel Contract Injection is now 100% complete across all application ViewModels.
+- **Files touched**: app/src/main/java/com/nova/iptv/ui/multiview/MultiViewViewModel.kt, app/src/main/java/com/nova/iptv/ui/player/PlayerViewModel.kt, core-domain/src/main/kotlin/com/nova/iptv/domain/contract/PlaylistCatalog.kt, app/src/main/java/com/nova/iptv/data/playlist/PlaylistRepository.kt, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: Preparation for decoupled TV and Mobile application module shells (Phase 4).
+
+
 
 
 

@@ -179,7 +179,7 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         kind: String,
         genresByXtreamId: Map<String, List<String>>,
     )
-    suspend fun recordWatch(history: WatchHistory)
+    override suspend fun recordWatch(history: WatchHistory)
     override suspend fun clearHistory()
     suspend fun genres(playlistId: String, kind: String): List<String>
     override suspend fun resolvedPassword(playlist: Playlist): String
