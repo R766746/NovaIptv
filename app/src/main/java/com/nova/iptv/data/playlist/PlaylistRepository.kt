@@ -67,7 +67,7 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun playlists(): Flow<List<Playlist>>
     override fun enabledPlaylists(): Flow<List<Playlist>>
     override fun libraries(): Flow<List<PlaylistLibrary>>
-    fun browsingScopes(): Flow<List<BrowsingScope>>
+    override fun browsingScopes(): Flow<List<BrowsingScope>>
     override fun channels(playlistId: String): Flow<List<Channel>>
     override fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>>
     fun pagedChannels(
@@ -88,11 +88,11 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     ): Set<String>
     override fun favorites(playlistId: String): Flow<List<Channel>>
     override fun groups(playlistId: String): Flow<List<String>>
-    fun channelGroups(playlistId: String): Flow<List<CatalogGroup>>
-    fun channelCount(playlistId: String): Flow<Int>
-    fun favoriteCount(playlistId: String): Flow<Int>
-    fun recentChannelCount(playlistId: String): Flow<Int>
-    fun vod(playlistId: String, kind: String): Flow<List<VodItem>>
+    override fun channelGroups(playlistId: String): Flow<List<CatalogGroup>>
+    override fun channelCount(playlistId: String): Flow<Int>
+    override fun favoriteCount(playlistId: String): Flow<Int>
+    override fun recentChannelCount(playlistId: String): Flow<Int>
+    override fun vod(playlistId: String, kind: String): Flow<List<VodItem>>
     fun pagedVod(
         playlistId: String,
         kind: String,
@@ -102,32 +102,32 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         query: String = "",
         sort: CatalogSort = CatalogSort.PROVIDER,
     ): Flow<PagingData<VodItem>>
-    fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
-    fun vodCount(playlistId: String, kind: String): Flow<Int>
+    override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
+    override fun vodCount(playlistId: String, kind: String): Flow<Int>
     suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
     suspend fun countMissingPosters(playlistId: String): Int
-    fun watchlistCount(playlistId: String, kind: String): Flow<Int>
+    override fun watchlistCount(playlistId: String, kind: String): Flow<Int>
     suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String>
     suspend fun watchlistIds(playlistId: String): List<String>
-    fun episodes(seriesId: String): Flow<List<Episode>>
-    fun history(limit: Int = 20): Flow<List<WatchHistory>>
-    fun continueWatchingHistory(limit: Int = 20): Flow<List<WatchHistory>>
-    fun recentChannels(playlistId: String): Flow<List<Channel>>
+    override fun episodes(seriesId: String): Flow<List<Episode>>
+    override fun history(limit: Int): Flow<List<WatchHistory>>
+    override fun continueWatchingHistory(limit: Int): Flow<List<WatchHistory>>
+    override fun recentChannels(playlistId: String): Flow<List<Channel>>
     override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
 
     suspend fun snapshotChannels(playlistId: String): List<Channel>
-    suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
+    override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
     override suspend fun getPlaylist(id: String): Playlist?
     override suspend fun getChannel(id: String): Channel?
     suspend fun resolveMultiViewChannel(channel: Channel): Channel
-    suspend fun getVod(id: String): VodItem?
-    suspend fun getEpisode(id: String): Episode?
-    suspend fun upsertPlaylist(playlist: Playlist)
-    suspend fun movePlaylist(id: String, direction: Int)
-    suspend fun saveLibrary(id: String?, name: String, playlistIds: List<String>): String
-    suspend fun deleteLibrary(id: String)
-    suspend fun deletePlaylist(id: String)
+    override suspend fun getVod(id: String): VodItem?
+    override suspend fun getEpisode(id: String): Episode?
+    override suspend fun upsertPlaylist(playlist: Playlist)
+    override suspend fun movePlaylist(id: String, direction: Int)
+    override suspend fun saveLibrary(id: String?, name: String, playlistIds: List<String>): String
+    override suspend fun deleteLibrary(id: String)
+    override suspend fun deletePlaylist(id: String)
     suspend fun saveImported(
         playlist: Playlist,
         channels: List<Channel>,
@@ -137,33 +137,33 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         replaceVod: Boolean = true,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)? = null,
     )
-    suspend fun toggleFavorite(channelId: String)
-    suspend fun clearFavorites()
-    suspend fun hideChannel(channelId: String)
-    suspend fun unhideChannel(channelId: String)
-    suspend fun unhideAllChannels(playlistId: String)
-    suspend fun setEpgId(channelId: String, epgId: String)
-    suspend fun renameChannel(channelId: String, displayName: String)
-    suspend fun setChannelNumber(channelId: String, number: Int?)
+    override suspend fun toggleFavorite(channelId: String)
+    override suspend fun clearFavorites()
+    override suspend fun hideChannel(channelId: String)
+    override suspend fun unhideChannel(channelId: String)
+    override suspend fun unhideAllChannels(playlistId: String)
+    override suspend fun setEpgId(channelId: String, epgId: String)
+    override suspend fun renameChannel(channelId: String, displayName: String)
+    override suspend fun setChannelNumber(channelId: String, number: Int?)
     suspend fun channelByNumber(playlistId: String, number: Int): Channel?
-    suspend fun moveChannelToGroup(channelId: String, groupName: String)
-    suspend fun clearChannelOverrides(channelId: String)
+    override suspend fun moveChannelToGroup(channelId: String, groupName: String)
+    override suspend fun clearChannelOverrides(channelId: String)
     suspend fun reorderGroupChannels(playlistId: String, groupName: String, channelIds: List<String>)
-    suspend fun moveChannelPosition(playlistId: String, groupName: String, channelId: String, newPosition: Int)
+    override suspend fun moveChannelPosition(playlistId: String, groupName: String, channelId: String, newPosition: Int)
     override fun virtualGroups(): Flow<List<VirtualGroup>>
     override fun virtualGroupChannels(groupId: String): Flow<List<Channel>>
-    suspend fun createVirtualGroup(name: String): String
+    override suspend fun createVirtualGroup(name: String): String
     suspend fun renameVirtualGroup(groupId: String, name: String)
     suspend fun deleteVirtualGroup(groupId: String)
-    suspend fun addChannelToVirtualGroup(groupId: String, channelId: String, playlistId: String)
-    suspend fun removeChannelFromVirtualGroup(groupId: String, channelId: String)
+    override suspend fun addChannelToVirtualGroup(groupId: String, channelId: String, playlistId: String)
+    override suspend fun removeChannelFromVirtualGroup(groupId: String, channelId: String)
     suspend fun isChannelInVirtualGroup(groupId: String, channelId: String): Boolean
-    fun channelVirtualGroupIds(channelId: String): Flow<List<String>>
-    suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean)
-    suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean)
-    suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean)
-    suspend fun moveChannelsToGroup(channelIds: Set<String>, groupName: String)
-    suspend fun renameChannelGroup(playlistId: String, fromGroupName: String, toGroupName: String)
+    override fun channelVirtualGroupIds(channelId: String): Flow<List<String>>
+    override suspend fun setChannelsFavorite(channelIds: Set<String>, favorite: Boolean)
+    override suspend fun setChannelsHidden(channelIds: Set<String>, hidden: Boolean)
+    override suspend fun setChannelsLocked(channelIds: Set<String>, locked: Boolean)
+    override suspend fun moveChannelsToGroup(channelIds: Set<String>, groupName: String)
+    override suspend fun renameChannelGroup(playlistId: String, fromGroupName: String, toGroupName: String)
     suspend fun snapshotChannelOverrides(playlistId: String): List<ChannelOverride>
     suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
     suspend fun snapshotChannelPositions(playlistId: String): List<ChannelGroupPositionEntity>
@@ -180,9 +180,9 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         genresByXtreamId: Map<String, List<String>>,
     )
     suspend fun recordWatch(history: WatchHistory)
-    suspend fun clearHistory()
+    override suspend fun clearHistory()
     suspend fun genres(playlistId: String, kind: String): List<String>
-    suspend fun resolvedPassword(playlist: Playlist): String
+    override suspend fun resolvedPassword(playlist: Playlist): String
 }
 
 @Singleton

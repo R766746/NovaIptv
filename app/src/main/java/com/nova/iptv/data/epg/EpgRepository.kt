@@ -33,30 +33,32 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
-interface EpgRepository {
-    suspend fun nowAndNext(channelId: String, nowMs: Long = System.currentTimeMillis()): NowNext
-    suspend fun programsFor(channelId: String, fromMs: Long, toMs: Long): List<Program>
-    fun observeGuideWindow(
+import com.nova.iptv.domain.contract.EpgCatalog
+
+interface EpgRepository : EpgCatalog {
+    override suspend fun nowAndNext(channelId: String, nowMs: Long): NowNext
+    override suspend fun programsFor(channelId: String, fromMs: Long, toMs: Long): List<Program>
+    override fun observeGuideWindow(
         playlistId: String,
         group: String,
         favoritesOnly: Boolean,
         fromMs: Long,
         toMs: Long,
     ): Flow<List<Program>>
-    suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program>
-    suspend fun ingestUrl(playlistId: String, url: String, timeShiftHours: Int, sourceName: String = ""): Result<Int>
-    suspend fun ingestPrograms(programs: List<Program>): Int
-    suspend fun autoMatch(playlistId: String): Int
-    suspend fun assignEpg(channelId: String, xmltvId: String)
-    suspend fun searchXmltvNames(query: String): List<Pair<String, String>>
-    fun sources(playlistId: String): Flow<List<EpgSource>>
-    suspend fun upsertSource(source: EpgSource)
-    suspend fun deleteSource(id: String)
-    suspend fun prune(pastDays: Int): Int
-    suspend fun lastIngestDurationMs(): Long
-    suspend fun lastIngestAtMs(): Long
-    suspend fun programById(id: String): Program?
-    suspend fun clearCache()
+    override suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program>
+    override suspend fun ingestUrl(playlistId: String, url: String, timeShiftHours: Int, sourceName: String): Result<Int>
+    override suspend fun ingestPrograms(programs: List<Program>): Int
+    override suspend fun autoMatch(playlistId: String): Int
+    override suspend fun assignEpg(channelId: String, xmltvId: String)
+    override suspend fun searchXmltvNames(query: String): List<Pair<String, String>>
+    override fun sources(playlistId: String): Flow<List<EpgSource>>
+    override suspend fun upsertSource(source: EpgSource)
+    override suspend fun deleteSource(id: String)
+    override suspend fun prune(pastDays: Int): Int
+    override suspend fun lastIngestDurationMs(): Long
+    override suspend fun lastIngestAtMs(): Long
+    override suspend fun programById(id: String): Program?
+    override suspend fun clearCache()
 }
 
 @Singleton

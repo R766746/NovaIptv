@@ -285,7 +285,7 @@ class RecordingRepository @Inject constructor(
         return Result.success(rec)
     }
 
-    fun hasExactAlarmAccess(): Boolean =
+    override fun hasExactAlarmAccess(): Boolean =
         Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
 
     fun exactAlarmPermissionIntent(): Intent? = if (Build.VERSION.SDK_INT >= 31 && !hasExactAlarmAccess()) {

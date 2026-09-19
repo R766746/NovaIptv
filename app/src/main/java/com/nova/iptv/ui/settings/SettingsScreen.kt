@@ -1,5 +1,7 @@
 package com.nova.iptv.ui.settings
 
+import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.SettingsAccess
 
 import android.app.ActivityManager
@@ -153,7 +155,7 @@ class SettingsViewModel @Inject constructor(
     val settings: SettingsAccess,
     val playlists: PlaylistRepository,
     private val importer: PlaylistImporter,
-    private val epg: EpgRepository,
+    private val epg: EpgCatalog,
     private val backup: BackupManager,
     private val premiumActionGate: PremiumActionGate,
     private val budget: PlayerBudget,

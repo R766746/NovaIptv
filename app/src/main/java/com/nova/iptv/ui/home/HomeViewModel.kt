@@ -8,8 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.ActivePlaylistPolicy
+import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.EpgCatalog
+import com.nova.iptv.domain.contract.RecordingScheduler
 import com.nova.iptv.domain.contract.SettingsAccess
-import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
@@ -84,7 +86,7 @@ data class HomeUiState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
-    private val epg: EpgRepository,
+    private val epg: EpgCatalog,
     private val settingsRepo: SettingsAccess,
     private val recordings: RecordingRepository,
     private val reminders: ReminderRepository,

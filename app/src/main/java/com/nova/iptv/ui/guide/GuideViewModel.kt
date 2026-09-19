@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
-import com.nova.iptv.data.epg.EpgRefreshWorker
-import com.nova.iptv.data.epg.EpgRepository
+import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.EpgCatalog
+import com.nova.iptv.domain.contract.RecordingScheduler
+import com.nova.iptv.domain.contract.SettingsAccess
 import com.nova.iptv.data.billing.PremiumActionGate
-import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
@@ -103,10 +105,10 @@ private data class GuideHealth(
 
 @HiltViewModel
 class GuideViewModel @Inject constructor(
-    private val playlists: PlaylistRepository,
-    private val epg: EpgRepository,
-    val settingsRepo: SettingsRepository,
-    private val recordings: RecordingRepository,
+    private val playlists: PlaylistCatalog,
+    private val epg: EpgCatalog,
+    val settingsRepo: SettingsAccess,
+    private val recordings: RecordingScheduler,
     private val reminders: ReminderRepository,
     private val premiumActionGate: PremiumActionGate,
     val playerManager: PlayerManager,
@@ -468,7 +470,11 @@ class GuideViewModel @Inject constructor(
     fun allowCatchup(): Boolean = premiumActionGate.allow(PremiumFeature.CATCH_UP)
 
     private fun openExactAlarmSettings() {
-        recordings.exactAlarmPermissionIntent()?.let { intent ->
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                android.net.Uri.parse("package:${context.packageName}"),
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(intent) }
         }
     }

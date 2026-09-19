@@ -27,4 +27,6 @@ interface RecordingScheduler {
 
     suspend fun stop(id: String)
     suspend fun delete(id: String)
+
+    fun hasExactAlarmAccess(): Boolean
 }

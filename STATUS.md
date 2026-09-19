@@ -406,6 +406,18 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: Contract injection for GuideViewModel, MultiViewViewModel, and PlayerViewModel.
 
+## 2026-09-19: Architecture Phase 3 - Presentation Layer Contract Injection (Batch 2: Guide, Home & Settings ViewModels)
+- **What changed**:
+  - Refactored `GuideViewModel` to inject pure contracts: `SettingsAccess`, `PlaylistCatalog`, `EpgCatalog`, and `RecordingScheduler`.
+  - Refactored `HomeViewModel` to inject pure contracts: `SettingsAccess`, `EpgCatalog`, and `PlaylistRepository`.
+  - Refactored `SettingsViewModel` to inject pure contracts: `SettingsAccess` and `EpgCatalog`.
+  - Enriched `PlaylistCatalog`, `EpgCatalog`, and `RecordingScheduler` contracts in `:core-domain` to support all presentation operations without leaking Android or Room abstractions.
+  - Implemented `EpgRepository : EpgCatalog` directly on the repository interface and bound via Hilt.
+- **Files touched**: core-domain/src/main/kotlin/com/nova/iptv/domain/**, app/src/main/java/com/nova/iptv/ui/guide/GuideViewModel.kt, app/src/main/java/com/nova/iptv/ui/home/HomeViewModel.kt, app/src/main/java/com/nova/iptv/ui/settings/SettingsScreen.kt, app/src/main/java/com/nova/iptv/data/epg/EpgRepository.kt, app/src/main/java/com/nova/iptv/data/playlist/PlaylistRepository.kt, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: MultiViewViewModel and PlayerViewModel contract injection (Final Batch).
+
+
 
 
 
