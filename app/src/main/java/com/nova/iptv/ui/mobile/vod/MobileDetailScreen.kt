@@ -45,12 +45,15 @@ import coil.request.ImageRequest
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 
+import com.nova.iptv.domain.model.Episode
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MobileDetailScreen(
     item: VodItem?,
+    episodes: List<Episode> = emptyList(),
     onBack: () -> Unit,
-    onPlay: (VodItem) -> Unit = {},
+    onPlay: (VodItem, Episode?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -184,7 +187,7 @@ fun MobileDetailScreen(
                         // Play Button
                         Button(
                             onClick = {
-                                onPlay(item)
+                                onPlay(item, null)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
@@ -242,6 +245,55 @@ fun MobileDetailScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.LightGray,
                         )
+                    }
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                // Episodes Section
+                if (item.kind == VodKind.SERIES && episodes.isNotEmpty()) {
+                    Text(
+                        text = "Episodes",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    
+                    episodes.forEach { episode ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            color = Color(0xFF1F232C),
+                            shape = RoundedCornerShape(8.dp),
+                            onClick = { onPlay(item, episode) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "S${episode.season} E${episode.episode} - ${episode.title}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    if (episode.durationMin > 0) {
+                                        Text(
+                                            text = "${episode.durationMin}m",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.Gray
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "Play Episode",
+                                    tint = Color(0xFFC9A36A)
+                                )
+                            }
+                        }
                     }
                 }
             }

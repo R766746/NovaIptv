@@ -36,6 +36,8 @@ fun MobileHomeScreen(
     state: HomeUiState,
     liveChannels: LazyPagingItems<Channel>,
     movies: LazyPagingItems<VodItem>,
+    series: LazyPagingItems<VodItem>,
+    onGroupSelected: (String) -> Unit = {},
     onCategorySelected: (HomeCategory) -> Unit = {},
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
@@ -77,6 +79,29 @@ fun MobileHomeScreen(
                             onClick = { onCategorySelected(cat) },
                             label = { Text(label) },
                         )
+                    }
+                }
+            }
+
+            // Provider groups
+            if (state.groups.isNotEmpty()) {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.groups, key = { it.id }) { group ->
+                            FilterChip(
+                                selected = state.groupId == group.id,
+                                onClick = { onGroupSelected(group.id) },
+                                label = {
+                                    Text(
+                                        if (group.count > 0) "${group.label} (${group.count})"
+                                        else group.label
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -138,6 +163,38 @@ fun MobileHomeScreen(
                                 MobileVodCard(
                                     vod = movie,
                                     onClick = { onVodClick(movie) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Series / VOD row
+            item {
+                Column {
+                    Text(
+                        text = "Series",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(
+                            count = series.itemCount,
+                            key = series.itemKey { it.id },
+                            contentType = series.itemContentType { "series" },
+                        ) { index ->
+                            val item = series[index]
+                            if (item != null) {
+                                MobileVodCard(
+                                    vod = item,
+                                    onClick = { onVodClick(item) },
                                 )
                             }
                         }

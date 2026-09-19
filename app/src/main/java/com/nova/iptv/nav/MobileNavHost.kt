@@ -252,11 +252,14 @@ fun MobileNavHost(
                         val state by homeViewModel.state.collectAsStateWithLifecycle()
                         val liveChannels = homeViewModel.livePaging.collectAsLazyPagingItems()
                         val movies = homeViewModel.moviesPaging.collectAsLazyPagingItems()
+                        val series = homeViewModel.seriesPaging.collectAsLazyPagingItems()
 
                         MobileHomeScreen(
                             state = state,
                             liveChannels = liveChannels,
                             movies = movies,
+                            series = series,
+                            onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
                             onCategorySelected = { cat -> homeViewModel.selectCategory(cat) },
                             onChannelClick = { channel ->
                                 val target = PlayTarget.live(
@@ -351,20 +354,19 @@ fun MobileNavHost(
 
                         MobileDetailScreen(
                             item = detailViewModel.item,
+                            episodes = detailViewModel.episodes,
                             onBack = { navController.popBackStack() },
-                            onPlay = { item ->
-                                val target = if (item.kind == VodKind.SERIES) {
-                                    PlayTarget.episode(
-                                        id = item.id,
-                                        title = item.title,
-                                        url = item.streamUrl,
-                                    )
-                                } else {
-                                    PlayTarget.vod(
-                                        id = item.id,
-                                        title = item.title,
-                                        url = item.streamUrl,
-                                    )
+                            onPlay = { item, episode ->
+                                val target = when {
+                                    episode != null -> PlayTarget.episode(episode.id, episode.title, episode.streamUrl)
+                                    item.kind == VodKind.SERIES -> {
+                                        val first = detailViewModel.episodes.firstOrNull()
+                                        if (first != null)
+                                            PlayTarget.episode(first.id, first.title, first.streamUrl)
+                                        else
+                                            PlayTarget.vod(item.id, item.title)
+                                    }
+                                    else -> PlayTarget.vod(item.id, item.title, item.streamUrl)
                                 }
                                 navController.navigate(MobileScreen.player(target))
                             },
