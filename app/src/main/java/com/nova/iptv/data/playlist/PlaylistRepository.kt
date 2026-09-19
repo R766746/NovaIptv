@@ -58,15 +58,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
 
+import com.nova.iptv.domain.contract.PlaylistCatalog
+
 private const val SAVE_BATCH = 500
 
-interface PlaylistRepository {
-    fun playlists(): Flow<List<Playlist>>
-    fun enabledPlaylists(): Flow<List<Playlist>>
-    fun libraries(): Flow<List<PlaylistLibrary>>
+interface PlaylistRepository : PlaylistCatalog {
+    override fun playlists(): Flow<List<Playlist>>
+    override fun enabledPlaylists(): Flow<List<Playlist>>
+    override fun libraries(): Flow<List<PlaylistLibrary>>
     fun browsingScopes(): Flow<List<BrowsingScope>>
-    fun channels(playlistId: String): Flow<List<Channel>>
-    fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>>
+    override fun channels(playlistId: String): Flow<List<Channel>>
+    override fun channelsByGroup(playlistId: String, group: String): Flow<List<Channel>>
     fun pagedChannels(
         playlistId: String,
         groupId: String,
@@ -83,8 +85,8 @@ interface PlaylistRepository {
         query: String = "",
         filter: ChannelEditorFilter = ChannelEditorFilter.ALL,
     ): Set<String>
-    fun favorites(playlistId: String): Flow<List<Channel>>
-    fun groups(playlistId: String): Flow<List<String>>
+    override fun favorites(playlistId: String): Flow<List<Channel>>
+    override fun groups(playlistId: String): Flow<List<String>>
     fun channelGroups(playlistId: String): Flow<List<CatalogGroup>>
     fun channelCount(playlistId: String): Flow<Int>
     fun favoriteCount(playlistId: String): Flow<Int>
@@ -115,8 +117,8 @@ interface PlaylistRepository {
 
     suspend fun snapshotChannels(playlistId: String): List<Channel>
     suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
-    suspend fun getPlaylist(id: String): Playlist?
-    suspend fun getChannel(id: String): Channel?
+    override suspend fun getPlaylist(id: String): Playlist?
+    override suspend fun getChannel(id: String): Channel?
     suspend fun resolveMultiViewChannel(channel: Channel): Channel
     suspend fun getVod(id: String): VodItem?
     suspend fun getEpisode(id: String): Episode?
@@ -147,8 +149,8 @@ interface PlaylistRepository {
     suspend fun clearChannelOverrides(channelId: String)
     suspend fun reorderGroupChannels(playlistId: String, groupName: String, channelIds: List<String>)
     suspend fun moveChannelPosition(playlistId: String, groupName: String, channelId: String, newPosition: Int)
-    fun virtualGroups(): Flow<List<VirtualGroup>>
-    fun virtualGroupChannels(groupId: String): Flow<List<Channel>>
+    override fun virtualGroups(): Flow<List<VirtualGroup>>
+    override fun virtualGroupChannels(groupId: String): Flow<List<Channel>>
     suspend fun createVirtualGroup(name: String): String
     suspend fun renameVirtualGroup(groupId: String, name: String)
     suspend fun deleteVirtualGroup(groupId: String)

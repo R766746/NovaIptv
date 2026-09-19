@@ -193,6 +193,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun playlistCatalog(impl: PlaylistRepositoryImpl): com.nova.iptv.domain.contract.PlaylistCatalog
+
+    @Binds
+    @Singleton
     abstract fun epg(impl: EpgRepositoryImpl): EpgRepository
 
     @Binds
