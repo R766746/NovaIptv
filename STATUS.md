@@ -453,6 +453,12 @@ package during cleanup. Use a disposable emulator or test device.
 - **Files touched**: `MobileNavHost.kt` (URL strip + popUpTo fix), `NovaNavHost.kt` (popUpTo fix).
 - **Remains**: TV crash when clicking fullscreen player and Movies — needs adb logcat stack trace from user to proceed.
 
+## 2026-09-19 — Mobile UI Bug Fixes (commit 0afab36)
+- **Problem 1 — Mobile Home Missing Categories**: Provider categories (Sports, News, Favorites, etc.) were fetched by `HomeViewModel` but completely ignored by `MobileHomeScreen`. Fixed by rendering `state.groups` as a second filter chip row and wiring `onGroupSelected` to filter the lists below.
+- **Problem 2 — Mobile Missing Series & Episodes**: Series were successfully imported into Room but never shown. Added `seriesPaging` collection to `MobileNavHost` and a Series `LazyRow` to `MobileHomeScreen`. Also added a list of episodes to `MobileDetailScreen` so series can be properly browsed and played.
+- **Verification**: `./gradlew :app:compileDebugKotlin` — BUILD SUCCESSFUL.
+- **Files touched**: `MobileNavHost.kt`, `MobileHomeScreen.kt`, `MobileDetailScreen.kt`.
+
 
 
 
