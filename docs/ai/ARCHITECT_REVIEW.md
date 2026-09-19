@@ -1,7 +1,7 @@
 # Architect Review — Phase 1 Contracts
 
 **Status:** Awaiting human architect review  
-**Scope:** Specification only; no modules or production-code changes.
+**Scope:** Phase 2 first shared-core extraction; no TV/mobile modules or high-risk production refactoring.
 
 ## Review target
 
@@ -14,10 +14,13 @@ Approve or revise the proposed boundaries in `AI_ARCHITECTURE.md` before impleme
 5. The minimum eventual module path is contract-first, then optional `core-domain`, optional `core-data`, optional `core-playback`, and finally `app-tv`/`app-mobile`.
 6. Room remains a shared logical schema, currently version 17; schema 18 is deferred.
 
+## Phase 2 result
+
+Created `:core-import` and moved the single authoritative streaming M3U parser into it. The module owns parser DTOs and pure supporting behavior; `:app` owns the mapper into existing domain models and persistence. `M3uParserTest` and its focused fixtures now live in `:core-import` and pass. No parser duplicate remains.
+
 ## Explicit non-goals
 
-- No Gradle module creation
-- No source movement or refactoring
+- No `app-tv` or `app-mobile` module
 - No PlayerManager split
 - No Room changes
 - No recording changes

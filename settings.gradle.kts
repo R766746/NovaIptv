@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 rootProject.name = "NovaIptv"
 include(":app")
 include(":baselineprofile")
+include(":core-import")

@@ -1,6 +1,6 @@
 package com.nova.iptv.playlist
 
-import com.nova.iptv.data.playlist.M3uParser
+import com.nova.iptv.core.imports.M3uParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

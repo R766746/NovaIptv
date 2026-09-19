@@ -31,3 +31,11 @@ Credentials, billing, WorkManager, recordings, Settings/DataStore, Watch Next, n
 ## ADR-006 — Alternate histories are recovery references only
 
 `b48cbc5` on `arena/01a043cb-novaiptv` is local-only relative to all remotes and contains Home/FocusKit work. `feature/home-recommendations` and `arena/01a043a2-novaiptv` contain divergent For You history; `refs/stash` contains a Windows backup. They may inform historical investigation but are not part of the protected baseline and must not be automatically integrated.
+
+## ADR-007 — First extraction is a parser boundary, not a domain rewrite
+
+**Status:** Implemented for review — Phase 2.
+
+`:core-import` is the smallest useful first shared module. It owns the streaming M3U parser, parser DTOs, stable IDs, numbering, headers, VOD classification, artwork/title-derived fields, and pure supporting logic. It depends on Kotlin/JVM and Okio only. It does not depend on Android, Compose, TV Material, Room, Media3, repositories, or UI.
+
+`:app` owns the DTO-to-`Channel`/`VodItem` mapper and import persistence. The old `app` parser was removed, leaving one authoritative implementation. The existing parser tests and focused fixtures now live in `:core-import`; application-domain mapping remains in `:app`. The module boundary and DTO ownership require architect review before further extraction.

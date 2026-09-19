@@ -1,6 +1,6 @@
 # Vesper Architecture Contract (Phase 1)
 
-Status: specification only; no production implementation or module extraction has begun.
+Status: Phase 2 extraction complete; awaiting review before another production extraction.
 Baseline: `consolidated-project-audit` at `3a24e277f2fd1129973caf0cc37ba38a7ed8f0db`; clean and synchronized with `origin/consolidated-project-audit`.
 
 ## Current architecture
@@ -84,9 +84,13 @@ Mobile: future touch navigation, adaptive layouts, mobile forms/search, gestures
 
 Mixed and requiring later refactoring: `MainActivity`, `NovaApplication`, `NovaNavHost`, `Destinations`, all large ViewModels, `PlayerScreen`, `HomeScreen`, `GuideScreen`, `VodScreens`, `SettingsScreen`, and repository implementations.
 
+## Phase 2 extraction checkpoint
+
+`:core-import` is now the first shared module. It contains the platform-free streaming M3U parser and parser DTOs. `:app` depends on it through a small domain mapper; the old parser implementation was removed, so there is one authoritative parser. The module depends only on Kotlin/JVM and Okio and does not depend on Android, Compose, TV, Room, Media3, repositories, or UI. The existing M3U parser tests and three focused fixtures now live in `:core-import`; no parser coverage remains in `:app`.
+
 ## Minimum eventual modules
 
-Do not create modules yet. The minimum useful sequence is:
+The minimum useful sequence is:
 
 1. Keep `:app` and `:baselineprofile` unchanged while contracts are introduced/documented.
 2. `:core-domain` only when pure models/policies/parser contracts have stable tests and no UI/platform dependencies.

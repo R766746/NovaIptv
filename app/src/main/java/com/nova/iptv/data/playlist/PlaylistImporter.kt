@@ -9,6 +9,9 @@ import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
+import com.nova.iptv.core.imports.M3uParser
+import com.nova.iptv.core.imports.ParsedChannel
+import com.nova.iptv.core.imports.ParsedVod
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
@@ -116,8 +119,8 @@ class PlaylistImporter @Inject constructor(
                         userAgent = parsed.headerUserAgent.ifBlank { ua },
                         referrer = parsed.headerReferrer,
                     ),
-                    parsed.channels,
-                    parsed.vod,
+                    parsed.toDomainChannels(),
+                    parsed.toDomainVod(),
                     onProgress,
                 )
             }
@@ -163,8 +166,8 @@ class PlaylistImporter @Inject constructor(
                         userAgent = parsed.headerUserAgent.ifBlank { Playlist.DEFAULT_UA },
                         referrer = parsed.headerReferrer,
                     ),
-                    parsed.channels,
-                    parsed.vod,
+                    parsed.toDomainChannels(),
+                    parsed.toDomainVod(),
                     onProgress,
                 )
             } ?: error("Could not open file")
@@ -440,8 +443,8 @@ class PlaylistImporter @Inject constructor(
             }
             return persist(
                 Playlist(id = id, name = name, type = type, url = base, username = user),
-                parsed.channels,
-                parsed.vod,
+                parsed.toDomainChannels(),
+                parsed.toDomainVod(),
                 onProgress,
                 pass,
             )
