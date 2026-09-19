@@ -368,12 +368,12 @@ fun NovaNav(
                         initialMode = initialMode,
                         onDone = {
                             nav.navigate(Routes.Home) {
-                                popUpTo(0) { inclusive = true }
+                                popUpTo(Routes.Splash) { inclusive = true }
                             }
                         },
                         onBack = {
                             if (!nav.popBackStack()) {
-                                nav.navigate(Routes.Home) { popUpTo(0) { inclusive = true } }
+                                nav.navigate(Routes.Home) { popUpTo(Routes.Splash) { inclusive = true } }
                             }
                         },
                         onPlayTarget = { target -> nav.navigate(Routes.player(target)) },

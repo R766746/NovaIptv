@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -51,11 +52,15 @@ import com.nova.iptv.ui.mobile.search.MobileSearchScreen
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
 import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
+import com.nova.iptv.ui.playlist.AddMode
+import com.nova.iptv.ui.playlist.AddPlaylistRoute
 import com.nova.iptv.ui.search.SearchViewModel
 import com.nova.iptv.ui.settings.SettingsViewModel
 import com.nova.iptv.ui.vod.DetailViewModel
 
 sealed class MobileScreen(val route: String, val title: String, val icon: ImageVector) {
+    data object Splash : MobileScreen("mobile/splash", "Splash", Icons.Default.Home)
+    data object AddPlaylist : MobileScreen("mobile/add_playlist", "Add Playlist", Icons.Default.Home)
     data object Home : MobileScreen("mobile/home", "Home", Icons.Default.Home)
     data object Guide : MobileScreen("mobile/guide", "Guide", Icons.Default.Tv)
     data object Search : MobileScreen("mobile/search", "Search", Icons.Default.Search)
@@ -66,7 +71,14 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
         fun detail(kind: String, id: String): String = "mobile/detail/$kind/${Uri.encode(id)}"
 
         const val Player = "mobile/player/{targetJson}"
-        fun player(target: PlayTarget): String = "mobile/player/${Uri.encode(PlayTarget.moshi.adapter(PlayTarget::class.java).toJson(target))}"
+        fun player(target: PlayTarget): String {
+            val keepUrl = target.kind.equals("RECORDING", true) ||
+                target.kind.equals("STREAM", true) ||
+                target.kind.equals("LOCAL_MEDIA", true)
+            val safe = if (keepUrl) target else target.copy(url = null)
+            val json = PlayTarget.moshi.adapter(PlayTarget::class.java).toJson(safe)
+            return "mobile/player/${Uri.encode(json)}"
+        }
     }
 }
 
@@ -85,10 +97,14 @@ fun MobileNavHost(
     onWatchNextConsumed: () -> Unit = {},
     searchLaunch: PlayTarget? = null,
     onSearchConsumed: () -> Unit = {},
+    vm: RootViewModel = hiltViewModel(),
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
+    val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
 
     // Adaptive detection: < 600dp = Phone (Compact), >= 600dp = Tablet/Foldable (Medium/Expanded)
     val configuration = LocalConfiguration.current
@@ -180,11 +196,57 @@ fun MobileNavHost(
 
                 NavHost(
                     navController = navController,
-                    startDestination = MobileScreen.Home.route,
+                    startDestination = MobileScreen.Splash.route,
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f),
                 ) {
+                    composable(MobileScreen.Splash.route) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+
+                        LaunchedEffect(loadedSettings, playlists) {
+                            val readySettings = loadedSettings ?: return@LaunchedEffect
+                            val readyPlaylists = playlists ?: return@LaunchedEffect
+
+                            if (readyPlaylists.isEmpty()) {
+                                navController.navigate(MobileScreen.AddPlaylist.route) {
+                                    popUpTo(MobileScreen.Splash.route) { inclusive = true }
+                                }
+                            } else {
+                                navController.navigate(MobileScreen.Home.route) {
+                                    popUpTo(MobileScreen.Splash.route) { inclusive = true }
+                                }
+                            }
+                        }
+                    }
+
+                    composable(MobileScreen.AddPlaylist.route) {
+                        AddPlaylistRoute(
+                            initialMode = AddMode.MOBILE_LOGIN,
+                            onDone = {
+                                navController.navigate(MobileScreen.Home.route) {
+                                    popUpTo(MobileScreen.Splash.route) { inclusive = true }
+                                }
+                            },
+                            onBack = {
+                                navController.navigate(MobileScreen.Home.route) {
+                                    popUpTo(MobileScreen.Splash.route) { inclusive = true }
+                                }
+                            },
+                            onPlayTarget = { target ->
+                                navController.navigate(MobileScreen.player(target))
+                            },
+                            onListPlaylists = {
+                                navController.navigate(MobileScreen.Settings.route)
+                            },
+                        )
+                    }
+
                     composable(MobileScreen.Home.route) {
                         val homeViewModel: HomeViewModel = hiltViewModel()
                         val state by homeViewModel.state.collectAsStateWithLifecycle()
@@ -253,11 +315,21 @@ fun MobileNavHost(
                     composable(MobileScreen.Settings.route) {
                         val settingsViewModel: SettingsViewModel = hiltViewModel()
                         val loadedSettings by settingsViewModel.settings.loadedSettings.collectAsStateWithLifecycle()
+                        val playlists by settingsViewModel.playlistsFlow.collectAsStateWithLifecycle()
                         val currentSettings = loadedSettings ?: AppSettings()
 
                         MobileSettingsScreen(
                             settings = currentSettings,
+                            playlists = playlists,
                             onUpdate = { transform -> settingsViewModel.update(transform) },
+                            onAddPlaylist = { navController.navigate(MobileScreen.AddPlaylist.route) },
+                            onRefreshPlaylist = { pl -> settingsViewModel.refresh(pl) },
+                            onDeletePlaylist = { id -> settingsViewModel.delete(id) },
+                            onSetPin = { pin -> settingsViewModel.setPin(pin) },
+                            onClearCaches = { settingsViewModel.clearCaches() },
+                            onClearHistory = { settingsViewModel.clearHistory() },
+                            onExportBackup = { uri -> settingsViewModel.export(uri) },
+                            onImportBackup = { uri -> settingsViewModel.restore(uri) },
                         )
                     }
                     composable(
