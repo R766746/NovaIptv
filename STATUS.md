@@ -427,6 +427,25 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: Preparation for decoupled TV and Mobile application module shells (Phase 4).
 
+## 2026-09-19: Master Directive Complete - Native Touch Mobile & Adaptive Tablet UI Layer
+- **What changed**:
+  - **Form Factor Routing**: Updated `MainActivity.kt` `NovaApp()` to route TV devices to `NovaNav` (100% untouched reference TV presentation) and mobile/tablet devices to `MobileNavHost`.
+  - **Manifest**: Updated `MainActivity` orientation to `fullUser` in `AndroidManifest.xml` enabling natural portrait and landscape auto-rotation on handhelds and foldables.
+  - **Mobile Shell & Navigation**: Built `MobileNavHost.kt` with standard Material 3 components:
+    - Compact phones (`< 600dp`): Material 3 `NavigationBar` (Bottom bar).
+    - Tablets & foldables (`>= 600dp`): Material 3 `NavigationRail` (Left side bar).
+    - Navigation automatically hides on Detail and Player screens for edge-to-edge media experience.
+  - **Mobile Home Screen**: Built `MobileHomeScreen.kt` with category chips, horizontal Live Channels row, and horizontal Movies/VOD row wired directly to `HomeViewModel`.
+  - **Mobile Guide Screen**: Built `MobileGuideScreen.kt` with channel listing, Now/Next program card, and horizontally scrolling upcoming schedule wired to `GuideViewModel`.
+  - **Mobile Search Screen**: Built `MobileSearchScreen.kt` with native software keyboard text input and adaptive results grid (`LazyVerticalGrid`) wired to `SearchViewModel`.
+  - **Mobile Settings Screen**: Built `MobileSettingsScreen.kt` with touch-friendly 48dp+ tap target switches for 24-hour clock, theme, autoplay, and parental controls wired to `SettingsViewModel`.
+  - **Mobile Detail Screen**: Built `MobileDetailScreen.kt` with synopsis, backdrop/poster, metadata, cast credits, and Play button wired to `DetailViewModel`.
+  - **Mobile Player Screen**: Built `MobilePlayerScreen.kt` with Media3 `PlayerView` in Compose, tap-to-toggle overlay, auto-hide timer, stream title, VOD progress slider with touch scrub handling, and Play/Pause transport control wired to `PlayerViewModel`.
+- **Files touched**: AndroidManifest.xml, app/build.gradle.kts, gradle/libs.versions.toml, app/src/main/java/com/nova/iptv/MainActivity.kt, app/src/main/java/com/nova/iptv/nav/MobileNavHost.kt, app/src/main/java/com/nova/iptv/ui/mobile/**, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :core-import:test`, `./gradlew :app:compileDebugKotlin`, `./gradlew :app:testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: Future polish backlog: TalkBack accessibility label audits, swipe-to-volume/brightness gestures, PiP onUserLeaveHint wiring.
+
+
 
 
 

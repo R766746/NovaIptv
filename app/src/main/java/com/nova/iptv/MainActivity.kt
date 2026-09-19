@@ -202,12 +202,25 @@ fun NovaApp(
     searchLaunch: PlayTarget? = null,
     onSearchConsumed: () -> Unit = {},
 ) {
-    NovaNav(
-        reminderLaunch = reminderLaunch,
-        onReminderConsumed = onReminderConsumed,
-        watchNextLaunch = watchNextLaunch,
-        onWatchNextConsumed = onWatchNextConsumed,
-        searchLaunch = searchLaunch,
-        onSearchConsumed = onSearchConsumed,
-    )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isTv = androidx.compose.runtime.remember(context) { com.nova.iptv.core.util.isTvDevice(context) }
+    if (isTv) {
+        NovaNav(
+            reminderLaunch = reminderLaunch,
+            onReminderConsumed = onReminderConsumed,
+            watchNextLaunch = watchNextLaunch,
+            onWatchNextConsumed = onWatchNextConsumed,
+            searchLaunch = searchLaunch,
+            onSearchConsumed = onSearchConsumed,
+        )
+    } else {
+        com.nova.iptv.nav.MobileNavHost(
+            reminderLaunch = reminderLaunch,
+            onReminderConsumed = onReminderConsumed,
+            watchNextLaunch = watchNextLaunch,
+            onWatchNextConsumed = onWatchNextConsumed,
+            searchLaunch = searchLaunch,
+            onSearchConsumed = onSearchConsumed,
+        )
+    }
 }
