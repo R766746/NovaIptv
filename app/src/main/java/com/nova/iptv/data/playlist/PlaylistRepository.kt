@@ -58,11 +58,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
 
+import com.nova.iptv.domain.contract.CatalogSearch
 import com.nova.iptv.domain.contract.PlaylistCatalog
 
 private const val SAVE_BATCH = 500
 
-interface PlaylistRepository : PlaylistCatalog {
+interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun playlists(): Flow<List<Playlist>>
     override fun enabledPlaylists(): Flow<List<Playlist>>
     override fun libraries(): Flow<List<PlaylistLibrary>>
@@ -113,7 +114,7 @@ interface PlaylistRepository : PlaylistCatalog {
     fun history(limit: Int = 20): Flow<List<WatchHistory>>
     fun continueWatchingHistory(limit: Int = 20): Flow<List<WatchHistory>>
     fun recentChannels(playlistId: String): Flow<List<Channel>>
-    fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
+    override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
 
     suspend fun snapshotChannels(playlistId: String): List<Channel>
     suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>

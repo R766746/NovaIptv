@@ -386,5 +386,16 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: Complete migration of PlayerViewModel to consume pure Playback contracts (Phase 2).
 
+## 2026-09-19: Architecture Phase 3 - Core Domain Extraction Complete (Search, Provider, Entitlement Verticals)
+- **What changed**:
+  - Extracted pure Search models (`SearchHit`) and contract (`CatalogSearch`) into `:core-domain`; updated `PlaylistRepository` to implement `CatalogSearch` with Hilt binding.
+  - Extracted pure Provider models (`ProviderAccountStatus`, `ProviderConnectionLimits`, `ProviderAuthResult`) and contract (`ProviderSourceAccess`) into `:core-domain`; implemented `ProviderSourceAdapter` in `:app` wrapping Retrofit Xtream APIs, Stalker portal client, and stream resolver.
+  - Extracted pure Monetization models (`BillingPlan`, `BillingOffering`, `BillingActionResult`, `EntitlementState`, `BillingUnavailableReason`) and contract (`EntitlementAccess`) into `:core-domain`; updated `BillingGateway` to implement `EntitlementAccess` with Hilt binding.
+  - `:core-domain` is now 100% complete with pure Kotlin models and contract interfaces for all subsystems.
+- **Files touched**: core-domain/src/main/kotlin/com/nova/iptv/domain/**, app/src/main/java/com/nova/iptv/**, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
+- **Remains**: TV & Mobile presentation decoupled layers (Phase 4).
+
+
 
 

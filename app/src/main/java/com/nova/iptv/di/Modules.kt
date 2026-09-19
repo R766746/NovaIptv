@@ -218,6 +218,14 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun playbackController(impl: com.nova.iptv.data.player.Media3PlaybackAdapter): com.nova.iptv.domain.contract.PlaybackController
+
+    @Binds
+    @Singleton
+    abstract fun catalogSearch(impl: PlaylistRepositoryImpl): com.nova.iptv.domain.contract.CatalogSearch
+
+    @Binds
+    @Singleton
+    abstract fun providerSourceAccess(impl: com.nova.iptv.data.remote.ProviderSourceAdapter): com.nova.iptv.domain.contract.ProviderSourceAccess
 }
 
 @Module
@@ -246,4 +254,8 @@ object MonetizationModule {
     } else {
         DisabledBillingGateway()
     }
+
+    @Provides
+    @Singleton
+    fun entitlementAccess(gateway: BillingGateway): com.nova.iptv.domain.contract.EntitlementAccess = gateway
 }
