@@ -445,6 +445,15 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :core-import:test`, `./gradlew :app:compileDebugKotlin`, `./gradlew :app:testDebugUnitTest`, `./gradlew :app:assembleDebug` passed cleanly.
 - **Remains**: Future polish backlog: TalkBack accessibility label audits, swipe-to-volume/brightness gestures, PiP onUserLeaveHint wiring.
 
+## 2026-09-19 — Navigation crash fixes (commit 0f6fa97)
+- **Problem 1 — Mobile crash after adding playlist**: `popUpTo(navController.graph.id) { inclusive = true }` in `MobileNavHost.kt` and `NovaNavHost.kt` crashed because `graph.id` doesn't function as expected with `inclusive = true` in Navigation Compose. Fixed to use explicit route strings `popUpTo(MobileScreen.Splash.route)` / `popUpTo(Routes.Splash)` with `inclusive = true` — identical to the pattern already used by the splash launcher.
+- **Problem 2 — Mobile crash on Xtream stream launch**: `MobileScreen.player(target)` was serializing the full `PlayTarget` (including raw Xtream stream URL with auth tokens) into the navigation route URI, exceeding Android's Binder/URI limits. Fixed to mirror `Routes.player()` from `Destinations.kt` — URL is stripped for LIVE/VOD/CATCHUP/SERIES targets and kept only for RECORDING/STREAM/LOCAL_MEDIA. `PlayerViewModel.bind()` re-resolves the URL from Room/vault at playback time.
+- **TV crash — root cause unclear**: Static analysis of `PlayerViewModel`, `PlayerManager`, `NovaNavHost`, `HomeScreen`, `VodScreens` found no compilation issue or obvious runtime bug. All domain contract method signatures match. Requires logcat stack trace from device to pinpoint.
+- **Verification**: `./gradlew :app:assembleDebug` — BUILD SUCCESSFUL in 1m 30s, 45 tasks, 0 errors.
+- **Files touched**: `MobileNavHost.kt` (URL strip + popUpTo fix), `NovaNavHost.kt` (popUpTo fix).
+- **Remains**: TV crash when clicking fullscreen player and Movies — needs adb logcat stack trace from user to proceed.
+
+
 
 
 
