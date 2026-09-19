@@ -1,8 +1,5 @@
-package com.nova.iptv.data.epg
+package com.nova.iptv.core.imports
 
-import com.nova.iptv.core.util.TimeFmt
-import com.nova.iptv.core.util.newId
-import com.nova.iptv.domain.model.Program
 import java.io.BufferedInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -14,6 +11,9 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 
 private class SizeLimitedInputStream(
     input: InputStream,
@@ -39,18 +39,18 @@ private class SizeLimitedInputStream(
         account(super.read(buffer, offset, length))
 }
 
-data class XmltvChannel(
+data class ParsedXmltvChannel(
     val id: String,
     val displayNames: List<String>,
     val icon: String,
 )
 
-data class XmltvResult(
-    val channels: List<XmltvChannel>,
-    val programmes: List<RawProgramme>,
+data class ParsedXmltvResult(
+    val channels: List<ParsedXmltvChannel>,
+    val programmes: List<ParsedRawProgramme>,
 )
 
-data class RawProgramme(
+data class ParsedRawProgramme(
     val channelId: String,
     val title: String,
     val description: String,
@@ -64,7 +64,7 @@ data class RawProgramme(
 )
 
 /**
- * Streaming XMLTV pull parser. Never DOM-loads multi-hundred-MB files.
+ * Pure streaming XMLTV pull parser.
  */
 object XmltvParser {
 
@@ -86,15 +86,15 @@ object XmltvParser {
         urlHint: String = "",
         onYield: () -> Unit = {},
         collectProgrammes: Boolean = true,
-        onChannelsReady: (List<XmltvChannel>) -> Unit = {},
-        onProgrammeBatch: (List<RawProgramme>) -> Unit = {},
+        onChannelsReady: (List<ParsedXmltvChannel>) -> Unit = {},
+        onProgrammeBatch: (List<ParsedRawProgramme>) -> Unit = {},
         maxUncompressedBytes: Long = 512L * 1024 * 1024,
         maxProgrammes: Int = 2_000_000,
-    ): XmltvResult {
+    ): ParsedXmltvResult {
         val stream = SizeLimitedInputStream(openMaybeGzip(input, urlHint), maxUncompressedBytes)
-        val channels = ArrayList<XmltvChannel>(512)
-        val programmes = ArrayList<RawProgramme>(4096)
-        val programmeBatch = ArrayList<RawProgramme>(500)
+        val channels = ArrayList<ParsedXmltvChannel>(512)
+        val programmes = ArrayList<ParsedRawProgramme>(4096)
+        val programmeBatch = ArrayList<ParsedRawProgramme>(500)
         val shift = timeShiftHours * 3_600_000L
         val handler = object : DefaultHandler() {
             var channelId = ""
@@ -140,8 +140,8 @@ object XmltvParser {
                     "programme" -> {
                         deliverChannels()
                         programmeChannel = attributes.getValue("channel").orEmpty()
-                        start = TimeFmt.xmltvToEpoch(attributes.getValue("start").orEmpty()) + shift
-                        stop = TimeFmt.xmltvToEpoch(attributes.getValue("stop") ?: attributes.getValue("end").orEmpty()) + shift
+                        start = EpgDateParser.xmltvToEpoch(attributes.getValue("start").orEmpty()) + shift
+                        stop = EpgDateParser.xmltvToEpoch(attributes.getValue("stop") ?: attributes.getValue("end").orEmpty()) + shift
                         title = ""; description = ""; subTitle = ""; episode = ""; episodeSystem = ""; rating = ""; categories = ArrayList()
                     }
                     "episode-num" -> episodeSystem = attributes.getValue("system").orEmpty()
@@ -163,10 +163,10 @@ object XmltvParser {
                     "category" -> if (value.isNotEmpty() && value !in categories) categories += value
                     "episode-num" -> episode = episodeLabel(value, episodeSystem)
                     "value" -> if (value.isNotEmpty() && rating.isEmpty()) rating = value
-                    "channel" -> channels += XmltvChannel(channelId, names.toList(), icon)
+                    "channel" -> channels += ParsedXmltvChannel(channelId, names.toList(), icon)
                     "programme" -> {
                         if (programmeChannel.isNotBlank() && start > 0 && stop > start) {
-                            val programme = RawProgramme(
+                            val programme = ParsedRawProgramme(
                                 channelId = programmeChannel,
                                 title = title.ifBlank { "Programme" },
                                 description = description,
@@ -195,10 +195,6 @@ object XmltvParser {
         stream.use {
             val factory = SAXParserFactory.newInstance().apply {
                 isNamespaceAware = false
-                // Android TV vendors ship different SAX implementations. A
-                // security feature being unsupported must not reject a valid
-                // guide; the blocking EntityResolver and bounded stream/parser
-                // limits below remain enforced on every implementation.
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
@@ -213,34 +209,10 @@ object XmltvParser {
         }
         handler.deliverChannels()
         handler.flushProgrammes()
-        return XmltvResult(channels, programmes)
+        return ParsedXmltvResult(channels, programmes)
     }
 
     private const val MAX_ELEMENT_TEXT = 64 * 1024
-
-    fun toPrograms(raw: List<RawProgramme>, channelIdForXmltv: (String) -> String?): List<Program> {
-        val out = ArrayList<Program>(raw.size)
-        raw.forEach { r ->
-            val ch = channelIdForXmltv(r.channelId) ?: return@forEach
-            out += Program(
-                id = "xmltv:${r.channelId}:${r.startMs}",
-                channelId = ch,
-                title = r.title,
-                description = r.description,
-                category = r.category,
-                startMs = r.startMs,
-                endMs = r.endMs,
-                // Catch-up is provider/channel capability plus retention, not a
-                // permanent attribute of an imported programme.
-                catchup = false,
-                subTitle = r.subTitle,
-                episode = r.episode,
-                rating = r.rating,
-                categories = r.categories,
-            )
-        }
-        return out
-    }
 
     internal fun episodeLabel(value: String, system: String): String {
         val raw = value.trim()
@@ -254,5 +226,31 @@ object XmltvParser {
             episode != null -> "E${episode.toString().padStart(2, '0')}"
             else -> raw
         }
+    }
+
+    fun xmltvToEpoch(raw: String): Long = EpgDateParser.xmltvToEpoch(raw)
+}
+
+object XtreamEpgTime {
+    fun parse(timestamp: String?, xmltvOrIso: String? = null): Long {
+        parseOne(timestamp).takeIf { it > 0L }?.let { return it }
+        return parseOne(xmltvOrIso)
+    }
+
+    private fun parseOne(raw: String?): Long {
+        val ts = raw?.trim().orEmpty()
+        if (ts.isEmpty()) return 0L
+        val n = ts.toLongOrNull()
+        if (n != null && n > 0L) {
+            return if (n < 10_000_000_000L) n * 1000L else n
+        }
+        return xmltvMillis(ts)
+    }
+
+    private fun xmltvMillis(raw: String): Long {
+        if (raw.isEmpty()) return 0L
+        EpgDateParser.xmltvToEpoch(raw).takeIf { it > 0L }?.let { return it }
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 14) EpgDateParser.xmltvToEpoch(digits.take(14)) else 0L
     }
 }
