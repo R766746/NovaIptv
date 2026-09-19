@@ -365,3 +365,15 @@ package during cleanup. Use a disposable emulator or test device.
 - **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed.
 - **Remains**: Playlist/Catalog domain vertical extraction, Playback vertical extraction.
 
+## 2026-09-19: Architecture Phase 3 - Core Domain Extraction (Playlist, Credentials & Recordings Verticals)
+- **What changed**:
+  - Extracted pure Playlist and media Catalog domain models (`Playlist`, `Channel`, `VodItem`, `Episode`, `VirtualGroup`, `ChannelOverride`, `ChannelLocalState`, etc.) into `:core-domain`.
+  - Defined `PlaylistCatalog` contract interface in `:core-domain`; updated `PlaylistRepository` in `:app` to implement it and registered Hilt binding.
+  - Defined `CredentialStore` contract interface in `:core-domain`; updated `PasswordVault` in `:app` to implement it and bound via Hilt in `Modules.kt`.
+  - Extracted pure Recording models (`Recording`, `RecordingRule`, `SeriesRecordingRule`, `RecordingStatus`, `RecordingFailureReason`, `RecordingRecurrence`) into `:core-domain`.
+  - Defined `RecordingScheduler` contract interface in `:core-domain`; updated `RecordingRepository` in `:app` to implement it and registered Hilt binding.
+- **Files touched**: core-domain/src/main/kotlin/com/nova/iptv/domain/**, app/src/main/java/com/nova/iptv/**, STATUS.md.
+- **Verification**: `./gradlew :core-domain:compileKotlin`, `./gradlew :app:compileDebugKotlin`, `./gradlew testDebugUnitTest`, `./gradlew :app:assembleDebug` passed.
+- **Remains**: Playback vertical extraction.
+
+

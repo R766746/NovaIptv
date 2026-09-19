@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.nova.iptv.domain.contract.CredentialStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import timber.log.Timber
 import javax.inject.Inject
@@ -16,7 +17,7 @@ import javax.inject.Singleton
 @Singleton
 class PasswordVault @Inject constructor(
     @ApplicationContext context: Context,
-) {
+) : CredentialStore {
     val usingFallback: Boolean
     private val prefs: SharedPreferences?
     private val legacyFallback = context.getSharedPreferences("nova_vault_fallback", Context.MODE_PRIVATE)
@@ -41,10 +42,10 @@ class PasswordVault @Inject constructor(
         }
     }
 
-    fun putPassword(playlistId: String, password: String): Boolean =
+    override fun putPassword(playlistId: String, password: String): Boolean =
         putSecret("pw_$playlistId", password)
 
-    fun getPassword(playlistId: String): String = getSecret("pw_$playlistId")
+    override fun getPassword(playlistId: String): String = getSecret("pw_$playlistId")
 
     /**
      * Used only while removing the plaintext Room column in the v6 -> v7
@@ -60,16 +61,16 @@ class PasswordVault @Inject constructor(
         return legacyFallback.edit().putString(key, password).commit() && getSecret(key) == password
     }
 
-    fun deletePassword(playlistId: String) {
+    override fun deletePassword(playlistId: String) {
         deleteSecret("pw_$playlistId")
     }
 
     /** Returns false rather than silently writing a secret to plaintext preferences. */
-    fun putSecret(key: String, value: String): Boolean =
+    override fun putSecret(key: String, value: String): Boolean =
         prefs?.edit()?.putString(key, value)?.commit() == true
 
     /** Read-only lookup. Legacy migration is performed explicitly from an IO startup task. */
-    fun getSecret(key: String): String =
+    override fun getSecret(key: String): String =
         prefs?.getString(key, "")?.takeIf(String::isNotBlank)
             ?: legacyFallback.getString(key, "").orEmpty()
 
@@ -87,7 +88,7 @@ class PasswordVault @Inject constructor(
         return migrated
     }
 
-    fun deleteSecret(key: String) {
+    override fun deleteSecret(key: String) {
         prefs?.edit()?.remove(key)?.apply()
         legacyFallback.edit().remove(key).apply()
     }

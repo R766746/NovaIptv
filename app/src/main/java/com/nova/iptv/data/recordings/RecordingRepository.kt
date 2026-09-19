@@ -26,6 +26,7 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.entity.RecordingEntity
 import com.nova.iptv.data.local.entity.RecordingRuleEntity
 import com.nova.iptv.data.local.entity.SeriesRecordingRuleEntity
+import com.nova.iptv.domain.contract.RecordingScheduler
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingFailureReason
@@ -71,33 +72,33 @@ class RecordingRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val sessionRegistry: RecordingSessionRegistry,
     @ApplicationContext private val context: Context,
-) {
+) : RecordingScheduler {
     private val scheduleMutex = Mutex()
     private val controlMutex = Mutex()
     private val workManager by lazy { WorkManager.getInstance(context) }
     private val alarmManager by lazy { context.getSystemService(AlarmManager::class.java) }
 
-    fun observe(): Flow<List<Recording>> = db.recordings().observeAll().map { it.map { e -> e.toModel() } }
+    override fun observe(): Flow<List<Recording>> = db.recordings().observeAll().map { it.map { e -> e.toModel() } }
 
-    fun observeRules(): Flow<List<RecordingRule>> =
+    override fun observeRules(): Flow<List<RecordingRule>> =
         db.recordingRules().observeAll().map { rows -> rows.map(RecordingRuleEntity::toModel) }
 
-    fun observeSeriesRules(): Flow<List<SeriesRecordingRule>> =
+    override fun observeSeriesRules(): Flow<List<SeriesRecordingRule>> =
         db.seriesRecordingRules().observeAll().map { rows -> rows.map(SeriesRecordingRuleEntity::toModel) }
 
-    suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
+    override suspend fun get(id: String): Recording? = db.recordings().byId(id)?.toModel()
 
-    suspend fun activeFor(channelId: String, programId: String): Recording? =
+    override suspend fun activeFor(channelId: String, programId: String): Recording? =
         db.recordings().activeForProgram(channelId, programId)?.toModel()
 
-    suspend fun schedule(program: Program, channelId: String, title: String): Result<Recording> = scheduleMutex.withLock {
+    override suspend fun schedule(program: Program, channelId: String, title: String): Result<Recording> = scheduleMutex.withLock {
         val pad = settings.settings.value.recPaddingMin * 60_000L
         val start = program.startMs - pad
         val end = program.endMs + pad
         scheduleLocked(channelId, program.id, title, start, end)
     }
 
-    suspend fun scheduleManual(
+    override suspend fun scheduleManual(
         channelId: String,
         title: String,
         requestedStartMs: Long,
@@ -117,7 +118,7 @@ class RecordingRepository @Inject constructor(
         )
     }
 
-    suspend fun scheduleRecurring(
+    override suspend fun scheduleRecurring(
         channelId: String,
         channelName: String,
         title: String,
@@ -157,7 +158,7 @@ class RecordingRepository @Inject constructor(
         Result.success(rule)
     }
 
-    suspend fun scheduleSeries(
+    override suspend fun scheduleSeries(
         program: Program,
         channelId: String,
         channelName: String,
@@ -449,7 +450,7 @@ class RecordingRepository @Inject constructor(
         }
     }
 
-    suspend fun stop(id: String) = controlMutex.withLock {
+    override suspend fun stop(id: String) = controlMutex.withLock {
         val recording = get(id) ?: return@withLock
         cancelScheduledTrigger(id)
         if (recording.status == RecordingStatus.RECORDING) {
@@ -526,7 +527,7 @@ class RecordingRepository @Inject constructor(
         return updated
     }
 
-    suspend fun delete(id: String) = controlMutex.withLock {
+    override suspend fun delete(id: String) = controlMutex.withLock {
         val recording = get(id)
         cancelScheduledTrigger(id)
         db.recordings().delete(id)

@@ -202,6 +202,14 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun settingsAccess(impl: com.nova.iptv.data.local.SettingsRepository): com.nova.iptv.domain.contract.SettingsAccess
+
+    @Binds
+    @Singleton
+    abstract fun credentialStore(impl: com.nova.iptv.data.local.PasswordVault): com.nova.iptv.domain.contract.CredentialStore
+
+    @Binds
+    @Singleton
+    abstract fun recordingScheduler(impl: com.nova.iptv.data.recordings.RecordingRepository): com.nova.iptv.domain.contract.RecordingScheduler
 }
 
 @Module
