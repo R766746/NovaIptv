@@ -108,12 +108,14 @@ fun MobileSearchScreen(
             when {
                 query.isBlank() -> {
                     com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                        modifier = Modifier.weight(1f),
                         message = "Search channels, movies, and series",
                         icon = Icons.Default.Search
                     )
                 }
                 results.isEmpty() -> {
                     com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                        modifier = Modifier.weight(1f),
                         message = "No results found for \"$query\"",
                         icon = Icons.Default.Search
                     )
@@ -124,7 +126,7 @@ fun MobileSearchScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                         items(results, key = { it.kind + it.id }) { hit ->
                             MobileSearchCard(
@@ -186,3 +188,4 @@ private fun MobileSearchCard(
         }
     }
 }
+
