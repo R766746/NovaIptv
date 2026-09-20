@@ -31,6 +31,58 @@ import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.ui.home.HomeUiState
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import com.nova.iptv.R
+import com.nova.iptv.ui.theme.MobileDimens
+
+@Composable
+fun MobileHomeTopBar(
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(MobileDimens.TopBarHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // App Logo / Title
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, // Using accent color for brand
+        )
+        
+        // Actions
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconButton(onClick = onSearchClick) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            IconButton(onClick = onSettingsClick) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun MobileHomeScreen(
     state: HomeUiState,
@@ -41,26 +93,27 @@ fun MobileHomeScreen(
     onCategorySelected: (HomeCategory) -> Unit = {},
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item {
-                Text(
-                    text = "Browse",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Persistent Top Bar
+            MobileHomeTopBar(
+                onSearchClick = onSearchClick,
+                onSettingsClick = onSettingsClick,
+                modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX)
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().weight(1f),
+                contentPadding = PaddingValues(vertical = MobileDimens.ScreenPadY),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
 
             // Categories horizontal feed
             item {
@@ -200,9 +253,10 @@ fun MobileHomeScreen(
                         }
                     }
                 }
-            }
+        }
         }
     }
+}
 }
 
 @Composable

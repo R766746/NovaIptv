@@ -281,6 +281,12 @@ fun MobileNavHost(
                             onVodClick = { vod ->
                                 navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
                             },
+                            onSearchClick = {
+                                navController.navigate(MobileScreen.Search.route)
+                            },
+                            onSettingsClick = {
+                                navController.navigate(MobileScreen.Settings.route)
+                            },
                         )
                     }
                     composable(MobileScreen.Live.route) {
