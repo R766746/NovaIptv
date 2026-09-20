@@ -467,3 +467,10 @@ package during cleanup. Use a disposable emulator or test device.
 
 
 
+
+## 2026-09-19: Premium Mobile IPTV UI Redesign - Phase 14
+- **Mobile UI Implementation Complete**: Tasks 1-19 executed. Introduced HomeScreen, MobileNavHost, VodScreens, MobilePlayerScreen with premium Loading/Empty/Error states.
+- **Pre-Regression Check**: Fixed legacy BenchmarkCatalogReceiver instantiation for benchmark APKs.
+- **Release Build Architecture Fix**: Resolved fatal R8 crash `Type ... is defined multiple times` by permanently stripping identical data classes from :app's Models.kt and MonetizationModels and enforcing usage of the previously extracted :core-domain models. Verified via ./gradlew :app:assembleRelease.
+- **Next Action**: Awaiting further user requests, potentially moving to 'TV Crash on Fullscreen Player/Movies' resolution.
+
