@@ -1,6 +1,7 @@
 package com.nova.iptv.ui.mobile.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,30 +74,49 @@ fun MobileSeriesScreen(
                 }
             }
 
-            // Series Grid
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(MobileDimens.PosterWidth),
-                contentPadding = PaddingValues(
-                    start = MobileDimens.ScreenPadX,
-                    end = MobileDimens.ScreenPadX,
-                    bottom = MobileDimens.ScreenPadY
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(
-                    count = series.itemCount,
-                    key = series.itemKey { it.id },
-                    contentType = series.itemContentType { "vod" }
-                ) { index ->
-                    val show = series[index]
-                    if (show != null) {
-                        MobileVodCard(
-                            vod = show,
-                            onClick = { onVodClick(show) },
-                            modifier = Modifier.fillMaxWidth()
+            // Series Grid Content
+            Box(modifier = Modifier.fillMaxSize()) {
+                val loadState = series.loadState.refresh
+                when {
+                    loadState is androidx.paging.LoadState.Loading && series.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileLoadingState(message = "Loading series...")
+                    }
+                    loadState is androidx.paging.LoadState.Error && series.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileErrorState(
+                            message = loadState.error.localizedMessage ?: "Failed to load series.",
+                            onRetry = { series.retry() }
                         )
+                    }
+                    loadState is androidx.paging.LoadState.NotLoading && series.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileEmptyState(message = "No series found in this category.")
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(MobileDimens.PosterWidth),
+                            contentPadding = PaddingValues(
+                                start = MobileDimens.ScreenPadX,
+                                end = MobileDimens.ScreenPadX,
+                                bottom = MobileDimens.ScreenPadY
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(
+                                count = series.itemCount,
+                                key = series.itemKey { it.id },
+                                contentType = series.itemContentType { "vod" }
+                            ) { index ->
+                                val show = series[index]
+                                if (show != null) {
+                                    MobileVodCard(
+                                        vod = show,
+                                        onClick = { onVodClick(show) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

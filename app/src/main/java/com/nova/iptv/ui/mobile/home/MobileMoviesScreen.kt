@@ -1,6 +1,7 @@
 package com.nova.iptv.ui.mobile.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,30 +74,49 @@ fun MobileMoviesScreen(
                 }
             }
 
-            // Movies Grid
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(MobileDimens.PosterWidth),
-                contentPadding = PaddingValues(
-                    start = MobileDimens.ScreenPadX,
-                    end = MobileDimens.ScreenPadX,
-                    bottom = MobileDimens.ScreenPadY
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(
-                    count = movies.itemCount,
-                    key = movies.itemKey { it.id },
-                    contentType = movies.itemContentType { "vod" }
-                ) { index ->
-                    val movie = movies[index]
-                    if (movie != null) {
-                        MobileVodCard(
-                            vod = movie,
-                            onClick = { onVodClick(movie) },
-                            modifier = Modifier.fillMaxWidth()
+            // Movies Grid Content
+            Box(modifier = Modifier.fillMaxSize()) {
+                val loadState = movies.loadState.refresh
+                when {
+                    loadState is androidx.paging.LoadState.Loading && movies.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileLoadingState(message = "Loading movies...")
+                    }
+                    loadState is androidx.paging.LoadState.Error && movies.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileErrorState(
+                            message = loadState.error.localizedMessage ?: "Failed to load movies.",
+                            onRetry = { movies.retry() }
                         )
+                    }
+                    loadState is androidx.paging.LoadState.NotLoading && movies.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileEmptyState(message = "No movies found in this category.")
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(MobileDimens.PosterWidth),
+                            contentPadding = PaddingValues(
+                                start = MobileDimens.ScreenPadX,
+                                end = MobileDimens.ScreenPadX,
+                                bottom = MobileDimens.ScreenPadY
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(
+                                count = movies.itemCount,
+                                key = movies.itemKey { it.id },
+                                contentType = movies.itemContentType { "vod" }
+                            ) { index ->
+                                val movie = movies[index]
+                                if (movie != null) {
+                                    MobileVodCard(
+                                        vod = movie,
+                                        onClick = { onVodClick(movie) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

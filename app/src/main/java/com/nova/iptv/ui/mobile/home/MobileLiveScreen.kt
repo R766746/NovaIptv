@@ -75,33 +75,52 @@ fun MobileLiveScreen(
                 }
             }
 
-            // Channels Grid
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(MobileDimens.ChannelCardWidth),
-                contentPadding = PaddingValues(
-                    start = MobileDimens.ScreenPadX,
-                    end = MobileDimens.ScreenPadX,
-                    bottom = MobileDimens.ScreenPadY
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(
-                    count = liveChannels.itemCount,
-                    key = liveChannels.itemKey { it.id },
-                    contentType = liveChannels.itemContentType { "channel" }
-                ) { index ->
-                    val channel = liveChannels[index]
-                    if (channel != null) {
-                        val epgKey = channel.epgId.ifEmpty { channel.id }
-                        val nowProgram = state.nowNext[epgKey]?.now
-                        MobileChannelCard(
-                            channel = channel,
-                            now = nowProgram,
-                            onClick = { onChannelClick(channel) },
-                            modifier = Modifier.fillMaxWidth()
+            // Channels Grid Content
+            androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+                val loadState = liveChannels.loadState.refresh
+                when {
+                    loadState is androidx.paging.LoadState.Loading && liveChannels.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileLoadingState(message = "Loading channels...")
+                    }
+                    loadState is androidx.paging.LoadState.Error && liveChannels.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileErrorState(
+                            message = loadState.error.localizedMessage ?: "Failed to load channels.",
+                            onRetry = { liveChannels.retry() }
                         )
+                    }
+                    loadState is androidx.paging.LoadState.NotLoading && liveChannels.itemCount == 0 -> {
+                        com.nova.iptv.ui.mobile.components.MobileEmptyState(message = "No live channels found in this category.")
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(MobileDimens.ChannelCardWidth),
+                            contentPadding = PaddingValues(
+                                start = MobileDimens.ScreenPadX,
+                                end = MobileDimens.ScreenPadX,
+                                bottom = MobileDimens.ScreenPadY
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(
+                                count = liveChannels.itemCount,
+                                key = liveChannels.itemKey { it.id },
+                                contentType = liveChannels.itemContentType { "channel" }
+                            ) { index ->
+                                val channel = liveChannels[index]
+                                if (channel != null) {
+                                    val epgKey = channel.epgId.ifEmpty { channel.id }
+                                    val nowProgram = state.nowNext[epgKey]?.now
+                                    MobileChannelCard(
+                                        channel = channel,
+                                        now = nowProgram,
+                                        onClick = { onChannelClick(channel) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

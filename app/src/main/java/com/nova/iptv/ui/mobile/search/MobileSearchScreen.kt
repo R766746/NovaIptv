@@ -107,37 +107,16 @@ fun MobileSearchScreen(
 
             when {
                 query.isBlank() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(64.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Search channels, movies, and series",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                        message = "Search channels, movies, and series",
+                        icon = Icons.Default.Search
+                    )
                 }
                 results.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "No results found for \"$query\"",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                        message = "No results found for \"$query\"",
+                        icon = Icons.Default.Search
+                    )
                 }
                 else -> {
                     LazyVerticalGrid(
