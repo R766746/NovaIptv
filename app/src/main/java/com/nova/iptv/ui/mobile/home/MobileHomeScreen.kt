@@ -376,15 +376,15 @@ fun MobileHomeScreen(
             item {
                 Column {
                     Text(
-                        text = "Live Channels",
+                        text = "Live Now",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
@@ -394,8 +394,11 @@ fun MobileHomeScreen(
                         ) { index ->
                             val channel = liveChannels[index]
                             if (channel != null) {
+                                val epgKey = channel.epgId.ifEmpty { channel.id }
+                                val nowProgram = state.nowNext[epgKey]?.now
                                 MobileChannelCard(
                                     channel = channel,
+                                    now = nowProgram,
                                     onClick = { onChannelClick(channel) },
                                 )
                             }
@@ -475,35 +478,56 @@ fun MobileHomeScreen(
 @Composable
 private fun MobileChannelCard(
     channel: Channel,
+    now: com.nova.iptv.domain.model.Program?,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     ElevatedCard(
         onClick = onClick,
         modifier = modifier
-            .width(140.dp)
-            .height(90.dp),
+            .width(MobileDimens.ChannelCardWidth)
+            .height(MobileDimens.ChannelCardHeight),
+        shape = RoundedCornerShape(MobileDimens.CardRadius)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = channel.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = channel.groupName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = now?.title ?: channel.groupName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (now != null) {
+                val currentTime = System.currentTimeMillis()
+                val progress = if (now.endMs > now.startMs) {
+                    ((currentTime - now.startMs).toFloat() / (now.endMs - now.startMs).toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.Transparent,
+                )
+            }
         }
     }
 }
