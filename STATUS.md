@@ -474,3 +474,4 @@ package during cleanup. Use a disposable emulator or test device.
 - **Release Build Architecture Fix**: Resolved fatal R8 crash `Type ... is defined multiple times` by permanently stripping identical data classes from :app's Models.kt and MonetizationModels and enforcing usage of the previously extracted :core-domain models. Verified via ./gradlew :app:assembleRelease.
 - **Next Action**: Awaiting further user requests, potentially moving to 'TV Crash on Fullscreen Player/Movies' resolution.
 
+
