@@ -103,6 +103,9 @@ class SearchCatalogUseCase @Inject constructor(
 ) {
     fun query(playlistId: String, raw: String): Flow<List<SearchHit>> =
         playlists.searchAll(playlistId, raw)
+        
+    fun queryCategory(playlistId: String, raw: String, category: String): Flow<List<SearchHit>> =
+        playlists.searchCategory(playlistId, raw, category)
 }
 
 fun PlaylistType.label(): String = name

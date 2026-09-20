@@ -1,47 +1,37 @@
 package com.nova.iptv.ui.mobile.search
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.nova.iptv.domain.model.SearchHit
+import com.nova.iptv.ui.mobile.components.MobileEmptyState
 
 @Composable
 fun MobileSearchScreen(
@@ -49,6 +39,7 @@ fun MobileSearchScreen(
     onQueryChange: (String) -> Unit,
     results: List<SearchHit>,
     onHitClick: (SearchHit) -> Unit,
+    onMoreClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -70,26 +61,18 @@ fun MobileSearchScreen(
                 modifier = Modifier.padding(bottom = 12.dp),
             )
 
-            // Mobile Software Keyboard search input
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search channels, movies, series…") },
+                placeholder = { Text("Search channels, movies, series...") },
                 leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear",
-                            )
+                            Icon(Icons.Default.Clear, contentDescription = "Clear")
                         }
                     }
                 },
@@ -109,32 +92,61 @@ fun MobileSearchScreen(
 
             when {
                 query.isBlank() -> {
-                    com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                    MobileEmptyState(
                         modifier = Modifier.weight(1f),
                         message = "Search channels, movies, and series",
                         icon = Icons.Default.Search
                     )
                 }
                 results.isEmpty() -> {
-                    com.nova.iptv.ui.mobile.components.MobileEmptyState(
+                    MobileEmptyState(
                         modifier = Modifier.weight(1f),
-                        message = "No results found for \"$query\"",
+                        message = "No results found for \$query\"",
                         icon = Icons.Default.Search
                     )
                 }
                 else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    val channels = results.filter { it.kind == "channel" }
+                    val movies = results.filter { it.kind == "movie" }
+                    val series = results.filter { it.kind == "series" }
+
+                    LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
-                        items(results, key = { it.kind + it.id }) { hit ->
-                            MobileSearchCard(
-                                hit = hit,
-                                onClick = { onHitClick(hit) },
-                            )
+                        if (channels.isNotEmpty()) {
+                            item {
+                                SearchCategoryRow(
+                                    title = "Live TV",
+                                    items = channels.take(20),
+                                    onItemClick = onHitClick,
+                                    onMoreClick = { onMoreClick("channel") },
+                                    isPoster = false
+                                )
+                            }
+                        }
+                        if (movies.isNotEmpty()) {
+                            item {
+                                SearchCategoryRow(
+                                    title = "Movies",
+                                    items = movies.take(20),
+                                    onItemClick = onHitClick,
+                                    onMoreClick = { onMoreClick("movie") },
+                                    isPoster = true
+                                )
+                            }
+                        }
+                        if (series.isNotEmpty()) {
+                            item {
+                                SearchCategoryRow(
+                                    title = "TV Shows",
+                                    items = series.take(20),
+                                    onItemClick = onHitClick,
+                                    onMoreClick = { onMoreClick("series") },
+                                    isPoster = true
+                                )
+                            }
                         }
                     }
                 }
@@ -144,52 +156,168 @@ fun MobileSearchScreen(
 }
 
 @Composable
-private fun MobileSearchCard(
-    hit: SearchHit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun SearchCategoryRow(
+    title: String,
+    items: List<SearchHit>,
+    onItemClick: (SearchHit) -> Unit,
+    onMoreClick: () -> Unit,
+    isPoster: Boolean
 ) {
-    ElevatedCard(
-        onClick = onClick,
-        modifier = modifier.height(100.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(end = 16.dp)
         ) {
-            Text(
-                text = hit.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = hit.kind.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (hit.subtitle.isNotBlank()) {
-                    Text(
-                        text = hit.subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            items(items, key = { it.kind + it.id }) { hit ->
+                if (isPoster) {
+                    MobileSearchPosterCard(hit, onClick = { onItemClick(hit) })
+                } else {
+                    MobileSearchChannelCard(hit, onClick = { onItemClick(hit) })
                 }
+            }
+            item {
+                MoreButton(onClick = onMoreClick)
             }
         }
     }
 }
 
+@Composable
+fun MobileSearchPosterCard(
+    hit: SearchHit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(110.dp)
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            if (hit.artwork.isNotEmpty()) {
+                AsyncImage(
+                    model = hit.artwork,
+                    contentDescription = hit.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Movie,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.align(Alignment.Center).size(32.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = hit.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
+@Composable
+fun MobileSearchChannelCard(
+    hit: SearchHit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(110.dp)
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            if (hit.artwork.isNotEmpty()) {
+                AsyncImage(
+                    model = hit.artwork,
+                    contentDescription = hit.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(8.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Tv,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.align(Alignment.Center).size(32.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = hit.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (hit.subtitle.isNotBlank()) {
+            Text(
+                text = hit.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(80.dp)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxHeight()) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ArrowForward,
+                    contentDescription = "More",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "More",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 

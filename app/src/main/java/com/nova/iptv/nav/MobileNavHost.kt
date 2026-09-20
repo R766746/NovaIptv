@@ -76,6 +76,9 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
     data object Settings : MobileScreen("mobile/settings", "Settings", Icons.Default.Settings)
 
     companion object {
+        const val SearchCategory = "mobile/search_category/{kind}/{query}"
+        fun searchCategory(kind: String, query: String): String = "mobile/search_category/$kind/${Uri.encode(query)}"
+
         const val Detail = "mobile/detail/{kind}/{id}"
         fun detail(kind: String, id: String): String = "mobile/detail/$kind/${Uri.encode(id)}"
 
@@ -413,6 +416,36 @@ fun MobileNavHost(
                                     }
                                 }
                             },
+                            onMoreClick = { kind ->
+                                navController.navigate(MobileScreen.searchCategory(kind, query))
+                            }
+                        )
+                    }
+                    composable(
+                        route = MobileScreen.SearchCategory,
+                        arguments = listOf(
+                            navArgument("kind") { type = NavType.StringType },
+                            navArgument("query") { type = NavType.StringType },
+                        ),
+                    ) { backStackEntry ->
+                        val kind = backStackEntry.arguments?.getString("kind").orEmpty()
+                        val query = backStackEntry.arguments?.getString("query").orEmpty()
+                        val viewModel: com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel = hiltViewModel()
+                        val results by viewModel.results.collectAsStateWithLifecycle()
+
+                        com.nova.iptv.ui.mobile.search.MobileSearchCategoryScreen(
+                            kind = kind,
+                            query = query,
+                            results = results,
+                            onBack = { navController.popBackStack() },
+                            onHitClick = { hit ->
+                                when (hit.kind) {
+                                    "channel" -> navController.navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+                                    "movie" -> navController.navigate(MobileScreen.detail("MOVIE", hit.id))
+                                    "series" -> navController.navigate(MobileScreen.detail("SERIES", hit.id))
+                                    else -> navController.navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+                                }
+                            }
                         )
                     }
                     composable(MobileScreen.Settings.route) {

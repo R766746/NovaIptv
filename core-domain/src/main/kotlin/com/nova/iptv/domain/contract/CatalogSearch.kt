@@ -8,4 +8,5 @@ import kotlinx.coroutines.flow.Flow
  */
 interface CatalogSearch {
     fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
+    fun searchCategory(playlistId: String, query: String, category: String): Flow<List<SearchHit>>
 }

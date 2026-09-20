@@ -804,7 +804,6 @@ class PlaylistRepositoryImpl @Inject constructor(
                     return@flow
                 }
                 val sourceIds = sources.map(Playlist::id)
-                val now = System.currentTimeMillis()
                 val hits = coroutineScope {
                     val overrides = sourceIds.map { sourceId -> async { overrideMap(sourceId) } }
                     val channels = sourceIds.map { sourceId ->
@@ -813,16 +812,9 @@ class PlaylistRepositoryImpl @Inject constructor(
                                 playlistId = sourceId,
                                 ftsQuery = q,
                                 likeQuery = "%${escapeLike(query.trim())}%",
+                                limit = 100
                             )
                         }
-                    }
-                    val programs = async {
-                        db.programs().searchTitlesInPlaylists(
-                            sourceIds,
-                            q,
-                            now - 8 * 3600_000L,
-                            now + 8 * 3600_000L,
-                        )
                     }
                     val vod = sourceIds.map { sourceId -> async { db.vod().search(sourceId, q) } }
                     val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
@@ -840,13 +832,61 @@ class PlaylistRepositoryImpl @Inject constructor(
                                 ),
                             )
                         }
-                        programs.await().forEach {
-                            add(SearchHit("program", it.id, it.title, it.channelId))
-                        }
                         vod.flatMap { it.await() }.forEach {
                             add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
                         }
                     }.distinctBy { it.kind to it.id }.take(150)
+                }
+                emit(hits)
+            }.flowOn(Dispatchers.IO)
+        }
+    }
+
+    override fun searchCategory(playlistId: String, query: String, category: String): Flow<List<SearchHit>> {
+        if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return scopePlaylists(playlistId).flatMapLatest { sources ->
+            flow {
+                val q = FtsSearchQuery.prefix(query)
+                if (q.isBlank() || sources.isEmpty()) {
+                    emit(emptyList())
+                    return@flow
+                }
+                val sourceIds = sources.map(Playlist::id)
+                val hits = coroutineScope {
+                    buildList {
+                        if (category == "channel") {
+                            val overrides = sourceIds.map { sourceId -> async { overrideMap(sourceId) } }
+                            val channels = sourceIds.map { sourceId ->
+                                async {
+                                    db.channels().searchResolved(
+                                        playlistId = sourceId,
+                                        ftsQuery = q,
+                                        likeQuery = "%${escapeLike(query.trim())}%",
+                                        limit = 500
+                                    )
+                                }
+                            }
+                            val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
+                            channels.flatMap { it.await() }.forEach { row ->
+                                val channel = overrideRows[row.id]?.applyTo(row.toModel()) ?: row.toModel()
+                                add(
+                                    SearchHit(
+                                        "channel",
+                                        channel.id,
+                                        channel.name,
+                                        channel.groupName,
+                                        channel.logoUrl,
+                                        channel.logoColor,
+                                    )
+                                )
+                            }
+                        } else {
+                            val vod = sourceIds.map { sourceId -> async { db.vod().search(sourceId, q) } } // We'll filter the kind below
+                            vod.flatMap { it.await() }.filter { it.kind.lowercase() == category }.forEach {
+                                add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
+                            }
+                        }
+                    }.distinctBy { it.kind to it.id }.take(500)
                 }
                 emit(hits)
             }.flowOn(Dispatchers.IO)
