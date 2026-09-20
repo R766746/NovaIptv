@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +53,34 @@ import coil.compose.AsyncImage
 import com.nova.iptv.domain.model.WatchHistory
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+
+@Composable
+fun MobilePillTab(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary 
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
 
 @Composable
 fun MobileHomeTopBar(
@@ -340,10 +367,10 @@ fun MobileHomeScreen(
                         HomeCategory.SERIES to "Series",
                     )
                     items(categories) { (cat, label) ->
-                        FilterChip(
+                        MobilePillTab(
                             selected = state.category == cat,
                             onClick = { onCategorySelected(cat) },
-                            label = { Text(label) },
+                            label = label
                         )
                     }
                 }
@@ -357,15 +384,11 @@ fun MobileHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(state.groups, key = { it.id }) { group ->
-                            FilterChip(
+                            val labelText = if (group.count > 0) "${group.label} (${group.count})" else group.label
+                            MobilePillTab(
                                 selected = state.groupId == group.id,
                                 onClick = { onGroupSelected(group.id) },
-                                label = {
-                                    Text(
-                                        if (group.count > 0) "${group.label} (${group.count})"
-                                        else group.label
-                                    )
-                                },
+                                label = labelText
                             )
                         }
                     }
