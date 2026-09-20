@@ -581,7 +581,7 @@ Settings). The `MobileScreen.Guide` route and `MobileGuideScreen.kt` were left i
 longer reachable — delete them once the inline guide has been field-tested, or keep them for a
 future "full guide" entry point. The top-bar gear is now redundant with the Settings tab.
 
-**Strings:** 15 `mobile_live_*` entries added to `strings.xml`.
+**Strings:** 14 `mobile_live_*` entries added to `strings.xml`.
 
 **Not verified here:** no JDK/Android SDK in this environment, so this is static-checked only
 (imports, brace/paren balance, every `R.string` reference, call-site vs declaration for
