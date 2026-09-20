@@ -382,6 +382,8 @@ fun MobileNavHost(
                             state = state,
                             onGroupSelected = { group -> guideViewModel.chooseGroup(group) },
                             onProgramClick = { program -> guideViewModel.openProgramResult(program) },
+                            onSearchClick = { navController.navigate(MobileScreen.Search.route) },
+                            onSettingsClick = { navController.navigate(MobileScreen.Settings.route) },
                         )
                     }
                     composable(MobileScreen.Search.route) {

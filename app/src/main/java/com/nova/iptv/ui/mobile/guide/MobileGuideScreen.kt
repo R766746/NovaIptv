@@ -34,12 +34,15 @@ import com.nova.iptv.domain.model.Program
 import com.nova.iptv.ui.guide.GUIDE_GROUP_ALL
 import com.nova.iptv.ui.guide.GUIDE_GROUP_FAVORITES
 import com.nova.iptv.ui.guide.GuideUiState
+import com.nova.iptv.ui.mobile.home.MobileHomeTopBar
 
 @Composable
 fun MobileGuideScreen(
     state: GuideUiState,
     onGroupSelected: (String) -> Unit = {},
     onProgramClick: (Program) -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -47,43 +50,52 @@ fun MobileGuideScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            MobileHomeTopBar(
+                onSearchClick = onSearchClick,
+                onSettingsClick = onSettingsClick,
+                modifier = Modifier.padding(horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX)
+            )
+
             Text(
                 text = "TV Guide",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                modifier = Modifier.padding(
+                    horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX, 
+                    vertical = com.nova.iptv.ui.theme.MobileDimens.SpacingSm
+                ),
             )
 
             // Filter Chips for Groups
             if (state.groups.isNotEmpty()) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier.padding(bottom = com.nova.iptv.ui.theme.MobileDimens.SpacingMd),
                 ) {
                     item {
-                        FilterChip(
+                        com.nova.iptv.ui.mobile.home.MobilePillTab(
                             selected = state.selectedGroup == GUIDE_GROUP_ALL,
                             onClick = { onGroupSelected(GUIDE_GROUP_ALL) },
-                            label = { Text("All") },
+                            label = "All"
                         )
                     }
                     item {
-                        FilterChip(
+                        com.nova.iptv.ui.mobile.home.MobilePillTab(
                             selected = state.selectedGroup == GUIDE_GROUP_FAVORITES,
                             onClick = { onGroupSelected(GUIDE_GROUP_FAVORITES) },
-                            label = { Text("Favorites") },
+                            label = "Favorites"
                         )
                     }
                     items(state.groups) { group ->
                         val label = if (group.startsWith("v:")) {
                             state.virtualGroups.firstOrNull { it.id == group.removePrefix("v:") }?.name ?: group
                         } else group
-                        FilterChip(
+                        com.nova.iptv.ui.mobile.home.MobilePillTab(
                             selected = state.selectedGroup == group,
                             onClick = { onGroupSelected(group) },
-                            label = { Text(label) },
+                            label = label
                         )
                     }
                 }
@@ -122,7 +134,11 @@ fun MobileGuideScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(
+                        start = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX,
+                        end = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX,
+                        bottom = com.nova.iptv.ui.theme.MobileDimens.ScreenPadY
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(state.rows, key = { it.channel.id }) { row ->
@@ -130,7 +146,7 @@ fun MobileGuideScreen(
                             row = row,
                             nowMs = state.now,
                             onProgramClick = onProgramClick,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
