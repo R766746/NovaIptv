@@ -587,3 +587,51 @@ future "full guide" entry point. The top-bar gear is now redundant with the Sett
 (imports, brace/paren balance, every `R.string` reference, call-site vs declaration for
 `MobileLiveScreen`, `PlayerManager` API names). Gate remains `./gradlew :app:assembleDebug`,
 `testDebugUnitTest`, `lintDebug`; do not run `connectedDebugAndroidTest` on the configured field TV.
+
+## 2026-09-20: Mobile catalog sort + touch-first player (TV parity)
+
+Mobile-only. TV presentation (`NovaNavHost`, `HomeScreen`, `VodScreens`, `GuideScreen`,
+`PlayerScreen`) and the shared `PlayerViewModel` / `PlayerManager` are untouched; the mobile player
+drives the same view model the TV player does. Full field-test guide:
+`docs/MOBILE_PLAYER_GUIDE_2026-09-20.md`.
+
+**Sort + header (commit `420094c`)**
+
+- New `ui/mobile/home/MobileSortControls.kt`: `MobileCatalogHeader(title, subtitle?, sort,
+  onSortSelected, live)` and `MobileSortChip`, now shared by Live, Movies and Series.
+- Movies and Series sort persists through `AppSettings.movieSort` / `seriesSort`
+  (`updateMovieBrowser(MOVIE_QUERY, sort)` / `updateSeriesBrowser(SERIES_QUERY, sort)`, query `""`
+  so a sort change never clears a search term); labels are `Provider` / `A–Z` / `Newest`, while
+  live renders `NEWEST` as `Channel number`.
+- The top-right gear is removed from `MobileHomeTopBar` (brand + search only); Settings remains
+  reachable from the bottom nav / tablet rail. Movies/Series loading, empty and error texts moved
+  to string resources. 5 strings added, 1 unused removed.
+
+**Touch-first player (commit `fc49e9e`)**
+
+- `MobilePlayerScreen.kt` rewritten: tap toggles controls, double tap seeks ±10 s (left/right
+  thirds) or play/pauses (centre), vertical swipe sets volume (right half) / brightness (left half)
+  with an on-screen badge; the brightness override is restored on exit.
+- TV control parity in touch shape: play/pause, ±10 s with flash badge, prev/next **episode** for
+  VOD and **channel up/down** for live, buffered + played seek bar with remaining time (live shows
+  an EPG progress bar with start/end clocks), auto-play next-episode card, zap card, buffered/
+  error/message states.
+- Options bottom sheet with sub-pages: audio tracks, subtitles (device tracks, Off, OpenSubtitles
+  for VOD), aspect ratio, sleep timer (15/30/60/90 min or end of programme), PiP, record/stop +
+  start over for live, retry, open external player.
+- Live channel switcher sheet: group chips + channel list over the existing quick-channel list,
+  with a 10 s `bumpQuickListAutoHide` pump so the TV-side 20 s auto-hide cannot dismiss it under
+  the user; picking a channel zaps and closes.
+- Performance: every widget reads one field via `playerField(vm, initial) { it.field }`
+  (`distinctUntilChanged` per field), so the 500 ms position tick no longer recomposes the screen
+  including the `PlayerView`; the surface attaches on the synchronously-published `bind` target.
+- Decoder handoff deliberately unchanged: release on dispose only when `currentPreviewPlayer() ==
+  null`, so `returnLiveToPreview` keeps working.
+- 3 `mobile_player_*` strings added (channel list / channel up / channel down); seek, options,
+  loading and empty labels reuse existing TV strings.
+
+**Not verified here:** no JDK/Android SDK in this environment — static checks only (imports,
+brace/paren balance, every `R.string` reference resolves against the 922-entry table, call sites vs
+declarations, every `PlayerViewModel` / `PlayerManager` / `QuickChannelItem` member used exists).
+Gate: `./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease`, `testDebugUnitTest`,
+`lintDebug`; never `connectedDebugAndroidTest` on the configured field TV.
