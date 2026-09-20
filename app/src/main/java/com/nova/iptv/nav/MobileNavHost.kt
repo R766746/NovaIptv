@@ -52,6 +52,7 @@ import com.nova.iptv.ui.home.HomeViewModel
 import com.nova.iptv.ui.mobile.guide.MobileGuideScreen
 import com.nova.iptv.ui.mobile.home.MobileHomeScreen
 import com.nova.iptv.ui.mobile.home.MobileLiveScreen
+import com.nova.iptv.ui.mobile.home.MobileLiveViewModel
 import com.nova.iptv.ui.mobile.home.MobileMoviesScreen
 import com.nova.iptv.ui.mobile.home.MobileSeriesScreen
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
@@ -116,8 +117,15 @@ private val MobileTabs = listOf(
     MobileScreen.Live,
     MobileScreen.Movies,
     MobileScreen.Series,
-    MobileScreen.Guide,
+    MobileScreen.Settings,
 )
+
+/**
+ * The mobile Live screen owns the guide, so its channel query is always unfiltered — search lives
+ * on its own screen. Kept as a constant so the sort menu cannot accidentally clear another
+ * screen's query.
+ */
+private const val LIVE_QUERY = ""
 
 @Composable
 fun MobileNavHost(
@@ -322,6 +330,7 @@ fun MobileNavHost(
                     }
                     composable(MobileScreen.Live.route) {
                         val homeViewModel: HomeViewModel = hiltViewModel()
+                        val liveGuideViewModel: MobileLiveViewModel = hiltViewModel()
                         val state by homeViewModel.state.collectAsStateWithLifecycle()
                         val liveChannels = homeViewModel.livePaging.collectAsLazyPagingItems()
                         val liveGroups by homeViewModel.liveGroupsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -332,7 +341,12 @@ fun MobileNavHost(
                             groups = liveGroups,
                             selectedGroupId = state.groupId,
                             onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
-                            onChannelClick = { channel ->
+                            onSortSelected = { sort -> homeViewModel.updateLiveBrowser(LIVE_QUERY, sort) },
+                            onChannelSelect = { channel -> homeViewModel.selectPreviewChannel(channel.id) },
+                            onPlayFullscreen = { channel ->
+                                // Hand the running preview decoder to the player screen instead of
+                                // tearing it down: the player promotes it, so fullscreen is instant.
+                                liveGuideViewModel.beginHandoff()
                                 val target = PlayTarget.live(
                                     channelId = channel.id,
                                     title = channel.name,
@@ -342,6 +356,7 @@ fun MobileNavHost(
                                 )
                                 navController.navigate(MobileScreen.player(target))
                             },
+                            vm = liveGuideViewModel,
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },

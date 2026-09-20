@@ -73,6 +73,9 @@ fun MobilePlayerScreen(
     DisposableEffect(vm.playerManager) {
         onDispose {
             vm.onLeavePlayer()
+            // Live decoders are adopted back into the mini preview by the Live screen itself
+            // (MobileLiveViewModel.bindPreview) when that screen returns; landing anywhere else
+            // must release, otherwise a stream would keep playing with no UI attached.
             if (vm.playerManager.currentPreviewPlayer() == null) {
                 vm.playerManager.releaseMain()
             }

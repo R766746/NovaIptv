@@ -849,6 +849,22 @@
 
     <!-- Mobile search -->
     <string name="mobile_search_title">Search</string>
+
+    <!-- Mobile Live TV (preview player + inline mini-EPG) -->
+    <string name="mobile_live_title">Live TV</string>
+    <string name="mobile_live_loading">Loading channels…</string>
+    <string name="mobile_live_empty_group">No channels in this category.</string>
+    <string name="mobile_live_load_failed">Failed to load channels.</string>
+    <string name="mobile_live_preview_idle">Tap a channel to start the preview</string>
+    <string name="mobile_live_preview_off">Preview is turned off in Settings</string>
+    <string name="mobile_live_preview_unavailable">This channel cannot be previewed</string>
+    <string name="mobile_live_mute">Mute preview</string>
+    <string name="mobile_live_unmute">Unmute preview</string>
+    <string name="mobile_live_fullscreen">Play full screen</string>
+    <string name="mobile_live_no_guide">No guide data</string>
+    <string name="mobile_live_program_now">Now</string>
+    <string name="mobile_live_next_up">Next</string>
+    <string name="mobile_live_guide_window">Guide: next %1$d h</string>
     <string name="mobile_search_placeholder">Search channels, movies, series…</string>
     <string name="mobile_search_action">Search</string>
     <string name="mobile_search_clear">Clear search</string>

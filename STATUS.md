@@ -543,3 +543,47 @@ extracting the shipped SQL and running it in SQLite 3.40 against a Nova-shaped d
   `lintDebug`, and no `connectedDebugAndroidTest` on a configured field TV.
 - Work is on `arena/01a0bfdd-novaiptv` (3 commits on top of `78eba9e`), PR #3 against
   `consolidated-project-audit`.
+
+## 2026-09-20: Mobile Live TV — inline preview player + mini-EPG (Guide tab replaced by Settings)
+
+Mobile-only change. No TV file touched: `NovaNavHost`, `HomeScreen`, `GuideScreen`, `PlayerScreen`,
+`PlayerManager` and the shared DAO/contracts are unchanged.
+
+**What the Live tab is now** (`ui/mobile/home/MobileLiveScreen.kt`, new `MobileLiveViewModel.kt`):
+top bar → title + sort menu → category chips → **preview player** → channel list where every row
+carries its own horizontally scrollable programme strip. Landscape/tablet renders the same content
+as two panes (player 42% | list 58%) so the player does not eat the screen.
+
+**Interaction contract** (implemented once, documented in the screen KDoc):
+- tap a channel → preview starts in the pane (sound on, as on TV Home);
+- tap the *same* row again, double-tap any row, tap the video, or use the ⛶ button → full screen;
+- tap a programme block → preview that channel (per user decision);
+- back from fullscreen → `returnLiveToPreview()` is invoked by the Live screen, so the same decoder
+  is re-adopted and the preview resumes without a re-buffer. `MobilePlayerScreen` was explicitly
+  *not* changed: a LIVE stream opened from Home must still release, or audio would keep playing
+  with no UI attached.
+- leaving the tab releases the preview decoder (`DisposableEffect`).
+
+**Guide data:** one indexed query per visible row
+(`programs(channelId, now, now+epgHours)` → `SEARCH programs USING INDEX index_programs_channelId`),
+measured **0.022 ms/channel** on a 300k-row programme table, cached in the ViewModel per
+one-minute bucket and refreshed by a 60 s tick. This deliberately avoids the
+`observeGuideWindow` statement the old Guide tab used (296 ms on 1.44M programmes, grows with the
+group). Channels without EPG show "No guide data" instead of disappearing.
+
+**Sort:** the header menu writes the existing `AppSettings.liveSort` through
+`HomeViewModel.updateLiveBrowser("", sort)`; options map to the app's existing `CatalogSort`
+(PROVIDER → default/provider order, TITLE → A–Z, NEWEST → channel number), so the choice persists
+and matches the TV toolbar's labels.
+
+**Bottom bar:** Guide tab removed, Settings added (`MobileTabs` = Home, Live, Movies, Series,
+Settings). The `MobileScreen.Guide` route and `MobileGuideScreen.kt` were left in place but are no
+longer reachable — delete them once the inline guide has been field-tested, or keep them for a
+future "full guide" entry point. The top-bar gear is now redundant with the Settings tab.
+
+**Strings:** 15 `mobile_live_*` entries added to `strings.xml`.
+
+**Not verified here:** no JDK/Android SDK in this environment, so this is static-checked only
+(imports, brace/paren balance, every `R.string` reference, call-site vs declaration for
+`MobileLiveScreen`, `PlayerManager` API names). Gate remains `./gradlew :app:assembleDebug`,
+`testDebugUnitTest`, `lintDebug`; do not run `connectedDebugAndroidTest` on the configured field TV.
