@@ -90,9 +90,10 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
 
 private val MobileTabs = listOf(
     MobileScreen.Home,
+    MobileScreen.Live,
+    MobileScreen.Movies,
+    MobileScreen.Series,
     MobileScreen.Guide,
-    MobileScreen.Search,
-    MobileScreen.Settings,
 )
 
 @Composable
@@ -281,6 +282,21 @@ fun MobileNavHost(
                                 navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
                             },
                         )
+                    }
+                    composable(MobileScreen.Live.route) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Live TV Screen", color = Color.White)
+                        }
+                    }
+                    composable(MobileScreen.Movies.route) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Movies Screen", color = Color.White)
+                        }
+                    }
+                    composable(MobileScreen.Series.route) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Series Screen", color = Color.White)
+                        }
                     }
                     composable(MobileScreen.Guide.route) {
                         val guideViewModel: GuideViewModel = hiltViewModel()
