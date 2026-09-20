@@ -51,6 +51,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import com.nova.iptv.domain.model.WatchHistory
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun MobileHomeTopBar(
@@ -168,6 +171,107 @@ fun MobileHomeHero(
 }
 
 @Composable
+fun MobileContinueWatchingRail(
+    historyItems: List<WatchHistory>,
+    onClick: (WatchHistory) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (historyItems.isEmpty()) return
+
+    Column(modifier = modifier) {
+        Text(
+            text = "Continue Watching",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(historyItems, key = { it.id }) { item ->
+                MobileContinueWatchingCard(
+                    history = item,
+                    onClick = { onClick(item) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MobileContinueWatchingCard(
+    history: WatchHistory,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        onClick = onClick,
+        modifier = modifier
+            .width(160.dp)
+            .height(100.dp),
+        shape = RoundedCornerShape(MobileDimens.CardRadius)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = history.artwork,
+                contentDescription = history.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
+                            startY = 50f
+                        )
+                    )
+            )
+
+            LinearProgressIndicator(
+                progress = { history.fraction },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.White.copy(alpha = 0.3f),
+            )
+            
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .padding(bottom = 2.dp)
+            ) {
+                Text(
+                    text = history.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (history.subtitle.isNotBlank()) {
+                    Text(
+                        text = history.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.LightGray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MobileHomeScreen(
     state: HomeUiState,
     liveChannels: LazyPagingItems<Channel>,
@@ -177,6 +281,7 @@ fun MobileHomeScreen(
     onCategorySelected: (HomeCategory) -> Unit = {},
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
+    onHistoryClick: (WatchHistory) -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -209,6 +314,17 @@ fun MobileHomeScreen(
                                 modifier = Modifier.padding(bottom = MobileDimens.SpacingSm)
                             )
                         }
+                    }
+                }
+
+                // Continue Watching
+                val continueCandidates = state.history.filter { it.isContinueCandidate() }
+                if (continueCandidates.isNotEmpty()) {
+                    item {
+                        MobileContinueWatchingRail(
+                            historyItems = continueCandidates,
+                            onClick = onHistoryClick
+                        )
                     }
                 }
 
