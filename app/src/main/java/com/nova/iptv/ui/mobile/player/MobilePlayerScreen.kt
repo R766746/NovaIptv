@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
 import android.widget.Toast
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -827,16 +826,17 @@ private fun PlayerProgressRow(
                 trackColor = Color.White.copy(alpha = 0.24f),
             )
             val now by playerField(vm, null as com.nova.iptv.domain.model.Program?) { it.nowNext.now }
-            if (isLive && now != null) {
+            val currentNow = now
+            if (isLive && currentNow != null) {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text(
-                        text = TimeFmt.clock(now.startMs, clock24h),
+                        text = TimeFmt.clock(currentNow.startMs, clock24h),
                         color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.labelSmall,
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
-                        text = TimeFmt.clock(now.endMs, clock24h),
+                        text = TimeFmt.clock(currentNow.endMs, clock24h),
                         color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -1574,3 +1574,6 @@ private tailrec fun Context.findActivity(): MainActivity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+
+
