@@ -130,7 +130,7 @@ fun MobileLiveScreen(
     LaunchedEffect(previewChannel?.id, previewAlive, tapToken) {
         val resolved = previewChannel
         if (resolved == null) pendingTapId = null
-        if (pendingTapId != null && resolved?.id == pendingTapId) {
+        if (resolved != null && pendingTapId != null && resolved.id == pendingTapId) {
             // Explicit tap: start (or restart) that channel even if it is already the selection.
             pendingTapId = null
             previewPlayer = vm.startPreview(resolved)
