@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.nova.iptv.R
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
@@ -79,7 +81,7 @@ fun MobileSearchScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(
-                text = "Search",
+                text = stringResource(R.string.mobile_search_title),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -90,14 +92,21 @@ fun MobileSearchScreen(
                 value = state.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search channels, movies, series...") },
+                placeholder = { Text(stringResource(R.string.mobile_search_placeholder)) },
                 leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = stringResource(R.string.mobile_search_action),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            Icon(
+                                Icons.Default.Clear,
+                                contentDescription = stringResource(R.string.mobile_search_clear),
+                            )
                         }
                     }
                 },
@@ -118,24 +127,24 @@ fun MobileSearchScreen(
             when {
                 !state.hasQuery -> MobileEmptyState(
                     modifier = Modifier.weight(1f),
-                    message = "Search channels, movies, and series",
+                    message = stringResource(R.string.mobile_search_idle),
                     icon = Icons.Default.Search,
                 )
 
                 state.tooShort -> MobileEmptyState(
                     modifier = Modifier.weight(1f),
-                    message = "Keep typing to search",
+                    message = stringResource(R.string.mobile_search_too_short),
                     icon = Icons.Default.Search,
                 )
 
                 state.isEmpty && state.searching -> MobileLoadingState(
                     modifier = Modifier.weight(1f),
-                    message = "Searching...",
+                    message = stringResource(R.string.mobile_search_searching),
                 )
 
                 state.isEmpty -> MobileEmptyState(
                     modifier = Modifier.weight(1f),
-                    message = "No results found for \"${state.query.trim()}\"",
+                    message = stringResource(R.string.mobile_search_no_results, state.query.trim()),
                     icon = Icons.Default.Search,
                 )
 
@@ -212,7 +221,7 @@ private fun LazyListScope.searchRail(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { onMoreClick(sectionKey) }) {
-                Text("See all")
+                Text(stringResource(R.string.mobile_search_see_all))
             }
         }
     }

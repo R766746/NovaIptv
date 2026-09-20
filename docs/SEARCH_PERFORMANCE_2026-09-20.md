@@ -207,6 +207,7 @@ are explicit per state instead of being inferred from a flat list.
 | `ui/mobile/search/MobileSearchCategoryScreen.kt` | `LazyPagingItems`, refresh/append load states, retry |
 | `nav/MobileNavHost.kt` | new ViewModels + one `navigateToSearchHit` routing rule for rails and paged list |
 | `data/search/TvSearchProvider.kt` | FTS lanes instead of two `LIKE '%q%'` scans |
+| `res/values/strings.xml` | 16 `mobile_search_*` strings (the new screens no longer hard-code UI text) |
 
 ---
 
@@ -236,8 +237,11 @@ Notes and limits of the evidence:
   `connectedDebugAndroidTest` on a configured field TV).
 - The sandbox has no JDK/Android SDK, so the Kotlin changes were **not compiled** here. Static
   checks performed: every `db.<dao>().<method>()` call in `PlaylistRepository` resolves to a DAO
-  method that exists; braces/parens balanced across all touched files; SQL executed for real.
-  `./gradlew :app:assembleDebug` (or the repo's CI) is the remaining gate.
+  method that exists; every call site of a changed signature (`SearchRoute`, `navigateToSearchHit`,
+  `MobileScreen.detail/searchCategory`, `searchCategoryPaged`) matches its new declaration; every
+  `R.string.` reference resolves to a resource in `strings.xml`; braces/parens balanced across all
+  touched files; the shipped SQL executed for real. `./gradlew :app:assembleDebug` (or the repo's
+  CI) is the remaining gate.
 - `INSERT INTO channel_fts(channel_fts) VALUES('optimize')` after bulk import was **not** added:
   it measured ~0 benefit on this dataset (segments 188 → 188, lane 6.65 → 6.72 ms), and the
   Room-safe forms each need a compile/API check this environment cannot run. The dominant factor
@@ -268,5 +272,8 @@ Notes and limits of the evidence:
    (1 464 lines of stale code inside the source tree), `crash_tv.txt` (9.8 MB device log) and
    `replace_textfield.ps1` are committed. The `.bak` file in particular invites future edits to
    a file that is not compiled.
-6. **Compose string resources:** the new search UI follows the surrounding mobile files and
-   keeps literals; the repo policy (2026-09-09 UI strings) wants them in `strings.xml`.
+6. **Guide search sanitizer.** `EpgRepositoryImpl.searchTitles` builds its match string as
+   `query.trim().replace("\"", "") + "*"`. Stripping quotes is not enough for FTS syntax: typing
+   `a OR b` in the guide searches with `OR` semantics, and other operators pass through. It should
+   call `FtsSearchQuery.prefix(query)`, exactly like the catalog lanes, for one sanitizer and one
+   behaviour across the app.

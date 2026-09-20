@@ -20,12 +20,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
+import com.nova.iptv.R
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileErrorState
@@ -45,10 +47,10 @@ fun MobileSearchCategoryScreen(
     onHitClick: (SearchHit) -> Unit,
 ) {
     val title = when (kind) {
-        KIND_LIVE -> "Live TV Results"
-        KIND_MOVIE -> "Movie Results"
-        KIND_SERIES -> "TV Show Results"
-        else -> "Search Results"
+        KIND_LIVE -> stringResource(R.string.mobile_search_results_live)
+        KIND_MOVIE -> stringResource(R.string.mobile_search_results_movies)
+        KIND_SERIES -> stringResource(R.string.mobile_search_results_series)
+        else -> stringResource(R.string.mobile_search_results_all)
     }
 
     Scaffold(
@@ -57,7 +59,10 @@ fun MobileSearchCategoryScreen(
                 title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.mobile_search_back),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -74,23 +79,23 @@ fun MobileSearchCategoryScreen(
             when {
                 query.length < MIN_SEARCH_LENGTH -> MobileEmptyState(
                     modifier = Modifier.fillMaxSize(),
-                    message = "Search for at least $MIN_SEARCH_LENGTH characters",
+                    message = stringResource(R.string.mobile_search_min_chars, MIN_SEARCH_LENGTH),
                 )
 
                 loadState is LoadState.Loading && results.itemCount == 0 -> MobileLoadingState(
                     modifier = Modifier.fillMaxSize(),
-                    message = "Searching...",
+                    message = stringResource(R.string.mobile_search_searching),
                 )
 
                 loadState is LoadState.Error && results.itemCount == 0 -> MobileErrorState(
                     modifier = Modifier.fillMaxSize(),
-                    message = loadState.error.localizedMessage ?: "Search failed.",
+                    message = loadState.error.localizedMessage ?: stringResource(R.string.mobile_search_failed),
                     onRetry = { results.retry() },
                 )
 
                 loadState is LoadState.NotLoading && results.itemCount == 0 -> MobileEmptyState(
                     modifier = Modifier.fillMaxSize(),
-                    message = "No results found for \"$query\"",
+                    message = stringResource(R.string.mobile_search_no_results, query),
                 )
 
                 else -> LazyVerticalGrid(

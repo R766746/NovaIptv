@@ -847,6 +847,24 @@
     <string name="search_series">Series</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
 
+    <!-- Mobile search -->
+    <string name="mobile_search_title">Search</string>
+    <string name="mobile_search_placeholder">Search channels, movies, series…</string>
+    <string name="mobile_search_action">Search</string>
+    <string name="mobile_search_clear">Clear search</string>
+    <string name="mobile_search_idle">Search channels, movies, and series</string>
+    <string name="mobile_search_too_short">Keep typing to search</string>
+    <string name="mobile_search_searching">Searching…</string>
+    <string name="mobile_search_no_results">No results found for “%1$s”</string>
+    <string name="mobile_search_see_all">See all</string>
+    <string name="mobile_search_min_chars">Search for at least %1$d characters</string>
+    <string name="mobile_search_results_live">Live TV Results</string>
+    <string name="mobile_search_results_movies">Movie Results</string>
+    <string name="mobile_search_results_series">TV Show Results</string>
+    <string name="mobile_search_results_all">Search Results</string>
+    <string name="mobile_search_failed">Search failed.</string>
+    <string name="mobile_search_back">Back</string>
+
     <string name="exit_title">Leave Vesper?</string>
     <string name="exit_body">Choose Exit to close Vesper, or press Back to stay.</string>
     <string name="exit_confirm">Exit</string>
