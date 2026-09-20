@@ -499,7 +499,7 @@ fun MobileHomeScreen(
 }
 
 @Composable
-private fun MobileChannelCard(
+fun MobileChannelCard(
     channel: Channel,
     now: com.nova.iptv.domain.model.Program?,
     onClick: () -> Unit = {},

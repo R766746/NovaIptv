@@ -50,6 +50,7 @@ import com.nova.iptv.ui.guide.GuideViewModel
 import com.nova.iptv.ui.home.HomeViewModel
 import com.nova.iptv.ui.mobile.guide.MobileGuideScreen
 import com.nova.iptv.ui.mobile.home.MobileHomeScreen
+import com.nova.iptv.ui.mobile.home.MobileLiveScreen
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
@@ -298,9 +299,34 @@ fun MobileNavHost(
                         )
                     }
                     composable(MobileScreen.Live.route) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Live TV Screen", color = Color.White)
-                        }
+                        val homeViewModel: HomeViewModel = hiltViewModel()
+                        val state by homeViewModel.state.collectAsStateWithLifecycle()
+                        val liveChannels = homeViewModel.livePaging.collectAsLazyPagingItems()
+                        val liveGroups by homeViewModel.liveGroupsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                        MobileLiveScreen(
+                            state = state,
+                            liveChannels = liveChannels,
+                            groups = liveGroups,
+                            selectedGroupId = state.groupId,
+                            onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
+                            onChannelClick = { channel ->
+                                val target = PlayTarget.live(
+                                    channelId = channel.id,
+                                    title = channel.name,
+                                    number = channel.number,
+                                    url = channel.streamUrl,
+                                    groupId = channel.groupName,
+                                )
+                                navController.navigate(MobileScreen.player(target))
+                            },
+                            onSearchClick = {
+                                navController.navigate(MobileScreen.Search.route)
+                            },
+                            onSettingsClick = {
+                                navController.navigate(MobileScreen.Settings.route)
+                            },
+                        )
                     }
                     composable(MobileScreen.Movies.route) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

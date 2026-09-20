@@ -182,7 +182,7 @@ class HomeViewModel @Inject constructor(
         .flatMapLatest { request -> playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort) }
         .cachedIn(viewModelScope)
 
-    private val liveGroups = combine(
+    val liveGroupsFlow = combine(
         combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
             Triple(groups, Triple(all, favs, recent), Unit)
         },
@@ -267,7 +267,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val groupsFlow: StateFlow<List<GroupItem>> = combine(category, liveGroups, vodGroups) { cat, live, vod ->
+    private val groupsFlow: StateFlow<List<GroupItem>> = combine(category, liveGroupsFlow, vodGroups) { cat, live, vod ->
         when (cat) {
             HomeCategory.LIVE -> live
             HomeCategory.MOVIES, HomeCategory.SERIES -> vod
