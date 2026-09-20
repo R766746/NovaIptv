@@ -41,6 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import com.nova.iptv.R
 import com.nova.iptv.ui.theme.MobileDimens
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 
 @Composable
 fun MobileHomeTopBar(
@@ -84,6 +94,80 @@ fun MobileHomeTopBar(
 }
 
 @Composable
+fun MobileHomeHero(
+    vod: VodItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f)
+            .clickable { onClick() }
+    ) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = vod.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.background
+                        ),
+                        startY = 50f
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(MobileDimens.ScreenPad),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = vod.title,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (vod.genres.isNotEmpty()) {
+                Text(
+                    text = vod.genres.take(3).joinToString(" • "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.LightGray,
+                )
+            }
+
+            Button(
+                onClick = onClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = "Play")
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Play")
+            }
+        }
+    }
+}
+
+@Composable
 fun MobileHomeScreen(
     state: HomeUiState,
     liveChannels: LazyPagingItems<Channel>,
@@ -111,9 +195,22 @@ fun MobileHomeScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().weight(1f),
-                contentPadding = PaddingValues(vertical = MobileDimens.ScreenPadY),
+                contentPadding = PaddingValues(bottom = MobileDimens.ScreenPadY),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
+                // Hero Section
+                if (movies.itemCount > 0) {
+                    val heroVod = movies[0]
+                    if (heroVod != null) {
+                        item {
+                            MobileHomeHero(
+                                vod = heroVod,
+                                onClick = { onVodClick(heroVod) },
+                                modifier = Modifier.padding(bottom = MobileDimens.SpacingSm)
+                            )
+                        }
+                    }
+                }
 
             // Categories horizontal feed
             item {
