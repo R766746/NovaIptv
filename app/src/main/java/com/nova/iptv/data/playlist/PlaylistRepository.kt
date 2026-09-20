@@ -36,7 +36,7 @@ import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.model.VirtualGroupChannel
-import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.*
 import com.nova.iptv.domain.model.WatchHistory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -1486,7 +1486,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun recordWatch(history: WatchHistory) {
-        val existing = db.history().byRef(history.refId)
+        val existing = db.history().byRef(history.targetId)
         val merged = history.mergePreservingProgress(existing?.toModel())
         val entity = WatchHistoryEntity.from(merged).copy(pk = existing?.pk ?: 0, id = existing?.id ?: merged.id)
         db.history().upsert(entity)
@@ -1513,3 +1513,5 @@ private data class SearchClause(
     val sql: String = "",
     val args: List<Any> = emptyList(),
 )
+
+

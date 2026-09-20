@@ -62,7 +62,7 @@ internal object TvWatchNextPolicy {
 
     fun entryFor(history: WatchHistory): TvWatchNextEntry? {
         if (history.kind != WatchKind.MOVIE && history.kind != WatchKind.SERIES) return null
-        if (history.refId.isBlank() || history.title.isBlank() || history.durationMs <= 0L) return null
+        if (history.targetId.isBlank() || history.title.isBlank() || history.durationMs <= 0L) return null
         val position = history.positionMs.coerceIn(0L, history.durationMs)
         val fraction = position.toDouble() / history.durationMs.toDouble()
         if (fraction >= FINISHED_FRACTION) return null
@@ -72,18 +72,18 @@ internal object TvWatchNextPolicy {
             else -> false
         }
         if (!started) return null
-        val artwork = runCatching { history.artwork.toUri() }
+        val artwork = runCatching { history.posterUrl.toUri() }
             .getOrNull()
             ?.takeIf { it.scheme.equals("https", true) || it.scheme.equals("http", true) }
         return TvWatchNextEntry(
-            internalId = "$INTERNAL_ID_PREFIX${history.kind.name}:${history.refId}",
+            internalId = "$INTERNAL_ID_PREFIX${history.kind.name}:${history.targetId}",
             kind = history.kind,
-            refId = history.refId,
+            refId = history.targetId,
             title = history.title,
             subtitle = history.subtitle,
             positionMs = position,
             durationMs = history.durationMs,
-            engagementMs = history.atMs,
+            engagementMs = history.watchedAt,
             artwork = artwork,
         )
     }
@@ -214,3 +214,4 @@ class TvWatchNextPublisher @Inject constructor(
         const val MAX_ENTRIES = 10
     }
 }
+

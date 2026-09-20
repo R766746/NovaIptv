@@ -21,7 +21,7 @@ import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.SeriesRecordingRule
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.model.VirtualGroupChannel
-import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.*
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.WatchKind
@@ -721,22 +721,28 @@ data class WatchHistoryEntity(
     val artwork: String = "",
 ) {
     fun toModel() = WatchHistory(
-        id,
-        runCatching { WatchKind.valueOf(kind) }.getOrDefault(WatchKind.LIVE),
-        refId, title, subtitle, positionMs, durationMs, atMs, artwork,
+        id = id,
+        kind = runCatching { WatchKind.valueOf(kind) }.getOrDefault(WatchKind.LIVE),
+        targetId = refId,
+        title = title,
+        subtitle = subtitle,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        watchedAt = atMs,
+        posterUrl = artwork,
     )
 
     companion object {
         fun from(m: WatchHistory) = WatchHistoryEntity(
             id = m.id,
             kind = m.kind.name,
-            refId = m.refId,
+            refId = m.targetId,
             title = m.title,
             subtitle = m.subtitle,
             positionMs = m.positionMs,
             durationMs = m.durationMs,
-            atMs = m.atMs,
-            artwork = m.artwork,
+            atMs = m.watchedAt,
+            artwork = m.posterUrl,
         )
     }
 }
@@ -774,3 +780,4 @@ data class DiagnosticsEntity(
     val lastEpgAt: Long = 0,
     val lastPlaylistSize: Int = 0,
 )
+

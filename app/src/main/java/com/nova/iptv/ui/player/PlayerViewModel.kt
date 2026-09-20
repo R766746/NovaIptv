@@ -474,10 +474,12 @@ class PlayerViewModel @Inject constructor(
                     WatchHistory(
                         id = newId(),
                         kind = play.watchKind,
-                        refId = channel?.id ?: play.id,
+                        targetId = channel?.id ?: play.id,
                         title = play.title ?: channel?.name.orEmpty(),
                         subtitle = nn.now?.title.orEmpty(),
-                        atMs = System.currentTimeMillis(),
+                        watchedAt = System.currentTimeMillis(),
+                        positionMs = 0L,
+                        durationMs = 0L,
                     ),
                 )
             }
@@ -1320,13 +1322,13 @@ class PlayerViewModel @Inject constructor(
                 WatchHistory(
                     id = newId(),
                     kind = play.watchKind,
-                    refId = play.id,
+                    targetId = play.id,
                     title = vod?.title?.ifBlank { play.title.orEmpty() } ?: play.title.orEmpty(),
                     subtitle = episode?.let { "S${it.season}:E${it.episode}" }.orEmpty(),
                     positionMs = position,
                     durationMs = duration,
-                    atMs = System.currentTimeMillis(),
-                    artwork = vod?.posterUrl.orEmpty(),
+                    watchedAt = System.currentTimeMillis(),
+                    posterUrl = vod?.posterUrl.orEmpty(),
                 ),
             )
         }

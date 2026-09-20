@@ -94,7 +94,7 @@ import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.VirtualGroup
-import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.*
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.Routes
 import kotlinx.coroutines.flow.Flow
@@ -1424,7 +1424,7 @@ private fun VodPane(
         EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
         return
     }
-    val progress = history.associate { it.refId to it.fraction }
+    val progress = history.associate { it.targetId to it.fraction }
     val width = when (posterSize) {
         PosterSize.SMALL -> 112.dp
         PosterSize.MEDIUM -> 132.dp
@@ -1664,7 +1664,7 @@ private fun PagedVodPane(
         EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
         return
     }
-    val progress = remember(history) { history.associate { it.refId to it.fraction } }
+    val progress = remember(history) { history.associate { it.targetId to it.fraction } }
     val width = when (posterSize) {
         PosterSize.SMALL -> 112.dp
         PosterSize.MEDIUM -> 132.dp
@@ -2040,4 +2040,6 @@ fun AssignEpgDialog(
         }
     }
 }
+
+
 

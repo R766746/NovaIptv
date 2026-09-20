@@ -27,7 +27,7 @@ import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.HomeCategory
-import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.*
 import com.nova.iptv.ui.home.HomeUiState
 
 import androidx.compose.foundation.layout.Row
@@ -243,7 +243,7 @@ fun MobileContinueWatchingCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
-                model = history.artwork,
+                model = history.posterUrl,
                 contentDescription = history.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -595,3 +595,6 @@ fun MobileVodCard(
         }
     }
 }
+
+
+

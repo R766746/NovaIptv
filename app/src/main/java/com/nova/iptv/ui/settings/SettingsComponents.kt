@@ -666,11 +666,12 @@ internal fun ProviderStatusDialog(
                         val status = ui.status
                         DiagRow(stringResource(R.string.provider_account_status), status.accountStatus)
                         val days = status.daysUntilExpiration
+                        val exp = status.expiresAtMs
                         val expiryText = when {
-                            status.expiresAtMs == null -> unknown
+                            exp == null -> unknown
                             status.isExpired -> stringResource(R.string.provider_account_expired_badge)
                             days != null && days <= 7 -> stringResource(R.string.provider_account_expiring_soon, days)
-                            else -> TimeFmt.dateTime(status.expiresAtMs, clock24h)
+                            else -> TimeFmt.dateTime(exp, clock24h)
                         }
                         DiagRow(stringResource(R.string.provider_account_expires), expiryText)
                         val connText = buildString {
@@ -888,4 +889,5 @@ internal fun DiagRow(label: String, value: String) {
         Text(value, color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
+
 

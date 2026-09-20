@@ -286,8 +286,8 @@ fun MobileNavHost(
                             },
                             onHistoryClick = { history ->
                                 val target = when (history.kind) {
-                                    com.nova.iptv.domain.model.WatchKind.MOVIE -> PlayTarget.vod(id = history.refId, title = history.title, resumeMs = history.positionMs)
-                                    com.nova.iptv.domain.model.WatchKind.SERIES -> PlayTarget.episode(id = history.refId, title = history.title, resumeMs = history.positionMs)
+                                    com.nova.iptv.domain.model.WatchKind.MOVIE -> PlayTarget.vod(id = history.targetId, title = history.title, resumeMs = history.positionMs)
+                                    com.nova.iptv.domain.model.WatchKind.SERIES -> PlayTarget.episode(id = history.targetId, title = history.title, resumeMs = history.positionMs)
                                     else -> null
                                 }
                                 target?.let { navController.navigate(MobileScreen.player(it)) }
@@ -493,3 +493,5 @@ fun MobileNavHost(
         }
     }
 }
+
+

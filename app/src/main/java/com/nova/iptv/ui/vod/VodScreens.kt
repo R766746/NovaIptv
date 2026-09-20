@@ -66,7 +66,7 @@ import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.WatchHistory
-import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.*
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
@@ -138,7 +138,7 @@ class DetailViewModel @Inject constructor(
             val vod = repo.getVod(id) ?: return@launch
             item = vod
             episodes = repo.episodes(id).first()
-            history = repo.history(500).first().associateBy { it.refId }
+            history = repo.history(500).first().associateBy { it.targetId }
             enrichFromXtream(vod)
             enrichArtwork(item ?: vod)
             val enriched = item ?: vod
@@ -462,12 +462,12 @@ fun DetailRoute(
             // 1) The most recently partially watched episode (has a saved position).
             vm.episodes
                 .mapNotNull { ep -> history[ep.id]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }?.let { ep to it } }
-                .maxByOrNull { it.second.atMs }
+                .maxByOrNull { it.second.watchedAt }
                 ?.first
                 // 2) Otherwise the episode after the last one watched.
                 ?: vm.episodes
                     .mapNotNull { ep -> history[ep.id]?.let { ep to it } }
-                    .maxByOrNull { it.second.atMs }
+                    .maxByOrNull { it.second.watchedAt }
                     ?.first
                     ?.let { lastWatched -> vm.episodes.getOrNull(vm.episodes.indexOf(lastWatched) + 1) }
         } else null
@@ -945,3 +945,7 @@ private fun EpisodeInfoPanel(
         }
     }
 }
+
+
+
+

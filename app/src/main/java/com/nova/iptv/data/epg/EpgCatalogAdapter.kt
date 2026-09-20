@@ -7,8 +7,9 @@ import com.nova.iptv.domain.contract.EpgCatalog
  */
 interface EpgCatalogAdapter {
     fun toCoreDomainSource(source: com.nova.iptv.domain.model.EpgSource): com.nova.iptv.domain.model.EpgSource =
-        source.toCoreDomain()
+        source
 
     fun toCoreDomainProgram(program: com.nova.iptv.domain.model.Program): com.nova.iptv.domain.model.Program =
-        program.toCoreDomain()
+        program
 }
+
