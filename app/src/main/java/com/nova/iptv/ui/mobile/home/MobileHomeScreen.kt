@@ -556,7 +556,7 @@ fun MobileChannelCard(
 }
 
 @Composable
-private fun MobileVodCard(
+fun MobileVodCard(
     vod: VodItem,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,

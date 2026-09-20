@@ -189,23 +189,74 @@ class HomeViewModel @Inject constructor(
         settingsRepo.settings,
         playlistId,
     ) { counts, settings, pid ->
-        val groups = counts.first
-        val (all, favs, recent) = counts.second
-        val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid).toSet()
-        val built = buildList {
-            add(GroupItem("favorites", context.getString(R.string.group_favorites), favs))
-            add(GroupItem("all", context.getString(R.string.group_all_channels), all))
-            add(GroupItem("recent", context.getString(R.string.group_recent), recent))
-            groups.forEach { group ->
-                val id = "g:${group.name}"
-                add(GroupItem(id, group.name, group.count, pinned = id in pinnedIds))
+        withContext(Dispatchers.Default) {
+            val groups = counts.first
+            val (all, favs, recent) = counts.second
+            val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid).toSet()
+
+            val built = buildList {
+                add(GroupItem("favorites", context.getString(R.string.group_favorites), favs))
+                add(GroupItem("all", context.getString(R.string.group_all_channels), all))
+                add(GroupItem("recent", context.getString(R.string.group_recent), recent))
+                groups.forEach { group ->
+                    val id = "g:${group.name}"
+                    add(GroupItem(id, group.name, group.count, pinned = id in pinnedIds))
+                }
             }
+            GroupOrder.apply(
+                built,
+                GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid),
+                pinnedIds,
+            ) { it.id }
         }
-        GroupOrder.apply(
-            built,
-            GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_LIVE, pid),
-            pinnedIds,
-        ) { it.id }
+    }
+
+    val movieGroupsFlow = combine(
+        combine(movieGroups, cachedHistory, movieWatchlistCount) { m, h, w -> Triple(m, h, w) },
+        settingsRepo.settings,
+        playlistId,
+        movieCount
+    ) { triple, settings, pid, movieTotal ->
+        withContext(Dispatchers.Default) {
+            val (movies, hist, watchlistCount) = triple
+            val kind = VodKind.MOVIE.name
+            val continueItem = GroupItem("continue", context.getString(R.string.group_continue), hist.count { it.kind.name == kind })
+            val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid).toSet()
+            val built = buildList {
+                add(GroupItem("all", context.getString(R.string.group_all), movieTotal))
+                add(GroupItem("watchlist", context.getString(R.string.watchlist), watchlistCount))
+                movies.forEach {
+                    val id = "genre:${it.name}"
+                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                }
+            }
+            val sorted = GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid), pinnedIds) { it.id }
+            listOf(continueItem) + sorted
+        }
+    }
+
+    val seriesGroupsFlow = combine(
+        combine(seriesGroups, cachedHistory, seriesWatchlistCount) { s, h, w -> Triple(s, h, w) },
+        settingsRepo.settings,
+        playlistId,
+        seriesCount
+    ) { triple, settings, pid, seriesTotal ->
+        withContext(Dispatchers.Default) {
+            val (series, hist, watchlistCount) = triple
+            val kind = VodKind.SERIES.name
+            val continueItem = GroupItem("continue", context.getString(R.string.group_continue), hist.count { it.kind.name == kind })
+            val pinnedIds = GroupOrder.pinnedNames(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid).toSet()
+            val built = buildList {
+                add(GroupItem("all", context.getString(R.string.group_all), seriesTotal))
+                add(GroupItem("watchlist", context.getString(R.string.watchlist), watchlistCount))
+                series.forEach {
+                    val id = "genre:${it.name}"
+                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                }
+            }
+            val sorted = GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid), pinnedIds) { it.id }
+            listOf(continueItem) + sorted
+        }
     }
 
     private val watchlistCounts = combine(movieWatchlistCount, seriesWatchlistCount, ::Pair)

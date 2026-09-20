@@ -51,6 +51,8 @@ import com.nova.iptv.ui.home.HomeViewModel
 import com.nova.iptv.ui.mobile.guide.MobileGuideScreen
 import com.nova.iptv.ui.mobile.home.MobileHomeScreen
 import com.nova.iptv.ui.mobile.home.MobileLiveScreen
+import com.nova.iptv.ui.mobile.home.MobileMoviesScreen
+import com.nova.iptv.ui.mobile.home.MobileSeriesScreen
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
@@ -329,14 +331,48 @@ fun MobileNavHost(
                         )
                     }
                     composable(MobileScreen.Movies.route) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Movies Screen", color = Color.White)
-                        }
+                        val homeViewModel: HomeViewModel = hiltViewModel()
+                        val state by homeViewModel.state.collectAsStateWithLifecycle()
+                        val movies = homeViewModel.moviesPaging.collectAsLazyPagingItems()
+                        val movieGroups by homeViewModel.movieGroupsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                        MobileMoviesScreen(
+                            movies = movies,
+                            groups = movieGroups,
+                            selectedGroupId = state.groupId,
+                            onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
+                            onVodClick = { vod ->
+                                navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                            },
+                            onSearchClick = {
+                                navController.navigate(MobileScreen.Search.route)
+                            },
+                            onSettingsClick = {
+                                navController.navigate(MobileScreen.Settings.route)
+                            },
+                        )
                     }
                     composable(MobileScreen.Series.route) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Series Screen", color = Color.White)
-                        }
+                        val homeViewModel: HomeViewModel = hiltViewModel()
+                        val state by homeViewModel.state.collectAsStateWithLifecycle()
+                        val series = homeViewModel.seriesPaging.collectAsLazyPagingItems()
+                        val seriesGroups by homeViewModel.seriesGroupsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                        MobileSeriesScreen(
+                            series = series,
+                            groups = seriesGroups,
+                            selectedGroupId = state.groupId,
+                            onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
+                            onVodClick = { vod ->
+                                navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                            },
+                            onSearchClick = {
+                                navController.navigate(MobileScreen.Search.route)
+                            },
+                            onSettingsClick = {
+                                navController.navigate(MobileScreen.Settings.route)
+                            },
+                        )
                     }
                     composable(MobileScreen.Guide.route) {
                         val guideViewModel: GuideViewModel = hiltViewModel()
