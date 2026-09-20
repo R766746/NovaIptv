@@ -411,15 +411,15 @@ fun MobileHomeScreen(
             item {
                 Column {
                     Text(
-                        text = "Movies",
+                        text = "Trending Movies",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
@@ -443,15 +443,15 @@ fun MobileHomeScreen(
             item {
                 Column {
                     Text(
-                        text = "Series",
+                        text = "Trending Series",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
@@ -541,27 +541,32 @@ private fun MobileVodCard(
     ElevatedCard(
         onClick = onClick,
         modifier = modifier
-            .width(130.dp)
-            .height(180.dp),
+            .width(MobileDimens.PosterWidth)
+            .height(MobileDimens.PosterHeight),
+        shape = RoundedCornerShape(MobileDimens.CardRadius)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = vod.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+        val imageUrl = vod.posterUrl.ifEmpty { vod.backdropUrl }
+        if (imageUrl.isNotEmpty()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = vod.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
-            if (vod.year > 0) {
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    text = vod.year.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = vod.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
             }
         }
