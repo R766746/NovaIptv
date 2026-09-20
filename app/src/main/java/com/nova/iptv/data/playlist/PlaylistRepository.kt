@@ -816,7 +816,8 @@ class PlaylistRepositoryImpl @Inject constructor(
                             )
                         }
                     }
-                    val vod = sourceIds.map { sourceId -> async { db.vod().search(sourceId, q) } }
+                    val movies = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, "MOVIE", q, limit = 50) } }
+                    val series = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, "SERIES", q, limit = 50) } }
                     val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
                     buildList {
                         channels.flatMap { it.await() }.forEach { row ->
@@ -832,8 +833,11 @@ class PlaylistRepositoryImpl @Inject constructor(
                                 ),
                             )
                         }
-                        vod.flatMap { it.await() }.forEach {
-                            add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
+                        movies.flatMap { it.await() }.forEach {
+                            add(SearchHit("movie", it.id, it.title, it.year.toString(), it.posterUrl))
+                        }
+                        series.flatMap { it.await() }.forEach {
+                            add(SearchHit("series", it.id, it.title, it.year.toString(), it.posterUrl))
                         }
                     }.distinctBy { it.kind to it.id }.take(150)
                 }
@@ -881,9 +885,10 @@ class PlaylistRepositoryImpl @Inject constructor(
                                 )
                             }
                         } else {
-                            val vod = sourceIds.map { sourceId -> async { db.vod().search(sourceId, q) } } // We'll filter the kind below
-                            vod.flatMap { it.await() }.filter { it.kind.lowercase() == category }.forEach {
-                                add(SearchHit(it.kind.lowercase(), it.id, it.title, it.year.toString(), it.posterUrl))
+                            val dbKind = category.uppercase()
+                            val vod = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, dbKind, q, limit = 500) } }
+                            vod.flatMap { it.await() }.forEach {
+                                add(SearchHit(category, it.id, it.title, it.year.toString(), it.posterUrl))
                             }
                         }
                     }.distinctBy { it.kind to it.id }.take(500)

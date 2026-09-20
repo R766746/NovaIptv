@@ -205,24 +205,18 @@ interface ChannelDao {
 
     @Query(
         """
-        SELECT c.* FROM channels c
-        LEFT JOIN channel_overrides o ON o.channelId = c.id
-        WHERE c.playlistId = :playlistId AND c.hidden = 0
-          AND (
-            c.pk IN (
-              SELECT rowid FROM channel_fts WHERE channel_fts MATCH :ftsQuery
-            )
-            OR c.id IN (
-              SELECT channelId FROM channel_overrides
-              WHERE playlistId = :playlistId
-                AND (
-                  displayName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
-                  OR customGroupName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
-                )
-            )
-          )
-        ORDER BY COALESCE(NULLIF(o.customGroupName, ''), c.groupName),
-          COALESCE(NULLIF(o.displayName, ''), c.name)
+        SELECT * FROM (
+            SELECT c.* FROM channels c
+            WHERE c.playlistId = :playlistId AND c.hidden = 0
+              AND c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH :ftsQuery)
+            UNION
+            SELECT c.* FROM channels c
+            JOIN channel_overrides o ON o.channelId = c.id
+            WHERE c.playlistId = :playlistId AND c.hidden = 0
+              AND (o.displayName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
+                   OR o.customGroupName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE)
+        )
+        ORDER BY groupName, name
         LIMIT :limit
         """,
     )
@@ -643,10 +637,20 @@ interface VodDao {
         SELECT v.* FROM vod v
         JOIN vod_fts fts ON v.pk = fts.rowid
         WHERE v.playlistId = :playlistId AND vod_fts MATCH :q
-        LIMIT 40
+        LIMIT :limit
         """,
     )
-    suspend fun search(playlistId: String, q: String): List<VodEntity>
+    suspend fun search(playlistId: String, q: String, limit: Int = 40): List<VodEntity>
+
+    @Query(
+        """
+        SELECT v.* FROM vod v
+        JOIN vod_fts fts ON v.pk = fts.rowid
+        WHERE v.playlistId = :playlistId AND v.kind = :kind AND vod_fts MATCH :q
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchKind(playlistId: String, kind: String, q: String, limit: Int = 500): List<VodEntity>
 
     @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND TRIM(genresCsv) = TRIM(:genre) ORDER BY title")
     suspend fun byGenre(playlistId: String, kind: String, genre: String): List<VodEntity>
@@ -1100,3 +1104,4 @@ interface DiagnosticsDao {
 }
 
 private const val SQL_BATCH_SIZE = 500
+
