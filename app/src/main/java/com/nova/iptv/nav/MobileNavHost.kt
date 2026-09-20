@@ -127,6 +127,10 @@ private val MobileTabs = listOf(
  */
 private const val LIVE_QUERY = ""
 
+/** Same idea for the VOD tabs: sort changes must not clear a query set elsewhere. */
+private const val MOVIE_QUERY = ""
+private const val SERIES_QUERY = ""
+
 @Composable
 fun MobileNavHost(
     reminderLaunch: ReminderLaunch? = null,
@@ -323,9 +327,6 @@ fun MobileNavHost(
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },
-                            onSettingsClick = {
-                                navController.navigate(MobileScreen.Settings.route)
-                            },
                         )
                     }
                     composable(MobileScreen.Live.route) {
@@ -360,9 +361,6 @@ fun MobileNavHost(
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },
-                            onSettingsClick = {
-                                navController.navigate(MobileScreen.Settings.route)
-                            },
                         )
                     }
                     composable(MobileScreen.Movies.route) {
@@ -379,11 +377,10 @@ fun MobileNavHost(
                             onVodClick = { vod ->
                                 navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
                             },
+                            sort = state.settings.movieSort,
+                            onSortSelected = { sort -> homeViewModel.updateMovieBrowser(MOVIE_QUERY, sort) },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
-                            },
-                            onSettingsClick = {
-                                navController.navigate(MobileScreen.Settings.route)
                             },
                         )
                     }
@@ -401,11 +398,10 @@ fun MobileNavHost(
                             onVodClick = { vod ->
                                 navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
                             },
+                            sort = state.settings.seriesSort,
+                            onSortSelected = { sort -> homeViewModel.updateSeriesBrowser(SERIES_QUERY, sort) },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
-                            },
-                            onSettingsClick = {
-                                navController.navigate(MobileScreen.Settings.route)
                             },
                         )
                     }
@@ -418,7 +414,6 @@ fun MobileNavHost(
                             onGroupSelected = { group -> guideViewModel.chooseGroup(group) },
                             onProgramClick = { program -> guideViewModel.openProgramResult(program) },
                             onSearchClick = { navController.navigate(MobileScreen.Search.route) },
-                            onSettingsClick = { navController.navigate(MobileScreen.Settings.route) },
                         )
                     }
                     composable(MobileScreen.Search.route) {

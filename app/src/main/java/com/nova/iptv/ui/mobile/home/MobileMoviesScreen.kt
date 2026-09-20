@@ -13,14 +13,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
+import com.nova.iptv.R
+import com.nova.iptv.domain.model.CatalogSort
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.ui.home.GroupItem
 import com.nova.iptv.ui.theme.MobileDimens
@@ -32,8 +33,9 @@ fun MobileMoviesScreen(
     selectedGroupId: String,
     onGroupSelected: (String) -> Unit,
     onVodClick: (VodItem) -> Unit,
+    sort: CatalogSort,
+    onSortSelected: (CatalogSort) -> Unit,
     onSearchClick: () -> Unit,
-    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -43,17 +45,15 @@ fun MobileMoviesScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             MobileHomeTopBar(
                 onSearchClick = onSearchClick,
-                onSettingsClick = onSettingsClick,
                 modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX)
             )
 
-            // Screen Title
-            Text(
-                text = "Movies",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX, vertical = MobileDimens.SpacingSm)
+            MobileCatalogHeader(
+                title = stringResource(R.string.cat_movies),
+                subtitle = null,
+                sort = sort,
+                onSortSelected = onSortSelected,
+                live = false,
             )
 
             // Provider Groups
@@ -79,16 +79,16 @@ fun MobileMoviesScreen(
                 val loadState = movies.loadState.refresh
                 when {
                     loadState is androidx.paging.LoadState.Loading && movies.itemCount == 0 -> {
-                        com.nova.iptv.ui.mobile.components.MobileLoadingState(message = "Loading movies...")
+                        com.nova.iptv.ui.mobile.components.MobileLoadingState(message = stringResource(R.string.mobile_movies_loading))
                     }
                     loadState is androidx.paging.LoadState.Error && movies.itemCount == 0 -> {
                         com.nova.iptv.ui.mobile.components.MobileErrorState(
-                            message = loadState.error.localizedMessage ?: "Failed to load movies.",
+                            message = loadState.error.localizedMessage ?: stringResource(R.string.mobile_catalog_load_failed),
                             onRetry = { movies.retry() }
                         )
                     }
                     loadState is androidx.paging.LoadState.NotLoading && movies.itemCount == 0 -> {
-                        com.nova.iptv.ui.mobile.components.MobileEmptyState(message = "No movies found in this category.")
+                        com.nova.iptv.ui.mobile.components.MobileEmptyState(message = stringResource(R.string.mobile_movies_empty))
                     }
                     else -> {
                         LazyVerticalGrid(

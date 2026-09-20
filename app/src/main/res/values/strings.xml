@@ -851,7 +851,15 @@
     <string name="mobile_search_title">Search</string>
 
     <!-- Mobile Live TV (preview player + inline mini-EPG) -->
+    <string name="mobile_player_channel_list">Channels</string>
+    <string name="mobile_player_channel_up">Channel up</string>
+    <string name="mobile_player_channel_down">Channel down</string>
     <string name="mobile_live_title">Live TV</string>
+    <string name="mobile_movies_loading">Loading movies…</string>
+    <string name="mobile_movies_empty">No movies found in this category.</string>
+    <string name="mobile_series_loading">Loading series…</string>
+    <string name="mobile_series_empty">No series found in this category.</string>
+    <string name="mobile_catalog_load_failed">Failed to load this category.</string>
     <string name="mobile_live_loading">Loading channels…</string>
     <string name="mobile_live_empty_group">No channels in this category.</string>
     <string name="mobile_live_load_failed">Failed to load channels.</string>

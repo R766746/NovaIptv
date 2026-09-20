@@ -82,10 +82,13 @@ fun MobilePillTab(
     }
 }
 
+/**
+ * Brand + search. Settings lives in the bottom navigation bar, so there is no gear here: the
+ * top-right corner stays a single, unambiguous action.
+ */
 @Composable
 fun MobileHomeTopBar(
     onSearchClick: () -> Unit,
-    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -103,22 +106,12 @@ fun MobileHomeTopBar(
             color = MaterialTheme.colorScheme.primary, // Using accent color for brand
         )
         
-        // Actions
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = onSearchClick) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            IconButton(onClick = onSettingsClick) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
+        IconButton(onClick = onSearchClick) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = stringResource(R.string.mobile_search_action),
+                tint = MaterialTheme.colorScheme.onBackground,
+            )
         }
     }
 }
@@ -310,7 +303,6 @@ fun MobileHomeScreen(
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
     onSearchClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -321,7 +313,6 @@ fun MobileHomeScreen(
             // Persistent Top Bar
             MobileHomeTopBar(
                 onSearchClick = onSearchClick,
-                onSettingsClick = onSettingsClick,
                 modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX)
             )
 

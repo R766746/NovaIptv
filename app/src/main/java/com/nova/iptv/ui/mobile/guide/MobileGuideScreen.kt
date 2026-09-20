@@ -42,7 +42,6 @@ fun MobileGuideScreen(
     onGroupSelected: (String) -> Unit = {},
     onProgramClick: (Program) -> Unit = {},
     onSearchClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -52,7 +51,6 @@ fun MobileGuideScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             MobileHomeTopBar(
                 onSearchClick = onSearchClick,
-                onSettingsClick = onSettingsClick,
                 modifier = Modifier.padding(horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX)
             )
 

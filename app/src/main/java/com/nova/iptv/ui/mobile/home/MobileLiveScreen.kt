@@ -3,7 +3,6 @@ package com.nova.iptv.ui.mobile.home
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -111,7 +107,6 @@ fun MobileLiveScreen(
     onPlayFullscreen: (Channel) -> Unit,
     vm: MobileLiveViewModel,
     onSearchClick: () -> Unit,
-    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tick by vm.tick.collectAsStateWithLifecycle()
@@ -164,14 +159,18 @@ fun MobileLiveScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             MobileHomeTopBar(
                 onSearchClick = onSearchClick,
-                onSettingsClick = onSettingsClick,
                 modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
             )
 
-            LiveHeader(
+            MobileCatalogHeader(
+                title = stringResource(R.string.mobile_live_title),
+                subtitle = stringResource(
+                    R.string.mobile_live_guide_window,
+                    (vm.windowMs() / 3_600_000L).toInt(),
+                ),
                 sort = state.settings.liveSort,
                 onSortSelected = onSortSelected,
-                windowHours = (vm.windowMs() / 3_600_000L).toInt(),
+                live = true,
             )
 
             if (groups.isNotEmpty()) {
@@ -256,81 +255,6 @@ private fun produceStrip(
     tick: Long,
 ) = produceState(initialValue = emptyList<Program>(), channelId, tick) {
     value = vm.programs(channelId)
-}
-
-@Composable
-private fun LiveHeader(
-    sort: CatalogSort,
-    onSortSelected: (CatalogSort) -> Unit,
-    windowHours: Int,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MobileDimens.ScreenPadX, vertical = MobileDimens.SpacingSm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.mobile_live_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = stringResource(R.string.mobile_live_guide_window, windowHours),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Box {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable { menuOpen = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Sort,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.sort_posters, stringResource(sort.liveLabelRes())),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                CatalogSort.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(option.liveLabelRes())) },
-                        onClick = {
-                            menuOpen = false
-                            onSortSelected(option)
-                        },
-                        trailingIcon = {
-                            if (option == sort) {
-                                Icon(Icons.Default.Sort, contentDescription = null)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Label for a live-channel sort. [CatalogSort.NEWEST] is channel-number order for channels. */
-private fun CatalogSort.liveLabelRes(): Int = when (this) {
-    CatalogSort.PROVIDER -> R.string.sort_provider
-    CatalogSort.TITLE -> R.string.sort_title_az
-    CatalogSort.NEWEST -> R.string.sort_channel_number
 }
 
 @OptIn(UnstableApi::class)
