@@ -526,3 +526,20 @@ extracting the shipped SQL and running it in SQLite 3.40 against a Nova-shaped d
   construction; move `pagedChannels`/`editableChannels` off the nested-OR clause
   (35–49 ms/page today); revisit `observeGuideWindow`; delete the committed
   `PlaylistRepository.kt.bak`, `crash_tv.txt`, and `replace_textfield.ps1`.
+
+## 2026-09-20 (addendum): Search review follow-through
+
+- Re-ran `verify_shipped_sql.py` against the current tree: full three-category keystroke
+  **9.73 ms** (live name 6.71 / group 0.08 / override 0.13 / movies 2.80); paged lanes 6.9 ms and
+  2.9 ms per 30-row page; Room paging counts 10.2 ms (live) / 5.1 ms (VOD). No plan sweeps a
+  catalog table.
+- New search UI text moved to `strings.xml` (`mobile_search_*`, 16 entries) so the mobile screens
+  match the repo's string-resource policy; the guide-search sanitizer gap
+  (`EpgRepositoryImpl.searchTitles` does not use `FtsSearchQuery.prefix`) is now recorded as a
+  follow-up in `docs/SEARCH_PERFORMANCE_2026-09-20.md` §5.
+- Imports orphaned by the rewrite removed (`PlaylistRepository`, `ui/search/SearchScreen`).
+- Still **not compiled**: no JDK/Android SDK here. Gate remains
+  `./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease` + `testDebugUnitTest` +
+  `lintDebug`, and no `connectedDebugAndroidTest` on a configured field TV.
+- Work is on `arena/01a0bfdd-novaiptv` (3 commits on top of `78eba9e`), PR #3 against
+  `consolidated-project-audit`.
