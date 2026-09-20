@@ -35,7 +35,6 @@ import com.nova.iptv.domain.model.BrowsingScope
 import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.domain.model.VirtualGroup
-import com.nova.iptv.domain.model.VirtualGroupChannel
 import com.nova.iptv.domain.model.*
 import com.nova.iptv.domain.model.WatchHistory
 import kotlinx.coroutines.flow.Flow
@@ -44,8 +43,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import androidx.paging.Pager
