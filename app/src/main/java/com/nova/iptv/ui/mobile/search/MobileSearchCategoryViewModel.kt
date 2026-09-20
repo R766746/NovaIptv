@@ -32,7 +32,7 @@ class MobileSearchCategoryViewModel @Inject constructor(
     settings: SettingsRepository,
 ) : ViewModel() {
     val kind: String = checkNotNull(savedStateHandle["kind"])
-    val query: String = checkNotNull(savedStateHandle["query"]).trim()
+    val query: String = checkNotNull(savedStateHandle.get<String>("query")).trim()
 
     val results: Flow<PagingData<SearchHit>> = combine(
         settings.settings,
@@ -50,3 +50,4 @@ class MobileSearchCategoryViewModel @Inject constructor(
         }
         .cachedIn(viewModelScope)
 }
+

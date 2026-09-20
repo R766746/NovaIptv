@@ -37,7 +37,7 @@ class TvWatchNextPolicyTest {
     @Test
     fun missingDurationOrIdentityIsRejected() {
         assertNull(TvWatchNextPolicy.entryFor(history(WatchKind.MOVIE, 300_000L, 0L)))
-        assertNull(TvWatchNextPolicy.entryFor(history(WatchKind.MOVIE, 300_000L, 1_000_000L).copy(refId = "")))
+        assertNull(TvWatchNextPolicy.entryFor(history(WatchKind.MOVIE, 300_000L, 1_000_000L).copy(targetId = "")))
     }
 
     @Test
@@ -56,12 +56,13 @@ class TvWatchNextPolicyTest {
     private fun history(kind: WatchKind, positionMs: Long, durationMs: Long) = WatchHistory(
         id = "history-1",
         kind = kind,
-        refId = "catalog-42",
+        targetId = "catalog-42",
         title = "Example",
         subtitle = "S1:E2",
         positionMs = positionMs,
         durationMs = durationMs,
-        atMs = 1234L,
-        artwork = "https://example.com/poster.jpg",
+        watchedAt = 1234L,
+        posterUrl = "https://example.com/poster.jpg",
     )
 }
+
