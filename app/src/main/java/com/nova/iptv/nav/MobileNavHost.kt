@@ -11,6 +11,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +65,10 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
     data object Splash : MobileScreen("mobile/splash", "Splash", Icons.Default.Home)
     data object AddPlaylist : MobileScreen("mobile/add_playlist", "Add Playlist", Icons.Default.Home)
     data object Home : MobileScreen("mobile/home", "Home", Icons.Default.Home)
-    data object Guide : MobileScreen("mobile/guide", "Guide", Icons.Default.Tv)
+    data object Live : MobileScreen("mobile/live", "Live TV", Icons.Default.Tv)
+    data object Movies : MobileScreen("mobile/movies", "Movies", Icons.Default.Movie)
+    data object Series : MobileScreen("mobile/series", "Series", Icons.Default.VideoLibrary)
+    data object Guide : MobileScreen("mobile/guide", "Guide", Icons.Default.Event)
     data object Search : MobileScreen("mobile/search", "Search", Icons.Default.Search)
     data object Settings : MobileScreen("mobile/settings", "Settings", Icons.Default.Settings)
 

@@ -254,6 +254,37 @@ val FocusGlow = 6.dp
 val PosterRadius = 12.dp
 val ScreenPad = PaddingValues(horizontal = 28.dp, vertical = 18.dp)
 
+// Mobile UI Tokens
+object MobileDimens {
+    val ScreenPadX = 16.dp
+    val ScreenPadY = 16.dp
+    val ScreenPad = PaddingValues(horizontal = ScreenPadX, vertical = ScreenPadY)
+
+    // Corner Radii
+    val CardRadius = 8.dp
+    val ChipRadius = 16.dp
+    val BottomSheetRadius = 24.dp
+
+    // Poster Dimensions (2:3 Aspect Ratio)
+    val PosterWidth = 110.dp
+    val PosterHeight = 165.dp
+    val PosterAspect = 2f / 3f
+
+    // Channel Card Dimensions (16:9 Aspect Ratio)
+    val ChannelCardWidth = 160.dp
+    val ChannelCardHeight = 90.dp
+    val ChannelCardAspect = 16f / 9f
+
+    // Spacing
+    val SpacingSm = 4.dp
+    val SpacingMd = 8.dp
+    val SpacingLg = 16.dp
+    val SpacingXl = 24.dp
+    
+    // Top Bar
+    val TopBarHeight = 56.dp
+}
+
 @Composable
 fun novaColors(): NovaPalette = LocalNovaPalette.current
 
