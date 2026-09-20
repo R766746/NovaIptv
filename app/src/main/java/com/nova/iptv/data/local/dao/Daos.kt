@@ -78,8 +78,16 @@ interface ChannelDao {
     @RawQuery
     suspend fun queryIds(query: SupportSQLiteQuery): List<String>
 
+    /**
+     * Cursor variant of the search lanes, for Android's synchronous
+     * [android.content.ContentProvider.query] (TV global search suggestions).
+     *
+     * Raw by necessity: the provider needs a `Cursor`, and the statement it binds is a
+     * hand-written UNION of the two FTS lanes. It must keep the
+     * `pk IN (SELECT rowid FROM …_fts WHERE … MATCH ?)` shape - see [searchFtsByName].
+     */
     @RawQuery
-    fun searchRaw(query: SupportSQLiteQuery): android.database.Cursor
+    fun searchCursor(query: SupportSQLiteQuery): android.database.Cursor
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND hidden = 0 ORDER BY userOrder, number, name")
     fun observeByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
@@ -193,38 +201,58 @@ interface ChannelDao {
     )
     suspend fun byResolvedNumberIn(playlistIds: List<String>, number: Int): ChannelEntity?
 
+    /**
+     * Live-TV search lane 1 of 2: provider-indexed channel **names**.
+     *
+     * The `pk IN (SELECT rowid FROM channel_fts WHERE name MATCH ?)` shape is deliberate and
+     * must not be rewritten as `JOIN channel_fts ON c.pk = fts.rowid ... WHERE ... MATCH ?`.
+     * The join form lets SQLite drive the scan from `channels` (via `index_channels_playlistId`)
+     * and probe the FTS b-tree once per catalog row, so cost grows with the catalog instead of
+     * the number of matches. The `IN (subquery)` form materialises the FTS match list once and
+     * then probes `channels` by rowid, i.e. cost grows with matches only.
+     *
+     * Measured on 60k channels / 57k VOD / 1.44M programmes (SQLite 3.40, 8 MB cache):
+     * 7 ms for this shape, 261 ms-2.5 s for the join shape, 22 s for a join-shaped COUNT(*).
+     *
+     * Scope-wide `playlistId IN (...)` also removes the old per-playlist query fan-out:
+     * one statement serves a whole library scope.
+     */
     @Query(
         """
         SELECT c.* FROM channels c
-        JOIN channel_fts fts ON c.pk = fts.rowid
-        WHERE c.playlistId = :playlistId AND channel_fts MATCH :q
-        LIMIT 50
-        """,
-    )
-    suspend fun search(playlistId: String, q: String): List<ChannelEntity>
-
-    @Query(
-        """
-        SELECT * FROM (
-            SELECT c.* FROM channels c
-            WHERE c.playlistId = :playlistId AND c.hidden = 0
-              AND c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH :ftsQuery)
-            UNION
-            SELECT c.* FROM channels c
-            JOIN channel_overrides o ON o.channelId = c.id
-            WHERE c.playlistId = :playlistId AND c.hidden = 0
-              AND (o.displayName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE
-                   OR o.customGroupName LIKE :likeQuery ESCAPE '\' COLLATE NOCASE)
-        )
-        ORDER BY groupName, name
+        WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE name MATCH :match)
+          AND c.playlistId IN (:playlistIds)
+          AND c.hidden = 0
+        ORDER BY c.favorite DESC, c.userOrder, c.number, c.name, c.pk
         LIMIT :limit
         """,
     )
-    suspend fun searchResolved(
-        playlistId: String,
-        ftsQuery: String,
-        likeQuery: String,
-        limit: Int = 50,
+    suspend fun searchFtsByName(
+        playlistIds: List<String>,
+        match: String,
+        limit: Int,
+    ): List<ChannelEntity>
+
+    /**
+     * Live-TV search lane 2 of 2: provider channel **groups** ("Sports", "Tamil", ...).
+     *
+     * Kept separate from the name lane so that a popular group can never push the best name
+     * matches out of the limited result set. Same plan guarantees as [searchFtsByName].
+     */
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE groupName MATCH :match)
+          AND c.playlistId IN (:playlistIds)
+          AND c.hidden = 0
+        ORDER BY c.favorite DESC, c.userOrder, c.number, c.name, c.pk
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchFtsByGroup(
+        playlistIds: List<String>,
+        match: String,
+        limit: Int,
     ): List<ChannelEntity>
 
     @Query(
@@ -338,6 +366,35 @@ interface ChannelOverrideDao {
 
     @Query("SELECT * FROM channel_overrides WHERE channelId IN (:channelIds)")
     suspend fun byChannelIds(channelIds: List<String>): List<ChannelOverrideEntity>
+
+    /**
+     * Live-TV search lane 3: user-owned renames and custom groups.
+     *
+     * This deliberately scans only `channel_overrides` (a few hundred rows in practice, an
+     * index on `playlistId` still prunes it) and returns ids. The old code OR-ed this
+     * `LIKE '%…%'` branch into the same statement as the FTS branch and wrapped the pair in a
+     * `UNION`, which forced SQLite to de-duplicate and sort the union in a temp B-tree before
+     * the LIMIT could apply. Splitting the lane keeps both statements index-driven and lets
+     * the repository rank the three lanes explicitly.
+     *
+     * ### Bound parameters
+     * [like] is a `%escaped%` pattern built by `PlaylistRepository.escapeLike`, bound with
+     * `ESCAPE '\'` so user input can never widen the pattern.
+     */
+    @Query(
+        """
+        SELECT channelId FROM channel_overrides
+        WHERE playlistId IN (:playlistIds)
+          AND (displayName LIKE :like ESCAPE '\' COLLATE NOCASE
+               OR customGroupName LIKE :like ESCAPE '\' COLLATE NOCASE)
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchIds(
+        playlistIds: List<String>,
+        like: String,
+        limit: Int,
+    ): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ChannelOverrideEntity)
@@ -539,31 +596,27 @@ interface ProgramDao {
     @Query("SELECT * FROM programs WHERE channelId = :channelId AND endMs > :afterMs ORDER BY startMs LIMIT :limit")
     suspend fun futureForChannel(channelId: String, afterMs: Long, limit: Int): List<ProgramEntity>
 
+    /**
+     * Programme/EPG search lane.
+     *
+     * Guide search must never be part of catalog search: `programs` is the one table that
+     * grows into the millions, so it is only ever touched through this FTS lane with a
+     * mandatory time window. Same `IN (SELECT rowid ...)` rule as the catalog lanes, and the
+     * window is applied to the matched rows only, never as a table scan.
+     */
     @Query(
         """
         SELECT p.* FROM programs p
-        JOIN program_fts fts ON p.pk = fts.rowid
-        WHERE program_fts MATCH :q AND p.startMs < :toMs AND p.endMs > :fromMs
-        LIMIT 40
-        """,
-    )
-    suspend fun searchTitles(q: String, fromMs: Long, toMs: Long): List<ProgramEntity>
-
-    @Query(
-        """
-        SELECT p.* FROM programs p
-        JOIN program_fts fts ON p.pk = fts.rowid
-        JOIN channels c ON c.id = p.channelId
-        WHERE c.playlistId IN (:playlistIds) AND program_fts MATCH :q
+        WHERE p.pk IN (SELECT rowid FROM program_fts WHERE title MATCH :q)
           AND p.startMs < :toMs AND p.endMs > :fromMs
-        LIMIT 80
+        LIMIT :limit
         """,
     )
-    suspend fun searchTitlesInPlaylists(
-        playlistIds: List<String>,
+    suspend fun searchTitles(
         q: String,
         fromMs: Long,
         toMs: Long,
+        limit: Int = 40,
     ): List<ProgramEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -632,25 +685,29 @@ interface VodDao {
     @Query("SELECT * FROM vod WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): VodEntity?
 
+    /**
+     * Movies/Series search lane. Same `IN (SELECT rowid ...)` rule as the channel lanes:
+     * the join form of this query is the single most expensive statement in the app because
+     * `index_vod_kind` becomes the driving loop and every catalog row probes the FTS index.
+     * A `LIMIT 500` on that shape measured 2.45 s on one playlist and ~7 s across a library
+     * scope, which is exactly the multi-second global-search stall on device.
+     */
     @Query(
         """
         SELECT v.* FROM vod v
-        JOIN vod_fts fts ON v.pk = fts.rowid
-        WHERE v.playlistId = :playlistId AND vod_fts MATCH :q
+        WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH :match)
+          AND v.playlistId IN (:playlistIds)
+          AND v.kind = :kind
+        ORDER BY v.title COLLATE NOCASE, v.pk
         LIMIT :limit
         """,
     )
-    suspend fun search(playlistId: String, q: String, limit: Int = 40): List<VodEntity>
-
-    @Query(
-        """
-        SELECT v.* FROM vod v
-        JOIN vod_fts fts ON v.pk = fts.rowid
-        WHERE v.playlistId = :playlistId AND v.kind = :kind AND vod_fts MATCH :q
-        LIMIT :limit
-        """,
-    )
-    suspend fun searchKind(playlistId: String, kind: String, q: String, limit: Int = 500): List<VodEntity>
+    suspend fun searchFts(
+        playlistIds: List<String>,
+        kind: String,
+        match: String,
+        limit: Int,
+    ): List<VodEntity>
 
     @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND TRIM(genresCsv) = TRIM(:genre) ORDER BY title")
     suspend fun byGenre(playlistId: String, kind: String, genre: String): List<VodEntity>

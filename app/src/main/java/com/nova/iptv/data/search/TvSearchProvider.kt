@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -52,16 +53,26 @@ class TvSearchProvider : ContentProvider() {
             .fromApplication(ctx, SearchProviderEntryPoint::class.java)
             .database()
 
-        // Query both channels and VOD (movies/series) for comprehensive TV global search
+        // Both arms are FTS lanes with the `pk IN (SELECT rowid …)` shape: the previous
+        // `WHERE name LIKE '%query%'` version could not use any index and swept both tables
+        // on every keystroke of the TV search dialog.
+        val match = FtsSearchQuery.prefix(query)
+        if (match.isBlank()) return matrix
+
         val sql = """
-            SELECT id, name AS title, groupName AS subtitle, logoUrl AS image, 'channel' AS itemType 
-            FROM channels WHERE name LIKE ? AND hidden = 0
+            SELECT id, name AS title, groupName AS subtitle, logoUrl AS image, 'channel' AS itemType
+            FROM channels
+            WHERE pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND hidden = 0
             UNION ALL
-            SELECT id, title, (CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END) AS subtitle, posterUrl AS image, (CASE WHEN kind = 'SERIES' THEN 'series' ELSE 'movie' END) AS itemType 
-            FROM vod WHERE title LIKE ?
+            SELECT id, title,
+                   CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
+                   posterUrl,
+                   CASE WHEN kind = 'SERIES' THEN 'series' ELSE 'movie' END
+            FROM vod
+            WHERE pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
             LIMIT 30
         """.trimIndent()
-        val cursor = db.channels().searchRaw(SimpleSQLiteQuery(sql, arrayOf("%$query%", "%$query%")))
+        val cursor = db.channels().searchCursor(SimpleSQLiteQuery(sql, arrayOf(match, match)))
 
         cursor.use { c ->
             while (c.moveToNext()) {

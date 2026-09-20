@@ -11,6 +11,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.SearchHit
+import com.nova.iptv.domain.contract.CatalogSearch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -96,16 +97,29 @@ class BuildCatchupUrlUseCase @Inject constructor(
     }
 }
 
+/**
+ * Catalog search entry point.
+ *
+ * `EPG` is deliberately **not** a dependency: global search never reads `programs`, which is
+ * the only table that grows into the millions. Guide/EPG search is served separately by
+ * `EpgRepository.searchTitles` behind its own time window.
+ */
 @Singleton
 class SearchCatalogUseCase @Inject constructor(
     private val playlists: PlaylistRepository,
-    private val epg: EpgRepository,
 ) {
-    fun query(playlistId: String, raw: String): Flow<List<SearchHit>> =
-        playlists.searchAll(playlistId, raw)
-        
-    fun queryCategory(playlistId: String, raw: String, category: String): Flow<List<SearchHit>> =
-        playlists.searchCategory(playlistId, raw, category)
+    fun query(
+        playlistId: String,
+        raw: String,
+        perCategoryLimit: Int = CatalogSearch.DEFAULT_SEARCH_LIMIT,
+    ): Flow<List<SearchHit>> = playlists.searchAll(playlistId, raw, perCategoryLimit)
+
+    fun queryCategory(
+        playlistId: String,
+        raw: String,
+        category: String,
+        limit: Int = CatalogSearch.DEFAULT_SEARCH_LIMIT,
+    ): Flow<List<SearchHit>> = playlists.searchCategory(playlistId, raw, category, limit)
 }
 
 fun PlaylistType.label(): String = name

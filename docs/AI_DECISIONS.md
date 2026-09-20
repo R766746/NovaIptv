@@ -39,3 +39,45 @@ Credentials, billing, WorkManager, recordings, Settings/DataStore, Watch Next, n
 `:core-import` is the smallest useful first shared module. It owns the streaming M3U parser, parser DTOs, stable IDs, numbering, headers, VOD classification, artwork/title-derived fields, and pure supporting logic. It depends on Kotlin/JVM and Okio only. It does not depend on Android, Compose, TV Material, Room, Media3, repositories, or UI.
 
 `:app` owns the DTO-to-`Channel`/`VodItem` mapper and import persistence. The old `app` parser was removed, leaving one authoritative implementation. The existing parser tests and focused fixtures now live in `:core-import`; application-domain mapping remains in `:app`. The module boundary and DTO ownership require architect review before further extraction.
+
+## ADR-008 — Search is a lane, never a join or an OR
+
+**Status:** Implemented 2026-09-20, pending `./gradlew` verification.
+
+**Decision.** Every catalog or EPG search statement in this codebase must be written as
+
+```sql
+pk IN (SELECT rowid FROM <fts_table> WHERE <column> MATCH :match)
+```
+
+with an explicit `LIMIT`, and it must take the whole browsing scope
+(`playlistId IN (:playlistIds)`) rather than one playlist at a time.
+
+Forbidden in any search path:
+
+- `JOIN <fts> ON t.pk = fts.rowid … WHERE … MATCH ?` — the planner may drive from the content
+  table and probe the FTS b-tree once per catalog row;
+- `OR`-ing two indexed predicates (FTS arm + `LIKE '%…%'` override arm) in one statement;
+- `UNION` between search arms (temp-B-tree de-duplication before `LIMIT`);
+- `COUNT(*)` over a join-shaped search predicate;
+- joining `programs` into catalog search.
+
+**Rationale.** Measured on a 60k-channel / 57k-VOD / 1.44M-programme database
+(`docs/SEARCH_PERFORMANCE_2026-09-20.md`):
+
+| shape | result |
+|---|---|
+| `FROM vod JOIN vod_fts … MATCH` | 260.9 ms at LIMIT 50, 2 450.3 ms at LIMIT 500, 4.8–7.2 s scope-wide |
+| `pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)` | 0.6–3.1 ms |
+| join-form `COUNT(*)` over channels | 21 950.8–22 066.3 ms |
+| `UNION` of FTS + `LIKE '%q%'` arm | 3.4–22.4 ms per source plus temp B-tree sort |
+| `observeGuideWindow` (LEFT JOIN + `COALESCE(NULLIF(...))` ordering) | 296.0 ms |
+
+Only the lane shape keeps latency proportional to the number of matches. Everything else grows
+with the library, which is what produced multi-second search on real catalogs.
+
+**Consequences.** Ranking across lanes happens in Kotlin (provider name → local rename →
+provider group), not in SQL. Preview rails are `LIMIT`-bounded; "See all" pages the same lane
+through Paging 3 instead of raising the limit. Result counts, if added, must use the lane shape.
+Persisting override-applied names inside the FTS index would remove the override lane, but it
+needs a schema decision and is therefore out of scope while ADR-004 forbids schema 18 work.

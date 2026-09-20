@@ -72,10 +72,12 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
@@ -87,17 +89,42 @@ class SearchViewModel @Inject constructor(
     playlists: PlaylistRepository,
 ) : ViewModel() {
     val query = MutableStateFlow("")
+
     val clock24h = settings.settings
-    val results = combine(
-        query.debounce(120).distinctUntilChanged(),
+
+    /**
+     * The browsing scope is only re-resolved when it actually changes. Without
+     * `distinctUntilChanged` every unrelated settings write (clock format, player preferences,
+     * any datastore update) restarted the whole multi-category search.
+     */
+    private val scopeId = combine(
         settings.settings,
         playlists.browsingScopes(),
-    ) { q, current, available ->
-        q to ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
-    }.flatMapLatest { (q, playlistId) ->
-        if (q.isBlank() || playlistId.isBlank()) flowOf(emptyList())
-        else search.query(playlistId, q)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    ) { current, available ->
+        ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
+    }.distinctUntilChanged()
+
+    val results = combine(
+        query.debounce(SEARCH_DEBOUNCE_MS).map(String::trim).distinctUntilChanged(),
+        scopeId,
+    ) { q, playlistId -> q to playlistId }
+        .flatMapLatest { (q, playlistId) ->
+            if (q.length < MIN_SEARCH_LENGTH || playlistId.isBlank()) {
+                flowOf(emptyList())
+            } else {
+                search.query(playlistId, q).catch { emit(emptyList()) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SEARCH_SUBSCRIPTION_TIMEOUT_MS), emptyList())
+
+    private companion object {
+        /** One debounce for the whole app: enough to collapse typing, short enough to feel live. */
+        const val SEARCH_DEBOUNCE_MS = 220L
+
+        /** FTS prefix indexes start at two characters; below that the term list is scanned. */
+        const val MIN_SEARCH_LENGTH = 2
+        const val SEARCH_SUBSCRIPTION_TIMEOUT_MS = 5_000L
+    }
 }
 
 @Composable

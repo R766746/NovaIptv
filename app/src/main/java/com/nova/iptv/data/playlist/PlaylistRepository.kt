@@ -63,6 +63,27 @@ import com.nova.iptv.domain.contract.PlaylistCatalog
 
 private const val SAVE_BATCH = 500
 
+/**
+ * Search budget per category for the instant preview rails. Big enough to be useful, small
+ * enough that every lane stays a single-digit-millisecond FTS probe.
+ */
+private const val SEARCH_PREVIEW_LIMIT = 30
+
+/** Extra live channels matched by *group* name, appended behind the provider name matches. */
+private const val SEARCH_LIVE_GROUP_LIMIT = 10
+
+/** Local renames/custom groups considered per query; the override table is small by nature. */
+private const val SEARCH_OVERRIDE_LIMIT = 20
+
+/** Page size for the "See all" category feed. */
+private const val SEARCH_PAGE_SIZE = 30
+
+private const val CATEGORY_COUNT = 3
+private const val CATEGORY_LIVE = "channel"
+private const val CATEGORY_MOVIE = "movie"
+private const val VOD_KIND_MOVIE = "MOVIE"
+private const val VOD_KIND_SERIES = "SERIES"
+
 interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun playlists(): Flow<List<Playlist>>
     override fun enabledPlaylists(): Flow<List<Playlist>>
@@ -114,7 +135,24 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun history(limit: Int): Flow<List<WatchHistory>>
     override fun continueWatchingHistory(limit: Int): Flow<List<WatchHistory>>
     override fun recentChannels(playlistId: String): Flow<List<Channel>>
-    override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>>
+    override fun searchAll(
+        playlistId: String,
+        query: String,
+        perCategoryLimit: Int,
+    ): Flow<List<SearchHit>>
+    override fun searchCategory(
+        playlistId: String,
+        query: String,
+        category: String,
+        limit: Int,
+    ): Flow<List<SearchHit>>
+
+    /** Paged "See all" feed for one search category, backed by the same FTS lane as the preview. */
+    fun searchCategoryPaged(
+        playlistId: String,
+        query: String,
+        category: String,
+    ): Flow<PagingData<SearchHit>>
 
     suspend fun snapshotChannels(playlistId: String): List<Channel>
     override suspend fun snapshotChannelsLimited(playlistId: String, limit: Int): List<Channel>
@@ -794,108 +832,204 @@ class PlaylistRepositoryImpl @Inject constructor(
             ) { rows, overrides, creds -> rows.map { resolvedChannel(it, overrides, creds) } }
         }
 
-    override fun searchAll(playlistId: String, query: String): Flow<List<SearchHit>> {
+    /**
+     * Global catalog search across the three user-facing categories.
+     *
+     * The rules that keep this instant as the catalog grows:
+     *
+     * 1. **Lane queries.** Each category runs a small, fixed number of index-driven statements
+     *    (FTS by name, FTS by group, user overrides) instead of one statement that OR-s the same
+     *    predicates together. The OR/`UNION` form is what let SQLite fall back to catalog sweeps.
+     * 2. **Scope-wide.** One statement covers every playlist in the browsing scope through
+     *    `playlistId IN (...)`, so a five-source library costs the same as a single playlist
+     *    instead of five round trips per lane.
+     * 3. **Progressive emission.** Live TV is emitted before the VOD lanes run, so the first
+     *    rail paints in a few milliseconds while the other categories fill in behind it.
+     * 4. **Bounded.** Every lane has a LIMIT; no statement materialises an unbounded result set.
+     * 5. **No EPG.** Programme rows are searched only from the guide, never from catalog search.
+     */
+    override fun searchAll(
+        playlistId: String,
+        query: String,
+        perCategoryLimit: Int,
+    ): Flow<List<SearchHit>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
             flow {
-                val q = FtsSearchQuery.prefix(query)
-                if (q.isBlank() || sources.isEmpty()) {
+                val match = FtsSearchQuery.prefix(query)
+                if (match.isBlank() || sources.isEmpty()) {
                     emit(emptyList())
                     return@flow
                 }
-                val sourceIds = sources.map(Playlist::id)
-                val hits = coroutineScope {
-                    val overrides = sourceIds.map { sourceId -> async { overrideMap(sourceId) } }
-                    val channels = sourceIds.map { sourceId ->
-                        async {
-                            db.channels().searchResolved(
-                                playlistId = sourceId,
-                                ftsQuery = q,
-                                likeQuery = "%${escapeLike(query.trim())}%",
-                                limit = 100
-                            )
-                        }
-                    }
-                    val movies = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, "MOVIE", q, limit = 50) } }
-                    val series = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, "SERIES", q, limit = 50) } }
-                    val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
-                    buildList {
-                        channels.flatMap { it.await() }.forEach { row ->
-                            val channel = overrideRows[row.id]?.applyTo(row.toModel()) ?: row.toModel()
-                            add(
-                                SearchHit(
-                                    "channel",
-                                    channel.id,
-                                    channel.name,
-                                    channel.groupName,
-                                    channel.logoUrl,
-                                    channel.logoColor,
-                                ),
-                            )
-                        }
-                        movies.flatMap { it.await() }.forEach {
-                            add(SearchHit("movie", it.id, it.title, it.year.toString(), it.posterUrl))
-                        }
-                        series.flatMap { it.await() }.forEach {
-                            add(SearchHit("series", it.id, it.title, it.year.toString(), it.posterUrl))
-                        }
-                    }.distinctBy { it.kind to it.id }.take(150)
-                }
-                emit(hits)
+                val scopeIds = sources.map(Playlist::id)
+                val escaped = escapeLike(query.trim())
+                val hits = ArrayList<SearchHit>(perCategoryLimit * CATEGORY_COUNT)
+                hits += liveHitLane(scopeIds, match, escaped, perCategoryLimit)
+                emit(hits.toList())
+                hits += vodHitLane(scopeIds, VOD_KIND_MOVIE, match, perCategoryLimit)
+                emit(hits.toList())
+                hits += vodHitLane(scopeIds, VOD_KIND_SERIES, match, perCategoryLimit)
+                emit(hits.toList())
             }.flowOn(Dispatchers.IO)
         }
     }
 
-    override fun searchCategory(playlistId: String, query: String, category: String): Flow<List<SearchHit>> {
+    override fun searchCategory(
+        playlistId: String,
+        query: String,
+        category: String,
+        limit: Int,
+    ): Flow<List<SearchHit>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
             flow {
-                val q = FtsSearchQuery.prefix(query)
-                if (q.isBlank() || sources.isEmpty()) {
+                val match = FtsSearchQuery.prefix(query)
+                if (match.isBlank() || sources.isEmpty()) {
                     emit(emptyList())
                     return@flow
                 }
-                val sourceIds = sources.map(Playlist::id)
-                val hits = coroutineScope {
-                    buildList {
-                        if (category == "channel") {
-                            val overrides = sourceIds.map { sourceId -> async { overrideMap(sourceId) } }
-                            val channels = sourceIds.map { sourceId ->
-                                async {
-                                    db.channels().searchResolved(
-                                        playlistId = sourceId,
-                                        ftsQuery = q,
-                                        likeQuery = "%${escapeLike(query.trim())}%",
-                                        limit = 500
-                                    )
-                                }
-                            }
-                            val overrideRows = overrides.flatMap { it.await().values }.associateBy(ChannelOverrideEntity::channelId)
-                            channels.flatMap { it.await() }.forEach { row ->
-                                val channel = overrideRows[row.id]?.applyTo(row.toModel()) ?: row.toModel()
-                                add(
-                                    SearchHit(
-                                        "channel",
-                                        channel.id,
-                                        channel.name,
-                                        channel.groupName,
-                                        channel.logoUrl,
-                                        channel.logoColor,
-                                    )
-                                )
-                            }
-                        } else {
-                            val dbKind = category.uppercase()
-                            val vod = sourceIds.map { sourceId -> async { db.vod().searchKind(sourceId, dbKind, q, limit = 500) } }
-                            vod.flatMap { it.await() }.forEach {
-                                add(SearchHit(category, it.id, it.title, it.year.toString(), it.posterUrl))
-                            }
-                        }
-                    }.distinctBy { it.kind to it.id }.take(500)
-                }
-                emit(hits)
+                val scopeIds = sources.map(Playlist::id)
+                val escaped = escapeLike(query.trim())
+                emit(
+                    when (category) {
+                        CATEGORY_LIVE -> liveHitLane(scopeIds, match, escaped, limit)
+                        CATEGORY_MOVIE -> vodHitLane(scopeIds, VOD_KIND_MOVIE, match, limit)
+                        else -> vodHitLane(scopeIds, VOD_KIND_SERIES, match, limit)
+                    },
+                )
             }.flowOn(Dispatchers.IO)
         }
+    }
+
+    /**
+     * Paged feed behind "See all" on a category rail.
+     *
+     * Runs the same FTS lane as the preview, but streams it through Paging 3 (Room appends
+     * `LIMIT`/`OFFSET` to the raw lane SQL) instead of loading hundreds of rows at once. The
+     * lane stays a pure FTS match so every page remains an index probe whose cost depends on
+     * the number of matches rather than on the size of the catalog. Local renames/custom groups
+     * are merged into the preview rails; see the ranking note in [liveHitLane].
+     */
+    override fun searchCategoryPaged(
+        playlistId: String,
+        query: String,
+        category: String,
+    ): Flow<PagingData<SearchHit>> {
+        if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
+        return scopePlaylists(playlistId).flatMapLatest { sources ->
+            val match = FtsSearchQuery.prefix(query)
+            val scopeIds = sources.map(Playlist::id)
+            if (match.isBlank() || scopeIds.isEmpty()) {
+                return@flatMapLatest kotlinx.coroutines.flow.flowOf(PagingData.empty())
+            }
+            val placeholders = scopeIds.joinToString(",") { "?" }
+            val config = PagingConfig(
+                pageSize = SEARCH_PAGE_SIZE,
+                initialLoadSize = SEARCH_PAGE_SIZE,
+                prefetchDistance = SEARCH_PAGE_SIZE,
+                enablePlaceholders = false,
+            )
+            if (category == CATEGORY_LIVE) {
+                val sql = """
+                    SELECT c.* FROM channels c
+                    WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?)
+                      AND c.playlistId IN ($placeholders)
+                      AND c.hidden = 0
+                    ORDER BY c.favorite DESC, c.userOrder, c.number, c.name, c.pk
+                """.trimIndent()
+                val args = arrayOf<Any>(match, *scopeIds.toTypedArray())
+                val overrides = scopeResolution(sources).first().overrides
+                Pager(config) {
+                    db.channels().pagingSource(SimpleSQLiteQuery(sql, args))
+                }.flow.map { page -> page.map { row -> channelHit(row, overrides) } }
+            } else {
+                val kind = if (category == CATEGORY_MOVIE) VOD_KIND_MOVIE else VOD_KIND_SERIES
+                val sql = """
+                    SELECT v.* FROM vod v
+                    WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
+                      AND v.playlistId IN ($placeholders)
+                      AND v.kind = ?
+                    ORDER BY v.title COLLATE NOCASE, v.pk
+                """.trimIndent()
+                val args = arrayOf<Any>(match, *scopeIds.toTypedArray(), kind)
+                Pager(config) {
+                    db.vod().pagingSource(SimpleSQLiteQuery(sql, args))
+                }.flow.map { page ->
+                    page.map { row ->
+                        SearchHit(category, row.id, row.title, row.year.toString(), row.posterUrl)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Live-TV lane merge. Rank order is explicit and never left to SQLite:
+     * provider name matches, then the user's own renames/groups, then provider group matches.
+     */
+    private suspend fun liveHitLane(
+        scopeIds: List<String>,
+        match: String,
+        escapedLike: String,
+        limit: Int = SEARCH_PREVIEW_LIMIT,
+    ): List<SearchHit> {
+        val byName = db.channels().searchFtsByName(scopeIds, match, limit)
+        val overrideIds = db.channelOverrides().searchIds(
+            playlistIds = scopeIds,
+            like = "%$escapedLike%",
+            limit = SEARCH_OVERRIDE_LIMIT,
+        )
+        val byOverride = if (overrideIds.isEmpty()) {
+            emptyList()
+        } else {
+            // `byIds` is scope-agnostic, so re-apply visibility and the browsing scope here.
+            val scope = scopeIds.toHashSet()
+            db.channels().byIds(overrideIds).filterNot { it.hidden || it.playlistId !in scope }
+        }
+        val byGroup = db.channels().searchFtsByGroup(scopeIds, match, SEARCH_LIVE_GROUP_LIMIT)
+        val merged = LinkedHashMap<String, ChannelEntity>(limit.coerceAtLeast(1))
+        for (row in byName) merged.putIfAbsent(row.id, row)
+        for (row in byOverride) merged.putIfAbsent(row.id, row)
+        for (row in byGroup) merged.putIfAbsent(row.id, row)
+        val rows = merged.values.take(limit).toList()
+        if (rows.isEmpty()) return emptyList()
+        val overrides = db.channelOverrides()
+            .byChannelIds(rows.map(ChannelEntity::id))
+            .associateBy(ChannelOverrideEntity::channelId)
+        return rows.map { channelHit(it, overrides) }
+    }
+
+    private suspend fun vodHitLane(
+        scopeIds: List<String>,
+        kind: String,
+        match: String,
+        limit: Int = SEARCH_PREVIEW_LIMIT,
+    ): List<SearchHit> = db.vod()
+        .searchFts(scopeIds, kind, match, limit)
+        .map { row ->
+            SearchHit(
+                kind.lowercase(),
+                row.id,
+                row.title,
+                row.year.toString(),
+                row.posterUrl,
+            )
+        }
+
+    /** Applies the user's local rename/group to a provider row before it becomes a search hit. */
+    private fun channelHit(
+        row: ChannelEntity,
+        overrides: Map<String, ChannelOverrideEntity>,
+    ): SearchHit {
+        val channel = overrides[row.id]?.applyTo(row.toModel()) ?: row.toModel()
+        return SearchHit(
+            CATEGORY_LIVE,
+            channel.id,
+            channel.name,
+            channel.groupName,
+            channel.logoUrl,
+            channel.logoColor,
+        )
     }
 
     override suspend fun snapshotChannels(playlistId: String): List<Channel> {

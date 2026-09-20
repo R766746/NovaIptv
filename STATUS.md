@@ -476,3 +476,53 @@ package during cleanup. Use a disposable emulator or test device.
 
 
 
+## 2026-09-20: Global Search Performance — Root Cause & Lane Rewrite
+
+Reviewed the mobile search overhaul at branch tip `78eba9e`. Every claim below was measured by
+extracting the shipped SQL and running it in SQLite 3.40 against a Nova-shaped database
+(60k channels / 57k VOD / 1.44M programmes / 2.5k overrides). Full report:
+`docs/SEARCH_PERFORMANCE_2026-09-20.md`.
+
+- **Root cause (not the FTS index or the EPG):** `VodDao.searchKind`/`search` and
+  `ChannelDao.search` used `FROM vod JOIN vod_fts ON v.pk = fts.rowid … WHERE vod_fts MATCH ?`.
+  The planner drives from `index_vod_kind` and probes the FTS b-tree once per catalog row, so
+  cost scales with library size: **260.9 ms at LIMIT 50, 2 450.3 ms at LIMIT 500** on one
+  playlist, **4 768.6–7 152.0 ms** across a three-source scope. Commit `78eba9e`
+  ("increase vod search limits to 500") multiplied that by ~10 on the exact path a keystroke
+  takes. Landed shape `pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)` measures
+  **0.6–3.1 ms**.
+- **Second cause:** `searchResolved` wrapped an FTS arm and a `LIKE '%q%'` override arm in a
+  `UNION`, forcing temp-B-tree de-duplication and a sort of every matched row before `LIMIT`
+  (`UNION USING TEMP B-TREE`, `USE TEMP B-TREE FOR ORDER BY`, 3.4–22.4 ms per source).
+- **Third cause:** per-keystroke fan-out (4 statements per playlist source + full
+  `overrideMap` reads), a `MobileSearchCategoryViewModel` with no debounce and a 500-row load,
+  and a scope `flatMapLatest` that restarted the whole search on unrelated settings writes.
+- **Danger shape recorded:** a join-form `COUNT(*)` over the same predicate measured
+  **21 950.8–22 066.3 ms**. Any future result-count badge must use the
+  `IN (SELECT rowid …)` lane (6.2 ms channels / 2.4 ms VOD).
+- **EPG confirmed out of scope:** `SearchCatalogUseCase` had a dead `EpgRepository` dependency;
+  the FTS guide lane is 1.5–12.5 ms even on 1.44M programmes. The expensive EPG statement is the
+  guide window (`observeGuideWindow`, 296.0 ms), which is a Guide concern.
+- **Implementation:** search is now three lane groups (live name / live group / user overrides,
+  movies, series) plus a paged "See all" feed; every statement is scope-wide
+  (`playlistId IN (...)`), index-driven, and `LIMIT`-bounded. `searchAll` emits progressively
+  (Live TV first), the ViewModels debounce 220 ms with a 2-character minimum and a
+  `distinctUntilChanged` scope, and `MobileSearchScreen` renders a per-category state object
+  instead of filtering lists during composition. `TvSearchProvider` no longer runs two
+  leading-wildcard `LIKE` sweeps.
+- **Measured after:** full three-category keystroke **12.3 ms** total, no catalog sweep in any
+  plan; paged lanes 7.1 ms (live) / 2.9 ms (VOD) per 30-row page with 8–16 ms count queries.
+- **Verification performed:** shipped SQL executed for real; DAO call/arity check across
+  `PlaylistRepository`; brace/paren balance on every touched file. **Not performed:** Kotlin
+  compilation (no JDK/Android SDK in the analysis environment) — `./gradlew :app:assembleDebug`
+  or CI remains the gate. `CatalogSearchDaoTest` was rewritten to cover the new lanes
+  (provider FTS incl. Tamil, group lane, override lane, VOD kind isolation, hidden exclusion).
+- **Files touched:** `data/local/dao/Daos.kt`, `data/playlist/PlaylistRepository.kt`,
+  `core-domain/.../CatalogSearch.kt`, `domain/usecase/UseCases.kt`, `ui/search/SearchScreen.kt`,
+  `ui/mobile/search/*` (new `MobileSearchViewModel`, rewritten screen + paged category feed),
+  `nav/MobileNavHost.kt`, `data/search/TvSearchProvider.kt`,
+  `androidTest/.../CatalogSearchDaoTest.kt`, `docs/SEARCH_PERFORMANCE_2026-09-20.md`.
+- **Follow-ups:** index the override-applied names so preview and paged results match by
+  construction; move `pagedChannels`/`editableChannels` off the nested-OR clause
+  (35–49 ms/page today); revisit `observeGuideWindow`; delete the committed
+  `PlaylistRepository.kt.bak`, `crash_tv.txt`, and `replace_textfield.ps1`.

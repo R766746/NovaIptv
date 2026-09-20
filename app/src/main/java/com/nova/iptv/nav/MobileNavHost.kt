@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -54,15 +55,31 @@ import com.nova.iptv.ui.mobile.home.MobileLiveScreen
 import com.nova.iptv.ui.mobile.home.MobileMoviesScreen
 import com.nova.iptv.ui.mobile.home.MobileSeriesScreen
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
+import com.nova.iptv.domain.model.SearchHit
+import com.nova.iptv.ui.mobile.search.MobileSearchCategoryScreen
+import com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
+import com.nova.iptv.ui.mobile.search.MobileSearchViewModel
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
 import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
 import com.nova.iptv.ui.playlist.AddMode
 import com.nova.iptv.ui.playlist.AddPlaylistRoute
-import com.nova.iptv.ui.search.SearchViewModel
 import com.nova.iptv.ui.settings.SettingsViewModel
 import com.nova.iptv.ui.vod.DetailViewModel
+
+/**
+ * Single routing rule for a search hit so the preview rails and the "See all" screen can never
+ * disagree about where a tap lands.
+ */
+private fun NavHostController.navigateToSearchHit(hit: SearchHit) {
+    when (hit.kind) {
+        "channel" -> navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+        "movie" -> navigate(MobileScreen.detail("MOVIE", hit.id))
+        "series" -> navigate(MobileScreen.detail("SERIES", hit.id))
+        else -> navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+    }
+}
 
 sealed class MobileScreen(val route: String, val title: String, val icon: ImageVector) {
     data object Splash : MobileScreen("mobile/splash", "Splash", Icons.Default.Home)
@@ -390,35 +407,14 @@ fun MobileNavHost(
                         )
                     }
                     composable(MobileScreen.Search.route) {
-                        val searchViewModel: SearchViewModel = hiltViewModel()
-                        val query by searchViewModel.query.collectAsStateWithLifecycle()
-                        val results by searchViewModel.results.collectAsStateWithLifecycle()
+                        val searchViewModel: MobileSearchViewModel = hiltViewModel()
+                        val state by searchViewModel.state.collectAsStateWithLifecycle()
 
                         MobileSearchScreen(
-                            query = query,
-                            onQueryChange = { newQuery -> searchViewModel.query.value = newQuery },
-                            results = results,
-                            onHitClick = { hit ->
-                                when (hit.kind) {
-                                    "channel" -> {
-                                        val target = PlayTarget.live(hit.id, hit.title)
-                                        navController.navigate(MobileScreen.player(target))
-                                    }
-                                    "movie" -> {
-                                        navController.navigate(MobileScreen.detail("MOVIE", hit.id))
-                                    }
-                                    "series" -> {
-                                        navController.navigate(MobileScreen.detail("SERIES", hit.id))
-                                    }
-                                    else -> {
-                                        val target = PlayTarget.live(hit.id, hit.title)
-                                        navController.navigate(MobileScreen.player(target))
-                                    }
-                                }
-                            },
-                            onMoreClick = { kind ->
-                                navController.navigate(MobileScreen.searchCategory(kind, query))
-                            }
+                            state = state,
+                            onQueryChange = searchViewModel::onQueryChange,
+                            onHitClick = { hit -> navController.navigateToSearchHit(hit) },
+                            onMoreClick = { kind -> navController.navigate(MobileScreen.searchCategory(kind, state.query.trim())) },
                         )
                     }
                     composable(
@@ -427,25 +423,16 @@ fun MobileNavHost(
                             navArgument("kind") { type = NavType.StringType },
                             navArgument("query") { type = NavType.StringType },
                         ),
-                    ) { backStackEntry ->
-                        val kind = backStackEntry.arguments?.getString("kind").orEmpty()
-                        val query = backStackEntry.arguments?.getString("query").orEmpty()
-                        val viewModel: com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel = hiltViewModel()
-                        val results by viewModel.results.collectAsStateWithLifecycle()
+                    ) {
+                        val viewModel: MobileSearchCategoryViewModel = hiltViewModel()
+                        val results = viewModel.results.collectAsLazyPagingItems()
 
-                        com.nova.iptv.ui.mobile.search.MobileSearchCategoryScreen(
-                            kind = kind,
-                            query = query,
+                        MobileSearchCategoryScreen(
+                            kind = viewModel.kind,
+                            query = viewModel.query,
                             results = results,
                             onBack = { navController.popBackStack() },
-                            onHitClick = { hit ->
-                                when (hit.kind) {
-                                    "channel" -> navController.navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
-                                    "movie" -> navController.navigate(MobileScreen.detail("MOVIE", hit.id))
-                                    "series" -> navController.navigate(MobileScreen.detail("SERIES", hit.id))
-                                    else -> navController.navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
-                                }
-                            }
+                            onHitClick = { hit -> navController.navigateToSearchHit(hit) },
                         )
                     }
                     composable(MobileScreen.Settings.route) {

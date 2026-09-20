@@ -2,42 +2,67 @@ package com.nova.iptv.ui.mobile.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
+import com.nova.iptv.ui.mobile.components.MobileLoadingState
 
+/**
+ * Mobile catalog search: one horizontal rail per category.
+ *
+ * The screen is stateless. Everything it renders arrives in [state], already split per
+ * category, so composition never filters lists and never triggers queries. Categories render
+ * as soon as their lanes return (the repository emits Live TV first), which is what makes the
+ * screen feel instant even while Movies/Series are still resolving.
+ */
 @Composable
 fun MobileSearchScreen(
-    query: String,
+    state: SearchUiState,
     onQueryChange: (String) -> Unit,
-    results: List<SearchHit>,
     onHitClick: (SearchHit) -> Unit,
     onMoreClick: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -62,7 +87,7 @@ fun MobileSearchScreen(
             )
 
             OutlinedTextField(
-                value = query,
+                value = state.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Search channels, movies, series...") },
@@ -70,9 +95,9 @@ fun MobileSearchScreen(
                     Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
                 },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
+                    if (state.query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear")
+                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
                         }
                     }
                 },
@@ -91,99 +116,121 @@ fun MobileSearchScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             when {
-                query.isBlank() -> {
-                    MobileEmptyState(
-                        modifier = Modifier.weight(1f),
-                        message = "Search channels, movies, and series",
-                        icon = Icons.Default.Search
-                    )
-                }
-                results.isEmpty() -> {
-                    MobileEmptyState(
-                        modifier = Modifier.weight(1f),
-                        message = "No results found for \$query\"",
-                        icon = Icons.Default.Search
-                    )
-                }
-                else -> {
-                    val channels = results.filter { it.kind == "channel" }
-                    val movies = results.filter { it.kind == "movie" }
-                    val series = results.filter { it.kind == "series" }
+                !state.hasQuery -> MobileEmptyState(
+                    modifier = Modifier.weight(1f),
+                    message = "Search channels, movies, and series",
+                    icon = Icons.Default.Search,
+                )
 
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(24.dp)
-                    ) {
-                        if (channels.isNotEmpty()) {
-                            item {
-                                SearchCategoryRow(
-                                    title = "Live TV",
-                                    items = channels.take(20),
-                                    onItemClick = onHitClick,
-                                    onMoreClick = { onMoreClick("channel") },
-                                    isPoster = false
-                                )
-                            }
-                        }
-                        if (movies.isNotEmpty()) {
-                            item {
-                                SearchCategoryRow(
-                                    title = "Movies",
-                                    items = movies.take(20),
-                                    onItemClick = onHitClick,
-                                    onMoreClick = { onMoreClick("movie") },
-                                    isPoster = true
-                                )
-                            }
-                        }
-                        if (series.isNotEmpty()) {
-                            item {
-                                SearchCategoryRow(
-                                    title = "TV Shows",
-                                    items = series.take(20),
-                                    onItemClick = onHitClick,
-                                    onMoreClick = { onMoreClick("series") },
-                                    isPoster = true
-                                )
-                            }
-                        }
-                    }
-                }
+                state.tooShort -> MobileEmptyState(
+                    modifier = Modifier.weight(1f),
+                    message = "Keep typing to search",
+                    icon = Icons.Default.Search,
+                )
+
+                state.isEmpty && state.searching -> MobileLoadingState(
+                    modifier = Modifier.weight(1f),
+                    message = "Searching...",
+                )
+
+                state.isEmpty -> MobileEmptyState(
+                    modifier = Modifier.weight(1f),
+                    message = "No results found for \"${state.query.trim()}\"",
+                    icon = Icons.Default.Search,
+                )
+
+                else -> SearchCategoryFeed(
+                    state = state,
+                    onHitClick = onHitClick,
+                    onMoreClick = onMoreClick,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SearchCategoryRow(
-    title: String,
-    items: List<SearchHit>,
-    onItemClick: (SearchHit) -> Unit,
-    onMoreClick: () -> Unit,
-    isPoster: Boolean
+private fun SearchCategoryFeed(
+    state: SearchUiState,
+    onHitClick: (SearchHit) -> Unit,
+    onMoreClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(bottom = 12.dp)
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        searchRail(
+            sectionKey = KIND_LIVE,
+            title = "Live TV",
+            hits = state.live,
+            isPoster = false,
+            onHitClick = onHitClick,
+            onMoreClick = onMoreClick,
         )
+        searchRail(
+            sectionKey = KIND_MOVIE,
+            title = "Movies",
+            hits = state.movies,
+            isPoster = true,
+            onHitClick = onHitClick,
+            onMoreClick = onMoreClick,
+        )
+        searchRail(
+            sectionKey = KIND_SERIES,
+            title = "TV Shows",
+            hits = state.series,
+            isPoster = true,
+            onHitClick = onHitClick,
+            onMoreClick = onMoreClick,
+        )
+    }
+}
+
+private fun LazyListScope.searchRail(
+    sectionKey: String,
+    title: String,
+    hits: List<SearchHit>,
+    isPoster: Boolean,
+    onHitClick: (SearchHit) -> Unit,
+    onMoreClick: (String) -> Unit,
+) {
+    if (hits.isEmpty()) return
+
+    item(key = "search-header-$sectionKey", contentType = "search-header") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { onMoreClick(sectionKey) }) {
+                Text("See all")
+            }
+        }
+    }
+    item(key = "search-rail-$sectionKey", contentType = "search-rail") {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(end = 16.dp)
+            contentPadding = PaddingValues(end = 16.dp),
         ) {
-            items(items, key = { it.kind + it.id }) { hit ->
+            items(
+                items = hits,
+                key = { hit -> hit.kind + hit.id },
+                contentType = { if (isPoster) "poster" else "channel" },
+            ) { hit ->
                 if (isPoster) {
-                    MobileSearchPosterCard(hit, onClick = { onItemClick(hit) })
+                    MobileSearchPosterCard(hit, onClick = { onHitClick(hit) })
                 } else {
-                    MobileSearchChannelCard(hit, onClick = { onItemClick(hit) })
+                    MobileSearchChannelCard(hit, onClick = { onHitClick(hit) })
                 }
-            }
-            item {
-                MoreButton(onClick = onMoreClick)
             }
         }
     }
@@ -287,37 +334,3 @@ fun MobileSearchChannelCard(
         }
     }
 }
-
-@Composable
-private fun MoreButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(80.dp)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxHeight()) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ArrowForward,
-                    contentDescription = "More",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "More",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
