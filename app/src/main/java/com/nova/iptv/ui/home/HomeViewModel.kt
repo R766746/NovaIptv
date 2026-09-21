@@ -433,7 +433,10 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeUiState> = combine(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(nowNext, cachedHistory, heroSlides, becauseYouWatched, focused, previewChannel, recordingActivity) { a, b, c, d, e, f, g -> listOf(a, b, c, d, e, f, g) },
+        combine(
+            combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
+            combine(focused, previewChannel, recordingActivity) { e, f, g -> listOf(e, f, g) }
+        ) { s2a, s2b -> s2a + s2b },
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings

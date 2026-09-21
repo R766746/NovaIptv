@@ -82,6 +82,8 @@ private const val VOD_KIND_MOVIE = "MOVIE"
 private const val VOD_KIND_SERIES = "SERIES"
 
 interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
+    suspend fun heroVod(playlistId: String, kind: String, minRating: Float = 6f, candidates: Int = 12): VodItem?
+
     override fun playlists(): Flow<List<Playlist>>
     override fun enabledPlaylists(): Flow<List<Playlist>>
     override fun libraries(): Flow<List<PlaylistLibrary>>
@@ -685,7 +687,7 @@ class PlaylistRepositoryImpl @Inject constructor(
      * provider rating. Deterministic (no shuffle), one LIMIT-bounded query per source, and `null`
      * when the scope has nothing usable so the caller can fall back to the live slide.
      */
-    suspend fun heroVod(playlistId: String, kind: String, minRating: Float = 6f, candidates: Int = 12): VodItem? {
+    override suspend fun heroVod(playlistId: String, kind: String, minRating: Float, candidates: Int): VodItem? {
         if (playlistId.isBlank()) return null
         val sources = scopePlaylists(playlistId).first()
         if (sources.isEmpty()) return null
@@ -1706,5 +1708,8 @@ private data class SearchClause(
     val sql: String = "",
     val args: List<Any> = emptyList(),
 )
+
+
+
 
 
