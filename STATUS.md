@@ -854,3 +854,51 @@ TV files stay untouched by this plan; the only TV proposal (`BringIntoViewSpec` 
 hero/Continue-Watching row) is marked as needing explicit approval. Implementation order: P0 defect
 fixes and strings, P1 hero + rail structure, P2 personalisation rails with the row-window data-gating
 needed to keep 8–11 rails off the first frame.
+
+## 2026-09-21: Mobile Home rebuild — P0 + P1 of the Home plan (commit b91c68d)
+
+Plan: `docs/HOME_SCREEN_IMPROVEMENT_PLAN_2026-09-21.md` (P0 defects + P1 structure implemented;
+P2 personalisation rails still a plan). TV Home is untouched — `HomeScreen.kt` and the TV panes never
+read `heroSlides`, and every `HomeViewModel` addition is additive with a default.
+
+**Real bug fixed — the mobile Live rail could not show a programme.** `MobileHomeScreen` looked EPG up
+by `channel.epgId.ifEmpty { channel.id }`, while `HomeViewModel.refreshNowNext` fills the map by
+`channel.id` and the TV panes read it by `ch.id`. For any channel whose guide id differs from its own
+id the lookup missed, so the "now playing" line never appeared. The rail is now keyed by
+`channel.id`, and `prefetchRailEpg(ids)` fetches EPG for at most 20 visible channels in one debounced
+batch — database-only, so a scrolling rail never issues provider requests. Cards render without a
+programme rather than waiting for one.
+
+**Spotlight hero.** `MobileHomeHeroPager`: `HorizontalPager` + dots, 6 s auto-advance that pauses
+while dragging and is disabled on low-RAM devices, per-kind badge, resume progress bar, live slide
+with the programme window, gradient fallback when artwork is missing. Slides come from the new
+additive `HomeUiState.heroSlides` (`HomeHeroSlide` / `HomeHeroKind`): resume → live → newest
+well-rated title, resolved by `PlaylistRepository.heroVod(playlistId, kind)` (new concrete method +
+`VodDao.recentWithPoster`, one LIMIT-bounded query per source, deterministic). `movies[0]` survives
+only as the screen-side fallback.
+
+**Structure.** The category and provider-group pill rows left Home (categories are the bottom nav,
+groups are the Live tab). Because that would otherwise have left the rails inheriting the tab's
+provider-group filter *invisibly*, Home now collects dedicated unfiltered flows — `homeLivePaging`,
+`homeMoviesPaging`, `homeSeriesPaging` — instead of the `groupId`-filtered tab flows. Every rail
+header gained "See all" → the matching tab. Rails with an empty catalog are hidden rather than shown
+as a bare header.
+
+**States.** First-run card with the add-playlist action when `state.firstRun`; a sync-failure banner
+fed by the same singleton `PlaylistImporter.syncProgress` the settings screen observes (this was the
+"mobile shows nothing" half of the resync bug, now visible on Home too); hero skeleton while the
+first page loads. All Home labels moved to `strings.xml` (`mobile_home_*`); the rails that claimed
+"Trending" now use the neutral Movies/Series strings.
+
+**Live card.** "ends HH:mm" plus a recording dot when the current programme is in
+`activeRecordingProgramIds`, both honouring the 12/24 h clock setting.
+
+**Correction to the plan doc:** it claimed Home ignored the saved sort settings. It does not —
+`HomeViewModel.init` already seeds `movieSort`/`seriesSort`/`liveSort` from `AppSettings`. The doc
+notes this in place instead of deleting the item.
+
+**Verification.** `tools/static_checks.py` over the six changed files: 0 hard findings. It caught two
+real mistakes during this work — a missing `HomeCategory` import in `MobileNavHost.kt` and four
+unresolved `R.string.mobile_home_*` references before the strings were added. No device run yet; the
+on-device script at the end of the plan doc is the acceptance path (live programme text, resume hero,
+See all, first-run card, offline skeleton).
