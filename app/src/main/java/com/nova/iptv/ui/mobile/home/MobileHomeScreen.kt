@@ -589,6 +589,7 @@ fun MobileHomeScreen(
     liveChannels: LazyPagingItems<Channel>,
     movies: LazyPagingItems<VodItem>,
     series: LazyPagingItems<VodItem>,
+    newMovies: LazyPagingItems<VodItem>,
     playlistSync: ImportProgress? = null,
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
@@ -722,6 +723,58 @@ fun MobileHomeScreen(
                         }
                     }
                 }
+                }
+
+                // "Because you watched …" — the row names its seed so the reason is visible.
+                val because = state.becauseYouWatched
+                if (because != null && because.items.isNotEmpty()) {
+                    item(key = "because") {
+                        Column {
+                            MobileHomeRailHeader(
+                                title = stringResource(
+                                    R.string.mobile_home_because_you_watched,
+                                    because.seedTitle,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(because.items, key = { it.id }) { item ->
+                                    MobileVodCard(vod = item, onClick = { onVodClick(item) })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // New on your provider. Hidden when Movies already sorts by newest, which would make
+                // this rail a copy of the Movies one.
+                if (!state.firstRun && state.settings.movieSort != CatalogSort.NEWEST &&
+                    (newMovies.itemCount > 0 || state.isLoading)
+                ) {
+                    item(key = "new-on-provider") {
+                        Column {
+                            MobileHomeRailHeader(title = stringResource(R.string.mobile_home_new_on_provider))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(
+                                    count = newMovies.itemCount,
+                                    key = newMovies.itemKey { it.id },
+                                    contentType = newMovies.itemContentType { "vod" },
+                                ) { index ->
+                                    val movie = newMovies[index]
+                                    if (movie != null) {
+                                        MobileVodCard(vod = movie, onClick = { onVodClick(movie) })
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Movies

@@ -299,6 +299,7 @@ fun MobileNavHost(
                         val liveChannels = homeViewModel.homeLivePaging.collectAsLazyPagingItems()
                         val movies = homeViewModel.homeMoviesPaging.collectAsLazyPagingItems()
                         val series = homeViewModel.homeSeriesPaging.collectAsLazyPagingItems()
+                        val newMovies = homeViewModel.homeNewMoviePaging.collectAsLazyPagingItems()
                         // Same singleton importer the settings screen observes, so a failed
                         // refresh is visible from Home instead of looking like an empty library.
                         val syncViewModel: SettingsViewModel = hiltViewModel()
@@ -309,6 +310,7 @@ fun MobileNavHost(
                             liveChannels = liveChannels,
                             movies = movies,
                             series = series,
+                            newMovies = newMovies,
                             playlistSync = playlistSync,
                             onChannelClick = { channel ->
                                 val target = PlayTarget.live(

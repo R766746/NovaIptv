@@ -90,6 +90,17 @@ data class HomeUiState(
      * home, which renders its own panes and never reads this.
      */
     val heroSlides: List<HomeHeroSlide> = emptyList(),
+    /** Personalised VOD rail; null when the library or the history cannot support one. */
+    val becauseYouWatched: BecauseYouWatched? = null,
+)
+
+/**
+ * A "Because you watched …" rail. The seed title travels with the items so the row can state its
+ * reason instead of appearing as an unexplained list.
+ */
+data class BecauseYouWatched(
+    val seedTitle: String,
+    val items: List<VodItem>,
 )
 
 /** Which action the Home hero's primary button performs. */
@@ -135,9 +146,11 @@ class HomeViewModel @Inject constructor(
     private val nowNext = MutableStateFlow<Map<String, NowNext>>(emptyMap())
     private val isLoading = MutableStateFlow(true)
     private val heroSlides = MutableStateFlow<List<HomeHeroSlide>>(emptyList())
+    private val becauseYouWatched = MutableStateFlow<BecauseYouWatched?>(null)
     private var focusedEpgJob: Job? = null
     private var railEpgJob: Job? = null
     private var heroJob: Job? = null
+    private var becauseJob: Job? = null
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
     private val shortEpgPermits = Semaphore(4)
@@ -242,6 +255,24 @@ class HomeViewModel @Inject constructor(
         playlists.pagedVod(
             playlistId = request.playlistId,
             kind = VodKind.SERIES.name,
+            genre = null,
+            continueWatching = false,
+            watchlist = false,
+            query = request.query,
+            sort = request.sort,
+        )
+    }.cachedIn(viewModelScope)
+
+    /**
+     * "New on your provider" rail: the newest movies regardless of the browser sort. The screen
+     * hides it when the user already sorts Movies by newest, so it never duplicates that rail.
+     */
+    val homeNewMoviePaging = combine(playlistId, movieQuery) { pid, query ->
+        MoviePageRequest(pid, "all", query, CatalogSort.NEWEST)
+    }.flatMapLatest { request ->
+        playlists.pagedVod(
+            playlistId = request.playlistId,
+            kind = VodKind.MOVIE.name,
             genre = null,
             continueWatching = false,
             watchlist = false,
@@ -402,7 +433,7 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeUiState> = combine(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(nowNext, cachedHistory, heroSlides, focused, previewChannel, recordingActivity) { a, b, c, d, e, f -> listOf(a, b, c, d, e, f) },
+        combine(nowNext, cachedHistory, heroSlides, becauseYouWatched, focused, previewChannel, recordingActivity) { a, b, c, d, e, f, g -> listOf(a, b, c, d, e, f, g) },
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings
@@ -415,9 +446,10 @@ class HomeViewModel @Inject constructor(
         val nn = s2[0] as Map<String, NowNext>
         val hist = s2[1] as List<WatchHistory>
         val hero = s2[2] as List<HomeHeroSlide>
-        val foc = s2[3] as String?
-        val preview = s2[4] as Channel?
-        val recordingActivity = s2[5] as RecordingActivity
+        val because = s2[3] as BecauseYouWatched?
+        val foc = s2[4] as String?
+        val preview = s2[5] as Channel?
+        val recordingActivity = s2[6] as RecordingActivity
         
         val groups = s3.first
         val loading = s3.second
@@ -438,6 +470,7 @@ class HomeViewModel @Inject constructor(
             firstRun = configuredPlaylists.isEmpty() && !loading,
             isLoading = loading,
             heroSlides = hero,
+            becauseYouWatched = because,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -504,7 +537,10 @@ class HomeViewModel @Inject constructor(
             combine(playlistId, cachedHistory) { pid, history -> pid to history }
                 .map { (pid, history) -> Triple(pid, history.size, history.firstOrNull()?.id.orEmpty()) }
                 .distinctUntilChanged()
-                .collect { recomputeHeroSlides() }
+                .collect {
+                    recomputeHeroSlides()
+                    recomputeBecauseYouWatched()
+                }
         }
     }
 
@@ -568,6 +604,40 @@ class HomeViewModel @Inject constructor(
                 }
             }
             heroSlides.value = slides
+        }
+    }
+
+    /**
+     * "Because you watched X" for the most recent VOD history entry that still resolves to a catalog
+     * row. Hidden (null) when the library is too small for a rail, and the reason is part of the
+     * payload so the title can name the seed.
+     */
+    private fun recomputeBecauseYouWatched() {
+        becauseJob?.cancel()
+        becauseJob = viewModelScope.launch {
+            val pid = playlistId.value
+            if (pid.isBlank()) {
+                becauseYouWatched.value = null
+                return@launch
+            }
+            val seed = cachedHistory.value.firstOrNull {
+                it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
+            }
+            val seedItem = seed?.let { history ->
+                listOf(history.seriesId, history.targetId)
+                    .filter { it.isNotBlank() }
+                    .firstNotNullOfOrNull { id -> playlists.getVod(id) }
+            }
+            if (seedItem == null) {
+                becauseYouWatched.value = null
+                return@launch
+            }
+            val items = playlists.similarVod(seedItem, BECAUSE_LIMIT)
+            becauseYouWatched.value = if (items.size >= BECAUSE_MIN_ITEMS) {
+                BecauseYouWatched(seedItem.title.ifBlank { seed?.title.orEmpty() }, items)
+            } else {
+                null
+            }
         }
     }
 
@@ -893,6 +963,10 @@ class HomeViewModel @Inject constructor(
 
 /** Channels whose EPG the phone Home rail asks for in one batch; the rail is ~7 cards wide. */
 private const val RAIL_EPG_LIMIT = 20
+
+/** "Because you watched …" sizes: below the minimum the rail is not worth a row. */
+private const val BECAUSE_LIMIT = 12
+private const val BECAUSE_MIN_ITEMS = 6
 
 private data class VodGroupSnapshot(
     val cat: HomeCategory,

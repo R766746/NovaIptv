@@ -470,11 +470,23 @@ and `groups`, so no new state plumbing is required for P0–P1 beyond additive f
 7. **"See all" (B4).** Each rail header has a See-all action that navigates to the Live / Movies /
    Series tab, restoring that tab's saved state.
 
+### P2 — first two rails
+
+8. **Because you watched *X*** (`state.becauseYouWatched`): built from the most recent VOD history
+   entry that still resolves to a catalog row, with `similarVod` (the IDF genre recommender the detail
+   screen already uses). The row title names the seed, and the row is not rendered at all below six
+   items — the "legible personalisation" rule from Part C. Recomputed only when the playlist or the
+   newest history entry changes, not on every progress tick.
+9. **New on your provider** (`homeNewMoviePaging`, `CatalogSort.NEWEST`): hidden when the user already
+   sorts Movies by newest, so it can never be a copy of the Movies rail, and hidden while empty by the
+   same rule the other rails use.
+
 ### Not done (deliberately)
 
-- **P2 personalisation rails** (My List, New on your provider, Because you watched, genre, up-next,
-  recordings) and continue-watching removal/episode-aware cards. These need the row-window data
-  gating described in D.8 before nine flows can exist without costing the first frame.
+- **The rest of P2** (My List, genre rails, up-next, recordings) and continue-watching removal /
+  episode-aware cards. My List needs a paging query across both kinds — `pagedVod` takes one `kind` —
+  and the larger set needs the row-window data gating described in D.8 before nine flows can exist
+  without costing the first frame.
 - **TV.** `HomeScreen.kt` and the TV panes are untouched, as agreed. The `BringIntoViewSpec` pivot
   and a TV hero/Continue-Watching row remain P3 and need your explicit approval.
 
