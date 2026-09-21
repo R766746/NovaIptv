@@ -1,0 +1,775 @@
+#!/usr/bin/env python3
+"""Static checks for Nova IPTV (no JDK / Android SDK required).
+
+These checks exist because two classes of Kotlin error kept surviving review and only
+showed up in the local Gradle build:
+
+  1. **Missing imports for Compose/library symbols** — a rewritten composable that uses
+     `Column` or `fillMaxWidth` without importing them, for example. Unused imports are
+     harmless warnings, but a *missing* import is a hard compile error and no amount of
+     "unused import" scanning will find it.
+  2. **Missing imports for extension declarations** — `WatchHistory.fraction` lives in
+     `com.nova.iptv.domain.model`, so a file in another package must import it explicitly.
+     Files that use a wildcard import (`import com.nova.iptv.domain.model.*`) get it for
+     free, which is why this hides so well.
+
+Usage:
+    python3 tools/static_checks.py                      # whole app + core modules
+    python3 tools/static_checks.py path/to/File.kt ...  # only the given files
+    python3 tools/static_checks.py --selftest           # verify the checks themselves
+
+Exit code is 1 when a file has a *hard* finding (missing import, unresolved symbol, unbalanced
+braces, unknown `R.string`). Unused imports are reported as warnings and do not fail the run.
+"""
+
+from __future__ import annotations
+
+import collections
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCAN_DIRS = ["app/src/main/java", "core-domain/src/main/kotlin", "core-import/src/main/kotlin"]
+
+# Kotlin/JVM names that are always in scope (kotlin.* and java.lang.* defaults) plus the
+# generated `R` class. Anything else capitalised has to come from an import or the same file.
+DEFAULT_TYPES = {
+    "Any", "Array", "Boolean", "Byte", "Char", "CharSequence", "Comparable", "Double",
+    "Enum", "Exception", "Float", "IllegalArgumentException", "IllegalStateException",
+    "Int", "Iterable", "List", "Long", "Map", "MutableList", "MutableMap", "MutableSet",
+    "Nothing", "Number", "Pair", "Regex", "RuntimeException", "Sequence", "Set", "Short",
+    "String", "StringBuilder", "Throwable", "Triple", "Unit", "UnsupportedOperationException",
+    "System", "Math", "Integer", "Long", "Objects", "Deprecated", "Suppress", "JvmStatic",
+    "JvmField", "JvmOverloads", "Volatile", "Synchronized", "Transient", "Strictfp",
+    "R", "T", "K", "V", "E",
+    # java.util / java.lang / kotlin types that never need an import
+    "ArrayList", "HashMap", "LinkedHashMap", "HashSet", "LinkedHashSet", "TreeMap", "TreeSet",
+    "ByteArray", "CharArray", "IntArray", "FloatArray", "BooleanArray", "Result", "Runtime",
+    "Character", "StringBuffer", "Thread", "Class", "Object", "Collection", "Collections",
+    "Charsets", "RegexOption", "SecurityException", "ClassCastException", "Runnable",
+    "NoSuchElementException", "IndexOutOfBoundsException", "InterruptedException", "EnumSet",
+}
+
+CALL_RE = re.compile(r"(?<!\.)\b([a-z_]\w*)\s*\(")
+DOT_CALL_RE = re.compile(r"\.([a-z_]\w*)\s*\(")
+
+# Kotlin stdlib members/extensions are always in scope; never report them.
+STDLIB_MEMBERS = {
+    "let", "run", "apply", "also", "with", "takeIf", "takeUnless", "toString", "equals",
+    "hashCode", "copy", "forEach", "forEachIndexed", "map", "mapNotNull", "mapIndexed",
+    "filter", "filterNot", "first", "firstOrNull", "last", "lastOrNull", "get", "getOrNull",
+    "getOrElse", "set", "add", "addAll", "remove", "removeAt", "contains", "size", "isEmpty",
+    "isNotEmpty", "isBlank", "isNotBlank", "trim", "trimEnd", "trimStart", "split", "joinToString",
+    "joinTo", "sorted", "sortedBy", "sortedWith", "sortedDescending", "distinct", "distinctBy",
+    "reversed", "sumOf", "count", "any", "all", "none", "find", "indexOf", "indexOfFirst",
+    "associateBy", "associateWith", "groupBy", "toList", "toSet", "toMap", "toMutableList",
+    "toInt", "toIntOrNull", "toLong", "toFloat", "toDouble", "toStringOrNull", "uppercase",
+    "lowercase", "replace", "startsWith", "endsWith", "containsKey", "put", "putAll", "values",
+    "keys", "entries", "orEmpty", "ifEmpty", "coerceAtLeast", "coerceAtMost", "coerceIn",
+    "roundToInt", "padStart", "padEnd", "substringBefore", "substringAfter", "matchEntire",
+    "maxByOrNull", "minByOrNull", "maxOrNull", "minOrNull", "sum", "average", "flatten",
+    "flatMap", "zip", "take", "drop", "repeat", "plus", "minus", "times", "div", "rem",
+    "compareTo", "invoke", "component1", "component2", "iterator", "hasNext", "next",
+    "requireNotNull", "checkNotNull", "error", "println", "require", "check", "lazy",
+    "toTypedArray", "asSequence", "firstNotNullOfOrNull", "mapIndexedNotNull", "buildList",
+    "buildMap", "buildString", "let", "also", "use", "synchronized",
+    # members of framework types that share a name with a library extension
+    "launch", "async", "catch", "getValue", "getOrDefault", "getOrPut", "getOrElse",
+    "flowOf", "emptyFlow", "abs", "edit", "remember", "withContext", "withTimeout",
+    "withTimeoutOrNull", "supervisorScope", "coroutineScope",
+}
+
+DECL_RE = re.compile(
+    r"\b(?:fun|class|interface|object|typealias|val|var|constructor)\s+(?:<[^>{]*>\s*)?"
+    r"(?:[A-Za-z_][\w<>,.? ]*\s*\.\s*)?([A-Za-z_]\w*)"
+)
+PARAM_RE = re.compile(r"[\s,(]([a-z_]\w*)\s*:")
+LAMBDA_PARAM_RE = re.compile(r"\{\s*([a-zA-Z_]\w*)\s*(?:,\s*[a-zA-Z_]\w*\s*)*->")
+FOR_RE = re.compile(r"\bfor\s*\(\s*([a-zA-Z_]\w*)")
+MODIFIERS = (
+    r"(?:(?:public|internal|private|protected|suspend|tailrec|inline|operator|override|open|"
+    r"abstract|external|infix|final|const|lateinit)\s+)*"
+)
+EXT_PROP_RE = re.compile(
+    r"^\s*(?:@\w+\s+)*" + MODIFIERS + r"(?:val|var)\s+([A-Z][\w<>,.?]*)\.([a-z_]\w*)",
+    re.M,
+)
+EXT_FUN_RE = re.compile(
+    r"^\s*(?:@\w+\s+)*" + MODIFIERS + r"fun\s+(?:<[^>{]*>\s*)?([A-Z][\w<>,.?]*)\."
+    r"([a-zA-Z_]\w*)",
+    re.M,
+)
+MEMBER_RE = re.compile(r"\b(?:val|var|fun)\s+([a-zA-Z_]\w*)")
+ACCESS_RE = re.compile(r"\.([a-z_]\w*)\b")
+CAP_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\b")
+
+
+def strip_non_code(text: str) -> str:
+    r"""Remove comments, strings and raw strings so scans only see real code.
+
+    Regex cannot do this correctly: Kotlin nests quotes two ways - string interpolation
+    ("https://${url.removePrefix(\"http://\")}") and raw strings full of HTML attributes
+    (three-double-quote blocks containing double quotes). Both desynchronised a simple
+    quoted-string pattern and produced bogus brace-balance findings, so this walks the file
+    with a small state machine:
+
+      * ``str``     - double-quoted string, backslash escapes, ends at a quote, ``${`` opens
+        an interpolation
+      * ``str_raw`` - triple-quoted string, no escapes, ends at a run of 3 or more quotes
+      * ``interp``  - ``${ ... }``, brace-balanced, may contain nested strings/comments
+      * ``char``, ``line`` (double slash), ``block`` (slash-star) - dropped
+
+    String contents (including interpolated expressions) are dropped; everything else is
+    kept.
+    """
+    out: list[str] = []
+    stack: list[list] = [["code", 0]]
+    i, n = 0, len(text)
+    while i < n:
+        kind = stack[-1][0]
+        c = text[i]
+        if kind == "line":
+            if c == "\n":
+                stack.pop()
+                out.append(c)
+            i += 1
+            continue
+        if kind == "block":
+            if text.startswith("*/", i):
+                stack.pop()
+                i += 2
+            else:
+                i += 1
+            continue
+        if kind == "char":
+            if c == "\\":
+                i += 2
+            elif c == "'":
+                stack.pop()
+                i += 1
+            else:
+                i += 1
+            continue
+        if kind in ("str", "str_raw"):
+            raw = kind == "str_raw"
+            if not raw and c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                run = 1
+                while i + run < n and text[i + run] == '"':
+                    run += 1
+                if raw:
+                    if run >= 3:
+                        stack.pop()
+                    i += run
+                else:
+                    stack.pop()
+                    i += 1
+                continue
+            if c == "$" and text.startswith("${", i):
+                stack.append(["interp", 1])
+                i += 2
+                continue
+            i += 1
+            continue
+        if kind == "interp":
+            depth = stack[-1][1]
+            if c == "{":
+                stack[-1][1] = depth + 1
+                i += 1
+            elif c == "}":
+                if depth == 1:
+                    stack.pop()
+                else:
+                    stack[-1][1] = depth - 1
+                i += 1
+            elif text.startswith('"""', i):
+                stack.append(["str_raw", 0])
+                i += 3
+            elif c == '"':
+                stack.append(["str", 0])
+                i += 1
+            elif c == "'":
+                stack.append(["char", 0])
+                i += 1
+            elif text.startswith("//", i):
+                stack.append(["line", 0])
+                i += 2
+            elif text.startswith("/*", i):
+                stack.append(["block", 0])
+                i += 2
+            else:
+                i += 1
+            continue
+        # plain code
+        if text.startswith('"""', i):
+            stack.append(["str_raw", 0])
+            i += 3
+        elif c == '"':
+            stack.append(["str", 0])
+            i += 1
+        elif c == "'":
+            stack.append(["char", 0])
+            i += 1
+        elif text.startswith("//", i):
+            stack.append(["line", 0])
+            i += 2
+        elif text.startswith("/*", i):
+            stack.append(["block", 0])
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def receiver_simple(receiver: str) -> str:
+    """`Map<String, List<Foo>>` -> `Map`; strips generics, nullability and nested receivers."""
+    return re.split(r"[<.?]", receiver.strip())[0].rsplit(".", 1)[-1]
+
+
+def receiver_token(code: str, dot_index: int) -> str | None:
+    """Identifier immediately left of a `.name` access, or None when it is not a plain name."""
+    before = code[:dot_index].rstrip()
+    if before.endswith("?"):
+        before = before[:-1].rstrip()
+    match = re.search(r"([A-Za-z_]\w*)$", before)
+    if not match:
+        return None
+    token = match.group(1)
+    head = before[: match.start(1)].rstrip()
+    if head.endswith((".", "\"", "'")):
+        return None  # chained access or string receiver: type is not obvious
+    return token
+
+
+def explicit_types(code: str, name: str) -> set[str]:
+    """Simple type names declared for `name` (parameter or property annotations)."""
+    types: set[str] = set()
+    pattern = rf"\b{re.escape(name)}\s*:\s*([A-Z][\w.]*)"
+    for hit in re.findall(pattern, code):
+        types.add(hit.rsplit(".", 1)[-1])
+    return types
+
+
+CLASS_HEADER_RE = re.compile(r"\b(?:class|interface|object)\s+([A-Z]\w*)")
+CTOR_PROP_RE = re.compile(r"\b(?:val|var)\s+([A-Za-z_]\w*)")
+
+
+def strip_comments(text: str) -> str:
+    """Drop comments but keep code *and* string literals (with their `${...}` expressions).
+
+    The unused-import check needs this variant: `Uri` used only inside
+    `"mobile/detail/$kind/${Uri.encode(id)}"` is very much used, while a name mentioned only in a
+    comment is not. The full scanner strips strings, which cannot tell those two apart.
+    """
+    out: list[str] = []
+    stack: list[list] = [["code", 0]]
+    i, n = 0, len(text)
+    while i < n:
+        kind, depth = stack[-1]
+        c = text[i]
+        if kind == "line":
+            if c == "\n":
+                stack.pop()
+                out.append(c)
+            i += 1
+            continue
+        if kind == "block":
+            if text.startswith("*/", i):
+                stack.pop()
+                i += 2
+            else:
+                i += 1
+            continue
+        if kind == "char":
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == "'":
+                stack.pop()
+            i += 1
+            continue
+        if kind in ("str", "str_raw"):
+            raw = kind == "str_raw"
+            if not raw and c == "\\" and i + 1 < n:
+                out.append(text[i : i + 2])
+                i += 2
+                continue
+            if c == '"':
+                run = 1
+                while i + run < n and text[i + run] == '"':
+                    run += 1
+                if raw:
+                    out.append(text[i : i + run])
+                    if run >= 3:
+                        stack.pop()
+                else:
+                    out.append('"')
+                    stack.pop()
+                i += run
+                continue
+            out.append(c)
+            if c == "$" and text.startswith("${", i):
+                stack.append(["interp", 1])
+                out.append(c)
+                i += 1
+                continue
+            i += 1
+            continue
+        if kind == "interp":
+            out.append(c)
+            if c == "{":
+                stack[-1][1] = depth + 1
+            elif c == "}":
+                if depth == 1:
+                    stack.pop()
+                else:
+                    stack[-1][1] = depth - 1
+            elif text.startswith('"""', i):
+                out.append(text[i + 1 : i + 3])
+                stack.append(["str_raw", 0])
+                i += 3
+                continue
+            elif c == '"':
+                stack.append(["str", 0])
+            elif c == "'":
+                stack.append(["char", 0])
+            elif text.startswith("//", i):
+                stack.append(["line", 0])
+            elif text.startswith("/*", i):
+                stack.append(["block", 0])
+            i += 1
+            continue
+        # plain code
+        out.append(c)
+        if text.startswith('"""', i):
+            out.append(text[i + 1 : i + 3])
+            stack.append(["str_raw", 0])
+            i += 3
+            continue
+        if c == '"':
+            stack.append(["str", 0])
+        elif c == "'":
+            stack.append(["char", 0])
+        elif text.startswith("//", i):
+            stack.append(["line", 0])
+        elif text.startswith("/*", i):
+            stack.append(["block", 0])
+        i += 1
+    return "".join(out)
+
+
+def class_members(code: str) -> dict[str, set[str]]:
+    """Simple type name -> the members it declares (class body plus primary-constructor params).
+
+    Used to decide whether a `receiver.name` access is a member of the receiver's own class (no
+    import needed) or has to come from an extension property/function somewhere else. Example:
+    `ProviderConnectionLimits` declares `manualFor`, so `limits.manualFor(id)` compiles without any
+    import even though `Models.kt` also defines a `ProviderConnectionLimits.manualFor` extension.
+    """
+    out: dict[str, set[str]] = collections.defaultdict(set)
+    for header in CLASS_HEADER_RE.finditer(code):
+        name = header.group(1)
+        body_start = None
+        paren_start = None
+        i, depth = header.end(), 0
+        while i < len(code):
+            ch = code[i]
+            if ch == "(" and depth == 0 and paren_start is None:
+                paren_start = i
+            if paren_start is not None:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        params = code[paren_start : i + 1]
+                        out[name] |= set(CTOR_PROP_RE.findall(params))
+                        paren_start = None
+            elif ch == "{":
+                body_start = i
+                break
+            elif ch == ";" or ch == "}":
+                break
+            i += 1
+        if body_start is None:
+            continue
+        depth, body_end = 0, len(code)
+        for j in range(body_start, len(code)):
+            if code[j] == "{":
+                depth += 1
+            elif code[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    body_end = j
+                    break
+        out[name] |= set(MEMBER_RE.findall(code[body_start + 1 : body_end]))
+    return out
+
+
+def kt_files() -> list[pathlib.Path]:
+    out: list[pathlib.Path] = []
+    for d in SCAN_DIRS:
+        base = ROOT / d
+        if base.exists():
+            out.extend(sorted(base.rglob("*.kt")))
+    return out
+
+
+def package_of(text: str) -> str:
+    text = text.lstrip("\ufeff")  # some files carry a UTF-8 BOM
+    m = re.search(r"^\s*package\s+([\w.]+)", text, re.M)
+    return m.group(1) if m else ""
+
+
+def parse_imports(text: str) -> tuple[set[str], set[str]]:
+    names: set[str] = set()
+    wildcards: set[str] = set()
+    for m in re.finditer(r"^\s*import\s+([\w.*]+)(?:\s+as\s+(\w+))?", text, re.M):
+        path, alias = m.group(1), m.group(2)
+        if alias:
+            names.add(alias)
+        elif path.endswith(".*"):
+            wildcards.add(path[:-2])
+        else:
+            names.add(path.rsplit(".", 1)[1])
+    return names, wildcards
+
+
+def build_index(files: list[pathlib.Path]):
+    """Top-level declarations per package, extension declarations, and member names."""
+    top_level: dict[str, set[str]] = collections.defaultdict(set)
+    ext_names: dict[str, set[str]] = collections.defaultdict(set)
+    ext_receivers: dict[str, set[str]] = collections.defaultdict(set)
+    exported: dict[str, set[str]] = collections.defaultdict(set)
+    members: set[str] = set()
+    member_of_type: dict[str, set[str]] = collections.defaultdict(set)
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        pkg = package_of(text)
+        for name in DECL_RE.findall(strip_non_code(text)):
+            top_level[pkg].add(name)
+        code = strip_non_code(text)
+        for recv, name in EXT_PROP_RE.findall(text):
+            ext_names[name].add(pkg)
+            ext_receivers[name].add(receiver_simple(recv))
+        for recv, name in EXT_FUN_RE.findall(text):
+            ext_names[name].add(pkg)
+            ext_receivers[name].add(receiver_simple(recv))
+        members |= set(MEMBER_RE.findall(code))
+        for cls, names in class_members(code).items():
+            member_of_type[cls] |= names
+        # Every import anywhere in the repo is evidence that `pkg.Name` exists, which is what
+        # lets us flag a *missing* import for a library symbol the file never mentions.
+        for m in re.finditer(r"^\s*import\s+([\w.]+)", text, re.M):
+            path = m.group(1)
+            if path.endswith(".*"):
+                continue
+            pkg, _, simple = path.rpartition(".")
+            exported[simple].add(pkg)
+    return top_level, ext_names, ext_receivers, exported, members, member_of_type
+
+
+def string_resources() -> set[str]:
+    path = ROOT / "app/src/main/res/values/strings.xml"
+    ET.parse(path)  # raises on malformed XML
+    return set(re.findall(r'<string name="([^"]+)"', path.read_text(encoding="utf-8")))
+
+
+def check_file(
+    path: pathlib.Path,
+    index: tuple,
+    strings: set[str],
+) -> list[str]:
+    top_level, ext_names, ext_receivers, exported, members, member_of_type = index
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    code = strip_non_code(raw)
+    pkg = package_of(raw)
+    imported, wildcards = parse_imports(raw)
+    findings: list[str] = []
+
+    # --- 1. references to symbols this file cannot resolve -----------------------------
+    declared = set(DECL_RE.findall(code)) | set(PARAM_RE.findall(code))
+    declared |= set(LAMBDA_PARAM_RE.findall(code)) | set(FOR_RE.findall(code))
+    visible_packages = {pkg} | wildcards
+    visible = set(imported) | declared | DEFAULT_TYPES | STDLIB_MEMBERS
+    for package in visible_packages:
+        visible |= top_level.get(package, set())
+
+    def resolved(name: str) -> bool:
+        if name in visible:
+            return True
+        packages = exported.get(name)
+        return bool(packages and packages & visible_packages)
+
+    reported: set[str] = set()
+    for match in CAP_RE.finditer(code):
+        name = match.group(1)
+        if name.isupper() or resolved(name):
+            continue
+        before = code[: match.start()].rstrip()
+        if before.endswith((".", "@", "::")):
+            continue  # enum/companion/annotation member or callable reference
+        if name not in reported:
+            reported.add(name)
+            findings.append(f"unresolved symbol '{name}' — missing import?")
+
+    for regex in (DOT_CALL_RE, CALL_RE):
+        for name in sorted(set(regex.findall(code))):
+            if name in reported or resolved(name) or name in members:
+                continue
+            packages = exported.get(name)
+            if not packages or packages & visible_packages:
+                continue
+            reported.add(name)
+            findings.append(
+                f"unresolved call '{name}()' — provided by {', '.join(sorted(packages))} (missing import?)",
+            )
+
+    # --- 2. extension declarations used without an import ------------------------------
+    # Two passes of increasing confidence:
+    #   * typed   — the file spells out the receiver's type and it matches this extension's
+    #               receiver (`state: WatchHistory?` + `state.fraction`).
+    #   * untyped — the receiver's type is inferred (`it.fraction` inside a `takeIf`). The
+    #               receiver's type is then deduced from its *sibling* accesses: if `it.positionMs`
+    #               is a member of `WatchHistory` somewhere in the repo and this extension also
+    #               targets `WatchHistory`, the access needs an import.
+    # Either way a member of the receiver's own class always wins, which is why
+    # `ProviderConnectionLimits.manualFor` and `TrailerSource.label` are not reported.
+    ext_hits: dict[tuple[str, str], tuple[str, set[str]]] = {}
+    for match in ACCESS_RE.finditer(code):
+        name = match.group(1)
+        if name not in ext_names or name in imported or (ext_names[name] & visible_packages):
+            continue
+        receiver = receiver_token(code, match.start())
+        if receiver is None:
+            continue
+        types = explicit_types(code, receiver)
+        if types & ext_receivers.get(name, set()):
+            if any(name in member_of_type.get(t, set()) for t in types):
+                continue  # the receiver's own class declares this member: members win
+            evidence = "receiver type"
+        else:
+            # Deduce the receiver's type from its sibling accesses: `it.positionMs` is a member of
+            # WatchHistory, and `fraction` is an extension on WatchHistory -> missing import.
+            siblings = {
+                other.group(1)
+                for other in ACCESS_RE.finditer(code)
+                if other.group(1) != name
+                and receiver_token(code, other.start()) == receiver
+            }
+            inferred = {
+                cls
+                for cls, names in member_of_type.items()
+                if names & siblings
+                and cls in ext_receivers.get(name, set())
+                and name not in names  # the class owns this member itself: no import needed
+            }
+            if not inferred:
+                continue
+            evidence = "receiver type inferred from " + ", ".join(sorted(inferred))
+        ext_hits
+        ext_hits.setdefault((receiver, name), ("", set()))[1].update(ext_names[name])
+        ext_hits[(receiver, name)] = (evidence, ext_hits[(receiver, name)][1])
+    for (receiver, name), (evidence, packages) in sorted(ext_hits.items()):
+        findings.append(
+            f"extension '{receiver}.{name}' is declared in {', '.join(sorted(packages))} — "
+            f"needs an explicit import ({evidence})",
+        )
+
+    # --- 3. unused imports (warnings: Kotlin only warns, but dead imports hide real mistakes) --
+    body = re.sub(
+        r"^\s*import\s+[\w.*]+(?:\s+as\s+\w+)?\s*$",
+        "",
+        strip_comments(raw),
+        flags=re.M,
+    )
+    for name in sorted(imported):
+        if name in DEFAULT_TYPES or name in {"getValue", "setValue", "invoke", "component1", "component2"}:
+            continue
+        if not re.search(r"\b" + re.escape(name) + r"\b", body):
+            findings.append(f"warning: unused import '{name}'")
+
+    # --- 4. brace / paren balance ------------------------------------------------------
+    for opener, closer, label in (("{", "}", "braces"), ("(", ")", "parens")):
+        delta = code.count(opener) - code.count(closer)
+        if delta:
+            findings.append(f"{label} out of balance by {delta}")
+
+    # --- 5. every R.string reference resolves -----------------------------------------
+    for ref in sorted(set(re.findall(r"R\.string\.([A-Za-z0-9_]+)", raw))):
+        if ref not in strings:
+            findings.append(f"R.string.{ref} does not exist in strings.xml")
+
+    return findings
+
+
+SELFTEST_CASES = [
+    # (label, expected finding substring, fixture source)
+    (
+        "missing Compose import (the MobileSortControls regression)",
+        "unresolved symbol 'Column'",
+        """
+package com.nova.iptv.demo
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+@Composable
+fun Demo() {
+    Column(Modifier.fillMaxWidth()) { }
+}
+""",
+    ),
+    (
+        "missing extension import, typed receiver (the MobileDetailScreen regression)",
+        "extension 'state.fraction'",
+        """
+package com.nova.iptv.demo
+import com.nova.iptv.domain.model.WatchHistory
+fun demo(state: WatchHistory?): Float = state?.fraction ?: 0f
+""",
+    ),
+    (
+        "missing extension import, inferred receiver (the MobileNavHost regression)",
+        "extension 'it.fraction'",
+        """
+package com.nova.iptv.demo
+import com.nova.iptv.domain.model.WatchHistory
+fun demo(history: Map<String, WatchHistory>): Boolean =
+    history["x"]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f } != null
+""",
+    ),
+    (
+        "brace imbalance",
+        "braces out of balance",
+        """
+package com.nova.iptv.demo
+fun demo(): Int {
+    if (true) {
+        return 1
+    return 2
+""",
+    ),
+    (
+        "unknown string resource",
+        "R.string.mobile_does_not_exist_zzz",
+        """
+package com.nova.iptv.demo
+val label = R.string.mobile_does_not_exist_zzz
+""",
+    ),
+    (
+        "unused import",
+        "unused import 'VodItem'",
+        """
+package com.nova.iptv.demo
+import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.fraction
+fun demo(state: WatchHistory?): Float = state?.fraction ?: 0f
+""",
+    ),
+]
+
+SELFTEST_CONTROLS = [
+    """
+package com.nova.iptv.demo
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+@Composable
+fun Demo() {
+    Column(Modifier.fillMaxWidth()) { }
+}
+""",
+    """
+package com.nova.iptv.demo
+import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.fraction
+fun demo(state: WatchHistory?): Float = state?.fraction ?: 0f
+""",
+    """
+package com.nova.iptv.demo
+import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.fraction
+fun demo(history: Map<String, WatchHistory>): Boolean =
+    history["x"]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f } != null
+""",
+]
+
+
+def selftest() -> int:
+    """Prove the checks still catch the three regressions they were written for.
+
+    Each fixture is a miniature of a real bug that reached the local Gradle build; the control
+    fixtures are the same code with the imports restored and must stay silent. Run this after
+    editing the checks — the value of the tool is entirely in these detections.
+    """
+    import tempfile
+
+    index = build_index(kt_files())
+    strings = string_resources()
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (label, expected, source) in enumerate(SELFTEST_CASES):
+            path = pathlib.Path(tmp) / f"Case{i}.kt"
+            path.write_text(source)
+            findings = check_file(path, index, strings)
+            hit = any(expected in f for f in findings)
+            print(f"[{'ok  ' if hit else 'FAIL'}] {label}: expected {expected!r}")
+            if not hit:
+                failures += 1
+                for f in findings:
+                    print(f"          got: {f}")
+        for i, source in enumerate(SELFTEST_CONTROLS):
+            path = pathlib.Path(tmp) / f"Control{i}.kt"
+            path.write_text(source)
+            findings = check_file(path, index, strings)
+            print(f"[{'ok  ' if not findings else 'FAIL'}] control {i} (imports restored) must be silent")
+            if findings:
+                failures += 1
+                for f in findings:
+                    print(f"          got: {f}")
+    print(f"\nselftest: {len(SELFTEST_CASES) + len(SELFTEST_CONTROLS)} case(s), {failures} failure(s)")
+    return 1 if failures else 0
+
+
+def main(argv: list[str]) -> int:
+    if "--selftest" in argv:
+        return selftest()
+    all_files = kt_files()
+    targets = [pathlib.Path(a).resolve() for a in argv[1:]] or all_files
+    index = build_index(all_files)
+    strings = string_resources()
+
+    total = 0
+    errors = 0
+    for target in targets:
+        if not target.exists() or target.suffix != ".kt":
+            continue
+        findings = check_file(target, index, strings)
+        if not findings:
+            continue
+        total += len(findings)
+        if not any(f.startswith("warning") for f in findings):
+            errors += 1
+        rel = target.relative_to(ROOT)
+        print(f"\n{rel}")
+        for f in findings:
+            print(f"  - {f}")
+
+    summary = f"\nchecked {len(targets)} file(s): {total} finding(s)"
+    if warnings_only := total - errors:
+        summary += f" ({warnings_only} warning(s) only, no missing imports)"
+    print(summary)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

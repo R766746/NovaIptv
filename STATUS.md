@@ -712,3 +712,57 @@ On-device checks:
    badge and the tappable stars, and a tap persists after a restart (watchlist too).
 5. Live TV / Movies / Series header is one line with brand, title, sort and search; Home still shows
    its brand bar.
+
+## 2026-09-21: Mobile detail screen compile gate — fix, checker, and what is left
+
+**Import gaps fixed (`1b856ab`).** The mobile detail work (`cebbebc`) compiled except for three
+missing imports, all of them the kind that no "unused import" scan can see:
+
+- `MobileSortControls.kt` used `Column` and `fillMaxWidth()` without the
+  `androidx.compose.foundation.layout` imports (the header rewrite had replaced the file's import
+  block).
+- `MobileDetailScreen.kt` and `MobileNavHost.kt` used `WatchHistory.fraction`, which is a *extension
+  property in the app module* (`com.nova.iptv.domain.model`, `app/src/main/java/com/nova/iptv/domain/
+  model/Models.kt`), so every file outside that package needs an explicit
+  `import com.nova.iptv.domain.model.fraction`. TV screens only ever resolved it through wildcard
+  imports, which is why it never showed up before.
+
+With those in, the local gate reported the three assemble targets plus `:app:compileDebugKotlin`
+green.
+
+**New: `tools/static_checks.py`** — a JDK-free pre-flight for exactly those two failure classes.
+
+```
+python3 tools/static_checks.py                      # whole app + core modules
+python3 tools/static_checks.py path/to/File.kt ...  # only the given files
+python3 tools/static_checks.py --selftest           # prove the checks still fire
+```
+
+- Unresolved capitalised symbols and calls (missing Compose/library import), resolved against a
+  corpus of every package-qualified import in the repo.
+- Extension declarations used without an import — receiver-aware: `state.fraction` with
+  `state: WatchHistory?` is reported, while `limits.manualFor(id)` and `source.label` are not,
+  because `ProviderConnectionLimits`/`TrailerSource` own those members themselves. When the
+  receiver's type is only inferred (`it.fraction` inside a `takeIf`), the type is deduced from its
+  sibling accesses (`it.positionMs` ⇒ `WatchHistory`).
+- Brace/paren balance and every `R.string.*` reference against `strings.xml`.
+- Unused imports, reported as warnings only: exit code is 1 for hard findings, 0 when the only
+  output is warnings.
+
+`--selftest` replays each real regression as a miniature fixture (plus a control with the imports
+restored) and fails if any detection stops working. Sensitivity on the pre-fix state: the checker
+reports `Column` + `fillMaxWidth()` in `0a922ee:MobileSortControls.kt`, `state.fraction` in
+`0a922ee:MobileDetailScreen.kt`, and `it.fraction` in `0a922ee:MobileNavHost.kt`. Repo-wide run on
+this commit: 0 hard findings, 161 unused-import warnings (pre-existing dead imports spread over 40
+files — `MultiViewViewModel.kt` alone accounts for 67). It is a heuristic scanner, not a type
+checker: Gradle stays the compile authority, this just catches the mistakes that have actually
+cost build cycles.
+
+**Cleanup it prompted:** unused `Surface` import removed from `MobileDetailScreen.kt` and unused
+`Settings` icon import from `MobileHomeScreen.kt` (both left over from the header rewrite). The
+`Uri` import in `MobileNavHost.kt` is *not* dead — it is used inside a string template, which the
+checker now accounts for.
+
+**Still open:** `:app:testDebugUnitTest` and `:app:lintDebug` have not been reported yet, and the
+five on-device checks from the section above (trailer in-window, no-TMDB search-URL path, season
+chips/expand/resume, badge + persisted stars/watchlist, one-line headers) still need a device run.
