@@ -450,14 +450,21 @@ fun MobileNavHost(
                         val settingsViewModel: SettingsViewModel = hiltViewModel()
                         val loadedSettings by settingsViewModel.settings.loadedSettings.collectAsStateWithLifecycle()
                         val playlists by settingsViewModel.playlistsFlow.collectAsStateWithLifecycle()
+                        val playlistSync by settingsViewModel.playlistSync.collectAsStateWithLifecycle()
+                        val refreshingIds by settingsViewModel.refreshingIds.collectAsStateWithLifecycle()
+                        val refreshLabel by settingsViewModel.refreshLabel.collectAsStateWithLifecycle()
                         val currentSettings = loadedSettings ?: AppSettings()
 
                         MobileSettingsScreen(
                             settings = currentSettings,
                             playlists = playlists,
+                            playlistSync = playlistSync,
+                            refreshingIds = refreshingIds,
+                            refreshLabel = refreshLabel,
                             onUpdate = { transform -> settingsViewModel.update(transform) },
                             onAddPlaylist = { navController.navigate(MobileScreen.AddPlaylist.route) },
                             onRefreshPlaylist = { pl -> settingsViewModel.refresh(pl) },
+                            onCancelRefreshPlaylist = { id -> settingsViewModel.cancelRefresh(id) },
                             onDeletePlaylist = { id -> settingsViewModel.delete(id) },
                             onSetPin = { pin -> settingsViewModel.setPin(pin) },
                             onClearCaches = { settingsViewModel.clearCaches() },

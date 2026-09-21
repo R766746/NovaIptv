@@ -131,7 +131,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -179,7 +178,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
-    private val refreshJobs = mutableMapOf<String, Job>()
+    /** In-flight source *edits*, so two saves cannot race on the same playlist. */
+    private val saveJobs = mutableMapOf<String, Job>()
     private val updateLock = Any()
     private var pendingSettings: AppSettings? = null
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -281,27 +281,35 @@ class SettingsViewModel @Inject constructor(
         updateQueue.trySend(snapshot)
     }
 
+    /**
+     * Manual resync ("Update now").
+     *
+     * Runs on [PlaylistImporter]'s application-scoped job instead of `viewModelScope`: a resync of a
+     * large Xtream source can take minutes, and it used to be cancelled the moment the user left
+     * Settings — the catalogue stayed stale and nothing reported why. Progress still arrives through
+     * [playlistSync], the per-source spinner through [refreshingIds], and a failure stays visible as
+     * an `ImportProgress.Stage.ERROR` message until the next refresh.
+     */
     fun refresh(pl: Playlist) {
-        if (refreshJobs[pl.id]?.isActive == true) return
-        lateinit var refreshJob: Job
-        refreshJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                importer.refresh(pl)
-            } finally {
-                if (refreshJobs[pl.id] === refreshJob) refreshJobs.remove(pl.id)
-            }
-        }
-        refreshJobs[pl.id] = refreshJob
-        refreshJob.start()
+        importer.startRefresh(pl)
     }
 
+    /** Playlist ids currently resyncing, for the per-source spinner in the sources pane. */
+    val refreshingIds: StateFlow<Set<String>> = importer.refreshingIds
+
+    /** Stops a resync that is wedged (a portal that never answers) or no longer wanted. */
+    fun cancelRefresh(id: String) = importer.cancelRefresh(id)
+
+    /** Source the current/most recent resync belongs to, so progress and errors can name it. */
+    val refreshLabel: StateFlow<String> = importer.lastRefreshLabel
+
     fun delete(id: String) = viewModelScope.launch {
-        refreshJobs.remove(id)?.cancelAndJoin()
+        importer.cancelRefresh(id)
         playlists.deletePlaylist(id)
     }
 
     fun savePlaylistSource(original: Playlist, draft: PlaylistSourceDraft) {
-        if (refreshJobs[original.id]?.isActive == true) return
+        if (saveJobs[original.id]?.isActive == true || importer.isRefreshing(original.id)) return
         lateinit var saveJob: Job
         saveJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -368,9 +376,13 @@ class SettingsViewModel @Inject constructor(
                 }
                 imported.onSuccess { refreshed ->
                     val persisted = playlists.getPlaylist(original.id) ?: refreshed
+                    // The importer only knows provider values: re-apply what the user typed in the
+                    // dialog (blank means "keep what the import resolved", e.g. an M3U header EPG).
                     playlists.upsertPlaylist(
                         persisted.copy(
                             name = desired.name,
+                            userAgent = desired.userAgent.ifBlank { persisted.userAgent },
+                            epgUrl = desired.epgUrl.ifBlank { persisted.epgUrl },
                             autoUpdate = desired.autoUpdate,
                             updateIntervalHours = desired.updateIntervalHours,
                             enabled = desired.enabled,
@@ -380,10 +392,10 @@ class SettingsViewModel @Inject constructor(
                     reconcileActiveSource(desired)
                 }
             } finally {
-                if (refreshJobs[original.id] === saveJob) refreshJobs.remove(original.id)
+                if (saveJobs[original.id] === saveJob) saveJobs.remove(original.id)
             }
         }
-        refreshJobs[original.id] = saveJob
+        saveJobs[original.id] = saveJob
         saveJob.start()
     }
 
@@ -781,6 +793,8 @@ fun SettingsRoute(
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
+    val refreshingIds by vm.refreshingIds.collectAsStateWithLifecycle()
+    val refreshLabel by vm.refreshLabel.collectAsStateWithLifecycle()
     val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
     val providerStatus by vm.providerStatus.collectAsStateWithLifecycle()
     val channelEditorPlaylistId by vm.channelEditorPlaylistId.collectAsStateWithLifecycle()
@@ -800,11 +814,14 @@ fun SettingsRoute(
         epgRefresh = epgRefresh,
         enrich = enrich,
         playlistSync = playlistSync,
+        refreshingIds = refreshingIds,
+        refreshLabel = refreshLabel,
         providerConnectionLimits = providerConnectionLimits,
         onFillArtwork = vm::fillMissingArtwork,
         onUpdate = vm::update,
         onAdd = onAddPlaylist,
         onRefresh = vm::refresh,
+        onCancelRefresh = vm::cancelRefresh,
         onDelete = vm::delete,
         onSavePlaylistSource = vm::savePlaylistSource,
         onMovePlaylist = vm::movePlaylist,
@@ -903,11 +920,14 @@ fun SettingsScreen(
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
     enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
     playlistSync: ImportProgress? = null,
+    refreshingIds: Set<String> = emptySet(),
+    refreshLabel: String = "",
     providerConnectionLimits: ProviderConnectionLimits = ProviderConnectionLimits(),
     onFillArtwork: () -> Unit = {},
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
+    onCancelRefresh: (String) -> Unit = {},
     onDelete: (String) -> Unit,
     onSavePlaylistSource: (Playlist, PlaylistSourceDraft) -> Unit = { _, _ -> },
     onMovePlaylist: (String, Int) -> Unit = { _, _ -> },
@@ -1102,10 +1122,13 @@ fun SettingsScreen(
                             libraries = libraries,
                             activePlaylistId = activePlaylistId,
                             playlistSync = playlistSync,
+                            refreshingIds = refreshingIds,
+                            refreshLabel = refreshLabel,
                             clock24h = settings.clock24h,
                             providerConnectionLimits = providerConnectionLimits,
                             onAdd = onAdd,
                             onRefresh = onRefresh,
+                            onCancelRefresh = onCancelRefresh,
                             onDelete = onDelete,
                             onSaveSource = onSavePlaylistSource,
                             onMoveSource = onMovePlaylist,

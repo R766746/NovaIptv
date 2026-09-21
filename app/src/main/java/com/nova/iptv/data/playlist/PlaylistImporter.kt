@@ -31,6 +31,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +49,7 @@ import okhttp3.Request
 import okio.buffer
 import okio.source
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,9 +68,108 @@ class PlaylistImporter @Inject constructor(
     private val _syncProgress = MutableStateFlow<ImportProgress?>(null)
     val syncProgress: StateFlow<ImportProgress?> = _syncProgress.asStateFlow()
 
+    /**
+     * Resyncs started from Settings and from the auto-update worker, keyed by playlist id.
+     *
+     * They deliberately run on [backgroundScope] rather than a screen's `viewModelScope`: an Xtream
+     * resync can take minutes (categories + live + VOD + series + EPG) and leaving Settings used to
+     * cancel the coroutine mid-import, which looked exactly like "Update now does nothing" — the
+     * catalogue stayed stale and nothing was reported back. Progress flows through [syncProgress],
+     * the per-source spinner through [refreshingIds], and a failure stays visible as an
+     * `ImportProgress.Stage.ERROR` message until the next refresh.
+     */
+    private class RefreshRun(val token: Any, val job: Deferred<Result<Playlist>>)
+
+    private val refreshes = ConcurrentHashMap<String, RefreshRun>()
+    private val _refreshingIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _lastRefreshLabel = MutableStateFlow("")
+
+    /** Playlist ids with a resync in flight, so Settings can show a per-source spinner. */
+    val refreshingIds: StateFlow<Set<String>> = _refreshingIds.asStateFlow()
+
+    /** Name of the source the current (or most recent) resync belongs to, for progress/error text. */
+    val lastRefreshLabel: StateFlow<String> = _lastRefreshLabel.asStateFlow()
+
     private fun tracked(callback: (ImportProgress) -> Unit): (ImportProgress) -> Unit = { progress ->
         _syncProgress.value = progress
         callback(progress)
+    }
+
+    fun isRefreshing(playlistId: String): Boolean = refreshes[playlistId]?.job?.isActive == true
+
+    private fun publishRefreshing() {
+        _refreshingIds.value = refreshes.keys.toSet()
+    }
+
+    /**
+     * Clears a finished run, but only while it still owns the slot: a cancel followed by an
+     * immediate restart must not have the old coroutine release the new run's slot (that would
+     * report "idle" while an import is running and let a third one start on top of it).
+     */
+    private fun release(playlistId: String, token: Any) {
+        val current = refreshes[playlistId]
+        if (current != null && current.token === token) refreshes.remove(playlistId)
+        publishRefreshing()
+    }
+
+    /**
+     * Resync one playlist on an application-scoped job, at most one per playlist.
+     *
+     * The single-flight gate covers both callers — Settings' "Update now" and the auto-update worker
+     * — because two imports of the same source would interleave writes into the same catalogue and
+     * interleave their progress reports.
+     *
+     * @return a deferred result for callers that need the outcome (the worker does), or null when
+     *   this playlist already has a resync in flight.
+     */
+    fun startRefresh(playlist: Playlist): Deferred<Result<Playlist>>? {
+        if (isRefreshing(playlist.id)) return null
+        _lastRefreshLabel.value = playlist.name
+        val token = Any()
+        lateinit var deferred: Deferred<Result<Playlist>>
+        deferred = backgroundScope.async {
+            try {
+                refresh(playlist)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                // refresh() only throws before it can publish a stage (a credential lookup failure,
+                // for example); report it rather than failing silently.
+                Timber.w(error, "playlist refresh crashed for %s", playlist.name)
+                val message = UserErrorPolicy.safeMessage(error, "Playlist update failed")
+                _syncProgress.value = ImportProgress(ImportProgress.Stage.ERROR, message = message)
+                Result.failure(error)
+            } finally {
+                release(playlist.id, token)
+            }
+        }
+        refreshes[playlist.id] = RefreshRun(token, deferred)
+        publishRefreshing()
+        deferred.invokeOnCompletion { cause ->
+            when {
+                cause == null ->
+                    // A returned failure (an expired account, a dead portal, an empty catalogue)
+                    // already published Stage.ERROR; keep a log trail for support queries.
+                    deferred.getCompleted()
+                        .onFailure { error -> Timber.w(error, "playlist refresh failed for %s", playlist.name) }
+                cause !is CancellationException ->
+                    Timber.w(cause, "playlist refresh crashed for %s", playlist.name)
+            }
+        }
+        return deferred
+    }
+
+    /**
+     * Cancels an in-flight resync: the source is being deleted, or the user cancelled a run that
+     * looks stuck. The import publishes "Cancelled" while it unwinds, so the progress card is
+     * cleared once nothing else is running.
+     */
+    fun cancelRefresh(playlistId: String) {
+        refreshes.remove(playlistId)?.let { run ->
+            run.job.cancel()
+            run.job.invokeOnCompletion { if (refreshes.isEmpty()) _syncProgress.value = null }
+        }
+        publishRefreshing()
     }
 
     private class KindProgress(private val emit: (ImportProgress) -> Unit) {

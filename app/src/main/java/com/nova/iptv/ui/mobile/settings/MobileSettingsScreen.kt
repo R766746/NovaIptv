@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -25,6 +29,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,12 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nova.iptv.R
+import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ThemeName
 
@@ -56,9 +66,17 @@ import com.nova.iptv.domain.model.ThemeName
 fun MobileSettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist> = emptyList(),
+    // Live resync progress; non-null from the moment a source update starts until the next one.
+    playlistSync: ImportProgress? = null,
+    // Ids currently resyncing, so each source row can show its own spinner.
+    refreshingIds: Set<String> = emptySet(),
+    // Name of the source being resynced, so progress and errors can name it.
+    refreshLabel: String = "",
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAddPlaylist: () -> Unit = {},
     onRefreshPlaylist: (Playlist) -> Unit = {},
+    // Stops a resync that is wedged or no longer wanted.
+    onCancelRefreshPlaylist: (String) -> Unit = {},
     onDeletePlaylist: (String) -> Unit = {},
     onSetPin: (String) -> Unit = {},
     onClearCaches: () -> Unit = {},
@@ -181,6 +199,12 @@ fun MobileSettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
+            if (playlistSync != null) {
+                item {
+                    PlaylistSyncCard(playlistSync, refreshLabel)
+                }
+            }
+
             items(playlists, key = { it.id }) { playlist ->
                 ListItem(
                     headlineContent = {
@@ -192,24 +216,64 @@ fun MobileSettingsScreen(
                         )
                     },
                     supportingContent = {
-                        val subText = when {
-                            playlist.url.isNotBlank() -> playlist.url
-                            else -> playlist.type.name
+                        Column {
+                            val subText = when {
+                                playlist.url.isNotBlank() -> playlist.url
+                                else -> playlist.type.name
+                            }
+                            Text(
+                                text = subText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            // The TV pane has always shown this; without it a resync on mobile had
+                            // no visible outcome at all.
+                            Text(
+                                text = if (playlist.lastUpdate > 0L) {
+                                    stringResource(
+                                        R.string.playlist_updated,
+                                        TimeFmt.dateTime(playlist.lastUpdate, settings.clock24h),
+                                    )
+                                } else {
+                                    stringResource(R.string.playlist_never_updated)
+                                },
+                                maxLines = 1,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (playlist.lastUpdate > 0L) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                            )
                         }
-                        Text(
-                            text = subText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onRefreshPlaylist(playlist) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh Playlist",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
+                            IconButton(
+                                onClick = { onRefreshPlaylist(playlist) },
+                                enabled = playlist.id !in refreshingIds,
+                            ) {
+                                if (playlist.id in refreshingIds) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.action_refresh),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            if (playlist.id in refreshingIds) {
+                                IconButton(onClick = { onCancelRefreshPlaylist(playlist.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.action_cancel),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                             IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
                                 Icon(
@@ -442,4 +506,77 @@ private fun SettingsSectionHeader(title: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
     )
+}
+
+/**
+ * Resync status for the sources list.
+ *
+ * Sits above the list, stays after completion so the outcome is readable ("Live TV 812  Movies
+ * 4310  Series 1204"), and turns red on failure — a resync that fails must never look like a tap
+ * that did nothing.
+ */
+@Composable
+private fun PlaylistSyncCard(
+    sync: ImportProgress,
+    sourceName: String,
+) {
+    val failed = sync.stage == ImportProgress.Stage.ERROR
+    val busy = sync.active
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        color = if (failed) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(10.dp))
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = sync.userMessage(),
+                    fontWeight = FontWeight.Medium,
+                    color = if (failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                if (sourceName.isNotBlank() && (busy || failed)) {
+                    Text(
+                        text = if (failed) sourceName else stringResource(R.string.playlist_updating) + " · " + sourceName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (sync.hasKindCounts) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.playlist_progress_live, sync.liveDone, sync.liveTotal),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.playlist_progress_movies, sync.moviesDone, sync.moviesTotal),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.playlist_progress_series, sync.seriesDone, sync.seriesTotal),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
 }

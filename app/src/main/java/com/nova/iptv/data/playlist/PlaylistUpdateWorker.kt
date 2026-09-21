@@ -54,14 +54,17 @@ class PlaylistUpdateWorker @AssistedInject constructor(
         setForeground(notification("Updating playlists"))
         var failures = 0
         due.forEach { playlist ->
-            val refresh = try {
-                importer.refresh(playlist)
+            // Single-flight with Settings' manual resync: if the user already started this source
+            // from the app, let that run own the catalogue rather than importing it twice at once.
+            val refresh = importer.startRefresh(playlist) ?: return@forEach
+            val result = try {
+                refresh.await()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 kotlin.Result.failure(error)
             }
-            refresh.onFailure { error ->
+            result.onFailure { error ->
                 failures += 1
                 Timber.e(error, "playlist refresh failed %s", playlist.id)
             }

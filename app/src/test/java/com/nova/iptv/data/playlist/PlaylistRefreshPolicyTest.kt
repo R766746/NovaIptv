@@ -110,6 +110,55 @@ class PlaylistRefreshPolicyTest {
         assertEquals("https://new.test/list", preserved.url)
     }
 
+    @Test
+    fun `resync keeps a custom user agent and guide url for xtream sources`() {
+        val existing = playlist(lastUpdate = now).copy(
+            type = PlaylistType.XTREAM,
+            url = "https://portal.test:8080",
+            userAgent = "CustomPlayer/1.0",
+            epgUrl = "https://guide.test/xmltv.xml",
+        )
+        // Exactly what importXtream() writes back: the provider portal root and its own guide URL.
+        val imported = existing.copy(
+            userAgent = Playlist.DEFAULT_UA,
+            epgUrl = XtreamUrls.xmltvStored("https://portal.test:8080"),
+        )
+
+        val preserved = PlaylistImportSettingsPolicy.preserve(imported, existing)
+
+        assertEquals("CustomPlayer/1.0", preserved.userAgent)
+        assertEquals("https://guide.test/xmltv.xml", preserved.epgUrl)
+    }
+
+    @Test
+    fun `resync follows the provider when nothing was customised`() {
+        val existing = playlist(lastUpdate = now).copy(
+            type = PlaylistType.XTREAM,
+            url = "https://portal.test:8080",
+        )
+        val providerGuide = XtreamUrls.xmltvStored("https://portal.test:8080")
+        val imported = existing.copy(epgUrl = providerGuide)
+
+        val preserved = PlaylistImportSettingsPolicy.preserve(imported, existing)
+
+        assertEquals(Playlist.DEFAULT_UA, preserved.userAgent)
+        assertEquals(providerGuide, preserved.epgUrl)
+    }
+
+    @Test
+    fun `a user agent discovered in an m3u header still applies`() {
+        val existing = playlist(lastUpdate = now).copy(
+            userAgent = "CustomPlayer/1.0",
+            epgUrl = "https://guide.test/xmltv.xml",
+        )
+        val imported = existing.copy(userAgent = "ProviderPlayer/2.0")
+
+        val preserved = PlaylistImportSettingsPolicy.preserve(imported, existing)
+
+        assertEquals("ProviderPlayer/2.0", preserved.userAgent)
+        assertEquals("https://guide.test/xmltv.xml", preserved.epgUrl)
+    }
+
     private fun playlist(
         autoUpdate: Boolean = true,
         lastUpdate: Long,

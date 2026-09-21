@@ -169,10 +169,13 @@ internal fun PlaylistsPane(
     libraries: List<PlaylistLibrary>,
     activePlaylistId: String,
     playlistSync: ImportProgress?,
+    refreshingIds: Set<String> = emptySet(),
+    refreshLabel: String = "",
     clock24h: Boolean,
     providerConnectionLimits: ProviderConnectionLimits,
     onAdd: () -> Unit,
     onRefresh: (Playlist) -> Unit,
+    onCancelRefresh: (String) -> Unit = {},
     onDelete: (String) -> Unit,
     onSaveSource: (Playlist, PlaylistSourceDraft) -> Unit,
     onMoveSource: (String, Int) -> Unit,
@@ -297,7 +300,25 @@ internal fun PlaylistsPane(
                     FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
                     Spacer(Modifier.width(8.dp))
                 }
-                FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                // A resync of a large source can run for minutes: show that this row is the one
+                // working instead of leaving the button looking untouched.
+                if (pl.id in refreshingIds) {
+                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.playlist_updating),
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FocusButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = { onCancelRefresh(pl.id) },
+                    )
+                } else {
+                    FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                }
                 Spacer(Modifier.weight(1f))
                 FocusButton(label = stringResource(R.string.playlists_delete), onClick = { pendingDelete = pl })
             }
