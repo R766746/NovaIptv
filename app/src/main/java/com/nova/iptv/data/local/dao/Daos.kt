@@ -753,6 +753,13 @@ interface VodDao {
         limit: Int,
     ): List<VodEntity>
 
+    /**
+     * Newest rows that actually have artwork, for the Home spotlight. `rating` is a provider
+     * string, so the (LIMIT-bounded) result is ranked in Kotlin instead of trusting a SQL cast.
+     */
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND posterUrl != '' ORDER BY addedMs DESC, pk DESC LIMIT :limit")
+    suspend fun recentWithPoster(playlistId: String, kind: String, limit: Int): List<VodEntity>
+
     @Query("SELECT metadataGenresCsv FROM vod WHERE playlistId = :playlistId AND kind = :kind")
     suspend fun getAllMetadataGenresCsv(playlistId: String, kind: String): List<String>
 

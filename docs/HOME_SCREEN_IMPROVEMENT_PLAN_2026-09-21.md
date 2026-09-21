@@ -1,7 +1,12 @@
 # Home screen improvement plan — TV + mobile (2026-09-21)
 
-Written against `arena/01a0bfdd-novaiptv` @ `1dcd678`. This is a plan, not a changelist: nothing in
-this document has been implemented yet, and no Home file has been modified.
+Written against `arena/01a0bfdd-novaiptv` @ `1dcd678`.
+
+**Implementation status (added after the first pass).** P0 (defects, strings, first-run/empty/error)
+and P1 (spotlight hero, rails without the pill rows, "See all", EPG-aware live cards) are implemented
+in the commit that adds this note; P2 (personalisation rails) is still a plan. Two claims below were
+corrected during implementation — they are marked in place rather than deleted, because both were
+written from memory of the ViewModel rather than from the code.
 
 Ground rules used while writing it:
 
@@ -119,9 +124,12 @@ of the live rail as they page in, debounced, cancelled when the rail scrolls awa
 
 Every rail is a dead-end corridor: you can scroll right forever, and there is no affordance to open
 that rail as a grid, no per-row sort, and no "Newest first" anywhere on Home even though
-`CatalogSort.NEWEST` exists and is already used on the Movies/Series/Live tabs. Home is also the only
-place where the sort settings (`movieSort` L133, `seriesSort` L141, `liveSort` L149) are **not**
-honoured — all three feeds start at `PROVIDER` and nothing writes the setting back.
+`CatalogSort.NEWEST` exists and is already used on the Movies/Series/Live tabs.
+
+> **Correction.** An earlier draft of this item claimed Home also ignored the saved sort settings.
+> That was wrong: `HomeViewModel.init` already seeds `movieSort`/`seriesSort`/`liveSort` from
+> `AppSettings` (L376-L378 in `1dcd678`), so the feeds follow the user's choice. The real gap was
+> only the missing way to reach a full grid, which is what "See all" now fixes.
 
 ### B5. Hardcoded English UI strings
 
@@ -421,3 +429,59 @@ and `groups`, so no new state plumbing is required for P0–P1 beyond additive f
 5. Kill the network → skeleton, not a blank screen; restore → rails fill without a scroll jump.
 6. `adb shell dumpsys gfxinfo` / Macrobenchmark scroll test with 8+ rows warm: no dropped frames above
    the existing baseline.
+
+---
+
+## Implementation notes (2026-09-21)
+
+### P0 — defects
+
+1. **EPG lookup (B1).** The rail now reads `state.nowNext[channel.id]`, matching how
+   `HomeViewModel.refreshNowNext` fills the map and how the TV panes read it. Added
+   `HomeViewModel.prefetchRailEpg(ids)` — one debounced (250 ms), database-only batch of at most
+   `RAIL_EPG_LIMIT` (20) channels, called from a `LaunchedEffect` inside the live rail so it only
+   runs while that rail is on screen. No provider EPG calls: a card without a programme renders
+   immediately instead of waiting.
+2. **Strings (B5).** Every Home label moved to `strings.xml` (`mobile_home_*`), including the hero
+   CTA labels, the "ends HH:mm" line and the first-run card. The rail titles that used to claim
+   "Trending" now use the neutral `cat_movies` / `cat_series` strings, because the rows are provider
+   order.
+3. **First run / empty / error (B6).** `MobileHomeFirstRunCard` (add-playlist CTA) when
+   `state.firstRun`; rails are hidden rather than rendered as bare headers when their catalog is
+   empty once loading finished; `MobileHomeSyncBanner` shows `ImportProgress` failures from the same
+   singleton importer the settings screen observes, with a route back to Settings.
+4. **Live card.** Progress bar (already present) + "ends HH:mm" + a recording dot when the current
+   programme is in `state.activeRecordingProgramIds`; the card takes `clock24h` so the clock follows
+   the user's setting.
+
+### P1 — structure
+
+5. **Spotlight hero (B2/D.3).** `MobileHomeHeroPager` replaces the single `movies[0]` card:
+   `HorizontalPager` + dots, 6 s auto-advance that pauses while the user is touching the pager and
+   is disabled entirely on low-RAM devices, badges per slide kind, progress bar on the resume slide,
+   a live slide with the programme window ("21:05 – 21:45"), and a gradient placeholder behind a
+   missing image. Slides come from `HomeViewModel.heroSlides` (new, additive
+   `HomeHeroSlide`/`HomeHeroKind`): resume → live → newest well-rated title from the new
+   `PlaylistRepository.heroVod`. `movies[0]` survives only as the caller-side fallback, so nothing
+   regresses when the hero cannot be resolved (offline, brand-new library).
+6. **Pill rows removed (B3/D.1).** Home no longer renders the category or provider-group pills:
+   categories live in the bottom nav, groups in the Live tab. The provider-group filter still drives
+   the same shared `groupId` when used there, which is now the only place it applies.
+7. **"See all" (B4).** Each rail header has a See-all action that navigates to the Live / Movies /
+   Series tab, restoring that tab's saved state.
+
+### Not done (deliberately)
+
+- **P2 personalisation rails** (My List, New on your provider, Because you watched, genre, up-next,
+  recordings) and continue-watching removal/episode-aware cards. These need the row-window data
+  gating described in D.8 before nine flows can exist without costing the first frame.
+- **TV.** `HomeScreen.kt` and the TV panes are untouched, as agreed. The `BringIntoViewSpec` pivot
+  and a TV hero/Continue-Watching row remain P3 and need your explicit approval.
+
+### Verification available without a device
+
+- `tools/static_checks.py` over the changed files: 0 hard findings (it caught the missing
+  `HomeCategory` import and four unresolved `R.string` references during this work).
+- `PlaylistRefreshPolicyTest` still passes its 11 cases; no new unit test covers the hero, because
+  `heroVod` needs a Room database and the slide builder needs an Android `Context`.
+- The on-device script below is unchanged and is the acceptance path.

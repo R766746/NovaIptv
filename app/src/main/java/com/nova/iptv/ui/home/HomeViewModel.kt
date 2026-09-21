@@ -31,8 +31,12 @@ import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.VirtualGroup
+import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
+import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.fraction
+import com.nova.iptv.domain.model.isContinueCandidate
 import com.nova.iptv.domain.monetization.PremiumFeature
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -81,6 +85,33 @@ data class HomeUiState(
     val recordingInProgress: Boolean = false,
     val firstRun: Boolean = false,
     val isLoading: Boolean = false,
+    /**
+     * Phone Home spotlight slides (continue watching → live → new title). Always empty for the TV
+     * home, which renders its own panes and never reads this.
+     */
+    val heroSlides: List<HomeHeroSlide> = emptyList(),
+)
+
+/** Which action the Home hero's primary button performs. */
+enum class HomeHeroKind { RESUME, LIVE, FEATURED }
+
+/**
+ * One Home spotlight slide. The phone hero used to be `movies[0]` — the first row of the provider
+ * ordering — which is the same title for every viewer and vanishes while movies load. A slide is
+ * resolved from what the viewer actually did: the title they stopped in, the channel they last
+ * watched, then a new well-rated title. TV Home does not use this.
+ */
+data class HomeHeroSlide(
+    val id: String,
+    val kind: HomeHeroKind,
+    val title: String,
+    val subtitle: String,
+    val imageUrl: String,
+    val badge: String = "",
+    val progress: Float? = null,
+    val vod: VodItem? = null,
+    val channel: Channel? = null,
+    val history: WatchHistory? = null,
 )
 
 @HiltViewModel
@@ -103,7 +134,10 @@ class HomeViewModel @Inject constructor(
     private val previewChannel = MutableStateFlow<Channel?>(null)
     private val nowNext = MutableStateFlow<Map<String, NowNext>>(emptyMap())
     private val isLoading = MutableStateFlow(true)
+    private val heroSlides = MutableStateFlow<List<HomeHeroSlide>>(emptyList())
     private var focusedEpgJob: Job? = null
+    private var railEpgJob: Job? = null
+    private var heroJob: Job? = null
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
     private val shortEpgPermits = Semaphore(4)
@@ -181,6 +215,46 @@ class HomeViewModel @Inject constructor(
     }
         .flatMapLatest { request -> playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort) }
         .cachedIn(viewModelScope)
+
+    /**
+     * Phone Home rails. They deliberately ignore the catalog group filter: `groupId` belongs to the
+     * Live / Movies / Series tabs, and Home no longer renders a group picker, so inheriting that
+     * selection would filter the rails invisibly. Each tab owns its own ViewModel instance, so these
+     * are not extra shared work — they are the same queries without the group clause.
+     */
+    val homeMoviesPaging = combine(playlistId, movieQuery, movieSort) { pid, query, sort ->
+        MoviePageRequest(pid, "all", query, sort)
+    }.flatMapLatest { request ->
+        playlists.pagedVod(
+            playlistId = request.playlistId,
+            kind = VodKind.MOVIE.name,
+            genre = null,
+            continueWatching = false,
+            watchlist = false,
+            query = request.query,
+            sort = request.sort,
+        )
+    }.cachedIn(viewModelScope)
+
+    val homeSeriesPaging = combine(playlistId, seriesQuery, seriesSort) { pid, query, sort ->
+        MoviePageRequest(pid, "all", query, sort)
+    }.flatMapLatest { request ->
+        playlists.pagedVod(
+            playlistId = request.playlistId,
+            kind = VodKind.SERIES.name,
+            genre = null,
+            continueWatching = false,
+            watchlist = false,
+            query = request.query,
+            sort = request.sort,
+        )
+    }.cachedIn(viewModelScope)
+
+    val homeLivePaging = combine(playlistId, liveQuery, liveSort) { pid, query, sort ->
+        MoviePageRequest(pid, "all", query, sort)
+    }.flatMapLatest { request ->
+        playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort)
+    }.cachedIn(viewModelScope)
 
     val liveGroupsFlow = combine(
         combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
@@ -328,7 +402,7 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeUiState> = combine(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(nowNext, cachedHistory, focused, previewChannel, recordingActivity) { a, b, c, d, e -> listOf(a, b, c, d, e) },
+        combine(nowNext, cachedHistory, heroSlides, focused, previewChannel, recordingActivity) { a, b, c, d, e, f -> listOf(a, b, c, d, e, f) },
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings
@@ -340,9 +414,10 @@ class HomeViewModel @Inject constructor(
         
         val nn = s2[0] as Map<String, NowNext>
         val hist = s2[1] as List<WatchHistory>
-        val foc = s2[2] as String?
-        val preview = s2[3] as Channel?
-        val recordingActivity = s2[4] as RecordingActivity
+        val hero = s2[2] as List<HomeHeroSlide>
+        val foc = s2[3] as String?
+        val preview = s2[4] as Channel?
+        val recordingActivity = s2[5] as RecordingActivity
         
         val groups = s3.first
         val loading = s3.second
@@ -361,7 +436,8 @@ class HomeViewModel @Inject constructor(
             activeRecordingProgramIds = recordingActivity.programIds,
             recordingInProgress = recordingActivity.recordingNow,
             firstRun = configuredPlaylists.isEmpty() && !loading,
-            isLoading = loading
+            isLoading = loading,
+            heroSlides = hero,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -413,6 +489,127 @@ class HomeViewModel @Inject constructor(
             while (true) {
                 delay(30_000)
                 refreshNowNext()
+            }
+        }
+
+        observeHeroSlides()
+    }
+
+    /**
+     * Rebuilds the phone Home spotlight when the active playlist changes or a new title becomes the
+     * most recent history entry. The hero is deliberately not recomputed on every progress tick.
+     */
+    private fun observeHeroSlides() {
+        viewModelScope.launch {
+            combine(playlistId, cachedHistory) { pid, history -> pid to history }
+                .map { (pid, history) -> Triple(pid, history.size, history.firstOrNull()?.id.orEmpty()) }
+                .distinctUntilChanged()
+                .collect { recomputeHeroSlides() }
+        }
+    }
+
+    private fun recomputeHeroSlides() {
+        heroJob?.cancel()
+        heroJob = viewModelScope.launch {
+            val pid = playlistId.value
+            if (pid.isBlank()) {
+                heroSlides.value = emptyList()
+                return@launch
+            }
+            val history = cachedHistory.value
+            val slides = buildList {
+                val resume = history.firstOrNull {
+                    (it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES) && it.isContinueCandidate()
+                }
+                if (resume != null) {
+                    add(
+                        HomeHeroSlide(
+                            id = "resume:${resume.id}",
+                            kind = HomeHeroKind.RESUME,
+                            title = resume.title,
+                            subtitle = resumeSubtitle(resume),
+                            imageUrl = resume.posterUrl,
+                            badge = context.getString(R.string.mobile_home_hero_resume_badge),
+                            progress = resume.fraction,
+                            history = resume,
+                        ),
+                    )
+                }
+                val liveChannel = history
+                    .firstOrNull { it.kind == WatchKind.LIVE && it.channelId.isNotBlank() }
+                    ?.let { playlists.getChannel(it.channelId) }
+                if (liveChannel != null) {
+                    val now = epg.nowAndNext(liveChannel.id, System.currentTimeMillis())
+                    nowNext.value = nowNext.value + (liveChannel.id to now)
+                    add(
+                        HomeHeroSlide(
+                            id = "live:${liveChannel.id}",
+                            kind = HomeHeroKind.LIVE,
+                            title = liveChannel.name,
+                            subtitle = now.now?.title.orEmpty(),
+                            imageUrl = liveChannel.logoUrl,
+                            badge = context.getString(R.string.live_pill),
+                            channel = liveChannel,
+                        ),
+                    )
+                }
+                playlists.heroVod(pid, VodKind.MOVIE.name)?.let { vod ->
+                    add(
+                        HomeHeroSlide(
+                            id = "featured:${vod.id}",
+                            kind = HomeHeroKind.FEATURED,
+                            title = vod.title,
+                            subtitle = featuredSubtitle(vod),
+                            imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
+                            badge = context.getString(R.string.mobile_home_hero_new_badge),
+                            vod = vod,
+                        ),
+                    )
+                }
+            }
+            heroSlides.value = slides
+        }
+    }
+
+    private fun resumeSubtitle(history: WatchHistory): String {
+        val minutesLeft = if (history.durationMs > history.positionMs) {
+            ((history.durationMs - history.positionMs) / 60_000L).toInt()
+        } else {
+            0
+        }
+        return buildList {
+            if (history.season > 0 && history.episode > 0) {
+                add(context.getString(R.string.mobile_home_season_episode, history.season, history.episode))
+            }
+            if (minutesLeft > 0) add(context.getString(R.string.mobile_home_minutes_left, minutesLeft))
+        }.joinToString(" · ")
+    }
+
+    private fun featuredSubtitle(vod: VodItem): String = buildList {
+        if (vod.year > 0) add(vod.year.toString())
+        vod.genres.take(2).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+        if (vod.rating.isNotBlank()) add(vod.rating)
+    }.joinToString(" · ")
+
+    /**
+     * The phone Home rail has no focus to drive EPG lookups (that is how TV Home fills its cells),
+     * so the rail asks for its visible channels in one debounced batch. Database-only on purpose: a
+     * rail must never fire dozens of provider EPG requests while the user is scrolling, and the
+     * cards render without a programme rather than waiting for one.
+     */
+    fun prefetchRailEpg(channelIds: List<String>) {
+        val missing = channelIds.asSequence()
+            .filter { it.isNotBlank() && !hasUsableEpg(it) && !nowNext.value.containsKey(it) }
+            .take(RAIL_EPG_LIMIT)
+            .toList()
+        if (missing.isEmpty()) return
+        railEpgJob?.cancel()
+        railEpgJob = viewModelScope.launch {
+            delay(250)
+            missing.forEach { id ->
+                if (!hasUsableEpg(id) && !nowNext.value.containsKey(id)) {
+                    loadEpg(id, allowProviderLookup = false)
+                }
             }
         }
     }
@@ -475,25 +672,26 @@ class HomeViewModel @Inject constructor(
         if (id == null || hasUsableEpg(id)) return
         focusedEpgJob = viewModelScope.launch {
             delay(90)
-            var value = epg.nowAndNext(id, System.currentTimeMillis())
-            if (value.now == null && value.next == null) {
-                fetchXtreamShortEpg(id)
-                value = epg.nowAndNext(id, System.currentTimeMillis())
-            }
-            nowNext.value = nowNext.value + (id to value)
+            loadEpg(id)
         }
     }
 
     fun prefetchChannelEpg(id: String) {
         if (hasUsableEpg(id) || nowNext.value.containsKey(id)) return
-        viewModelScope.launch {
-            var value = epg.nowAndNext(id, System.currentTimeMillis())
-            if (value.now == null && value.next == null) {
-                fetchXtreamShortEpg(id)
-                value = epg.nowAndNext(id, System.currentTimeMillis())
-            }
-            nowNext.value = nowNext.value + (id to value)
+        viewModelScope.launch { loadEpg(id) }
+    }
+
+    /**
+     * One EPG lookup for [id], with the provider short-EPG fallback for Xtream providers that ship
+     * no guide. The phone rail passes `allowProviderLookup = false`.
+     */
+    private suspend fun loadEpg(id: String, allowProviderLookup: Boolean = true) {
+        var value = epg.nowAndNext(id, System.currentTimeMillis())
+        if (allowProviderLookup && value.now == null && value.next == null) {
+            fetchXtreamShortEpg(id)
+            value = epg.nowAndNext(id, System.currentTimeMillis())
         }
+        nowNext.value = nowNext.value + (id to value)
     }
 
     fun recordProgram(channel: Channel, program: Program) = viewModelScope.launch {
@@ -692,6 +890,9 @@ class HomeViewModel @Inject constructor(
         playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
     }
 }
+
+/** Channels whose EPG the phone Home rail asks for in one batch; the rail is ~7 cards wide. */
+private const val RAIL_EPG_LIMIT = 20
 
 private data class VodGroupSnapshot(
     val cat: HomeCategory,

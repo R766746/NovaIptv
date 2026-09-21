@@ -899,6 +899,27 @@
     <string name="mobile_search_failed">Search failed.</string>
     <string name="mobile_search_back">Back</string>
 
+    <!-- Mobile Home: rails, spotlight hero and first-run/sync states. -->
+    <string name="mobile_home_continue_watching">Continue Watching</string>
+    <string name="mobile_home_live_now">Live Now</string>
+    <string name="mobile_home_see_all">See all</string>
+    <string name="mobile_home_play">Play</string>
+    <string name="mobile_home_resume">Resume</string>
+    <string name="mobile_home_watch_live">Watch live</string>
+    <string name="mobile_home_details">Details</string>
+    <string name="mobile_home_hero_resume_badge">Continue</string>
+    <string name="mobile_home_hero_new_badge">New</string>
+    <string name="mobile_home_minutes_left">%1$d min left</string>
+    <string name="mobile_home_season_episode">S%1$dE%2$d</string>
+    <string name="mobile_home_ends_at">ends %1$s</string>
+    <string name="mobile_home_loading">Loading your library…</string>
+    <string name="mobile_home_first_run_title">Add your first playlist</string>
+    <string name="mobile_home_first_run_body">Connect a provider to fill Live TV, Movies and Series.</string>
+    <string name="mobile_home_first_run_add">Add playlist</string>
+    <string name="mobile_home_first_run_mobile">Use mobile setup</string>
+    <string name="mobile_home_sync_failed">Playlist refresh failed</string>
+    <string name="mobile_home_sync_review">Review in Settings</string>
+
     <string name="exit_title">Leave Vesper?</string>
     <string name="exit_body">Choose Exit to close Vesper, or press Back to stay.</string>
     <string name="exit_confirm">Exit</string>

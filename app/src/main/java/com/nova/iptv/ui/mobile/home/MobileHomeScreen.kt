@@ -54,6 +54,23 @@ import com.nova.iptv.domain.model.WatchHistory
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import com.nova.iptv.core.perf.LowRam
+import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.ui.home.HomeHeroKind
+import com.nova.iptv.ui.home.HomeHeroSlide
+import kotlinx.coroutines.delay
+
+/** Hero auto-advance interval; only used when the pager holds more than one slide. */
+private const val HERO_ADVANCE_MS = 6_000L
+
+/** Channels the live rail asks for EPG in one batch — about one screen of cards. */
+private const val RAIL_EPG_PREFETCH = 12
 
 @Composable
 fun MobilePillTab(
@@ -116,13 +133,96 @@ fun MobileHomeTopBar(
     }
 }
 
+/**
+ * Spotlight pager. Slides are resolved by the ViewModel from what the viewer actually did
+ * (resume → live → new title); the old single "poster of movies[0]" hero is only kept as the
+ * caller-side fallback when no slides could be built yet.
+ */
 @Composable
-fun MobileHomeHero(
-    vod: VodItem,
+fun MobileHomeHeroPager(
+    slides: List<HomeHeroSlide>,
+    onVodClick: (VodItem) -> Unit,
+    onChannelClick: (Channel) -> Unit,
+    onHistoryClick: (WatchHistory) -> Unit,
+    timeLabel: (HomeHeroSlide) -> String? = { null },
+    modifier: Modifier = Modifier,
+) {
+    if (slides.isEmpty()) return
+
+    val pagerState = rememberPagerState(pageCount = { slides.size })
+    // Auto-advance is a nicety, never a data cost: one slide stays put on low-RAM devices.
+    val autoAdvance = slides.size > 1 && !LowRam.isLowRam
+    LaunchedEffect(autoAdvance, pagerState, slides.size) {
+        if (!autoAdvance) return@LaunchedEffect
+        while (true) {
+            delay(HERO_ADVANCE_MS)
+            if (!pagerState.isScrollInProgress) {
+                pagerState.animateScrollToPage((pagerState.currentPage + 1) % slides.size)
+            }
+        }
+    }
+
+    Column(modifier = modifier) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val slide = slides[page]
+            MobileHomeHeroSlideCard(
+                slide = slide,
+                timeLabel = timeLabel(slide),
+                onClick = {
+                    when (slide.kind) {
+                        HomeHeroKind.RESUME -> slide.history?.let(onHistoryClick)
+                        HomeHeroKind.LIVE -> slide.channel?.let(onChannelClick)
+                        HomeHeroKind.FEATURED -> slide.vod?.let(onVodClick)
+                    }
+                },
+            )
+        }
+
+        if (slides.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                slides.indices.forEach { index ->
+                    val selected = pagerState.currentPage == index
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (selected) 8.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f)
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileHomeHeroSlideCard(
+    slide: HomeHeroSlide,
+    timeLabel: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl }
+    val primaryLabel = when (slide.kind) {
+        HomeHeroKind.RESUME -> stringResource(R.string.mobile_home_resume)
+        HomeHeroKind.LIVE -> stringResource(R.string.mobile_home_watch_live)
+        HomeHeroKind.FEATURED -> stringResource(R.string.mobile_home_play)
+    }
+    val secondaryLabel = when (slide.kind) {
+        HomeHeroKind.LIVE -> null
+        else -> stringResource(R.string.mobile_home_details)
+    }
 
     Box(
         modifier = modifier
@@ -130,12 +230,29 @@ fun MobileHomeHero(
             .aspectRatio(16f / 10f)
             .clickable { onClick() }
     ) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = vod.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+        // Gradients first: a channel slide has a logo, not a backdrop, and a failed image must
+        // still leave a readable card instead of an empty box.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.background,
+                        )
+                    )
+                )
         )
+
+        if (slide.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = slide.imageUrl,
+                contentDescription = slide.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -144,7 +261,7 @@ fun MobileHomeHero(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
                             MaterialTheme.colorScheme.background
                         ),
                         startY = 50f
@@ -158,8 +275,24 @@ fun MobileHomeHero(
                 .padding(MobileDimens.ScreenPad),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (slide.badge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = slide.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+
             Text(
-                text = vod.title,
+                text = slide.title,
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -167,25 +300,184 @@ fun MobileHomeHero(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (vod.genres.isNotEmpty()) {
+            if (slide.subtitle.isNotBlank()) {
                 Text(
-                    text = vod.genres.take(3).joinToString(" • "),
+                    text = slide.subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.LightGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Button(
-                onClick = onClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
+            // Live slides name the programme window so "Watch live" says what is on right now.
+            if (!timeLabel.isNullOrBlank()) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                    maxLines = 1,
                 )
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Play")
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Play")
             }
+
+            slide.progress?.let { progress ->
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height(3.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = primaryLabel)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(primaryLabel)
+                }
+                if (secondaryLabel != null) {
+                    TextButton(onClick = onClick) {
+                        Text(secondaryLabel, color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Shared rail header: one place decides the title style and the "See all" affordance. */
+@Composable
+private fun MobileHomeRailHeader(
+    title: String,
+    onSeeAll: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileDimens.ScreenPadX),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (onSeeAll != null) {
+            TextButton(onClick = onSeeAll) {
+                Text(stringResource(R.string.mobile_home_see_all), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+/** Hero placeholder: same footprint as a real slide, so the first row never jumps. */
+@Composable
+private fun MobileHomeHeroSkeleton(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        MaterialTheme.colorScheme.background,
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.mobile_home_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+        )
+    }
+}
+
+/** First run: Home is reachable with no playlist (e.g. the last source was deleted). */
+@Composable
+private fun MobileHomeFirstRunCard(
+    onAddPlaylist: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileDimens.ScreenPadX)
+            .clip(RoundedCornerShape(MobileDimens.CardRadius))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(MobileDimens.ScreenPadY),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.mobile_home_first_run_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = stringResource(R.string.mobile_home_first_run_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
+        )
+        Button(onClick = onAddPlaylist) {
+            Text(stringResource(R.string.mobile_home_first_run_add))
+        }
+    }
+}
+
+/**
+ * A refresh that failed used to be invisible here (only the settings screen rendered
+ * `_syncProgress`), which made a broken provider look like an empty library.
+ */
+@Composable
+private fun MobileHomeSyncBanner(
+    progress: ImportProgress,
+    onReview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileDimens.ScreenPadX)
+            .clip(RoundedCornerShape(MobileDimens.CardRadius))
+            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.mobile_home_sync_failed),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                text = progress.message.ifBlank { progress.userMessage() },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(onClick = onReview) {
+            Text(stringResource(R.string.mobile_home_sync_review), color = MaterialTheme.colorScheme.onErrorContainer)
         }
     }
 }
@@ -200,7 +492,7 @@ fun MobileContinueWatchingRail(
 
     Column(modifier = modifier) {
         Text(
-            text = "Continue Watching",
+            text = stringResource(R.string.mobile_home_continue_watching),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -297,12 +589,15 @@ fun MobileHomeScreen(
     liveChannels: LazyPagingItems<Channel>,
     movies: LazyPagingItems<VodItem>,
     series: LazyPagingItems<VodItem>,
-    onGroupSelected: (String) -> Unit = {},
-    onCategorySelected: (HomeCategory) -> Unit = {},
+    playlistSync: ImportProgress? = null,
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
     onSearchClick: () -> Unit = {},
+    onSeeAll: (HomeCategory) -> Unit = {},
+    onAddPlaylist: () -> Unit = {},
+    onReviewSync: () -> Unit = {},
+    onPrefetchEpg: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -321,178 +616,180 @@ fun MobileHomeScreen(
                 contentPadding = PaddingValues(bottom = MobileDimens.ScreenPadY),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Hero Section
-                if (movies.itemCount > 0) {
-                    val heroVod = movies[0]
-                    if (heroVod != null) {
-                        item {
-                            MobileHomeHero(
-                                vod = heroVod,
-                                onClick = { onVodClick(heroVod) },
-                                modifier = Modifier.padding(bottom = MobileDimens.SpacingSm)
-                            )
-                        }
+                if (state.firstRun) {
+                    item(key = "first-run") {
+                        MobileHomeFirstRunCard(onAddPlaylist = onAddPlaylist)
                     }
                 }
 
-                // Continue Watching
+                if (playlistSync != null && playlistSync.stage == ImportProgress.Stage.ERROR) {
+                    item(key = "sync-error") {
+                        MobileHomeSyncBanner(progress = playlistSync, onReview = onReviewSync)
+                    }
+                }
+
+                // Spotlight. `movies[0]` survives only as the fallback for libraries whose hero
+                // could not be resolved yet, so the screen never loses its top card.
+                val heroSlides = state.heroSlides
+                val fallbackHero = movies[0]?.let { vod ->
+                    listOf(
+                        HomeHeroSlide(
+                            id = "fallback:${vod.id}",
+                            kind = HomeHeroKind.FEATURED,
+                            title = vod.title,
+                            subtitle = vod.genres.take(2).joinToString(", "),
+                            imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
+                            vod = vod,
+                        ),
+                    )
+                }.orEmpty()
+                val slides = if (heroSlides.isNotEmpty()) heroSlides else fallbackHero
+                when {
+                    slides.isNotEmpty() -> item(key = "hero") {
+                        MobileHomeHeroPager(
+                            slides = slides,
+                            onVodClick = onVodClick,
+                            onChannelClick = onChannelClick,
+                            onHistoryClick = onHistoryClick,
+                            timeLabel = { slide ->
+                                slide.channel
+                                    ?.let { channel -> state.nowNext[channel.id]?.now }
+                                    ?.let { program ->
+                                        val start = TimeFmt.clock(program.startMs, state.settings.clock24h)
+                                        val end = TimeFmt.clock(program.endMs, state.settings.clock24h)
+                                        "$start – $end"
+                                    }
+                            },
+                            modifier = Modifier.padding(bottom = MobileDimens.SpacingSm),
+                        )
+                    }
+                    state.isLoading -> item(key = "hero-skeleton") { MobileHomeHeroSkeleton() }
+                }
+
+                // Continue Watching — the first row after the spotlight, never below the rails.
                 val continueCandidates = state.history.filter { it.isContinueCandidate() }
                 if (continueCandidates.isNotEmpty()) {
-                    item {
+                    item(key = "continue") {
                         MobileContinueWatchingRail(
                             historyItems = continueCandidates,
-                            onClick = onHistoryClick
+                            onClick = onHistoryClick,
                         )
                     }
                 }
 
-            // Categories horizontal feed
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val categories = listOf(
-                        HomeCategory.LIVE to "Live TV",
-                        HomeCategory.MOVIES to "Movies",
-                        HomeCategory.SERIES to "Series",
-                    )
-                    items(categories) { (cat, label) ->
-                        MobilePillTab(
-                            selected = state.category == cat,
-                            onClick = { onCategorySelected(cat) },
-                            label = label
+                // Live Now. Rails whose catalog is empty are hidden rather than shown as a bare
+                // header, unless the library is still loading.
+                if (!state.firstRun && (liveChannels.itemCount > 0 || state.isLoading)) {
+                item(key = "live") {
+                    Column {
+                        MobileHomeRailHeader(
+                            title = stringResource(R.string.mobile_home_live_now),
+                            onSeeAll = { onSeeAll(HomeCategory.LIVE) },
                         )
-                    }
-                }
-            }
-
-            // Provider groups
-            if (state.groups.isNotEmpty()) {
-                item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(state.groups, key = { it.id }) { group ->
-                            val labelText = if (group.count > 0) "${group.label} (${group.count})" else group.label
-                            MobilePillTab(
-                                selected = state.groupId == group.id,
-                                onClick = { onGroupSelected(group.id) },
-                                label = labelText
-                            )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                count = liveChannels.itemCount,
+                                key = liveChannels.itemKey { it.id },
+                                contentType = liveChannels.itemContentType { "channel" },
+                            ) { index ->
+                                val channel = liveChannels[index]
+                                if (channel != null) {
+                                    // Keyed by channel id: that is how `nowNext` is filled and how the
+                                    // TV panes read it. Looking it up by `epgId` silently missed every
+                                    // channel whose guide id differs from its own id.
+                                    val nowProgram = state.nowNext[channel.id]?.now
+                                    MobileChannelCard(
+                                        channel = channel,
+                                        now = nowProgram,
+                                        recording = nowProgram != null &&
+                                            nowProgram.id in state.activeRecordingProgramIds,
+                                        clock24h = state.settings.clock24h,
+                                        onClick = { onChannelClick(channel) },
+                                    )
+                                }
+                            }
+                        }
+                        // The phone has no focus events to drive EPG lookups (TV uses them), so the
+                        // rail asks for its first cards in one batch while it is on screen.
+                        LaunchedEffect(liveChannels.itemCount, state.playlistId) {
+                            val ids = (0 until minOf(liveChannels.itemCount, RAIL_EPG_PREFETCH))
+                                .mapNotNull { index -> liveChannels.peek(index)?.id }
+                            if (ids.isNotEmpty()) onPrefetchEpg(ids)
                         }
                     }
                 }
-            }
+                }
 
-            // Live Channels row
-            item {
-                Column {
-                    Text(
-                        text = "Live Now",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            count = liveChannels.itemCount,
-                            key = liveChannels.itemKey { it.id },
-                            contentType = liveChannels.itemContentType { "channel" },
-                        ) { index ->
-                            val channel = liveChannels[index]
-                            if (channel != null) {
-                                val epgKey = channel.epgId.ifEmpty { channel.id }
-                                val nowProgram = state.nowNext[epgKey]?.now
-                                MobileChannelCard(
-                                    channel = channel,
-                                    now = nowProgram,
-                                    onClick = { onChannelClick(channel) },
-                                )
+                // Movies
+                if (!state.firstRun && (movies.itemCount > 0 || state.isLoading)) {
+                item(key = "movies") {
+                    Column {
+                        MobileHomeRailHeader(
+                            title = stringResource(R.string.cat_movies),
+                            onSeeAll = { onSeeAll(HomeCategory.MOVIES) },
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                count = movies.itemCount,
+                                key = movies.itemKey { it.id },
+                                contentType = movies.itemContentType { "vod" },
+                            ) { index ->
+                                val movie = movies[index]
+                                if (movie != null) {
+                                    MobileVodCard(vod = movie, onClick = { onVodClick(movie) })
+                                }
                             }
                         }
                     }
                 }
-            }
+                }
 
-            // Movies / VOD row
-            item {
-                Column {
-                    Text(
-                        text = "Trending Movies",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            count = movies.itemCount,
-                            key = movies.itemKey { it.id },
-                            contentType = movies.itemContentType { "vod" },
-                        ) { index ->
-                            val movie = movies[index]
-                            if (movie != null) {
-                                MobileVodCard(
-                                    vod = movie,
-                                    onClick = { onVodClick(movie) },
-                                )
+                // Series
+                if (!state.firstRun && (series.itemCount > 0 || state.isLoading)) {
+                item(key = "series") {
+                    Column {
+                        MobileHomeRailHeader(
+                            title = stringResource(R.string.cat_series),
+                            onSeeAll = { onSeeAll(HomeCategory.SERIES) },
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                count = series.itemCount,
+                                key = series.itemKey { it.id },
+                                contentType = series.itemContentType { "vod" },
+                            ) { index ->
+                                val show = series[index]
+                                if (show != null) {
+                                    MobileVodCard(vod = show, onClick = { onVodClick(show) })
+                                }
                             }
                         }
                     }
+                }
                 }
             }
-            
-            // Series / VOD row
-            item {
-                Column {
-                    Text(
-                        text = "Trending Series",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            count = series.itemCount,
-                            key = series.itemKey { it.id },
-                            contentType = series.itemContentType { "series" },
-                        ) { index ->
-                            val item = series[index]
-                            if (item != null) {
-                                MobileVodCard(
-                                    vod = item,
-                                    onClick = { onVodClick(item) },
-                                )
-                            }
-                        }
-                    }
-                }
-        }
         }
     }
-}
 }
 
 @Composable
 fun MobileChannelCard(
     channel: Channel,
     now: com.nova.iptv.domain.model.Program?,
+    recording: Boolean = false,
+    clock24h: Boolean = true,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -532,6 +829,15 @@ fun MobileChannelCard(
                     ((currentTime - now.startMs).toFloat() / (now.endMs - now.startMs).toFloat()).coerceIn(0f, 1f)
                 } else 0f
 
+                Text(
+                    text = stringResource(R.string.mobile_home_ends_at, TimeFmt.clock(now.endMs, clock24h)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 6.dp, bottom = 5.dp),
+                )
+
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
@@ -540,6 +846,17 @@ fun MobileChannelCard(
                         .height(3.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.Transparent,
+                )
+            }
+
+            if (recording) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
                 )
             }
         }

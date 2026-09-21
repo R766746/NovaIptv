@@ -46,6 +46,7 @@ import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.ui.guide.GuideViewModel
 import com.nova.iptv.ui.home.HomeViewModel
@@ -293,17 +294,22 @@ fun MobileNavHost(
                     composable(MobileScreen.Home.route) {
                         val homeViewModel: HomeViewModel = hiltViewModel()
                         val state by homeViewModel.state.collectAsStateWithLifecycle()
-                        val liveChannels = homeViewModel.livePaging.collectAsLazyPagingItems()
-                        val movies = homeViewModel.moviesPaging.collectAsLazyPagingItems()
-                        val series = homeViewModel.seriesPaging.collectAsLazyPagingItems()
+                        // Home rails are the unfiltered flows: the group filter belongs to the
+                        // Live / Movies / Series tabs, which own their own ViewModel instances.
+                        val liveChannels = homeViewModel.homeLivePaging.collectAsLazyPagingItems()
+                        val movies = homeViewModel.homeMoviesPaging.collectAsLazyPagingItems()
+                        val series = homeViewModel.homeSeriesPaging.collectAsLazyPagingItems()
+                        // Same singleton importer the settings screen observes, so a failed
+                        // refresh is visible from Home instead of looking like an empty library.
+                        val syncViewModel: SettingsViewModel = hiltViewModel()
+                        val playlistSync by syncViewModel.playlistSync.collectAsStateWithLifecycle()
 
                         MobileHomeScreen(
                             state = state,
                             liveChannels = liveChannels,
                             movies = movies,
                             series = series,
-                            onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
-                            onCategorySelected = { cat -> homeViewModel.selectCategory(cat) },
+                            playlistSync = playlistSync,
                             onChannelClick = { channel ->
                                 val target = PlayTarget.live(
                                     channelId = channel.id,
@@ -328,6 +334,29 @@ fun MobileNavHost(
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },
+                            onSeeAll = { category ->
+                                val route = when (category) {
+                                    HomeCategory.MOVIES -> MobileScreen.Movies.route
+                                    HomeCategory.SERIES -> MobileScreen.Series.route
+                                    else -> MobileScreen.Live.route
+                                }
+                                navController.navigate(route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onAddPlaylist = {
+                                navController.navigate(MobileScreen.AddPlaylist.route)
+                            },
+                            onReviewSync = {
+                                navController.navigate(MobileScreen.Settings.route) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onPrefetchEpg = { channelIds -> homeViewModel.prefetchRailEpg(channelIds) },
                         )
                     }
                     composable(MobileScreen.Live.route) {

@@ -680,6 +680,23 @@ class PlaylistRepositoryImpl @Inject constructor(
             if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(0) else combine(flows) { it.sum() }
         }
 
+    /**
+     * One spotlight title for the mobile Home hero: the newest rows that have artwork, preferring a
+     * provider rating. Deterministic (no shuffle), one LIMIT-bounded query per source, and `null`
+     * when the scope has nothing usable so the caller can fall back to the live slide.
+     */
+    suspend fun heroVod(playlistId: String, kind: String, minRating: Float = 6f, candidates: Int = 12): VodItem? {
+        if (playlistId.isBlank()) return null
+        val sources = scopePlaylists(playlistId).first()
+        if (sources.isEmpty()) return null
+        val credentials = scopeResolution(sources).first().credentials
+        val rows = sources.flatMap { source -> db.vod().recentWithPoster(source.id, kind, candidates) }
+        if (rows.isEmpty()) return null
+        val ranked = rows.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
+        val pick = ranked.firstOrNull { (it.rating.toFloatOrNull() ?: 0f) >= minRating } ?: ranked.first()
+        return XtreamUrls.playable(pick.toModel(), credentials[pick.playlistId] ?: XtreamCreds.None)
+    }
+
     private val genreIdfCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, Double>>()
 
     override suspend fun similarVod(item: VodItem, limit: Int): List<VodItem> {
