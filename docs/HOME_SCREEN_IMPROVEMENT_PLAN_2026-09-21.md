@@ -151,8 +151,8 @@ after an episode finishes, and cannot remove an item (a long-standing streaming-
 
 `HomeUiState` already exposes `groups`, `nowNext`, `history`, `activeRecordingProgramIds`,
 `recordingInProgress`; `PlaylistRepository` already exposes `pagedVod(..., watchlist = true)`,
-`pagedVod(..., sort = NEWEST)`, `vodGroups()` (genre names + counts), `watchlistCount()`,
-`similarVod(item, limit)` and `keepWatching`-style history. Home uses almost none of it. Whatever the
+`pagedVod(..., sort = NEWEST)`, `vodGroups()` (genre names + counts), `watchlistCount()` and
+`similarVod(item, limit)`, plus `continueWatchingHistory()`. Home uses almost none of it. Whatever the
 target row count is (research below suggests 8–15 for a mature streaming home), the *capability* is
 already paid for.
 
@@ -222,7 +222,7 @@ the rows they filter" contradiction (B3).
 | 2 | Spotlight hero | always (falls back to a live channel, then to a poster-only card) | see D.3 |
 | 3 | Live now | playlist has channels **and** the user has opened a live item in the last 7 days, else keep the row but below Movies | `snapshotChannelsLimited` + EPG |
 | 4 | My List | `watchlistCount > 0` | `pagedVod(watchlist = true)` |
-| 5 | New on your provider | `addedMs` max within 60 days < 1 | `pagedVod(sort = NEWEST)` |
+| 5 | New on your provider | the newest `addedMs` in the catalog is within 60 days | `pagedVod(sort = NEWEST)` |
 | 6 | Because you watched *X* | ≥ 1 eligible seed with ≥ 6 similar items | `similarVod(seed)` |
 | 7 | Genre rail(s) | group count ≥ 12 | `vodGroups()` + `pagedVod(genre = …)` |
 | 8 | Movies / Series | always (unless the other rail is empty) | existing paging |
@@ -399,7 +399,7 @@ fun history(limit): Flow<List<WatchHistory>>
 fun continueWatchingHistory(limit): Flow<List<WatchHistory>>
 suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>             // IDF genre similarity
 suspend fun snapshotChannelsLimited(playlistId, limit): List<Channel>
-suspend fun episodes(seriesId): Flow<List<Episode>>
+fun episodes(seriesId): Flow<List<Episode>>
 
 // HomeViewModel (existing members the plan builds on)
 val state: StateFlow<HomeUiState>            // settings, groups, nowNext, history, recordings, previewChannel
