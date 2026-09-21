@@ -819,3 +819,38 @@ returning to Settings still shows the run finishing, that Cancel stops it, that 
 `Last updated` change, that content stays visible (no empty screen), and that provider URL/username
 edits survive the refresh. Failure paths worth reproducing deliberately: blank Xtream password
 (vault fallback), a file URI whose persisted permission was dropped, and a 401/403 M3U.
+
+## 2026-09-21: Home-screen improvement plan (analysis + research)
+
+`docs/HOME_SCREEN_IMPROVEMENT_PLAN_2026-09-21.md` — a plan, not a changelist; no Home file has been
+modified. It maps what the TV and mobile Home screens do today, lists nine defects found while
+reading them, digests current OTT home-screen research (row placement, Continue Watching first,
+8–15 rows, container variety, thumb-zone mobile layout, TV focus scrolling / `BringIntoViewSpec`,
+nested-lazy cost, Compose-1.13 cache windows are *not* available on this BOM), and proposes a mobile
+Home rebuild in three phases with acceptance criteria.
+
+Headline findings worth acting on regardless of the design work:
+
+- **The EPG lookup key is wrong on the mobile Home rail.** `MobileHomeScreen.kt:410-412` reads
+  `state.nowNext[channel.epgId.ifEmpty { channel.id }]`, but the map is filled and read by **channel
+  id** everywhere else (`HomeViewModel.refreshNowNext` L419-430, `HomeScreen.kt:663/1201/1273/1348/1386`).
+  Every channel whose `epgId` differs from its id silently shows no programme. `refreshNowNext` also
+  only snapshots the first 80 channels and Home never prefetches, so the row is thin even after the
+  key is fixed.
+- **The hero is `movies[0]`** (`MobileHomeScreen.kt:326`) — the first row of the provider-ordered
+  movie page, gone while loading, no rating/year/runtime, hardcoded `"Play"`, no resume or live
+  variant. Contextual hero spec (resume → live spotlight → featured) in Part D.3.
+- **Two pill rows sit between the hero and the rows they filter**, and the provider-group pill drives
+  one shared `groupId` for Live, Movies and Series at once (Part B.3). The plan removes both from Home
+  in favour of the existing bottom-nav tabs and the Live tab's own group filter.
+- **Six hardcoded English labels** on Home while `strings.xml` carries 57 `mobile_*` keys (Part B.5),
+  and **no first-run/empty/error state** on mobile Home even though TV has `FirstRunCard`
+  (`HomeScreen.kt:1843`) (Part B.6).
+- **Home ignores the user's sort settings** (`movieSort`/`seriesSort`/`liveSort` stay `PROVIDER`) and
+  has no "See all"; meanwhile `pagedVod(watchlist = true)`, `pagedVod(sort = NEWEST)`, `vodGroups()`,
+  `watchlistCount()`, `continueWatchingHistory()` and `similarVod()` all already exist unused (Part B.8).
+
+TV files stay untouched by this plan; the only TV proposal (`BringIntoViewSpec` focus pivot, plus a TV
+hero/Continue-Watching row) is marked as needing explicit approval. Implementation order: P0 defect
+fixes and strings, P1 hero + rail structure, P2 personalisation rails with the row-window data-gating
+needed to keep 8–11 rails off the first frame.

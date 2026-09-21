@@ -1,0 +1,423 @@
+# Home screen improvement plan — TV + mobile (2026-09-21)
+
+Written against `arena/01a0bfdd-novaiptv` @ `1dcd678`. This is a plan, not a changelist: nothing in
+this document has been implemented yet, and no Home file has been modified.
+
+Ground rules used while writing it:
+
+- **Mobile first.** Every proposal below is specified for the phone Home (`MobileHomeScreen.kt` +
+  `HomeViewModel`), because that is where the screen is unfinished. TV Home is analysed read-only.
+- **TV files stay untouched** (`HomeScreen.kt`, `GuideScreen.kt`, `PlayerScreen.kt`, the TV panes in
+  `VodScreens.kt`) unless you explicitly approve a TV change. Where a proposal would also help TV,
+  it is marked **[TV, needs your OK]** and the TV-specific part is a separate optional step.
+- Proposed changes to `HomeViewModel` are **additive and default-safe** (new flows/fields), the same
+  contract the detail-screen work used, so the TV screen keeps compiling and behaving as today.
+- Everything is grounded in what the code actually has. Two capabilities already exist and are
+  unused on Home: `similarVod()` (IDF-weighted genre similarity) and `pagedVod(watchlist = true)`.
+
+---
+
+## Part A — What the two Home screens are today
+
+### A1. TV Home (`ui/home/HomeScreen.kt`, 2 045 lines + `HomeViewModel.kt`, ~700 lines)
+
+A three-pane, chrome-switching browser:
+
+| Region | What it does |
+|---|---|
+| Left rail (`GroupPane`, L827) | `Live / Movies / Series` categories + the group list (favourites, all, recent, provider groups, pinned order, genre groups for VOD) with reorder hints |
+| Content pane | `PagedChannelPane` (L1070) grid/list for Live with per-cell **now/next EPG**, recording dot, catch-up; `PagedVodPane` (L1637) poster grid for Movies/Series with sort + query |
+| Right preview pane (`PreviewPane`, L1494) | Live preview for the focused channel, logo/name, now + next, description, progress, Watch / Guide / Record actions |
+| Chrome states | `main` (labels visible) → `folders` (icon rail) → `content` (both hidden), focus restorers, return-to-item memory, saved focus index (a D-pad perf fix is already in the file) |
+| Special cases | First-run card (L1843), sync progress, artwork-enrichment status, pin dialog for locked channels |
+
+What TV Home already gets right, and should be treated as the reference quality bar:
+EPG-aware live cards (now/next + progress), a preview that proves what you are about to watch,
+focus restoration when returning from playback, and a first-run path for an empty library.
+
+### A2. Mobile Home (`ui/mobile/home/MobileHomeScreen.kt`, 598 lines)
+
+Vertical `LazyColumn`, top to bottom:
+
+| # | Section | Lines | Source | Notes |
+|---|---|---|---|---|
+| 0 | `MobileHomeTopBar` (brand + search) | 89–118 | — | one line, correct |
+| 1 | `MobileHomeHero` | 119–192, mounted 324–337 | `movies[0]` | first item of the provider-ordered movie page |
+| 2 | `MobileContinueWatchingRail` | 194–292, mounted 338–348 | `state.history.filter { it.isContinueCandidate() }` | good position, client-side filter |
+| 3 | Category pills (Live TV / Movies / Series) | 349–369 | `state.category` | hardcoded labels |
+| 4 | Provider group pills | 370–388 | `state.groups` | single `groupId` filters **all three** rows |
+| 5 | "Live Now" row | 389–423 | `homeViewModel.livePaging` | now/next text, no progress |
+| 6 | "Trending Movies" row | 424–455 | `homeViewModel.moviesPaging` | provider order |
+| 7 | "Trending Series" row | 456–491 | `homeViewModel.seriesPaging` | provider order |
+
+Data comes from the shared `HomeViewModel` (`state`, `livePaging`, `moviesPaging`, `seriesPaging`),
+wired in `nav/MobileNavHost.kt:293–331`. Bottom nav is Home / Live / Movies / Series / Settings
+(`MobileNavHost.kt:116–122`) — a 5-tab, thumb-reachable structure that matches current guidance.
+
+The mobile rails themselves (card sizing, Coil loading through the tuned `core/perf/CoilConfig.kt`,
+paging via `LazyPagingItems`) are fine. The problem is the **content model**: three fixed rails in
+provider order, an arbitrary hero, and no state for empty/loading/first-run.
+
+---
+
+## Part B — Defects and gaps found while reading (ranked)
+
+Each item is verifiable in the current tree; line numbers are from `1dcd678`.
+
+### B1. The "now playing" text on the mobile Live row cannot render (data bug)
+
+`MobileHomeScreen.kt:410-412` looks up the EPG by `epgKey`:
+
+```kotlin
+val epgKey = channel.epgId.ifEmpty { channel.id }
+val nowProgram = state.nowNext[epgKey]?.now
+```
+
+but the map is keyed by **channel id** everywhere it is filled: `HomeViewModel.refreshNowNext()`
+does `map[it.id] = epg.nowAndNext(it.id, now)` (L419–430) and the TV panes read
+`state.nowNext[ch.id]` (`HomeScreen.kt:1201, 1273, 1348, 1386`, `HomeScreen.kt:663`). So for every
+channel whose `epgId` differs from its id the lookup misses and the card shows no programme.
+
+Two more reasons the row is thin on data:
+
+- `refreshNowNext()` only snapshots the **first 80 channels** (`snapshotChannelsLimited(…, 80)`), so
+  anything past that in provider order has no EPG even after the key is fixed.
+- Home never calls `focusChannel()` / `prefetchChannelEpg()` (D-pad/focus-driven on TV), and the phone
+  has no focus — the Live tab drives its own EPG (`MobileLiveScreen`), Home does not.
+
+**Fix direction:** look up by `channel.id` (matching the producer), and give Home a small
+"EPG for the visible rail" job: `prefetchChannelEpg` (already exists, L487) over the first ~20 items
+of the live rail as they page in, debounced, cancelled when the rail scrolls away.
+
+### B2. The hero is arbitrary, category-blind and text-only
+
+`val heroVod = movies[0]` (L326). Consequences:
+
+- It is the first item of the **provider-ordered** movie page — the same title for every user, and
+  usually a catalog artefact rather than something worth promoting.
+- It disappears entirely while movies are loading (`if (movies.itemCount > 0)`), so the top of Home
+  collapses and then jumps.
+- It ignores everything the model already carries: `rating`, `year`, `durationMin`, `description`,
+  `backdropUrl` fallback, and `WatchHistory` progress for a *resume* CTA. The CTA label is hardcoded
+  `"Play"` (L176) and there is no secondary action.
+- It never changes with the category pills directly beneath it, which read as "filter the page".
+
+### B3. The two pill rows fight each other and the rows below them
+
+- Category pills sit **below** the hero and the Continue-Watching rail but above the content rows,
+  so they visually belong to the rows — yet they also change the hero (by changing `movies[0]`) and
+  the Continue-Watching source, and they change row *contents* without changing row *titles*: tapping
+  "Series" still shows a row titled "Live Now".
+- Provider-group pills drive one shared `groupId` for all three feeds (`HomeViewModel` L151–186), so
+  picking a group for Live silently re-filters Movies and Series (and vice versa), with no visible
+  indication of which row the filter applies to. On a 100-group provider this is a long horizontal
+  strip whose selection state is the only clue.
+- Both rows scroll horizontally inside the vertical list, which is the recommended pattern, but two
+  pill strips stacked directly above three content rows is a lot of chrome for a 6-inch screen.
+
+### B4. No "See all", no per-row controls, no way to reach the long tail
+
+Every rail is a dead-end corridor: you can scroll right forever, and there is no affordance to open
+that rail as a grid, no per-row sort, and no "Newest first" anywhere on Home even though
+`CatalogSort.NEWEST` exists and is already used on the Movies/Series/Live tabs. Home is also the only
+place where the sort settings (`movieSort` L133, `seriesSort` L141, `liveSort` L149) are **not**
+honoured — all three feeds start at `PROVIDER` and nothing writes the setting back.
+
+### B5. Hardcoded English UI strings
+
+`"Continue Watching"` (L203), `"Live TV" / "Movies" / "Series"` (L356), `"Live Now"` (L393),
+`"Trending Movies"` (L428), `"Trending Series"` (L460), `"Play"` (L176). The rest of the app is
+localised through `strings.xml` (57 `mobile_*` keys already exist), so Home is the outlier. Every new
+string in this plan lands in `strings.xml` next to the existing `mobile_*` block.
+
+### B6. No first-run, empty, loading or error state on mobile Home
+
+TV Home has `FirstRunCard` (L1843) with Add-playlist and Mobile-setup actions. Mobile Home has none:
+with zero playlists the user sees the brand bar and nothing else — no explanation, no CTA — even
+though `MobileScreen.AddPlaylist` exists and the splash route already knows how to route there. There
+are also no skeletons while the first page loads, and a failed playlist gives three silently empty
+rails.
+
+### B7. Continue Watching is a client-side filter and is not episode-aware
+
+`state.history.filter { it.isContinueCandidate() }` over a mixed list, then handed to a rail that
+shows poster/title/subtitle/progress. It cannot say "S2E4 · 12 min left", cannot offer *Next up*
+after an episode finishes, and cannot remove an item (a long-standing streaming-table-stakes ask).
+`PlaylistRepository.continueWatchingHistory(limit)` already exists (L133/819, backed by
+`HistoryDao.observeContinueWatching`) and `WatchHistory` already carries `seriesId/season/episode`
+(`CatalogModels.kt:7-19`), so this is a query-and-render gap, not a data gap.
+
+### B8. Three rails is well below what the data supports
+
+`HomeUiState` already exposes `groups`, `nowNext`, `history`, `activeRecordingProgramIds`,
+`recordingInProgress`; `PlaylistRepository` already exposes `pagedVod(..., watchlist = true)`,
+`pagedVod(..., sort = NEWEST)`, `vodGroups()` (genre names + counts), `watchlistCount()`,
+`similarVod(item, limit)` and `keepWatching`-style history. Home uses almost none of it. Whatever the
+target row count is (research below suggests 8–15 for a mature streaming home), the *capability* is
+already paid for.
+
+### B9. Records, reminders and live activity are invisible on mobile Home
+
+`state.activeRecordingProgramIds` / `recordingInProgress` are computed for the TV recording dots and
+never surfaced on the phone, and reminders scheduled from the Live tab have no surfacing point at all
+except the player. A viewer with a recording in progress has no evidence of it from the home screen.
+
+---
+
+## Part C — What the research says (and how each point maps here)
+
+Sources are vendor/industry UX guidance plus Google's own TV/Compose docs; I have flagged where a
+claim is a vendor's own benchmark rather than an independent measurement.
+
+| Finding | Source | Applied to Nova as |
+|---|---|---|
+| Continue Watching is the highest-value element on a streaming home screen; put it first and keep it accurate | Fora Soft, *Streaming App UX Best Practices: 7 Pillars* [3](https://www.forasoft.com/blog/article/streaming-app-ux-best-practices); Accedo One, *Best streaming UX practices* [4](https://www.accedo.one/knowledge/user-experience-principles-for-ott-layout-design); Muvi, *OTT UX: 10 best practices* [2](https://www.muvi.com/blogs/ott-user-experience/) | Keep the rail, move it **above** the hero for resumable sessions (B7 spec), make it episode-aware, add removal |
+| 8–15 horizontal rows is the working range; Continue Watching → Trending/New → 6–10 personalised → themed | Fora Soft [3](https://www.forasoft.com/blog/article/streaming-app-ux-best-practices) | Target 7–11 rows on mobile Home, ordered by the rule table in Part D.2, not "one row per content type" |
+| Row placement dominates engagement; **83 %** of picks come from the first three rows (Netflix figure reported by Accedo) | Accedo One [4](https://www.accedo.one/knowledge/user-experience-principles-for-ott-layout-design) | First three rows must be *personal*: Continue Watching / hero / Live now (or My List). Fixed rows never lead |
+| Container variety: hero for the spotlight, carousels for categories, grids to scan; don't use one container type everywhere | Accedo One [4](https://www.accedo.one/knowledge/user-experience-principles-for-ott-layout-design) | Hero + rails + one grid entry ("See all") instead of seven identical rails |
+| Use different imagery for rails vs detail; posters for rails, backdrop for the spotlight | Accedo One [4](https://www.accedo.one/knowledge/user-experience-principles-for-ott-layout-design) | Hero uses `backdropUrl` (already fetched); rails keep posters |
+| Personalisation must be legible — "Because you watched X" beats an opaque label; generic rows read as filler | Fora Soft [3](https://www.forasoft.com/blog/article/streaming-app-ux-best-practices); Muvi [2](https://www.muvi.com/blogs/ott-user-experience/) | Every generated rail carries its reason in the title; no rail is shown when it has < 6 items |
+| Discovery overload and clutter are the top complaints; reduce decision fatigue, keep hierarchy obvious | Muvi [2](https://www.muvi.com/blogs/ott-user-experience/) | Cut the second pill row on Home (move groups to the Live tab), keep one scroll direction per intent |
+| Thumb-first mobile layout: key navigation/actions in the bottom 60 % of the screen; browse above | Muvi [2](https://www.muvi.com/blogs/ott-user-experience/) | 5-tab bottom nav stays; hero CTA moves to the lower third of the hero; rail actions stay on-card, never in a top-right menu |
+| Time-to-first-frame is the metric that moves retention (~2 s abandonment, ~5.8 % per extra second — Akamai-derived) | Fora Soft [3](https://www.forasoft.com/blog/article/streaming-app-ux-best-practices) | Home must not delay playback: hero/trailer prefetch only on wifi, rails load lazily, no blocking work added to `HomeViewModel` construction |
+| TV: focus-driven scrolling; a custom `BringIntoViewSpec` (Compose Foundation 1.7+) lets you position the focused item at a chosen pivot instead of the default edge snap | Android Developers, *Create scrollable layouts for TV* [5](https://developer.android.com/training/tv/playback/compose/lists) | Available in this build (BOM 2025.06.01 / foundation 1.8). **[TV, needs your OK]** — would remove the "focused card hugs the screen edge" feel in the TV rails; a 4-line `CompositionLocalProvider` |
+| Nested lazy layouts cost subcomposition; use a plain `Row` when a strip is small and fixed | Android Developers, *Practical performance problem solving in Jetpack Compose* [6](https://developer.android.com/codelabs/jetpack-compose-performance) | Any new *fixed-size* strip (genre chips, reason labels) is a `Row`, not a `LazyRow` |
+| Lazy layouts keep stable keys and reuse; prefetch config is moving to a declarative cache window in foundation **1.13** (not available here) | Compose Foundation release notes [7](https://developer.android.com/jetpack/androidx/releases/compose-foundation) | Don't plan around `LazyLayoutCacheWindow`; keep `key`/`contentType` on every rail (already done) and budget rows by deferred data collection instead |
+
+Two claims I could not verify independently and therefore treat as directional only: Accedo's 83 %
+"first three rows" figure (it is attributed to Netflix, no primary source) and the Akamai abandonment
+numbers in the Fora Soft piece. Neither changes the proposed row order — they only reinforce it.
+
+---
+
+## Part D — The proposed mobile Home
+
+### D.1 Layout, top to bottom
+
+```
+1  MobileHomeTopBar            brand · search                (unchanged)
+2  ContinueWatchingHero        only when a resumable item exists          [NEW]
+3  MobileHomeHero              pager, 3 slides, contextual CTA            [REWRITE]
+4  LiveNowRail                 EPG-aware: progress bar + "ends 21:45"     [FIX + UPGRADE]
+5  MyListRail                 pagedVod(watchlist = true)                 [NEW]
+6  NewOnProviderRail          pagedVod(sort = NEWEST)                    [NEW]
+7  BecauseYouWatchedRail      similarVod(seed)                           [NEW]
+8  GenreRail                  from vodGroups(), 1–2 rails, rotates       [NEW]
+9  MoviesRail / SeriesRail    the existing two, now with "See all"       [UPGRADE]
+10 UpNextRail (series)        next episode after a finished one           [NEW]
+11 RecordingsRail             only when something is recording/upcoming   [NEW]
+12 GenreDiscoveryGrid entry   "Browse <genre>" → Movies/Series tab        [NEW]
+```
+
+Category pills and provider-group pills **leave Home**: category switching already exists in the
+bottom nav (Live / Movies / Series tabs), and provider groups belong to the Live tab where the
+mini-EPG and preview live. This is the single biggest clarity win, and it removes the "pills above
+the rows they filter" contradiction (B3).
+
+### D.2 Row order rules (deterministic, no ML)
+
+| Priority | Row | Shown when | Source |
+|---|---|---|---|
+| 1 | Continue watching (hero variant) | a resumable item exists (`positionMs > 10_000 && fraction < 0.96`, same rule the player uses) and `watchHistory.atMs` is within 30 days | `continueWatchingHistory(limit)` |
+| 2 | Spotlight hero | always (falls back to a live channel, then to a poster-only card) | see D.3 |
+| 3 | Live now | playlist has channels **and** the user has opened a live item in the last 7 days, else keep the row but below Movies | `snapshotChannelsLimited` + EPG |
+| 4 | My List | `watchlistCount > 0` | `pagedVod(watchlist = true)` |
+| 5 | New on your provider | `addedMs` max within 60 days < 1 | `pagedVod(sort = NEWEST)` |
+| 6 | Because you watched *X* | ≥ 1 eligible seed with ≥ 6 similar items | `similarVod(seed)` |
+| 7 | Genre rail(s) | group count ≥ 12 | `vodGroups()` + `pagedVod(genre = …)` |
+| 8 | Movies / Series | always (unless the other rail is empty) | existing paging |
+| 9 | Up next | last finished item is a series episode with a following episode | episodes table |
+| 10 | Recordings / reminders | `recordingInProgress` or a reminder in the next 24 h | `RecordingRepository.observe()` |
+
+Hard rules: never more than **11** rows total; a rail with fewer than 6 items is not rendered; rows
+5–7 are capped at one each per session (rotate, don't stack); every generated row title contains its
+reason ("Because you watched *The Bear*", "New on your provider this week").
+
+### D.3 The hero — "best shot" proposal
+
+Replace `movies[0]` with a **contextual 3-slide pager** whose slides are chosen in this order:
+
+1. **Resume slide** — the most recent resumable item. CTA `Resume · 12 min left`, secondary
+   `Details`. Progress bar under the title. (This is the "Continue Watching front and centre"
+   recommendation, applied where the thumb already is.)
+2. **Live spotlight** — the last-watched channel (or the first channel of the top group) with the
+   current programme title, `NOW 21:05–21:45`, and CTA `Watch live`. Uses `state.nowNext` once B1 is
+   fixed.
+3. **Featured title** — a recent, highly-rated item: `addedMs` within 30 days, `rating >= 7`, poster
+   or backdrop present, deterministic pick (`ORDER BY addedMs DESC` + stable tiebreak by id, so it
+   does not shuffle between visits). CTA `Play`, secondary `+ My List`.
+
+Details: `HorizontalPager` with page dots, `aspectRatio(16f / 10f)` as today (the shape TVs and
+streaming homes use for hero containers; on a phone it leaves the next row's title peeking, which is
+the "there is more below" cue the hero already provides),
+auto-advance every 6 s **paused while the user touches the pager or a CTA**, no auto-advance at all
+in low-RAM/battery-saver, `backdropUrl.ifEmpty { posterUrl }`, and a gradient scrim behind the text
+for legibility. Add `rating`, `year · durationMin`, and genre chips (a `Row`, not a `LazyRow`). CTA
+sits in the lower third (thumb zone). If the image fails to load, the slide degrades to a solid
+gradient card with the title text — no empty box.
+
+### D.4 Live Now rail
+
+Fix B1 and then upgrade the card:
+
+- Lookup by `channel.id`; prefetch EPG for the first ~20 rail items (`prefetchChannelEpg`, already
+  exists) with cancel-on-scroll-away and a 250 ms debounce; show the card without EPG rather than
+  blocking on it.
+- Card: channel logo/name + number, current programme title, thin **progress bar** of the current
+  programme (`now.start` → `now.end` against wall clock — the pattern already used in the player),
+  `ends 21:45`, and a red dot when `state.activeRecordingProgramIds` contains the current programme.
+- Sort: user's `liveSort` setting (Home currently ignores it) — default provider order, with a
+  "Favourites first" option if you want one.
+
+### D.5 Continue Watching rail
+
+- Switch the source to `continueWatchingHistory` (server-side, already limited) and keep the
+  `isContinueCandidate()` guard so behaviour does not change for existing entries.
+- Series cards become **episode-aware**: `S2E4 · 12 min left`, next-episode title in the subtitle,
+  progress bar; tapping resumes the exact position (the player already accepts `resumeMs`).
+- Long-press → "Remove from Continue Watching" (writes progress = 100 % / deletes the row) and
+  "Add to My List". Use a long-press menu (`ModalBottomSheet` is already the pattern in the player).
+- Empty state: the row is hidden, not rendered with a placeholder.
+
+### D.6 New rails (data already available)
+
+| Rail | Query | Notes |
+|---|---|---|
+| My List | `pagedVod(kind, watchlist = true)` | needs a VM flow per kind (see E2); hide when `watchlistCount == 0` |
+| New on your provider | `pagedVod(kind, sort = CatalogSort.NEWEST)` | `addedMs` is imported already; if `addedMs` is 0 for a whole catalog, hide the row instead of showing provider order relabelled "New" |
+| Because you watched X | `similarVod(seed, limit = 12)` | seed = the most recent history item with `metadataGenres`; one rail, one seed, title names it |
+| Genre rail | `vodGroups(playlistId, kind)` | pick the top 2 genres by count, skip genres with < 12 items, rotate position between sessions |
+| Up next | episodes + history | only after a completed episode; single item rail is acceptable here (it is a CTA, not a browse row) |
+| Recordings / reminders | `recordings.observe()`, `ReminderRepository` | show "Recording now · <title>" as a one-line card, tappable to the recording |
+
+### D.7 States that must exist (B6)
+
+- **First run (0 playlists):** a card that mirrors TV's `FirstRunCard` — Add playlist / Use mobile
+  setup — plus a two-line explanation. Strings in `strings.xml`.
+- **Empty after filter:** "Nothing here yet" with a route to the relevant tab.
+- **Loading:** hero skeleton (a static gradient box, no shimmer needed) + 2 skeleton rails; rails
+  appear as their page arrives, so the screen is never blank for more than a frame.
+- **Playlist error:** the per-source error already carried by `playlistSync`/`ImportProgress` gets one
+  dismissible banner at the top of Home ("Provider sign-in failed — Refresh in Settings"), instead of
+  three silently empty rails.
+- **All strings via `R.string.mobile_home_*`** (B5).
+
+### D.8 Performance budget
+
+- Rows must not be *data-collected* until they are near the viewport: 8–11 live `PagingData` flows at
+  once is the main risk of this plan. Options, in order of preference: (a) collect a rail's flow only
+  when its row index is within the composed window (the rails are separate `item {}` blocks in one
+  `LazyColumn`, so this is a `snapshotFlow { listState.layoutInfo }` gate); (b) put the "secondary"
+  rails behind a single combined flow that fills them in one query pass. Do **not** instantiate all
+  rails eagerly in `HomeViewModel`'s constructor — today's three are already `cachedIn(viewModelScope)`.
+- Hero images: `ImageRequest.size(...)` = actual pixel size of the hero box (avoids decoding a
+  2 000 px backdrop into a 1 080 px viewport), `allowHardware` left at the `CoilConfig` default, and no
+  crossfade in low-RAM (`CoilConfig` already keys `crossfade` off `LowRam`).
+- Nothing blocking on the first frame: hero/trailer prefetch happens after first composition, and
+  only on unmetered networks for trailers.
+- Keep the existing `key` / `contentType` on every rail; fixed strips use `Row` (codelab guidance).
+- Budget the whole screen at 60 fps while flinging with 3 rows of images warm; measure with the
+  existing `baselineprofile/` module (`ChannelScrollBenchmark`) or `adb shell dumpsys gfxinfo
+  studio.vesper.player` as `MANUAL_QA.md` does, on a mid-range phone, before/after.
+
+---
+
+## Part E — Roadmap
+
+### P0 — Defects, small, no design risk (1 short session)
+
+| # | Change | Files |
+|---|---|---|
+| 1 | EPG key fix (`channel.id`) + Home EPG prefetch job with debounce/cancel | `MobileHomeScreen.kt:410`, `HomeViewModel.kt` |
+| 2 | Strings: move Home's 6 hardcoded labels + "Play" into `strings.xml` | `MobileHomeScreen.kt`, `res/values/strings.xml` |
+| 3 | First-run / empty / error banner on mobile Home | `MobileHomeScreen.kt`, `MobileNavHost.kt` |
+| 4 | Home honours `liveSort`/`movieSort`/`seriesSort` from settings | `HomeViewModel.kt` |
+
+Acceptance: live cards show a programme title (verify with a provider whose `epgId != id`), no
+hardcoded English remains in the file (grep), a fresh install shows the first-run CTA, and a broken
+playlist shows the error banner.
+
+### P1 — Hero + structure (the visible jump)
+
+1. Contextual hero pager (D.3) with dots, pause-on-interaction, locked bottom CTA.
+2. Remove the two pill rows from Home; keep the group filter on the Live tab.
+3. "See all" on Movies/Series/Live rails → navigate to the corresponding tab with that group/sort.
+4. Live Now rail upgrade (progress bar, `ends HH:MM`, recording dot) + favourites-first option.
+
+Files: `MobileHomeScreen.kt` (rewrite of the `LazyColumn` body), +`MobileHomeHeroPager` in a new
+`ui/mobile/home/MobileHomeRailSpots.kt`, `HomeViewModel.kt` (additive: `heroSlides`, `liveRailSort`).
+
+Acceptance: hero shows a resume slide when history exists and a live slide with the current programme;
+no layout jump between loading and loaded; a user can reach a full grid of any rail in one tap.
+
+### P2 — Personalisation rails
+
+1. My List / New / Because-you-watched / genre / up-next / recordings rails with the visibility rules
+   in D.2, gated on the row-window collection work in D.8.
+2. Continue-watching removal + episode-aware cards.
+3. Session rotation so rows 5–7 do not stack.
+
+Files: `HomeViewModel.kt` (new flows + a `HomeRailPlan` data class), `MobileHomeScreen.kt`,
+`PlaylistRepository.kt` (only additive helpers if a query is missing).
+
+Acceptance: with a 500-item watchlist and 30+ days of history the Home builds 8–11 rows, first frame
+unaffected, and every generated rail's title states its reason.
+
+### P3 — Optional, needs your decision
+
+- **[TV, needs your OK]** Apply the same row philosophy to TV Home (hero spot above the category
+  rail; Continue Watching row in the content pane; `BringIntoViewSpec` pivot so focused cards are not
+  edge-pinned). This is the only TV change proposed anywhere in this document.
+- Trailers from the hero (the detail screen already proves the WebView path in-app) — costs Wi-Fi data,
+  so opt-in per settings, default off.
+
+---
+
+## Part F — What I would **not** do
+
+- No server-side/ML recommender, no new backend, no analytics pipeline. `similarVod` + watch history +
+  genre counts are enough for the first three iterations, and a home screen that explains itself beats
+  one that is opaque (research: transparency outperforms magic).
+- No new top-level destinations: the 5-tab bottom nav stays.
+- No auto-playing trailers on Home: it burns provider bandwidth and fights the 2-second play-start
+  budget for the thing the user actually asked for.
+- No hero that changes on every launch just to feel "dynamic" — a rotating, unexplained hero reads as
+  advertising; the deterministic order in D.3 keeps resumable/live content on top.
+- No changes to `HomeScreen.kt` (TV), `GuideScreen.kt`, `PlayerScreen.kt`, `VodScreens.kt` TV
+  composables, or `MobileGuideScreen.kt` in P0–P2.
+
+## Appendix — APIs the plan relies on (all present today)
+
+```kotlin
+// PlaylistRepository
+fun pagedVod(playlistId, kind, genre: String? = null, continueWatching: Boolean = false,
+             watchlist: Boolean = false, query: String = "", sort: CatalogSort = PROVIDER): Flow<PagingData<VodItem>>
+fun pagedChannels(playlistId, groupId, query, sort): Flow<PagingData<Channel>>   // "recent" | "favorites" | "g:" | default
+fun vodGroups(playlistId, kind): Flow<List<CatalogGroup>>                        // genre + count
+fun watchlistCount(playlistId, kind): Flow<Int>
+fun history(limit): Flow<List<WatchHistory>>
+fun continueWatchingHistory(limit): Flow<List<WatchHistory>>
+suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>             // IDF genre similarity
+suspend fun snapshotChannelsLimited(playlistId, limit): List<Channel>
+suspend fun episodes(seriesId): Flow<List<Episode>>
+
+// HomeViewModel (existing members the plan builds on)
+val state: StateFlow<HomeUiState>            // settings, groups, nowNext, history, recordings, previewChannel
+val livePaging / moviesPaging / seriesPaging : Flow<PagingData<…>>
+fun selectGroup(id) / selectCategory(cat) / prefetchChannelEpg(id) / focusChannel(id?)
+```
+
+`HomeUiState` already carries `activeRecordingProgramIds`, `recordingInProgress`, `nowNext`, `history`
+and `groups`, so no new state plumbing is required for P0–P1 beyond additive flows.
+
+## How this will be verified on device (when implemented)
+
+1. Fresh install, no playlist → first-run card, no empty rails.
+2. Add an Xtream provider with EPG → hero slide 2 shows the live programme; Live Now cards show
+   progress bars and `ends HH:MM` (this is the B1 regression test).
+3. Watch 3 minutes of a movie, back out → hero slide 1 = Resume with the right remaining time;
+   Continue Watching shows the same item at the front.
+4. Add 2 items to My List → rail appears; remove them → rail disappears on the next Home visit.
+5. Kill the network → skeleton, not a blank screen; restore → rails fill without a scroll jump.
+6. `adb shell dumpsys gfxinfo` / Macrobenchmark scroll test with 8+ rows warm: no dropped frames above
+   the existing baseline.
