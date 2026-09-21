@@ -8,7 +8,14 @@ object TrailerEmbed {
 
     fun sanitizeDirectUrl(raw: String?): String? = TrailerIds.sanitizeDirectUrl(raw)
 
-    fun html(videoId: String): String {
+    /**
+     * Player HTML for the YouTube IFrame API.
+     *
+     * [touch] keeps YouTube's own controls on screen and leaves the keyboard enabled, which is what
+     * a phone or tablet needs: the embed's buttons are then the touch transport, instead of the
+     * TV overlay's remote-key plumbing (which drives `togglePlay` / `seekBy` from D-pad events).
+     */
+    fun html(videoId: String, touch: Boolean = false): String {
         val id = TrailerIds.sanitizeVideoId(videoId) ?: return ""
         return """
             <!DOCTYPE html>
@@ -35,12 +42,13 @@ object TrailerEmbed {
                     host: 'https://www.youtube-nocookie.com',
                     playerVars: {
                       autoplay: 1,
-                      controls: 0,
+                      controls: ${if (touch) 1 else 0},
                       rel: 0,
                       modestbranding: 1,
                       playsinline: 1,
+                      enablejsapi: 1,
                       fs: 0,
-                      disablekb: 1,
+                      disablekb: ${if (touch) 0 else 1},
                       iv_load_policy: 3,
                       origin: 'https://www.youtube-nocookie.com'
                     },

@@ -133,6 +133,12 @@ class DetailViewModel @Inject constructor(
     var trailerIndex by mutableStateOf(0)
     val currentTrailer: TrailerSource? get() = trailerSources.getOrNull(trailerIndex)
 
+    /**
+     * Mobile-only: set when no in-app trailer source could be resolved, so the phone keeps the user
+     * inside the app with the YouTube results page instead of launching the YouTube app.
+     */
+    var trailerSearchUrl by mutableStateOf<String?>(null)
+
     fun load(id: String) {
         viewModelScope.launch {
             val vod = repo.getVod(id) ?: return@launch
@@ -316,6 +322,59 @@ class DetailViewModel @Inject constructor(
     fun closeTrailer() {
         trailerSources = emptyList()
         trailerIndex = 0
+        trailerSearchUrl = null
+    }
+
+    /**
+     * Mobile trailer entry point: same resolution chain as [playTrailer], but when nothing in-app
+     * can play it hands the *search results* to the caller (in-window WebView) rather than opening
+     * the YouTube application. The external app stays the last resort, via [trailerFailedInWindow].
+     */
+    fun playTrailerInWindow() {
+        val v = item ?: return
+        if (trailerBusy || trailerSources.isNotEmpty() || trailerSearchUrl != null) return
+        viewModelScope.launch {
+            trailerBusy = true
+            trailerMessage = ""
+            val sources = artwork.resolveTrailers(
+                v.title,
+                v.year.takeIf { it > 0 },
+                v.kind == VodKind.MOVIE,
+                v.tmdbId,
+            )
+            trailerBusy = false
+            // Free the live-preview decoder so the trailer WebView / one-off ExoPlayer
+            // is the only video pipeline (same rule as the TV path).
+            playerManager.releasePreview()
+            if (sources.isEmpty()) {
+                trailerSearchUrl = YoutubeTrailerPage.searchUrl(v.title, v.year.takeIf { it > 0 })
+                return@launch
+            }
+            trailerIndex = 0
+            trailerSources = sources
+        }
+    }
+
+    /** Mobile: the in-window trailer/source failed — walk the chain, then fall back to YouTube. */
+    fun trailerFailedInWindow() {
+        if (trailerIndex < trailerSources.lastIndex) {
+            trailerIndex += 1
+            trailerMessage = ""
+            return
+        }
+        val youtubeId = trailerSources.firstOrNull { it.kind == TrailerSource.Kind.YOUTUBE }?.value
+        val title = item?.title.orEmpty()
+        val year = item?.year?.takeIf { it > 0 }
+        trailerSources = emptyList()
+        trailerIndex = 0
+        trailerSearchUrl = null
+        openYoutubeFallback(
+            videoId = youtubeId,
+            title = title,
+            year = year,
+            openedMessage = appContext.getString(R.string.trailer_opening_youtube),
+            failedMessage = appContext.getString(R.string.trailer_unavailable),
+        )
     }
 
     fun trailerFailed(lastMessage: String, openedMessage: String, youtubeFailedMessage: String) {

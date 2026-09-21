@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import com.nova.iptv.R
+import com.nova.iptv.ui.mobile.components.MobileRatingBadge
 import com.nova.iptv.ui.theme.MobileDimens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
@@ -552,40 +553,47 @@ fun MobileVodCard(
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(
-        onClick = onClick,
+    Box(
         modifier = modifier
             .width(MobileDimens.PosterWidth)
-            .height(MobileDimens.PosterHeight),
-        shape = RoundedCornerShape(MobileDimens.CardRadius)
+            .height(MobileDimens.PosterHeight)
     ) {
-        val imageUrl = vod.posterUrl.ifEmpty { vod.backdropUrl }
-        if (imageUrl.isNotEmpty()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = vod.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = vod.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        ElevatedCard(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(MobileDimens.CardRadius)
+        ) {
+            val imageUrl = vod.posterUrl.ifEmpty { vod.backdropUrl }
+            if (imageUrl.isNotEmpty()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = vod.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = vod.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
             }
         }
+
+        // Provider score, only when the playlist entry or the artwork lookup supplied one.
+        MobileRatingBadge(
+            rating = vod.rating,
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+        )
     }
 }
-
-
-

@@ -851,6 +851,17 @@
     <string name="mobile_search_title">Search</string>
 
     <!-- Mobile Live TV (preview player + inline mini-EPG) -->
+    <string name="mobile_synopsis">Synopsis</string>
+    <string name="mobile_cast_crew">Cast &amp; Crew</string>
+    <string name="mobile_director">Director: %1$s</string>
+    <string name="mobile_starring">Starring: %1$s</string>
+    <string name="mobile_rate_title">Rate this title</string>
+    <string name="mobile_rate_stars">Rate %1$d of 5</string>
+    <string name="mobile_episodes_header">Episodes · %1$d</string>
+    <string name="mobile_episode_details">Episode details</string>
+    <string name="mobile_episode_play">Play episode</string>
+    <string name="mobile_trailer_open_youtube">Open in YouTube</string>
+    <string name="mobile_trailer_loading">Loading trailer…</string>
     <string name="mobile_player_channel_list">Channels</string>
     <string name="mobile_player_channel_up">Channel up</string>
     <string name="mobile_player_channel_down">Channel down</string>

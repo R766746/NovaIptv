@@ -43,10 +43,6 @@ fun MobileSeriesScreen(
         color = MaterialTheme.colorScheme.background
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            MobileHomeTopBar(
-                onSearchClick = onSearchClick,
-                modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX)
-            )
 
             MobileCatalogHeader(
                 title = stringResource(R.string.cat_series),
@@ -54,6 +50,7 @@ fun MobileSeriesScreen(
                 sort = sort,
                 onSortSelected = onSortSelected,
                 live = false,
+                onSearchClick = onSearchClick,
             )
 
             // Provider Groups

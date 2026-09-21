@@ -157,10 +157,6 @@ fun MobileLiveScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            MobileHomeTopBar(
-                onSearchClick = onSearchClick,
-                modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
-            )
 
             MobileCatalogHeader(
                 title = stringResource(R.string.mobile_live_title),
@@ -171,6 +167,7 @@ fun MobileLiveScreen(
                 sort = state.settings.liveSort,
                 onSortSelected = onSortSelected,
                 live = true,
+                onSearchClick = onSearchClick,
             )
 
             if (groups.isNotEmpty()) {

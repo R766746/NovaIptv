@@ -483,20 +483,42 @@ fun MobileNavHost(
                         }
 
                         MobileDetailScreen(
-                            item = detailViewModel.item,
-                            episodes = detailViewModel.episodes,
+                            vm = detailViewModel,
                             onBack = { navController.popBackStack() },
                             onPlay = { item, episode ->
+                                // Resume where the viewer stopped, exactly like the TV detail
+                                // screen's Resume button: a partial watch continues, anything at 0
+                                // or past 96% starts clean.
+                                fun resumeMsFor(targetId: String): Long? =
+                                    detailViewModel.history[targetId]
+                                        ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
+                                        ?.positionMs
+
                                 val target = when {
-                                    episode != null -> PlayTarget.episode(episode.id, episode.title, episode.streamUrl)
+                                    episode != null -> PlayTarget.episode(
+                                        episode.id,
+                                        episode.title,
+                                        episode.streamUrl,
+                                        resumeMs = resumeMsFor(episode.id),
+                                    )
                                     item.kind == VodKind.SERIES -> {
                                         val first = detailViewModel.episodes.firstOrNull()
                                         if (first != null)
-                                            PlayTarget.episode(first.id, first.title, first.streamUrl)
+                                            PlayTarget.episode(
+                                                first.id,
+                                                first.title,
+                                                first.streamUrl,
+                                                resumeMs = resumeMsFor(first.id),
+                                            )
                                         else
                                             PlayTarget.vod(item.id, item.title)
                                     }
-                                    else -> PlayTarget.vod(item.id, item.title, item.streamUrl)
+                                    else -> PlayTarget.vod(
+                                        item.id,
+                                        item.title,
+                                        item.streamUrl,
+                                        resumeMs = resumeMsFor(item.id),
+                                    )
                                 }
                                 navController.navigate(MobileScreen.player(target))
                             },
