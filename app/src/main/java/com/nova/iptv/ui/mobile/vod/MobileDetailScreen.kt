@@ -68,6 +68,7 @@ import com.nova.iptv.domain.model.Episode
 import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.fraction
 import com.nova.iptv.ui.mobile.components.MobileRatingBadge
 import com.nova.iptv.ui.mobile.components.MobileRatingStars
 import com.nova.iptv.ui.mobile.home.MobilePillTab
@@ -540,3 +541,4 @@ private fun MobileEpisodeRow(
         }
     }
 }
+

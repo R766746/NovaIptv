@@ -57,6 +57,7 @@ import com.nova.iptv.ui.mobile.home.MobileMoviesScreen
 import com.nova.iptv.ui.mobile.home.MobileSeriesScreen
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
 import com.nova.iptv.domain.model.SearchHit
+import com.nova.iptv.domain.model.fraction
 import com.nova.iptv.ui.mobile.search.MobileSearchCategoryScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
@@ -545,5 +546,6 @@ fun MobileNavHost(
         }
     }
 }
+
 
 
