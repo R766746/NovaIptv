@@ -766,3 +766,56 @@ checker now accounts for.
 **Still open:** `:app:testDebugUnitTest` and `:app:lintDebug` have not been reported yet, and the
 five on-device checks from the section above (trailer in-window, no-TMDB search-URL path, season
 chips/expand/resume, badge + persisted stars/watchlist, one-line headers) still need a device run.
+
+## 2026-09-21: Settings playlist resync — diagnosis and fix (commit d974880)
+
+**Reported:** "in settings the playlist resync is not working." It was real, and it was two separate
+bugs on one call chain.
+
+**1. The work was scoped to a screen nobody could stay on.** `SettingsViewModel.refresh` called
+`PlaylistImporter.refresh` inside `viewModelScope`, so a multi-minute Xtream import died the moment
+the settings back stack entry was cleared; the `Result` it eventually produced had no owner left to
+read it. The periodic refresh in `PlaylistUpdateWorker` and the Settings button also shared no
+single-flight guard, so a manual Update-now during a scheduled run could import the same provider
+twice and race two `saveImported` transactions over one playlist.
+
+**2. Failures and progress were invisible on mobile.** `tracked()` always wrote `_syncProgress`, but
+only the TV `SettingsPane` rendered it; the phone rendered nothing, so a *successful* resync was
+indistinguishable from a dead button, and a failure surfaced only as a dropped `Result.failure`
+(`Stage.ERROR`). `lastUpdate` only advances inside `saveImported`'s transaction, so "did it work?" had
+no other observable answer on that screen.
+
+**Fix (importer + both settings surfaces + import policy):**
+
+- `PlaylistImporter.startRefresh(playlist)` runs the import on the application-scoped
+  `backgroundScope` and returns its `Deferred`, or `null` when a run for that playlist is already
+  active. Leaving Settings no longer cancels a real resync. Each run captures a token so a
+  cancel→restart cannot let the old coroutine free the new slot; the completion handler separates a
+  returned `Result.failure` from a crash (`CancellationException` is rethrown, crashes publish an
+  `ImportProgress(Stage.ERROR, UserErrorPolicy.safeMessage(...))`).
+- `refreshingIds`, `lastRefreshLabel` and `isRefreshing(id)` make the running source observable;
+  `cancelRefresh(id)` stops a run and clears progress when nothing else is running.
+- `PlaylistUpdateWorker` uses `startRefresh(...) ?: return@forEach` + `await()`, so the hourly
+  coordinator and the Settings button can never import one playlist concurrently.
+- TV `PlaylistsPane`: the refreshing row shows a spinner, `playlist_updating`, and a Cancel button.
+- Mobile settings: a sync card above the list (spinner, error tint, counts, and the source name on
+  failure), per-row updated-at (`playlist_updated` / `playlist_never_updated`), and the refresh icon
+  turns into a Cancel action while that row is busy.
+- Source edits are refused while that source is resyncing (`saveJobs` renamed from `refreshJobs`,
+  guard checks both the save job and `importer.isRefreshing`); deleting a playlist cancels its
+  refresh first.
+- `PlaylistImportSettingsPolicy.preserve` no longer clobbers a custom user agent with the provider
+  default, and keeps a user-typed `epgUrl` unless it is still the generated
+  `XtreamUrls.xmltvStored(portalRoot(url))`. Edited user agent / guide URL are written back on save.
+- Three new cases in `PlaylistRefreshPolicyTest` cover the preservation rules (11 tests total).
+
+**Verification:** `tools/static_checks.py` over the 8 changed files — 0 hard findings, 22 warnings
+(all pre-existing unused imports). No JDK/Gradle in the cloud sandbox, so Gradle remains the compile
+authority.
+
+**Still needs a device run (acceptance is `TEST_TODO.md` test 11):** Update now on a remote M3U,
+an Xtream source and a local file; confirm the spinner → result transition, that leaving and
+returning to Settings still shows the run finishing, that Cancel stops it, that the source count and
+`Last updated` change, that content stays visible (no empty screen), and that provider URL/username
+edits survive the refresh. Failure paths worth reproducing deliberately: blank Xtream password
+(vault fallback), a file URI whose persisted permission was dropped, and a 401/403 M3U.
