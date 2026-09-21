@@ -635,3 +635,80 @@ brace/paren balance, every `R.string` reference resolves against the 922-entry t
 declarations, every `PlayerViewModel` / `PlayerManager` / `QuickChannelItem` member used exists).
 Gate: `./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease`, `testDebugUnitTest`,
 `lintDebug`; never `connectedDebugAndroidTest` on the configured field TV.
+
+## 2026-09-20: Mobile detail screen — in-app trailers, episode details, ratings, one-line header
+
+Mobile-only presentation work on top of `cebbebc`. TV screens, `PlayerViewModel` and
+`PlayerManager` are untouched; `TrailerEmbed` gained an optional `touch` flag whose default keeps
+the TV embed identical.
+
+**Trailers play in the same window** (`ui/mobile/vod/MobileTrailerOverlay.kt`, new)
+
+- Reuses the TV pipeline: YouTube IFrame embed first (ordered by trailer/official), then the iTunes
+  store preview; the difference is touch shape — the embed runs with `controls: 1`, `disablekb: 0`,
+  `playsinline: 1` and `enablejsapi: 1`, so YouTube's own buttons are the transport, and the store
+  preview uses a Media3 `PlayerView` with its touch controller.
+- When `ArtworkResolver.resolveTrailers` returns nothing (no TMDB key configured and no store
+  preview), the new `DetailViewModel.playTrailerInWindow()` hands the *YouTube results URL*
+  (`YoutubeTrailerPage.searchUrl`) to the overlay, which loads it in the same WebView — the user
+  picks a trailer without leaving the app. "Open in YouTube" is an explicit button, and a total
+  failure still falls back to the YouTube application through `trailerFailedInWindow()`.
+- Playback releases the live-preview decoder first, exactly like the TV path.
+- The TV methods (`playTrailer`, `closeTrailer`, `trailerFailed`) keep their behaviour;
+  `closeTrailer()` additionally clears the mobile-only search URL.
+
+**Episode details** (`MobileDetailScreen.kt`)
+
+- Season chips (opens on the last-watched season) and one card per episode: tap the card to expand
+  the provider synopsis, air date and runtime; `Upcoming · <date>` for unaired episodes; watched /
+  Resume badges from `WatchHistory`. Play button on the row and inside the expanded card.
+- Episode metadata (plot, air date, runtime) comes from the Xtream `get_series_info` payload the
+  detail view model already fetches and caches in Room (`Episode.description`, `airMs`,
+  `durationMin`) — no new network call, no schema change. Providers that ship no episode metadata
+  show the existing "No episode description from the provider." line.
+
+**Ratings**
+
+- New `ui/mobile/components/MobileRating.kt`: `MobileRatingBadge` (poster tiles + detail poster) and
+  `MobileRatingStars` (five tappable stars → `PlaylistRepository.setRating`).
+- Badges appear on Home rows, the Movies grid and the Series grid, driven by the playlist entry's
+  rating or the artwork-enrichment fallback. Search result tiles are *not* badged: `SearchHit` has
+  no rating field (adding one would change the shared search lane queries).
+- Also on the detail header: a watchlist toggle, and Play resumes from the saved position
+  (`PlayTarget.resumeMs`, same 2 %–96 % rule as the TV detail screen).
+
+**One-line header**
+
+- `MobileCatalogHeader` is now brand · title · sort · search on Live TV, Movies and Series: the
+  standalone `MobileHomeTopBar` row (56 dp) is gone from those three screens, and the Live
+  guide-window hint sits under the title. Home keeps the brand bar above its hero; the Guide screen
+  (unreachable) is unchanged.
+
+**Strings:** 11 added (`mobile_synopsis`, `mobile_cast_crew`, `mobile_director`, `mobile_starring`,
+`mobile_rate_title`, `mobile_rate_stars`, `mobile_episodes_header`, `mobile_episode_details`,
+`mobile_episode_play`, `mobile_trailer_open_youtube`, `mobile_trailer_loading`); 933 `<string>`
+entries, no duplicates.
+
+**Not verified here:** no JDK/Android SDK in this environment. Static checks: unused imports, brace
+and paren balance, every `R.string` reference resolves, call sites vs declarations
+(`MobileDetailScreen`, `MobileCatalogHeader`, `TrailerEmbed.html`), every new `DetailViewModel`
+member exists. Per-file `@OptIn` hygiene follows the project-wide
+`-opt-in=androidx.media3.common.util.UnstableApi` compiler argument, so the new overlays need no
+Media3 opt-in annotation; the episode row uses a clickable `Column` instead of the still-experimental
+clickable `Surface` overload.
+
+Gate: `./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease`, `testDebugUnitTest`,
+`lintDebug`; never `connectedDebugAndroidTest` on the configured field TV.
+
+On-device checks:
+
+1. Movie detail → Trailer: video starts in-window; X (or Back) returns to the detail screen with
+   scroll position intact.
+2. Same, with `tmdbApiKey` removed from `local.properties`: the YouTube results page opens
+   in-window, and "Open in YouTube" hands off to the app.
+3. Series with several seasons: chips switch seasons, a card expands with synopsis + air date +
+   runtime, Resume appears on a partially watched episode and starts there.
+4. Poster grids show `★` badges only where the provider supplied a rating; detail shows both the
+   badge and the tappable stars, and a tap persists after a restart (watchlist too).
+5. Live TV / Movies / Series header is one line with brand, title, sort and search; Home still shows
+   its brand bar.
