@@ -902,3 +902,19 @@ real mistakes during this work — a missing `HomeCategory` import in `MobileNav
 unresolved `R.string.mobile_home_*` references before the strings were added. No device run yet; the
 on-device script at the end of the plan doc is the acceptance path (live programme text, resume hero,
 See all, first-run card, offline skeleton).
+
+## 2026-09-21 (addendum): first P2 rails on mobile Home (commit d331a84)
+
+Two personalisation rails from the Home plan, both on queries that already existed:
+
+- **"Because you watched X"** — `HomeUiState.becauseYouWatched` (new, additive) is built from the most
+  recent VOD history entry that still resolves to a catalog row, ranked by `similarVod` (the same IDF
+  genre recommender the detail screen uses). The payload carries the seed title, so the rail names its
+  reason; the rail is absent below six items instead of showing a thin row. It is recomputed only when
+  the playlist or the newest history entry changes — not on every playback progress tick.
+- **"New on your provider"** — `homeNewMoviePaging` (`CatalogSort.NEWEST`), hidden when the user
+  already sorts Movies by newest (it would duplicate the Movies rail) and hidden while empty.
+
+Still open from the plan's P2: My List (needs a paging query across both kinds — `pagedVod` takes a
+single `kind`), genre rails, up-next, recordings, and continue-watching removal. They also want the
+row-window data gating in D.8 before more rails are added.
