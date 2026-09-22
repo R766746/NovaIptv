@@ -632,19 +632,21 @@ fun MobileHomeScreen(
                 // Spotlight. `movies[0]` survives only as the fallback for libraries whose hero
                 // could not be resolved yet, so the screen never loses its top card.
                 val heroSlides = state.heroSlides
-                val fallbackHero = movies[0]?.let { vod ->
-                    listOf(
-                        HomeHeroSlide(
-                            id = "fallback:${vod.id}",
-                            kind = HomeHeroKind.FEATURED,
-                            title = vod.title,
-                            subtitle = vod.genres.take(2).joinToString(", "),
-                            imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
-                            vod = vod,
-                        ),
-                    )
-                }.orEmpty()
-                val slides = if (heroSlides.isNotEmpty()) heroSlides else fallbackHero
+                val fallbackHero = if (movies.itemCount > 0) {
+                    movies[0]?.let { vod ->
+                        listOf(
+                            HomeHeroSlide(
+                                id = "fallback:${vod.id}",
+                                kind = HomeHeroKind.FEATURED,
+                                title = vod.title,
+                                subtitle = vod.genres.take(2).joinToString(", "),
+                                imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
+                                vod = vod,
+                            ),
+                        )
+                    }
+                } else null
+                val slides = if (heroSlides.isNotEmpty()) heroSlides else fallbackHero.orEmpty()
                 when {
                     slides.isNotEmpty() -> item(key = "hero") {
                         MobileHomeHeroPager(
