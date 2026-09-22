@@ -1003,3 +1003,14 @@ caught a per-token `*` in the FTS prefix (`the* bear*`, not `the bear*`) before 
 **Verification:** `tools/static_checks.py` — 0 hard findings on the five changed files and on the four
 new files. Gradle is still the compile authority; `flowOf` was a missing import in `HomeViewModel`
 that the checker does not flag (lower-case call), added before commit.
+
+## 2026-09-22: P3 compiled and unit-tested on the build machine
+
+`503e57a` reached the phone build machine and the unit suite ran green there — including the 21 new JVM
+tests (`VodPageQueryTest`, `UpNextPolicyTest`) that the cloud workspace cannot execute. It needed one
+compile fix (`e0b7e27`): `kind` is `String?` and the page argument list is `MutableList<Any>`, so the
+continue-watching arms do not accept it directly. Followed by `16804d4`, which binds that kind once as
+a non-null local instead of asserting per use — same statements, same arguments the green tests assert,
+no `!!` left in the file. `assembleDebug`, `assembleRelease` and `assembleBenchmark` all succeeded on
+the build machine. P3's two device checks (My List with mixed kinds; finishing an episode and seeing
+Up next) are still open on the phone.
