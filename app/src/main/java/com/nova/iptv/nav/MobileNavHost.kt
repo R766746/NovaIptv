@@ -300,6 +300,7 @@ fun MobileNavHost(
                         val movies = homeViewModel.homeMoviesPaging.collectAsLazyPagingItems()
                         val series = homeViewModel.homeSeriesPaging.collectAsLazyPagingItems()
                         val newMovies = homeViewModel.homeNewMoviePaging.collectAsLazyPagingItems()
+                        val myList = homeViewModel.homeWatchlistPaging.collectAsLazyPagingItems()
                         // Same singleton importer the settings screen observes, so a failed
                         // refresh is visible from Home instead of looking like an empty library.
                         val syncViewModel: SettingsViewModel = hiltViewModel()
@@ -311,6 +312,7 @@ fun MobileNavHost(
                             movies = movies,
                             series = series,
                             newMovies = newMovies,
+                            myList = myList,
                             playlistSync = playlistSync,
                             onChannelClick = { channel ->
                                 val target = PlayTarget.live(
@@ -352,6 +354,19 @@ fun MobileNavHost(
                             },
                             onAddPlaylist = {
                                 navController.navigate(MobileScreen.AddPlaylist.route)
+                            },
+                            onUpNextClick = { upNext ->
+                                // Plays the following episode from the start; the episode id is what
+                                // the player resolves the stream from.
+                                navController.navigate(
+                                    MobileScreen.player(
+                                        PlayTarget.episode(
+                                            id = upNext.episode.id,
+                                            title = upNext.seriesTitle,
+                                            resumeMs = 0L,
+                                        ),
+                                    ),
+                                )
                             },
                             onReviewSync = {
                                 navController.navigate(MobileScreen.Settings.route) {

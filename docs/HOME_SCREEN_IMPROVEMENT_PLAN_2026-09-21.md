@@ -212,8 +212,10 @@ numbers in the Fora Soft piece. Neither changes the proposed row order — they 
 7  BecauseYouWatchedRail      similarVod(seed)                           [NEW]
 8  GenreRail                  from vodGroups(), 1–2 rails, rotates       [NEW]
 9  MoviesRail / SeriesRail    the existing two, now with "See all"       [UPGRADE]
-10 UpNextRail (series)        next episode after a finished one           [NEW]
-11 RecordingsRail             only when something is recording/upcoming   [NEW]
+10 RecordingsRail             only when something is recording/upcoming   [NEW]
+
+   Implemented order deviates in one place: the Up-next card sits directly under Continue Watching
+   (it is the follow-on to what was just watched), not at position 10.
 12 GenreDiscoveryGrid entry   "Browse <genre>" → Movies/Series tab        [NEW]
 ```
 
@@ -481,12 +483,35 @@ and `groups`, so no new state plumbing is required for P0–P1 beyond additive f
    sorts Movies by newest, so it can never be a copy of the Movies rail, and hidden while empty by the
    same rule the other rails use.
 
+### P2 — My List and Up next
+
+10. **My List** (`homeWatchlistPaging`): one rail across movies *and* series, which needed a new
+    cross-kind paging query (`PlaylistRepository.pagedWatchlist`, `VodPageQuery.build(kind = null)`).
+    It is gated on the watchlist counts, so an empty list costs two `COUNT`s instead of a catalog
+    query, and the rail hides itself. The paging statement moved into a pure, unit-tested builder
+    (`VodPageQuery`) shared with `pagedVod`, because raw SQL fails at runtime rather than compile time.
+11. **Up next** (`HomeUiState.upNext`): the episode after the last one finished, shown as a single
+    actionable card directly beneath Continue Watching — a deviation from the D.1 numbering, where a
+    CTA sat at position 10: after finishing an episode it is the only thing the viewer wants, and the
+    plan's own rule is that the first rows must be personal. The ordering rule lives in
+    `UpNextPolicy` (pure, unit-tested): the episode is located by id, else by the `S2:E4` label the
+    player writes into `subtitle`; a mid-episode entry, the last episode of a series, or an
+    unresolvable series produces no rail rather than a guess.
+
+**Two defects this work exposed and fixed:**
+
+- Series history stores the **episode** id in `targetId` and leaves `seriesId` empty, so the P2
+  "Because you watched" rail could only ever resolve movies. Seed resolution now goes through
+  `getEpisode(targetId).seriesId`.
+- The rail recompute signature was "row count + newest row id", which never changes when an episode is
+  *finished* (the row already exists) — Up next would have stayed empty until something unrelated
+  moved. The signature now includes the newest VOD entry's progress in 1% steps.
+
 ### Not done (deliberately)
 
-- **The rest of P2** (My List, genre rails, up-next, recordings) and continue-watching removal /
-  episode-aware cards. My List needs a paging query across both kinds — `pagedVod` takes one `kind` —
-  and the larger set needs the row-window data gating described in D.8 before nine flows can exist
-  without costing the first frame.
+- **Genre rails and the recordings/reminders rail**, plus continue-watching removal and episode-aware
+  continue-watching cards. The remaining rails want the row-window data gating described in D.8
+  before the screen carries more than the five paging flows it now collects.
 - **TV.** `HomeScreen.kt` and the TV panes are untouched, as agreed. The `BringIntoViewSpec` pivot
   and a TV hero/Continue-Watching row remain P3 and need your explicit approval.
 

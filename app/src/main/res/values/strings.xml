@@ -922,6 +922,8 @@
     <string name="mobile_home_sync_dismiss">Dismiss</string>
     <string name="mobile_home_because_you_watched">Because you watched %1$s</string>
     <string name="mobile_home_new_on_provider">New on your provider</string>
+    <string name="mobile_home_my_list">My List</string>
+    <string name="mobile_home_up_next">Up next</string>
 
     <string name="exit_title">Leave Vesper?</string>
     <string name="exit_body">Choose Exit to close Vesper, or press Back to stay.</string>

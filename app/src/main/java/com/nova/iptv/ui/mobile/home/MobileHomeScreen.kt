@@ -65,6 +65,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.ui.home.HomeHeroKind
 import com.nova.iptv.ui.home.HomeHeroSlide
+import com.nova.iptv.ui.home.UpNext
 import kotlinx.coroutines.delay
 
 /** Hero auto-advance interval; only used when the pager holds more than one slide. */
@@ -357,6 +358,97 @@ private fun MobileHomeHeroSlideCard(
     }
 }
 
+/**
+ * "Up next": a single actionable card, not a browse row — the episode that follows the last one the
+ * viewer finished. Tapping it plays that episode; the series detail screen is one tap away from the
+ * player, so there is no second action here.
+ */
+@Composable
+fun MobileUpNextCard(
+    upNext: UpNext,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Providers do not always number their episodes; "Up next · S0E0" would be worse than nothing.
+    val numbered = upNext.episode.season > 0 && upNext.episode.episode > 0
+    val label = if (numbered) {
+        stringResource(R.string.mobile_home_up_next) + " · " +
+            stringResource(R.string.mobile_home_season_episode, upNext.episode.season, upNext.episode.episode)
+    } else {
+        stringResource(R.string.mobile_home_up_next)
+    }
+
+    ElevatedCard(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileDimens.ScreenPadX),
+        shape = RoundedCornerShape(MobileDimens.CardRadius),
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(84.dp)
+                    .height(112.dp)
+                    .clip(RoundedCornerShape(MobileDimens.CardRadius))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            ) {
+                if (upNext.posterUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = upNext.posterUrl,
+                        contentDescription = upNext.seriesTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = upNext.episode.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = upNext.seriesTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Button(
+                    onClick = onClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.mobile_home_play))
+                }
+            }
+        }
+    }
+}
+
 /** Shared rail header: one place decides the title style and the "See all" affordance. */
 @Composable
 private fun MobileHomeRailHeader(
@@ -599,6 +691,7 @@ fun MobileHomeScreen(
     movies: LazyPagingItems<VodItem>,
     series: LazyPagingItems<VodItem>,
     newMovies: LazyPagingItems<VodItem>,
+    myList: LazyPagingItems<VodItem>,
     playlistSync: ImportProgress? = null,
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
@@ -606,6 +699,7 @@ fun MobileHomeScreen(
     onSearchClick: () -> Unit = {},
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
+    onUpNextClick: (UpNext) -> Unit = {},
     onReviewSync: () -> Unit = {},
     onDismissSync: () -> Unit = {},
     onPrefetchEpg: (List<String>) -> Unit = {},
@@ -696,6 +790,42 @@ fun MobileHomeScreen(
                             historyItems = continueCandidates,
                             onClick = onHistoryClick,
                         )
+                    }
+                }
+
+                // Up next — one row, immediately after Continue Watching: after finishing an
+                // episode this is the only thing the viewer wants to do.
+                state.upNext?.let { upNext ->
+                    item(key = "up-next") {
+                        MobileUpNextCard(upNext = upNext, onClick = { onUpNextClick(upNext) })
+                    }
+                }
+
+                // My List — movies and series in one rail, since the watchlist is one list.
+                if (!state.firstRun && (myList.itemCount > 0 || state.isLoading)) {
+                    item(key = "my-list") {
+                        Column {
+                            MobileHomeRailHeader(
+                                title = stringResource(R.string.mobile_home_my_list),
+                                onSeeAll = { onSeeAll(HomeCategory.MOVIES) },
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(
+                                    count = myList.itemCount,
+                                    key = myList.itemKey { it.id },
+                                    contentType = myList.itemContentType { "vod" },
+                                ) { index ->
+                                    val item = myList[index]
+                                    if (item != null) {
+                                        MobileVodCard(vod = item, onClick = { onVodClick(item) })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

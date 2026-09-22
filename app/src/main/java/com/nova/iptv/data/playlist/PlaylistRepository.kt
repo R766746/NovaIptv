@@ -122,6 +122,17 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         query: String = "",
         sort: CatalogSort = CatalogSort.PROVIDER,
     ): Flow<PagingData<VodItem>>
+
+    /**
+     * One paged list across **every** kind, watchlist entries only — the phone Home "My List" rail.
+     * [pagedVod] takes a single [kind], so a rail that mixes movies and series cannot use it.
+     */
+    fun pagedWatchlist(
+        playlistId: String,
+        query: String = "",
+        sort: CatalogSort = CatalogSort.PROVIDER,
+    ): Flow<PagingData<VodItem>>
+
     override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
     override fun vodCount(playlistId: String, kind: String): Flow<Int>
     suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>
@@ -585,66 +596,57 @@ class PlaylistRepositoryImpl @Inject constructor(
         watchlist: Boolean,
         query: String,
         sort: CatalogSort,
+    ): Flow<PagingData<VodItem>> = pagedVodFlow(
+        playlistId = playlistId,
+        kind = kind,
+        genre = genre,
+        continueWatching = continueWatching,
+        watchlistOnly = watchlist,
+        query = query,
+        sort = sort,
+    )
+
+    override fun pagedWatchlist(
+        playlistId: String,
+        query: String,
+        sort: CatalogSort,
+    ): Flow<PagingData<VodItem>> = pagedVodFlow(
+        playlistId = playlistId,
+        kind = null,
+        genre = null,
+        continueWatching = false,
+        watchlistOnly = true,
+        query = query,
+        sort = sort,
+    )
+
+    /**
+     * Shared tail for [pagedVod] and [pagedWatchlist]: scope to the active playlists (or library),
+     * build the statement with [VodPageQuery], page it, then make each row playable with its own
+     * source's credentials. Credentials are resolved per page, not per row, so one page costs one
+     * vault read per source.
+     */
+    private fun pagedVodFlow(
+        playlistId: String,
+        kind: String?,
+        genre: String?,
+        continueWatching: Boolean,
+        watchlistOnly: Boolean,
+        query: String,
+        sort: CatalogSort,
     ): Flow<PagingData<VodItem>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
             if (sources.isEmpty()) return@flatMapLatest kotlinx.coroutines.flow.flowOf(PagingData.empty())
-            val libraryId = BrowsingScopeId.libraryId(playlistId)
-            val clauses = mutableListOf<String>()
-            val args = mutableListOf<Any>()
-            if (libraryId == null) {
-                clauses += "v.playlistId = ?"
-                args += playlistId
-            } else {
-                clauses += """v.playlistId IN (
-                    SELECT s.playlistId FROM playlist_library_sources s
-                    INNER JOIN playlists p ON p.id = s.playlistId
-                    WHERE s.libraryId = ? AND p.enabled = 1
-                )""".trimIndent()
-                args += libraryId
-            }
-            clauses += "v.kind = ?"
-            args += kind
-            genre?.takeIf(String::isNotBlank)?.let {
-                clauses += "TRIM(v.genresCsv) = ?"
-                args += it.trim()
-            }
-            if (continueWatching) {
-                if (kind == "SERIES") {
-                    clauses += """v.id IN (
-                        SELECT refId FROM watch_history WHERE kind = ?
-                        UNION
-                        SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
-                    )"""
-                    args += kind
-                    args += kind
-                } else {
-                    clauses += "v.id IN (SELECT refId FROM watch_history WHERE kind = ?)"
-                    args += kind
-                }
-            }
-            if (watchlist) clauses += "v.watchlist = 1"
-            query.trim().takeIf(String::isNotBlank)?.let {
-                val fts = FtsSearchQuery.prefix(it)
-                if (fts.isBlank()) {
-                    clauses += "0"
-                } else {
-                    clauses += "v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)"
-                    args += fts
-                }
-            }
-            val sourceOrder = libraryId?.let {
-                "(SELECT position FROM playlist_library_sources WHERE libraryId = ? AND playlistId = v.playlistId), "
-            }.orEmpty()
-            val order = when (sort) {
-                CatalogSort.PROVIDER -> "${sourceOrder}v.pk"
-                CatalogSort.TITLE -> "${sourceOrder}v.title COLLATE NOCASE, v.pk"
-                CatalogSort.NEWEST ->
-                    "${sourceOrder}v.addedMs DESC, CASE WHEN v.xtreamId GLOB '[0-9]*' " +
-                        "THEN CAST(v.xtreamId AS INTEGER) ELSE 0 END DESC, v.pk DESC"
-            }
-            if (libraryId != null) args += libraryId
-            val sql = "SELECT v.* FROM vod v WHERE ${clauses.joinToString(" AND ")} ORDER BY $order"
+            val pageQuery = VodPageQuery.build(
+                scopeId = playlistId,
+                kind = kind,
+                genre = genre,
+                continueWatching = continueWatching,
+                watchlistOnly = watchlistOnly,
+                query = query,
+                sort = sort,
+            )
             Pager(
                 PagingConfig(
                     pageSize = 160,
@@ -653,9 +655,9 @@ class PlaylistRepositoryImpl @Inject constructor(
                     enablePlaceholders = false,
                     maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
                 ),
-            ) { db.vod().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
+            ) { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) }.flow.map { rows ->
                 val resolution = scopeResolution(sources).first()
-                page.map { row ->
+                rows.map { row ->
                     XtreamUrls.playable(
                         row.toModel(),
                         resolution.credentials[row.playlistId] ?: XtreamCreds.None,

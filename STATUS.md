@@ -962,3 +962,44 @@ issues were real defects in the Home work from `b91c68d`/`d331a84`:
 `assembleDebug` + `assembleBenchmark` + `assembleRelease` at `9a5873f`. The phone is the runtime
 authority, and the crash above is the reminder that only a device run proves the empty-library and
 first-frame paths.
+
+## 2026-09-21: Mobile Home P3 — My List and Up next (rails 10 and 11)
+
+Plan: `docs/HOME_SCREEN_IMPROVEMENT_PLAN_2026-09-21.md` (P0–P2 already shipped; this closes the two
+P3 rails that were promised, leaving genre/recordings rails and continue-watching removal).
+
+**My List** needed a query that did not exist: `pagedVod` pages a single `kind`, and the watchlist is
+one list across movies and series. Added `PlaylistRepository.pagedWatchlist(playlistId, query, sort)`
+(declared on the interface **and** implemented — the mistake that broke the last build) and factored
+the paging statement into `VodPageQuery`, a pure builder now shared by `pagedVod` and
+`pagedWatchlist` with `kind = null` meaning every kind. It is gated on the watchlist counts, so an
+empty list costs two `COUNT` queries instead of a catalog page, and the rail hides itself.
+
+**Up next** is a single actionable card under Continue Watching: the episode after the last one the
+viewer finished, with the poster, `Up next · S2E5`, the episode title and the series title. The rule
+lives in `UpNextPolicy` (pure): locate the entry's episode by id, else by the `S2:E4` label the player
+writes into `subtitle`; a mid-episode entry (< 90 %), the last episode, or an unresolvable series
+yields no rail rather than a guess.
+
+**Two defects found while building this:**
+
+- **"Because you watched" never worked for series.** Series history stores the *episode* id in
+  `targetId` and leaves `seriesId` empty (`PlayerViewModel` L1325), so the P2 seed lookup
+  (`getVod(targetId)`) resolved nothing. `resolveVodFor` now falls back to
+  `getEpisode(targetId).seriesId`, which is also what the Up-next rail needs.
+- **The rails never recomputed when an episode was finished.** The signature was "row count + newest
+  row id"; finishing an episode updates the row it already has, so nothing changed and Up next would
+  have stayed empty until an unrelated history change. The signature now includes the newest VOD
+  entry's progress quantised to 1 % (coarse enough that playback ticks do not rebuild the rails).
+
+**Tests (JVM, no device needed):** `VodPageQueryTest` (8 cases: statement shape, argument order with
+the library ORDER BY argument last, placeholder/argument count invariant, cross-kind rail has no
+`kind` clause, FTS lane not a join, punctuation-only search, continue-watching arms, newest sort) and
+`UpNextPolicyTest` (13 cases: mid-episode rejection, movies ignored, series-id fallback,
+season-rollover, last episode, id-gone/label-only matching, label formats). Both expectations were
+cross-checked by transliterating the builder into Python and diffing the generated statements — that
+caught a per-token `*` in the FTS prefix (`the* bear*`, not `the bear*`) before it became a red test.
+
+**Verification:** `tools/static_checks.py` — 0 hard findings on the five changed files and on the four
+new files. Gradle is still the compile authority; `flowOf` was a missing import in `HomeViewModel`
+that the checker does not flag (lower-case call), added before commit.

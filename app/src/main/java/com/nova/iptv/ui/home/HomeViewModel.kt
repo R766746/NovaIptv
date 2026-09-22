@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -92,6 +93,8 @@ data class HomeUiState(
     val heroSlides: List<HomeHeroSlide> = emptyList(),
     /** Personalised VOD rail; null when the library or the history cannot support one. */
     val becauseYouWatched: BecauseYouWatched? = null,
+    /** The episode after the last one this viewer finished, or null. */
+    val upNext: UpNext? = null,
 )
 
 /**
@@ -147,10 +150,12 @@ class HomeViewModel @Inject constructor(
     private val isLoading = MutableStateFlow(true)
     private val heroSlides = MutableStateFlow<List<HomeHeroSlide>>(emptyList())
     private val becauseYouWatched = MutableStateFlow<BecauseYouWatched?>(null)
+    private val upNext = MutableStateFlow<UpNext?>(null)
     private var focusedEpgJob: Job? = null
     private var railEpgJob: Job? = null
     private var heroJob: Job? = null
     private var becauseJob: Job? = null
+    private var upNextJob: Job? = null
     private var personalisedRailsRequested = false
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
@@ -262,6 +267,21 @@ class HomeViewModel @Inject constructor(
             query = request.query,
             sort = request.sort,
         )
+    }.cachedIn(viewModelScope)
+
+    /**
+     * "My List": one paged list across movies **and** series. Gated on the watchlist counts, so an
+     * empty list costs one aggregate count instead of a catalog query (and the rail hides itself).
+     */
+    private val hasAnyWatchlist = combine(movieWatchlistCount, seriesWatchlistCount) { movies, series ->
+        movies > 0 || series > 0
+    }
+
+    val homeWatchlistPaging = combine(playlistId, hasAnyWatchlist, movieQuery) { pid, hasItems, query ->
+        Triple(pid, hasItems, query)
+    }.flatMapLatest { (pid, hasItems, query) ->
+        if (!hasItems || pid.isBlank()) flowOf(PagingData.empty())
+        else playlists.pagedWatchlist(playlistId = pid, query = query, sort = CatalogSort.TITLE)
     }.cachedIn(viewModelScope)
 
     /**
@@ -436,7 +456,7 @@ class HomeViewModel @Inject constructor(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
         combine(
             combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
-            combine(focused, previewChannel, recordingActivity) { e, f, g -> listOf(e, f, g) }
+            combine(focused, previewChannel, recordingActivity, upNext) { e, f, g, h -> listOf(e, f, g, h) }
         ) { s2a, s2b -> s2a + s2b },
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
@@ -454,6 +474,7 @@ class HomeViewModel @Inject constructor(
         val foc = s2[4] as String?
         val preview = s2[5] as Channel?
         val recordingActivity = s2[6] as RecordingActivity
+        val upNext = s2[7] as UpNext?
         
         val groups = s3.first
         val loading = s3.second
@@ -475,6 +496,7 @@ class HomeViewModel @Inject constructor(
             isLoading = loading,
             heroSlides = hero,
             becauseYouWatched = because,
+            upNext = upNext,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -546,20 +568,32 @@ class HomeViewModel @Inject constructor(
         }
         recomputeHeroSlides()
         recomputeBecauseYouWatched()
+        recomputeUpNext()
     }
 
     /**
-     * Rebuilds the phone Home spotlight when the active playlist changes or a new title becomes the
-     * most recent history entry. The hero is deliberately not recomputed on every progress tick.
+     * Rebuilds the phone Home spotlight when the active playlist changes, a new title becomes the
+     * most recent history entry, or that entry's progress crosses another percent.
+     *
+     * The progress term matters: finishing an episode updates the row it already has, so a signature
+     * made only of "how many rows / which row is first" would never see the change and the Up-next
+     * rail would stay empty until something unrelated moved. One percent is coarse enough that
+     * playback ticks do not rebuild the rails on every position update.
      */
     private fun observeHeroSlides() {
         viewModelScope.launch {
             combine(playlistId, cachedHistory) { pid, history -> pid to history }
-                .map { (pid, history) -> Triple(pid, history.size, history.firstOrNull()?.id.orEmpty()) }
+                .map { (pid, history) ->
+                    val newest = history.firstOrNull {
+                        it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
+                    }
+                    Triple(pid, history.size, "${newest?.id.orEmpty()}:${((newest?.fraction ?: 0f) * 100).toInt()}")
+                }
                 .distinctUntilChanged()
                 .collect {
                     recomputeHeroSlides()
                     recomputeBecauseYouWatched()
+                    recomputeUpNext()
                 }
         }
     }
@@ -643,11 +677,7 @@ class HomeViewModel @Inject constructor(
             val seed = cachedHistory.value.firstOrNull {
                 it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
             }
-            val seedItem = seed?.let { history ->
-                listOf(history.seriesId, history.targetId)
-                    .filter { it.isNotBlank() }
-                    .firstNotNullOfOrNull { id -> playlists.getVod(id) }
-            }
+            val seedItem = seed?.let { history -> resolveVodFor(history) }
             if (seedItem == null) {
                 becauseYouWatched.value = null
                 return@launch
@@ -661,6 +691,53 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The series (or movie) a history row belongs to. Series history stores the *episode* id in
+     * `targetId`, so the catalog lookup has to go through the episode table — without this the
+     * "Because you watched" rail silently never appeared for anything but movies.
+     */
+    private suspend fun resolveVodFor(history: WatchHistory): VodItem? {
+        history.seriesId.takeIf { it.isNotBlank() }?.let { id ->
+            playlists.getVod(id)?.let { return it }
+        }
+        playlists.getVod(history.targetId)?.let { return it }
+        val seriesId = playlists.getEpisode(history.targetId)?.seriesId ?: return null
+        return playlists.getVod(seriesId)
+    }
+
+    /**
+     * "Up next": the episode following the last one this viewer finished. Resolved only when the
+     * phone Home asks (see [requestPersonalisedRails]), and null for mid-episode progress, the last
+     * episode of a series, or a series the catalog no longer holds.
+     */
+    private fun recomputeUpNext() {
+        upNextJob?.cancel()
+        upNextJob = viewModelScope.launch {
+            val candidate = UpNextPolicy.candidate(cachedHistory.value) { episodeId ->
+                playlists.getEpisode(episodeId)?.seriesId
+            }
+            if (candidate == null) {
+                upNext.value = null
+                return@launch
+            }
+            val episodes = playlists.episodes(candidate.seriesId).first()
+            val next = UpNextPolicy.next(candidate.entry, episodes)
+            if (next == null) {
+                upNext.value = null
+                return@launch
+            }
+            val series = playlists.getVod(candidate.seriesId)
+            upNext.value = UpNext(
+                seriesId = candidate.seriesId,
+                seriesTitle = series?.title?.takeIf(String::isNotBlank)
+                    ?: candidate.entry.title.ifBlank { next.title },
+                posterUrl = series?.posterUrl?.takeIf(String::isNotBlank)
+                    ?: candidate.entry.posterUrl,
+                episode = next,
+            )
+        }
+    }
+
     private fun resumeSubtitle(history: WatchHistory): String {
         val minutesLeft = if (history.durationMs > history.positionMs) {
             ((history.durationMs - history.positionMs) / 60_000L).toInt()
@@ -668,8 +745,10 @@ class HomeViewModel @Inject constructor(
             0
         }
         return buildList {
-            if (history.season > 0 && history.episode > 0) {
-                add(context.getString(R.string.mobile_home_season_episode, history.season, history.episode))
+            // The player records the label as "S2:E4" in `subtitle`, so the explicit fields are not
+            // the only place an episode number can come from.
+            UpNextPolicy.seasonEpisodeOf(history)?.let { (season, episode) ->
+                add(context.getString(R.string.mobile_home_season_episode, season, episode))
             }
             if (minutesLeft > 0) add(context.getString(R.string.mobile_home_minutes_left, minutesLeft))
         }.joinToString(" · ")
