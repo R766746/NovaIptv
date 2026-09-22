@@ -55,17 +55,21 @@ internal object VodPageQuery {
             args += it.trim()
         }
         if (continueWatching) {
-            if (kind == VodKind.SERIES.name) {
+            // `String?` will not go into `MutableList<Any>`, so take the non-null form once instead of
+            // asserting on each use: a blank kind can never equal "SERIES", so the two arms are the same
+            // two arms as before.
+            val historyKind = kind.orEmpty()
+            if (historyKind == VodKind.SERIES.name) {
                 clauses += """v.id IN (
                     SELECT refId FROM watch_history WHERE kind = ?
                     UNION
                     SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
                 )"""
-                args.add(kind!!)
-                args.add(kind)
+                args += historyKind
+                args += historyKind
             } else {
                 clauses += "v.id IN (SELECT refId FROM watch_history WHERE kind = ?)"
-                args.add(kind!!)
+                args += historyKind
             }
         }
         if (watchlistOnly) clauses += "v.watchlist = 1"
