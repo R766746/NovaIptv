@@ -61,11 +61,11 @@ internal object VodPageQuery {
                     UNION
                     SELECT seriesId FROM episodes WHERE id IN (SELECT refId FROM watch_history WHERE kind = ?)
                 )"""
-                args += kind
-                args += kind
+                args.add(kind!!)
+                args.add(kind)
             } else {
                 clauses += "v.id IN (SELECT refId FROM watch_history WHERE kind = ?)"
-                args += kind
+                args.add(kind!!)
             }
         }
         if (watchlistOnly) clauses += "v.watchlist = 1"
