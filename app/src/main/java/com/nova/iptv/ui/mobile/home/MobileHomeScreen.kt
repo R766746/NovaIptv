@@ -32,6 +32,7 @@ import com.nova.iptv.ui.home.HomeUiState
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -449,6 +450,7 @@ private fun MobileHomeFirstRunCard(
 private fun MobileHomeSyncBanner(
     progress: ImportProgress,
     onReview: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -478,6 +480,13 @@ private fun MobileHomeSyncBanner(
         }
         TextButton(onClick = onReview) {
             Text(stringResource(R.string.mobile_home_sync_review), color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+        IconButton(onClick = onDismiss) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.mobile_home_sync_dismiss),
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+            )
         }
     }
 }
@@ -598,7 +607,9 @@ fun MobileHomeScreen(
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
     onReviewSync: () -> Unit = {},
+    onDismissSync: () -> Unit = {},
     onPrefetchEpg: (List<String>) -> Unit = {},
+    onRequestPersonalisedRails: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -611,6 +622,10 @@ fun MobileHomeScreen(
                 onSearchClick = onSearchClick,
                 modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX)
             )
+
+            // The spotlight and the personalised rails are resolved only when a phone Home exists,
+            // so the shared (TV) ViewModel never pays for them.
+            LaunchedEffect(Unit) { onRequestPersonalisedRails() }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().weight(1f),
@@ -625,7 +640,11 @@ fun MobileHomeScreen(
 
                 if (playlistSync != null && playlistSync.stage == ImportProgress.Stage.ERROR) {
                     item(key = "sync-error") {
-                        MobileHomeSyncBanner(progress = playlistSync, onReview = onReviewSync)
+                        MobileHomeSyncBanner(
+                            progress = playlistSync,
+                            onReview = onReviewSync,
+                            onDismiss = onDismissSync,
+                        )
                     }
                 }
 

@@ -151,6 +151,7 @@ class HomeViewModel @Inject constructor(
     private var railEpgJob: Job? = null
     private var heroJob: Job? = null
     private var becauseJob: Job? = null
+    private var personalisedRailsRequested = false
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
     private val shortEpgPermits = Semaphore(4)
@@ -528,7 +529,23 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        observeHeroSlides()
+    }
+
+    /**
+     * Starts the phone Home spotlight and the personalised rails.
+     *
+     * These are demand-driven on purpose: TV Home shares this ViewModel but never reads
+     * [HomeUiState.heroSlides] or [HomeUiState.becauseYouWatched], and resolving them costs a VOD
+     * catalog query plus a genre census, so TV pays nothing. Safe to call on every screen entry —
+     * repeated calls only recompute from the existing signature.
+     */
+    fun requestPersonalisedRails() {
+        if (!personalisedRailsRequested) {
+            personalisedRailsRequested = true
+            observeHeroSlides()
+        }
+        recomputeHeroSlides()
+        recomputeBecauseYouWatched()
     }
 
     /**

@@ -160,6 +160,15 @@ class PlaylistImporter @Inject constructor(
     }
 
     /**
+     * Clears a finished result (success or error) from the shared progress state. Settings keeps the
+     * last outcome on screen on purpose; Home shows it as a dismissible banner, and without this the
+     * error would outlive the acknowledgement until the next resync anywhere in the app.
+     */
+    fun clearSyncProgress() {
+        if (refreshes.isEmpty()) _syncProgress.value = null
+    }
+
+    /**
      * Cancels an in-flight resync: the source is being deleted, or the user cancelled a run that
      * looks stuck. The import publishes "Cancelled" while it unwinds, so the progress card is
      * cleared once nothing else is running.

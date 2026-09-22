@@ -358,7 +358,9 @@ fun MobileNavHost(
                                     launchSingleTop = true
                                 }
                             },
+                            onDismissSync = { syncViewModel.dismissSyncResult() },
                             onPrefetchEpg = { channelIds -> homeViewModel.prefetchRailEpg(channelIds) },
+                            onRequestPersonalisedRails = { homeViewModel.requestPersonalisedRails() },
                         )
                     }
                     composable(MobileScreen.Live.route) {

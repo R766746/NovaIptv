@@ -172,6 +172,9 @@ class SettingsViewModel @Inject constructor(
     private val _providerStatus = MutableStateFlow(ProviderStatusUi())
     val providerStatus: StateFlow<ProviderStatusUi> = _providerStatus
 
+    /** Dismisses the last resync outcome (the Home sync banner uses this). */
+    fun dismissSyncResult() = importer.clearSyncProgress()
+
     fun fillMissingArtwork() {
         if (artworkEnrichment.isRunning) return
         viewModelScope.launch { artworkEnrichment.fillAll() }
