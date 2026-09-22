@@ -918,3 +918,47 @@ Two personalisation rails from the Home plan, both on queries that already exist
 Still open from the plan's P2: My List (needs a paging query across both kinds — `pagedVod` takes a
 single `kind`), genre rails, up-next, recordings, and continue-watching removal. They also want the
 row-window data gating in D.8 before more rails are added.
+
+
+## 2026-09-21: On-device fixes from the local session (0e3e7f6, ad4281a, 9a5873f) + follow-up (5d44666)
+
+The authoring machine pulled the branch, ran the full build, then the phone build. Three of the four
+issues were real defects in the Home work from `b91c68d`/`d331a84`:
+
+1. **`combine` arity (my bug).** `HomeViewModel.state` combined seven flows in one lambda
+   (`{ a, b, c, d, e, f, g -> }`). `kotlinx.coroutines` only declares lambda overloads up to five
+   sources; past that the transform receives an `Array<Any?>`, so a seven-parameter lambda does not
+   compile. Fixed upstream by nesting (`combine(A, B, C, D) { ... } + combine(E, F, G) { ... }`). The
+   element order is preserved, which matters: the consumer still reads `s2[0] = nowNext`,
+   `s2[1] = cachedHistory`, `s2[2] = heroSlides`, `s2[3] = becauseYouWatched`, `s2[4] = focused`,
+   `s2[5] = previewChannel`, `s2[6] = recordingActivity`. Do not "simplify" this back into one call.
+2. **`heroVod` was not on the interface (my bug).** It existed only on `PlaylistRepositoryImpl`, so
+   `HomeViewModel` — which injects the `PlaylistRepository` interface — could not resolve it. It is now
+   declared on the interface (carrying the default arguments) and overridden by the implementation
+   without them, because Kotlin forbids default values on an override.
+3. **`IndexOutOfBoundsException: Index: 0, Size: 0` from the hero fallback (my bug).** `LazyPagingItems`
+   `get(0)` throws when the stream has not loaded a page yet and the fallback hero read `movies[0]` on
+   the first frame. Guarded with `if (movies.itemCount > 0)`. This could only appear on a device: the
+   static checker cannot see it, and an empty catalog is the normal state for a freshly added playlist.
+   Every remaining paged access on the screen is inside a bounded `items(count = ...)` block or uses
+   `peek()`.
+4. **Sort control restyle (`9a5873f`, user request).** `MobileSortChip` is a standalone sort icon button
+   now; the dropdown itself is unchanged.
+
+**Follow-up (5d44666)** — loose ends found while reviewing those commits:
+
+- The spotlight and the "Because you watched" rail were built in `init`, so **TV Home paid for them**
+  (a VOD catalog query plus a genre census) for fields TV never reads. They are demand-driven now via
+  `HomeViewModel.requestPersonalisedRails()`, called by the phone screen; TV resolves nothing.
+- A failed resync left `_syncProgress` at `Stage.ERROR` until the next refresh anywhere in the app, so
+  the new Home banner would have been permanent. Added `clearSyncProgress()` /
+  `SettingsViewModel.dismissSyncResult()` and a dismiss action on the banner.
+- The icon-only sort button announced a hardcoded "Sort"; it now announces the active sort
+  (`Sort: Newest`) through the existing `sort_posters` string, and the five imports the pill left behind
+  are removed.
+
+**Verification:** `tools/static_checks.py` — 0 hard findings repo-wide and on the seven changed files
+(the warnings are pre-existing unused imports). Gradle on the authoring machine was green for
+`assembleDebug` + `assembleBenchmark` + `assembleRelease` at `9a5873f`. The phone is the runtime
+authority, and the crash above is the reminder that only a device run proves the empty-library and
+first-frame paths.
