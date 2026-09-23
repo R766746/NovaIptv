@@ -115,11 +115,48 @@ class CastMediaGateway @Inject constructor(
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             Log.d(TAG, "listener: onSessionSuspended reason=$reason")
             session.remoteMediaClient?.removeListener(mediaListener)
+            _casting.value = null
         }
     }
 
     init {
-        runCatching { sessionManager?.addSessionManagerListener(listener, CastSession::class.java) }
+        val success = runCatching {
+            val sm = sessionManager
+            if (sm != null) {
+                sm.addSessionManagerListener(listener, CastSession::class.java)
+                Log.d(TAG, "Successfully registered SessionManagerListener")
+            } else {
+                Log.w(TAG, "Failed to register SessionManagerListener: sessionManager is null")
+            }
+        }.isSuccess
+        if (!success) Log.e(TAG, "Exception thrown while registering SessionManagerListener")
+
+        // Ghost Session Watchdog:
+        // When a user presses "Back" or "Home" on a Google TV, the TV OS often instantly freezes 
+        // the backgrounded receiver app. It doesn't send PLAYER_STATE_IDLE and it doesn't end the 
+        // Cast session cleanly, leaving the phone stuck thinking it's still casting.
+        // We run a continuous watchdog that pings the TV's media receiver. If the TV fails to 
+        // respond to status requests, we know the receiver app was killed/frozen and we sever the connection.
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (true) {
+                delay(3000L)
+                val client = sessionManager?.currentCastSession?.remoteMediaClient
+                if (_casting.value != null && client != null) {
+                    val result = runCatching {
+                        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                            client.requestStatus().setResultCallback { res ->
+                                if (cont.isActive) cont.resume(res) {}
+                            }
+                        }
+                    }.getOrNull()
+                    
+                    if (result == null || !result.status.isSuccess) {
+                        Log.w(TAG, "Watchdog: TV media receiver failed to respond to status ping! Disconnecting ghost session.")
+                        stop()
+                    }
+                }
+            }
+        }
     }
 
     fun available(): Boolean = sessionManager != null
