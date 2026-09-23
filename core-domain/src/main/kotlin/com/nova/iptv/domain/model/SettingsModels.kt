@@ -103,6 +103,9 @@ data class AppSettings(
     val parentalPinSalt: String = "",
     val lockedGroups: Set<String> = emptySet(),
     val recPaddingMin: Int = 3,
+    // How many captures may run at once. Clamped by RecordingSettingsPolicy in the app module; the
+    // default matches the hard cap the recording service shipped with before this was adjustable.
+    val recConcurrentLimit: Int = 2,
     val recTreeUri: String = "",
     val recDeleteWatched: Boolean = false,
     val updateOnStart: Boolean = false,

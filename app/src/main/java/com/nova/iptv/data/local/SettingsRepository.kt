@@ -160,6 +160,7 @@ class SettingsRepository @Inject constructor(
             // once a PIN exists. Clear the obsolete opt-out on the next write.
             p.remove(Keys.legacyLockSettings)
             p[Keys.recPadding] = next.recPaddingMin
+            p[Keys.recConcurrent] = next.recConcurrentLimit
             p[Keys.recTree] = next.recTreeUri
             p[Keys.recDeleteWatched] = next.recDeleteWatched
             p[Keys.updateOnStart] = next.updateOnStart
@@ -332,6 +333,7 @@ class SettingsRepository @Inject constructor(
             parentalPinSalt = getOr(Keys.pinSalt, ""),
             lockedGroups = getOr(Keys.lockedGroups, "").split('\n').filter { it.isNotBlank() }.toSet(),
             recPaddingMin = getOr(Keys.recPadding, 3),
+            recConcurrentLimit = getOr(Keys.recConcurrent, 2),
             recTreeUri = getOr(Keys.recTree, ""),
             recDeleteWatched = getOr(Keys.recDeleteWatched, false),
             updateOnStart = getOr(Keys.updateOnStart, false),
@@ -435,6 +437,7 @@ class SettingsRepository @Inject constructor(
         val lockedGroups = stringPreferencesKey("lockedGroups")
         val legacyLockSettings = booleanPreferencesKey("lockSettings")
         val recPadding = intPreferencesKey("recPadding")
+        val recConcurrent = intPreferencesKey("recConcurrent")
         val recTree = stringPreferencesKey("recTree")
         val recDeleteWatched = booleanPreferencesKey("recDeleteWatched")
         val updateOnStart = booleanPreferencesKey("updateOnStart")

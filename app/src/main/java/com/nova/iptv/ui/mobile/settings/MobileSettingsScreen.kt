@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.mobile.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,9 +25,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,11 +60,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.iptv.R
+import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ThemeName
+import com.nova.iptv.ui.settings.RecordingSummary
 
 @Composable
 fun MobileSettingsScreen(
@@ -81,12 +87,34 @@ fun MobileSettingsScreen(
     onSetPin: (String) -> Unit = {},
     onClearCaches: () -> Unit = {},
     onClearHistory: () -> Unit = {},
+    // Recordings: what is stored, and what is running right now.
+    recordingSummary: RecordingSummary = RecordingSummary(),
+    onDeleteAllRecordings: () -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
     onImportBackup: (Uri) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
+    var confirmDeleteRecordings by remember { mutableStateOf(false) }
+    var folderPickerUnavailable by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val recordingFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        uri?.let { picked ->
+            // Persist the grant, or the folder stops being writable the next time the app starts and
+            // recordings begin failing with a storage-permission error.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    picked,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            onUpdate { s -> s.copy(recTreeUri = picked.toString()) }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -98,6 +126,41 @@ fun MobileSettingsScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let { onImportBackup(it) }
+    }
+
+    if (confirmDeleteRecordings) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteRecordings = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.mobile_rec_delete_all),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.mobile_rec_delete_all_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteRecordings = false
+                        onDeleteAllRecordings()
+                    }
+                ) {
+                    Text(stringResource(R.string.mobile_rec_delete_all_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteRecordings = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     if (showPinDialog) {
@@ -422,6 +485,171 @@ fun MobileSettingsScreen(
                         )
                     },
                     modifier = Modifier.clickable { showPinDialog = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            // Recordings Section. The phone has no Recordings screen, so the controls that decide
+            // whether a capture is kept, how many may run, and where it lands live here.
+            item {
+                SettingsSectionHeader(stringResource(R.string.sec_recordings))
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.rec_folder)) },
+                    supportingContent = {
+                        Text(
+                            when {
+                                folderPickerUnavailable -> stringResource(R.string.mobile_rec_folder_picker_unavailable)
+                                settings.recTreeUri.isNotBlank() -> stringResource(R.string.rec_external_folder_selected)
+                                else -> stringResource(R.string.rec_app_folder_selected)
+                            }
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingContent = {
+                        TextButton(
+                            onClick = {
+                                // A device without a folder picker must not crash the screen.
+                                runCatching { recordingFolderLauncher.launch(null) }
+                                    .onFailure { folderPickerUnavailable = true }
+                            }
+                        ) {
+                            Text(stringResource(R.string.rec_pick_folder))
+                        }
+                    },
+                )
+                if (settings.recTreeUri.isNotBlank()) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.rec_use_app_folder)) },
+                        supportingContent = { Text(stringResource(R.string.mobile_rec_use_app_summary)) },
+                        modifier = Modifier.clickable { onUpdate { s -> s.copy(recTreeUri = "") } },
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                val limit = RecordingSettingsPolicy.concurrent(settings.recConcurrentLimit)
+                val runningNow = when {
+                    recordingSummary.active > 0 -> stringResource(R.string.mobile_rec_running_now, recordingSummary.active)
+                    recordingSummary.scheduled > 0 -> stringResource(R.string.mobile_rec_scheduled_count, recordingSummary.scheduled)
+                    else -> stringResource(R.string.mobile_rec_none_running)
+                }
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mobile_rec_concurrent_title)) },
+                    supportingContent = { Text(runningNow) },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Default.Videocam,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingContent = {
+                        Text(
+                            text = stringResource(R.string.mobile_rec_at_once_value, limit),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        onUpdate { s ->
+                            s.copy(
+                                recConcurrentLimit = RecordingSettingsPolicy.nextChoice(
+                                    s.recConcurrentLimit,
+                                    RecordingSettingsPolicy.CONCURRENT_CHOICES,
+                                )
+                            )
+                        }
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                val padding = RecordingSettingsPolicy.paddingMinutes(settings.recPaddingMin)
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.rec_padding)) },
+                    supportingContent = {
+                        Text(
+                            if (padding == 0) stringResource(R.string.mobile_rec_padding_none)
+                            else stringResource(R.string.mobile_rec_padding_summary, padding)
+                        )
+                    },
+                    trailingContent = {
+                        Text(
+                            text = padding.toString(),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        onUpdate { s ->
+                            s.copy(
+                                recPaddingMin = RecordingSettingsPolicy.nextChoice(
+                                    s.recPaddingMin,
+                                    RecordingSettingsPolicy.PADDING_CHOICES_MIN,
+                                )
+                            )
+                        }
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.rec_delete_watched)) },
+                    supportingContent = { Text(stringResource(R.string.rec_delete_watched_summary)) },
+                    trailingContent = {
+                        Switch(
+                            checked = settings.recDeleteWatched,
+                            onCheckedChange = { checked ->
+                                onUpdate { s -> s.copy(recDeleteWatched = checked) }
+                            },
+                        )
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mobile_rec_storage_title)) },
+                    supportingContent = {
+                        val stored = if (recordingSummary.count == 0) {
+                            stringResource(R.string.mobile_rec_nothing_stored)
+                        } else {
+                            stringResource(
+                                R.string.mobile_rec_storage_summary,
+                                RecordingSettingsPolicy.formatBytes(recordingSummary.bytes),
+                                recordingSummary.count,
+                            )
+                        }
+                        val free = recordingSummary.freeBytes?.let {
+                            stringResource(R.string.mobile_rec_free_space, RecordingSettingsPolicy.formatBytes(it))
+                        }
+                        Text(listOfNotNull(stored, free).joinToString(" \u00b7 "))
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = if (recordingSummary.count == 0) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    modifier = Modifier.clickable(enabled = recordingSummary.count > 0) {
+                        confirmDeleteRecordings = true
+                    },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }

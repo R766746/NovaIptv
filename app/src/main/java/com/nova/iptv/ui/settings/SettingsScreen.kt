@@ -69,6 +69,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.core.util.GroupOrder
 import com.nova.iptv.core.util.UserErrorPolicy
+import com.nova.iptv.data.recordings.RecordingRepository
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
@@ -95,6 +96,7 @@ import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ChannelEditorFilter
 import com.nova.iptv.domain.model.ChannelGroupEditorItem
 import com.nova.iptv.domain.model.PosterSize
+import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.domain.model.DiagnosticsSnapshot
@@ -132,6 +134,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -146,6 +150,20 @@ data class ProviderStatusUi(
     val loading: Boolean = false,
     val status: ProviderAccountStatus? = null,
     val error: String = "",
+)
+
+/**
+ * What the Recordings settings rows show: how much is stored, and what is running or waiting right now.
+ * The phone has no Recordings screen, so these three numbers plus the policy rows are the only place a
+ * viewer can see what recording is doing with their storage.
+ */
+data class RecordingSummary(
+    val count: Int = 0,
+    val bytes: Long = 0L,
+    val active: Int = 0,
+    val scheduled: Int = 0,
+    /** Space left on the recording volume, or null when it cannot be read. */
+    val freeBytes: Long? = null,
 )
 
 @HiltViewModel
@@ -164,7 +182,26 @@ class SettingsViewModel @Inject constructor(
     private val providerAccounts: ProviderAccountRepository,
     val localMedia: LocalMediaRepository,
     private val coordinator: ProviderConnectionCoordinator,
+    private val recordings: RecordingRepository,
 ) : ViewModel() {
+    val recordingSummary: StateFlow<RecordingSummary> = recordings.observe()
+        .map { rows ->
+            RecordingSummary(
+                count = rows.size,
+                bytes = rows.sumOf { it.bytes },
+                active = rows.count { it.status == RecordingStatus.RECORDING },
+                scheduled = rows.count { it.status == RecordingStatus.SCHEDULED },
+                // StatFs touches the disk; keep it off the main thread.
+                freeBytes = withContext(Dispatchers.IO) { recordings.availableRecordingBytes() },
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), RecordingSummary())
+
+    /** Wipes every recording and its file; running captures are stopped. */
+    fun deleteAllRecordings() {
+        viewModelScope.launch { recordings.deleteAll() }
+    }
+
     val enrich: StateFlow<ArtworkEnrichStatus> = artworkEnrichment.status
     val playlistSync = importer.syncProgress
     val providerConnectionLimits = settings.providerConnectionLimits

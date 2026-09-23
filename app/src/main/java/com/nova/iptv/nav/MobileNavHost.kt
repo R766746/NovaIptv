@@ -520,6 +520,7 @@ fun MobileNavHost(
                         val refreshingIds by settingsViewModel.refreshingIds.collectAsStateWithLifecycle()
                         val refreshLabel by settingsViewModel.refreshLabel.collectAsStateWithLifecycle()
                         val currentSettings = loadedSettings ?: AppSettings()
+                        val recordingSummary by settingsViewModel.recordingSummary.collectAsStateWithLifecycle()
 
                         MobileSettingsScreen(
                             settings = currentSettings,
@@ -535,6 +536,8 @@ fun MobileNavHost(
                             onSetPin = { pin -> settingsViewModel.setPin(pin) },
                             onClearCaches = { settingsViewModel.clearCaches() },
                             onClearHistory = { settingsViewModel.clearHistory() },
+                            recordingSummary = recordingSummary,
+                            onDeleteAllRecordings = { settingsViewModel.deleteAllRecordings() },
                             onExportBackup = { uri -> settingsViewModel.export(uri) },
                             onImportBackup = { uri -> settingsViewModel.restore(uri) },
                         )

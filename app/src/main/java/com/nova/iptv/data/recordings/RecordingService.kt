@@ -20,6 +20,7 @@ import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
+import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.model.Recording
@@ -123,7 +124,8 @@ class RecordingService : Service() {
         if (sessions[id]?.job?.isActive == true) {
             return START_NOT_STICKY
         }
-        if (sessions.size >= RecordingCapacityPolicy.MAX_CONCURRENT) {
+        val concurrentLimit = RecordingSettingsPolicy.concurrent(settings.settings.value.recConcurrentLimit)
+        if (sessions.size >= concurrentLimit) {
             scope.launch {
                 runCatching {
                     val recording = repo.get(id)

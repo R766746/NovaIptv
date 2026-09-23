@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import androidx.documentfile.provider.DocumentFile
 import android.net.Uri
+import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
@@ -263,6 +264,7 @@ class RecordingRepository @Inject constructor(
                 busy.map { it.startMs to it.endMs },
                 start,
                 end,
+                capacity = RecordingSettingsPolicy.concurrent(settings.settings.value.recConcurrentLimit),
             )
         ) {
             return Result.failure(IllegalStateException("busy"))
@@ -411,6 +413,7 @@ class RecordingRepository @Inject constructor(
                 busy.map { it.startMs to it.endMs },
                 nowMs,
                 recording.endMs,
+                capacity = RecordingSettingsPolicy.concurrent(settings.settings.value.recConcurrentLimit),
             )
         ) {
             return@withLock Result.failure(IllegalStateException("busy"))
@@ -540,6 +543,36 @@ class RecordingRepository @Inject constructor(
             scheduleMutex.withLock {
                 advanceRecurringLocked(recording.programId, System.currentTimeMillis())
                 advanceSeriesLocked(recording, System.currentTimeMillis())
+            }
+        }
+    }
+
+    /**
+     * Removes every recording, its output file, and stops anything still running. Deliberately *not* a
+     * loop over [delete]: that path advances recurring and series rules, which would immediately
+     * schedule the next occurrence and make "delete all" look like it had failed.
+     */
+    suspend fun deleteAll() = controlMutex.withLock {
+        val nowMs = System.currentTimeMillis()
+        val rows = db.recordings().observeAll().first()
+        rows.forEach { entity ->
+            cancelScheduledTrigger(entity.id)
+            if (entity.status == RecordingStatus.RECORDING.name) {
+                runCatching { context.startService(RecordingService.cancelIntent(context, entity.id)) }
+                    .onFailure { Timber.w(it, "failed to stop active recording %s", entity.id) }
+            }
+            entity.fileUri.takeIf { it.isNotBlank() }?.let(::deleteRecordingOutput)
+            db.recordings().delete(entity.id)
+        }
+        // Clearing storage must not strand a recurrence: advance each deleted upcoming occurrence the
+        // same way deleting that one recording does, so a series keeps recording next week.
+        val scheduled = rows.filter { it.status == RecordingStatus.SCHEDULED.name }
+        if (scheduled.isNotEmpty()) {
+            scheduleMutex.withLock {
+                scheduled.forEach { entity ->
+                    advanceRecurringLocked(entity.programId, nowMs)
+                    advanceSeriesLocked(entity.toModel(), nowMs)
+                }
             }
         }
     }
@@ -825,6 +858,10 @@ class RecordingRepository @Inject constructor(
  * Recording is network/file I/O and does not consume a video decoder, so two
  * writers are safe on the target TV class. A small hard cap protects storage,
  * bandwidth, and provider accounts from an unbounded number of connections.
+ *
+ * [MAX_CONCURRENT] is the built-in default; the Recordings setting
+ * (`AppSettings.recConcurrentLimit`, clamped by `RecordingSettingsPolicy`) is
+ * passed in explicitly by the two call sites in this file and by the service.
  */
 internal object RecordingCapacityPolicy {
     const val MAX_CONCURRENT = 2

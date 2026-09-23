@@ -602,6 +602,22 @@
     <string name="parental_set_default">Set PIN 0000</string>
 
     <string name="rec_folder">Storage folder</string>
+    <string name="mobile_rec_concurrent_title">Recordings at once</string>
+    <string name="mobile_rec_at_once_value">%1$d</string>
+    <string name="mobile_rec_running_now">%1$d recording now</string>
+    <string name="mobile_rec_scheduled_count">%1$d scheduled, none running</string>
+    <string name="mobile_rec_none_running">Nothing recording right now</string>
+    <string name="mobile_rec_padding_none">Starts and ends exactly on time</string>
+    <string name="mobile_rec_padding_summary">Starts %1$d min early and runs %1$d min past the end</string>
+    <string name="mobile_rec_storage_title">Stored recordings</string>
+    <string name="mobile_rec_storage_summary">%1$s used by %2$d recordings. Kept until you delete them.</string>
+    <string name="mobile_rec_nothing_stored">Nothing stored yet</string>
+    <string name="mobile_rec_free_space">%1$s free</string>
+    <string name="mobile_rec_use_app_summary">Save new recordings to the app’s Movies folder</string>
+    <string name="mobile_rec_folder_picker_unavailable">This device has no folder picker. Recordings stay in the app’s Movies folder.</string>
+    <string name="mobile_rec_delete_all">Delete all recordings</string>
+    <string name="mobile_rec_delete_all_summary">Removes every recording and its file, including anything recording right now. This cannot be undone.</string>
+    <string name="mobile_rec_delete_all_confirm">Delete all</string>
     <string name="rec_padding">Padding (minutes)</string>
     <string name="rec_delete_watched">Delete completed after watching</string>
     <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
