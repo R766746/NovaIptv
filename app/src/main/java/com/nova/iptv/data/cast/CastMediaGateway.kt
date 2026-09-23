@@ -81,13 +81,9 @@ class CastMediaGateway @Inject constructor(
     }
 
     private val listener = object : SessionManagerListener<CastSession> {
-        override fun onSessionStarted(session: CastSession, sessionId: String) {
-            session.remoteMediaClient?.addListener(mediaListener)
-        }
+        override fun onSessionStarted(session: CastSession, sessionId: String) = Unit
         override fun onSessionStarting(session: CastSession) = Unit
-        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-            session.remoteMediaClient?.addListener(mediaListener)
-        }
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = Unit
         override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
             Log.w(TAG, "cast session failed to resume: $error")
@@ -136,11 +132,20 @@ class CastMediaGateway @Inject constructor(
         val manager = sessionManager ?: return false
         var waited = 0L
         while (waited < timeoutMs) {
-            if (manager.currentCastSession != null) return true
+            val session = manager.currentCastSession
+            if (session?.remoteMediaClient != null) {
+                // If we had to poll for the session, the TV just launched the receiver app.
+                // The Cast SDK marks it connected, but the TV's media element often needs another
+                // moment to stabilize before it can accept a load() command without erroring out.
+                if (waited > 0L) {
+                    delay(1500L)
+                }
+                return true
+            }
             delay(SESSION_POLL_MS)
             waited += SESSION_POLL_MS
         }
-        return manager.currentCastSession != null
+        return false
     }
 
     /**
@@ -157,6 +162,10 @@ class CastMediaGateway @Inject constructor(
         val session = manager.currentCastSession ?: return Result.failure(IllegalStateException("no_session"))
         val client = session.remoteMediaClient ?: return Result.failure(IllegalStateException("no_media_client"))
         val deviceName = session.castDevice?.friendlyName.orEmpty()
+
+        // Ensure our persistent listener is attached to catch TV-side cancellations.
+        client.removeListener(mediaListener)
+        client.addListener(mediaListener)
 
         val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
         meta.putString(MediaMetadata.KEY_TITLE, target.title)
