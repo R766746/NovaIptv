@@ -3,6 +3,8 @@ package com.nova.iptv.ui.mobile.home
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -230,6 +232,9 @@ fun MobileHomeHeroPager(
     }
 }
 
+// The CTA row can hold three buttons; on a narrow phone the row wraps rather than squeezing a label
+// onto a second line (the defect the detail screen's two weighted buttons had).
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MobileHomeHeroSlideCard(
     slide: HomeHeroSlide,
@@ -356,9 +361,9 @@ private fun MobileHomeHeroSlideCard(
                 )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = onClick,
@@ -369,17 +374,22 @@ private fun MobileHomeHeroSlideCard(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = primaryLabel)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(primaryLabel)
+                    Text(primaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (secondaryLabel != null) {
                     TextButton(onClick = onClick) {
-                        Text(secondaryLabel, color = Color.White)
+                        Text(secondaryLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 // Only while the opt-in is on and the slide names a catalog title.
                 if (trailerOffered) {
                     TextButton(onClick = onTrailerClick) {
-                        Text(stringResource(R.string.mobile_home_trailer), color = Color.White)
+                        Text(
+                            text = stringResource(R.string.mobile_home_trailer),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

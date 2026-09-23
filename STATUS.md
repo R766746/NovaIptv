@@ -1112,3 +1112,27 @@ dialog, so the WebView keeps the exact behaviour that path is known to have.
 
 Not compiled here: this round adds one Compose section, a new opt-in row, and the hero/overlay wiring —
 the build machine is still the compile authority for `70cd0cb`.
+
+## 2026-09-22: Narrow-phone buttons (`864802c`, local session) and the one wrong test expectation
+
+The local session hit two things on the S22 that are worth recording.
+
+**Their fix (`864802c`, kept as written).** The mobile detail header's Play and Trailer buttons each take
+`weight(1f)`, so Material's default 24 dp of internal padding was eating a third of each button on the
+S22's narrower viewport and "Play"/"Trailer" wrapped onto a second line. `contentPadding =
+PaddingValues(horizontal = 8.dp)`, a 4 dp icon-text spacer, and `maxLines = 1` on both labels fixed it.
+No revert, no restyle - the change is right.
+
+**One of my new assertions was wrong, not the code.** Their build ran the unit suite and
+`RecordingSettingsPolicyTest` failed on `nextChoice(7, PADDING_CHOICES_MIN)`: I expected `1`, the
+implementation returns `0`, and `0` is correct - a stored value that is not one of the choices restarts
+the cycle at the *first* choice, which for padding is "no padding". Their commit corrected the
+expectation; I added the concurrent-list case (invalid `7` -> `1`) so both lists document the rule. This
+also means the rest of the two new policies (`RecordingSettingsPolicy`, `HeroTrailerPolicy`, 10 tests)
+ran green on the build machine.
+
+**Same defect class in my own new hero CTA row (`fe541af`).** The hero CTA row from
+`70cd0cb` is three buttons (Play/Resume, Details, Trailer) in a plain `Row`: at a large font scale or on
+a narrow viewport the last label could be squeezed the same way. It is now a `FlowRow` with 8 dp
+spacing, so the cluster wraps onto a second line instead of squashing a label; each label is
+`maxLines = 1` with ellipsis. With everything fitting the layout is unchanged.
