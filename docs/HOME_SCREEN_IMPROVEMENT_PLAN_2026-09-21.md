@@ -431,6 +431,12 @@ and `groups`, so no new state plumbing is required for P0–P1 beyond additive f
 5. Kill the network → skeleton, not a blank screen; restore → rails fill without a scroll jump.
 6. `adb shell dumpsys gfxinfo` / Macrobenchmark scroll test with 8+ rows warm: no dropped frames above
    the existing baseline.
+7. Scroll Home slowly: each rail fills as its page arrives and no rail is ever blank; scroll back up
+   and the rails are still there without a re-fetch (the gates latch).
+8. Finish an episode → Up next appears with the following episode; long-press a Continue Watching card
+   → confirm → the card and its spotlight slide go away, and playing the title again brings them back.
+9. With a capture scheduled → the Recordings rail appears and its card opens that channel; with nothing
+   scheduled → the rail is gone.
 
 ---
 
@@ -507,11 +513,44 @@ and `groups`, so no new state plumbing is required for P0–P1 beyond additive f
   *finished* (the row already exists) — Up next would have stayed empty until something unrelated
   moved. The signature now includes the newest VOD entry's progress in 1% steps.
 
+### P3 — Continue Watching, rail gating and the last rails
+
+12. **Episode-aware Continue Watching** (`7891be0`): `ContinueWatchingPolicy` (pure, 13 tests) keeps
+    the rows a viewer can continue and collapses them to the newest row per title — a series history row
+    stores the *series* title with an *episode* id, so an evening of episodes used to draw the same
+    series three times with three progress bars. The card's second line is now the destination rather
+    than raw progress: `S2E5 · 12 min left`, `12 min left`, or nothing when the provider never reported
+    a duration. Minutes floor, so the last minute reads `<1 min left`. Removal is
+    `PlaylistRepository.removeHistory` + `HomeViewModel.removeFromContinue`, behind a **long press** —
+    a horizontal swipe inside a horizontal rail belongs to the rail — with a confirm dialog naming the
+    title.
+13. **Rail gating** (`b52e04c`): `HomeRail` + `RailVisibilityPolicy` (pure, 8 tests) turn the item keys
+    the list can see into the set of rails to open, `HomeViewModel.gatedRail` keeps the upstream pager
+    unsubscribed until then, and `HomeUiState.openRails` tells the screen to keep a placeholder strip.
+    The strip is load-bearing, not cosmetic: a rail that is not composed never reports itself visible,
+    so hiding a not-yet-collected rail would keep its own gate shut for good. Loaded-and-empty still
+    hides, exactly as before; so does one that failed.
+14. **Genre rotation and the recordings rail** (`3656202`): `GenreRailPolicy` (pure, 7 tests) picks one
+    genre per kind per calendar day from the provider's own census, ranked by catalogue size, and the
+    two rails page `pagedVod(genre = …)` behind the same gate. `RecordingActivity` now carries the rows
+    themselves, so the recordings rail adds no stream: in-progress and scheduled captures, soonest
+    first, hidden entirely when there are none. Tapping one opens the channel being recorded — a
+    running capture has no file to play yet.
+
+Two places where the plan met reality: the "swipe to remove" line in the roadmap summary was my own,
+not the document's — D.5 always said long-press, and that is what shipped. And the recordings rail is
+*not* gated, because it is not paged; `HomeRail.RECORDINGS` was removed rather than left behind as a
+gate that would open nothing.
+
 ### Not done (deliberately)
 
-- **Genre rails and the recordings/reminders rail**, plus continue-watching removal and episode-aware
-  continue-watching cards. The remaining rails want the row-window data gating described in D.8
-  before the screen carries more than the five paging flows it now collects.
+- **Trailers from the hero** — the last item on the plan's list and the only one that spends provider
+  bandwidth, so it lands behind an opt-in setting, default off.
+- **TV Home changes** (hero spot, Continue Watching row, `BringIntoViewSpec`) — still **[TV, needs your
+  OK]**, and untouched.
+- **Reminders in the recordings rail**: D.6 lists `ReminderRepository` alongside recordings, but
+  scheduled reminders already surface in the Guide's programme sheet. A second surface for the same
+  data is not worth a rail until the recordings one has been seen on a device.
 - **TV.** `HomeScreen.kt` and the TV panes are untouched, as agreed. The `BringIntoViewSpec` pivot
   and a TV hero/Continue-Watching row remain P3 and need your explicit approval.
 

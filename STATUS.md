@@ -1014,3 +1014,35 @@ a non-null local instead of asserting per use — same statements, same argument
 no `!!` left in the file. `assembleDebug`, `assembleRelease` and `assembleBenchmark` all succeeded on
 the build machine. P3's two device checks (My List with mixed kinds; finishing an episode and seeing
 Up next) are still open on the phone.
+
+
+## 2026-09-22: Home P3.1-P3.3 - Continue Watching, rail gating, the last two rails
+
+Three commits on the branch, all mobile-only and all static-checked; **none has been compiled yet** -
+the build machine is the compile authority (/ needed one fix there,
+and this round adds new Compose APIs and a five-stream `combine`).
+
+**`7891be0` - episode-aware Continue Watching (B7).** `ContinueWatchingPolicy` (pure, 13 new tests)
+collapses history to the newest row per title: a series row carries the *series* title with an *episode*
+id, so an evening of episodes drew the same series three times. Cards read `S2E5 - 12 min left` (floored
+minutes, `<1 min left` in the last minute, nothing when the provider gave no duration). Removal is
+`PlaylistRepository.removeHistory(id)` + `HomeViewModel.removeFromContinue`, behind a long press and a
+confirm dialog - D.5's own gesture; the "swipe" wording was mine in the roadmap summary, and a
+horizontal swipe in a horizontal rail belongs to the rail.
+
+**`b52e04c` - rail gating (D.8).** `HomeRail` + `RailVisibilityPolicy` (pure, 8 new tests) turn the
+item keys the list can see into the rails to open; `HomeViewModel.gatedRail` leaves the upstream pager
+unsubscribed until then (one empty `PagingData` instead of a catalog query), and `HomeUiState.openRails`
+drives a placeholder strip. The strip cannot be skipped: a rail that is not composed never reports itself
+visible, so hiding it would keep its own gate shut. Loaded-and-empty rails still hide. The
+Movies/Series/Live *tabs* keep their eager streams - they are the foreground screen, not rails.
+
+**`3656202` - genre rotation + recordings rails (D.6).** `GenreRailPolicy` (pure, 7 new tests) picks one
+genre per kind per day from the provider's census, ranked by catalogue size; both rails page
+`pagedVod(genre = ...)` behind the same gate. `RecordingActivity` now carries the rows, so the
+recordings rail adds no stream: in-progress and scheduled captures, soonest first, hidden when there are
+none, tap opens the channel being recorded. `HomeRail.RECORDINGS` removed (not a paged rail).
+
+**New device checks** (added to the plan): slow-scroll each rail filling without a blank strip and no
+re-fetch on scrolling back; Up next after finishing an episode; long-press removal clearing card and
+spotlight slide; the Recordings rail appearing and disappearing with the schedule.
