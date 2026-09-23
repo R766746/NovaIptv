@@ -97,7 +97,12 @@ class PlayerManager @Inject constructor(
             // A fullscreen transition owns the decoder budget. Release all tile
             // decoders before allocating the fullscreen player.
             releaseMultiView()
-            check(budget.acquireFullscreen()) { "Fullscreen decoder budget unavailable" }
+            // Retried after the tiles are released; if the budget still refuses, play anyway. This
+            // used to be a `check`, so a refused transition crashed the TV player outright (the
+            // reported "crash when opening the full-screen player") instead of starting playback.
+            if (!budget.acquireFullscreen()) {
+                Timber.w("PlayerManager: decoder budget refused after releasing MultiView; continuing")
+            }
         }
         val existing = main
         if (existing != null && engineKind == kind) return existing
@@ -269,7 +274,14 @@ class PlayerManager @Inject constructor(
         previewHandoff = false
         _previewAlive.value = false
         budget.releasePreview()
-        check(budget.acquireFullscreen()) { "Fullscreen decoder budget unavailable" }
+        // `acquireFullscreen` deliberately refuses while MultiView holds the decoders. That refusal
+        // used to be thrown as an IllegalStateException, which took the whole TV player down with it
+        // (open MultiView, then ask for a full-screen channel). By this point the preview player has
+        // already been adopted as the main one, so the honest options are "keep playing" or "leave the
+        // manager without a player": keep playing, and say so.
+        if (!budget.acquireFullscreen()) {
+            Timber.w("PlayerManager: fullscreen decoder budget refused; continuing with the promoted player")
+        }
         rememberHeaders(headers)
         applyPlayerHeaders(p, lastHeaders)
         applyAspect(p)

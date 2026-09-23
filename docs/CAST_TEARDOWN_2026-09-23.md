@@ -33,3 +33,10 @@ This document outlines the progress, fixes, known bugs, and pending work for the
 ### Video Playback Crash on TV
 * **The Issue:** The app crashes on the user's Android TV device when clicking the full view player of Live TV or movies.
 * **Next Steps:** Pull a fresh `adb logcat` directly from the user's TV while reproducing the crash to pinpoint the stack trace.
+
+---
+
+*Addendum 2026-09-23:* the ghost session has a phone-side fix — the relay sees whether the receiver is
+still fetching, so the phone no longer waits on a teardown message the TV never sends. See the follow-up
+section in `docs/CASTING_2026-09-22.md`, plus `docs/cast-receiver/index.html` for the optional Web
+Receiver that reports teardown before Google TV freezes it.

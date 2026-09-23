@@ -16,6 +16,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
@@ -53,6 +54,11 @@ class CastStreamGateway @Inject constructor(
         Thread(runnable, "cast-gateway").apply { isDaemon = true }
     }
     private val running = AtomicBoolean(false)
+
+    // Ground truth for "is the TV still playing": the receiver fetches every segment here, so a request
+    // count that stops growing means playback stopped — regardless of what the Cast SDK reports.
+    private val requestCount = AtomicLong(0L)
+    private val lastRequestAtMs = AtomicLong(0L)
 
     @Volatile
     private var server: ServerSocket? = null
@@ -93,6 +99,16 @@ class CastStreamGateway @Inject constructor(
         Log.d(TAG, "Shared stream at $lanUrl for $upstreamUrl (kind=$kind)")
         return lanUrl
     }
+
+    /** How many requests the receiver has made since the app started; a baseline makes it per-load. */
+    fun requestCount(): Long = requestCount.get()
+
+    /** Time of the receiver's last request, or 0 when it has never fetched anything. */
+    fun lastRequestAtMs(): Long = lastRequestAtMs.get()
+
+    /** Milliseconds since the receiver last fetched, or Long.MAX_VALUE when it never has. */
+    fun idleMs(nowMs: Long = System.currentTimeMillis()): Long =
+        lastRequestAtMs.get().takeIf { it > 0L }?.let { nowMs - it } ?: Long.MAX_VALUE
 
     /** Stops serving; the receiver keeps whatever it already buffered. */
     fun stop() {
@@ -152,6 +168,8 @@ class CastStreamGateway @Inject constructor(
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
             val parts = requestLine.split(' ')
+            requestCount.incrementAndGet()
+            lastRequestAtMs.set(System.currentTimeMillis())
             val method = parts.getOrNull(0)?.uppercase() ?: ""
             if (method == "OPTIONS") {
                 respond(output, 204, "text/plain", ByteArray(0), null)

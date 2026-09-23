@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<!--
+  Vesper Web Receiver (optional).
+
+  Why this exists: with the Default Media Receiver, a Google TV that backgrounds the receiver app does
+  not send PLAYER_STATE_IDLE and does not end the Cast session, so the phone sits on "Casting…" forever
+  (see docs/CAST_TEARDOWN_2026-09-23.md). Vesper now detects that from the phone side as well - the
+  receiver fetches every segment through the phone's relay, so "no requests for long enough" is treated
+  as playback having stopped - but a receiver the app controls can report it *immediately*, before the
+  TV OS freezes the page.
+
+  Using it needs three steps, all outside this repo:
+    1. Host this file over HTTPS (GitHub Pages, Netlify, any static host).
+    2. Register it in the Google Cast Developer Console as a Custom Receiver; note the app id.
+    3. Put that id in app/src/main/res/values/strings.xml -> cast_receiver_app_id.
+  Vesper then uses it for discovery and playback automatically (CastReceiverConfig).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vesper Receiver</title>
+  <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+</head>
+<body>
+  <cast-media-player></cast-media-player>
+
+  <script>
+    const ctx = cast.framework.CastReceiverContext.getInstance();
+    const player = ctx.getPlayerManager();
+
+    // ---------------------------------------------------------------------------------------------
+    // Teardown reporting. Google TV hides the page instead of stopping it, and a hidden page that
+    // never says anything is what leaves a "ghost" session on the phone. `stop()` ends the session
+    // while we still have a chance to run, so senders get onSessionEnded right away.
+    // ---------------------------------------------------------------------------------------------
+    function reportStopped(reason) {
+      try {
+        const options = new cast.framework.CastReceiverOptions();
+        // Keep the session alive across short buffering gaps, but do not linger after a stop.
+        options.maxInactivity = 30;
+        ctx.setOptions(options);
+      } catch (e) {
+        // Older CAF builds: options are optional, so carry on.
+      }
+      try {
+        ctx.stop();
+      } catch (e) {
+        // If the page is already frozen there is nothing more we can do here; the phone's relay
+        // watchdog is the backstop for exactly this case.
+      }
+      console.log('Vesper receiver stopped: ' + reason);
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        reportStopped('page hidden (TV backgrounded the receiver)');
+      }
+    });
+    window.addEventListener('pagehide', function () {
+      reportStopped('pagehide');
+    });
+
+    // ---------------------------------------------------------------------------------------------
+    // Media status. CAF already reports playerState changes; this makes them explicit in the logs,
+    // which is what the phone-side logs are compared against when diagnosing teardown.
+    // ---------------------------------------------------------------------------------------------
+    player.addEventListener(
+      cast.framework.events.EventType.PLAYER_STATE_CHANGED,
+      function (event) {
+        console.log('Vesper receiver playerState=' + event.newState);
+      },
+    );
+
+    // ---------------------------------------------------------------------------------------------
+    // Optional: headers and CORS at the receiver.
+    // Vesper currently proxies every stream through the phone, which is what sets the provider's
+    // User-Agent/Referer and the CORS headers the receiver needs. If that relay is ever retired, this
+    // is where the receiver would add them instead.
+    // ---------------------------------------------------------------------------------------------
+    // const playbackConfig = new cast.framework.PlaybackConfig();
+    // playbackConfig.manifestRequestHandler = (requestInfo) => {
+    //   requestInfo.withCredentials = false;
+    //   requestInfo.headers = { 'User-Agent': 'VESPER' };
+    // };
+    // player.setPlaybackConfig(playbackConfig);
+
+    ctx.start();
+  </script>
+</body>
+</html>

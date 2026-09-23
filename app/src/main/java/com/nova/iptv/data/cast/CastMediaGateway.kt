@@ -259,7 +259,8 @@ class CastMediaGateway @Inject constructor(
         val router = androidx.mediarouter.media.MediaRouter.getInstance(context)
         val selector = androidx.mediarouter.media.MediaRouteSelector.Builder()
             .addControlCategory(
-                CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID),
+                // Must match the receiver the load targets, or discovery finds no devices.
+                CastMediaControlIntent.categoryForCast(CastReceiverConfig.appId(context)),
             )
             .build()
         if (!includeAll) {

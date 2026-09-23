@@ -1177,3 +1177,31 @@ sender wiring, so the build machine is the compile authority. Nothing on the TV 
 - Re-architected CastMediaGateway load() with non-blocking coroutine callbacks to prevent Cast SDK deadlocks (eb76043).
 - Attempted fixes for TV Remote 'Cancel' ghost sessions (watchdog + persistent listeners), but issue persists due to TV OS backgrounding behavior. See `docs/CAST_TEARDOWN_2026-09-23.md` for full technical details.
 - Next: Investigate Custom Web Receiver or alternative teardown detection for ghost sessions, then investigate TV UI video crash.
+
+## 2026-09-23: Ghost-session teardown fixed from the phone; two TV crash sites found
+
+Following the local session's report (`docs/CAST_TEARDOWN_2026-09-23.md`), the ghost session is fixed
+without needing a custom receiver - and the two most likely causes of the TV full-screen crash were
+found by reading the decoder budget code. Both docs have the detail; the short version:
+
+**Ghost session.** The phone's relay is the truth signal nobody was using: the receiver fetches every
+segment through it, so requests stopping *is* playback stopping, whatever the Cast SDK hides.
+`CastStreamGateway` counts and timestamps requests; `CastLivenessPolicy` (pure, 6 tests) gives two
+verdicts - the load the receiver never fetched (20 s grace: the failed handoff that used to play audio on
+a frozen TV) and the stream that went quiet (120 s, generous because a paused receiver stops fetching
+too). `PlayerViewModel.watchCastLiveness()` ends the session on either, and the existing teardown resumes
+the phone from the TV's position. A separate guard refuses to load into a session quiet for more than
+45 s, which kills the "new title plays from the backgrounded TV" symptom.
+
+**Custom receiver, now a switch.** `cast_receiver_app_id` (blank = Default Media Receiver) drives both
+discovery and playback, and `docs/cast-receiver/index.html` is a CAF v3 receiver that reports `ctx.stop()`
+on `visibilitychange`/`pagehide` - before Google TV freezes the page. Host it, register it, paste the id:
+teardown becomes instant, with the relay watchdog as the backstop.
+
+**TV crash (prime suspect).** `PlayerBudget.acquireFullscreen()` refuses while MultiView holds the
+decoders, and two call sites turned that refusal into `check(...)` -> `IllegalStateException`, which takes
+the player down: `mainPlayer()` (Home -> tap a channel/movie -> full screen, after a failed retry) and
+`tryPromotePreview()` (Live preview -> full view). Both are soft now: log and continue. This matches the
+report and is TV-specific because MultiView is. `docs/TV_PLAYER_CRASH_2026-09-23.md` has the confirmation
+recipe (Play Console vitals, or the adb logcat lines to look for) and the next candidates if the trace
+says otherwise.

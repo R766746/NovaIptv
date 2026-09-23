@@ -612,6 +612,10 @@
     <string name="mobile_rec_storage_title">Stored recordings</string>
     <string name="mobile_rec_storage_summary">%1$s used by %2$d recordings. Kept until you delete them.</string>
     <string name="mobile_rec_nothing_stored">Nothing stored yet</string>
+    <!-- Cast receiver. Blank = the Default Media Receiver (no Cast Developer Console registration).
+         Paste a registered Web Receiver id here to switch both discovery and playback to it; the page it
+         must serve is in docs/cast-receiver/index.html. -->
+    <string name="cast_receiver_app_id" translatable="false"></string>
     <string name="mobile_cast_button">Cast</string>
     <string name="mobile_cast_title">Cast to device</string>
     <string name="mobile_cast_searching">Looking for Cast devices on your Wi-Fi\u2026</string>
@@ -626,6 +630,7 @@
     <string name="mobile_cast_failed_load">The device couldn\u2019t play this stream.</string>
     <string name="mobile_cast_started">Casting to %1$s</string>
     <string name="mobile_cast_stopped">Casting stopped</string>
+    <string name="mobile_cast_lost">Lost the connection to the TV \u2014 resuming here.</string>
     <string name="cast_notification_channel">Casting</string>
     <string name="cast_notification_title">Casting from Vesper</string>
     <string name="cast_notification_fallback">Streaming to your TV</string>

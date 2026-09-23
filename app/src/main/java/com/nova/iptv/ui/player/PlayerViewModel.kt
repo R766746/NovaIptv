@@ -24,6 +24,7 @@ import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.cast.CastDevice
+import com.nova.iptv.data.cast.CastLivenessPolicy
 import com.nova.iptv.data.cast.CastMediaGateway
 import com.nova.iptv.data.cast.CastStreamGateway
 import com.nova.iptv.data.cast.CastStreamUrls
@@ -195,6 +196,9 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
+
+    /** How often the cast liveness monitor asks the relay whether the TV is still fetching. */
+    private val castPollMs = 5_000L
     val state: StateFlow<PlayerUiState> = _state
     private var currentPlaybackLease: ConnectionLease? = null
     private var hideJob: Job? = null
@@ -461,7 +465,7 @@ class PlayerViewModel @Inject constructor(
                     // A zap while casting is a request to change what the TV plays, not to start
                     // playing on the phone. The provider lease above stays held by the phone for that.
                     viewModelScope.launch {
-                        sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())
+                        if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness()
                     }
                 } else {
                     playerManager.play(play, headers)
@@ -1275,6 +1279,7 @@ class PlayerViewModel @Inject constructor(
     /** Headers of the stream currently on screen, so the receiver's copy is fetched the same way. */
     private var castStreamUrl: String = ""
     private var castHeaders: Map<String, String> = emptyMap()
+    private var castMonitorJob: Job? = null
 
     init {
         // The button only makes sense where the SDK is present and the phone has a LAN address the TV
@@ -1286,6 +1291,8 @@ class PlayerViewModel @Inject constructor(
                 val nowCasting = handoff != null
                 // Snapshot the TV's position BEFORE the session disappears so we can resume from there.
                 if (wasCasting && !nowCasting) {
+                    castMonitorJob?.cancel()
+                    castMonitorJob = null
                     val posMs = castMedia.approximatePositionMs()
                     castStreams.stop()
                     val target = _state.value.target
@@ -1354,11 +1361,14 @@ class PlayerViewModel @Inject constructor(
             // connections for one viewer.
             playerManager.stopMain()
             playerManager.releasePreview()
+            watchCastLiveness()
             showTemporaryMessage(context.getString(R.string.mobile_cast_started, device.name))
         }
     }
 
     fun stopCasting() {
+        castMonitorJob?.cancel()
+        castMonitorJob = null
         castMedia.stop()
         castStreams.stop()
         _state.value = _state.value.copy(casting = false, castDeviceName = "")
@@ -1371,6 +1381,14 @@ class PlayerViewModel @Inject constructor(
      * both shapes for the same channel.
      */
     private suspend fun sendToReceiver(url: String, title: String): Boolean {
+        // A session that has stopped fetching is dead even though the SDK still reports it; loading
+        // into it is exactly how a new title ended up playing audio from a backgrounded TV.
+        if (castMedia.casting.value != null && CastLivenessPolicy.sessionStale(castStreams.idleMs())) {
+            Timber.w("cast: session went quiet before this load; ending it instead of loading into it")
+            castMedia.stop()
+            showTemporaryMessage(context.getString(R.string.mobile_cast_lost))
+            return false
+        }
         val playable = if (CastStreamUrls.castable(url)) url else CastStreamUrls.hlsVariant(url)
         if (playable == null) {
             showTemporaryMessage(context.getString(R.string.mobile_cast_not_supported))
@@ -1388,6 +1406,54 @@ class PlayerViewModel @Inject constructor(
                 title = title.ifBlank { context.getString(R.string.app_name) },
             ),
         ).isSuccess
+    }
+
+    /**
+     * The ghost-session fix. Teardown used to depend on the Cast SDK telling us the TV stopped, which a
+     * backgrounded Google TV receiver never does — and the SDK hides its own status-ping timeouts, so
+     * even that fallback stayed silent. Segment requests do not lie: they arrive at our own gateway, so
+     * "nothing fetched for long enough" is playback having stopped, whatever the SDK believes.
+     *
+     * Two shapes are handled: a load the receiver never started fetching (the handoff that used to send
+     * a few seconds of audio to a frozen TV), and a stream that fetched and then went quiet (cancel,
+     * background, or a long pause). Either way the existing teardown path takes over: the session ends,
+     * the relay stops, and the phone resumes from the TV's last position.
+     */
+    private fun watchCastLiveness() {
+        castMonitorJob?.cancel()
+        val baseline = castStreams.requestCount()
+        val startedAt = System.currentTimeMillis()
+        castMonitorJob = viewModelScope.launch {
+            var confirmed = false
+            var lastActivityMs = startedAt
+            var lastSeen = baseline
+            while (castMedia.casting.value != null) {
+                delay(castPollMs)
+                val now = System.currentTimeMillis()
+                val count = castStreams.requestCount()
+                if (count > lastSeen) {
+                    lastSeen = count
+                    lastActivityMs = now
+                    confirmed = true
+                    continue
+                }
+                when (CastLivenessPolicy.verdict(startedAt, lastActivityMs, confirmed, now)) {
+                    CastLivenessPolicy.Verdict.ALIVE -> Unit
+                    CastLivenessPolicy.Verdict.NEVER_STARTED -> {
+                        Timber.w("cast: receiver never fetched the stream; ending the session")
+                        castMedia.stop()
+                        showTemporaryMessage(context.getString(R.string.mobile_cast_lost))
+                        return@launch
+                    }
+                    CastLivenessPolicy.Verdict.WENT_SILENT -> {
+                        Timber.w("cast: receiver stopped fetching; ending the session")
+                        castMedia.stop()
+                        showTemporaryMessage(context.getString(R.string.mobile_cast_stopped))
+                        return@launch
+                    }
+                }
+            }
+        }
     }
 
     private fun showTemporaryMessage(message: String) {
