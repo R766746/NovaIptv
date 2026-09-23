@@ -57,10 +57,37 @@ class CastMediaGateway @Inject constructor(
 
     private val sessionManager: SessionManager? get() = castContext?.sessionManager
 
+    private val mediaListener = object : com.google.android.gms.cast.framework.media.RemoteMediaClient.Listener {
+        override fun onStatusUpdated() {
+            val client = sessionManager?.currentCastSession?.remoteMediaClient ?: return
+            val state = client.mediaStatus?.playerState
+            if (state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE) {
+                val reason = client.mediaStatus?.idleReason
+                // If the TV stops playing (user pressed back/stop, or it finished, or errored),
+                // we treat the cast session as effectively over for our app's purposes.
+                if (reason == com.google.android.gms.cast.MediaStatus.IDLE_REASON_FINISHED ||
+                    reason == com.google.android.gms.cast.MediaStatus.IDLE_REASON_CANCELED ||
+                    reason == com.google.android.gms.cast.MediaStatus.IDLE_REASON_ERROR) {
+                    Log.d(TAG, "cast media idle (reason=$reason), stopping session")
+                    stop()
+                }
+            }
+        }
+        override fun onMetadataUpdated() {}
+        override fun onQueueStatusUpdated() {}
+        override fun onPreloadStatusUpdated() {}
+        override fun onSendingRemoteMediaRequest() {}
+        override fun onAdBreakStatusUpdated() {}
+    }
+
     private val listener = object : SessionManagerListener<CastSession> {
-        override fun onSessionStarted(session: CastSession, sessionId: String) = Unit
+        override fun onSessionStarted(session: CastSession, sessionId: String) {
+            session.remoteMediaClient?.addListener(mediaListener)
+        }
         override fun onSessionStarting(session: CastSession) = Unit
-        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = Unit
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+            session.remoteMediaClient?.addListener(mediaListener)
+        }
         override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
             Log.w(TAG, "cast session failed to resume: $error")
@@ -72,11 +99,14 @@ class CastMediaGateway @Inject constructor(
         }
 
         override fun onSessionEnded(session: CastSession, error: Int) {
+            session.remoteMediaClient?.removeListener(mediaListener)
             _casting.value = null
         }
 
         override fun onSessionEnding(session: CastSession) = Unit
-        override fun onSessionSuspended(session: CastSession, reason: Int) = Unit
+        override fun onSessionSuspended(session: CastSession, reason: Int) {
+            session.remoteMediaClient?.removeListener(mediaListener)
+        }
     }
 
     init {
