@@ -163,6 +163,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.recConcurrent] = next.recConcurrentLimit
             p[Keys.recTree] = next.recTreeUri
             p[Keys.recDeleteWatched] = next.recDeleteWatched
+            p[Keys.heroTrailers] = next.heroTrailers
             p[Keys.updateOnStart] = next.updateOnStart
             p[Keys.firstRun] = next.firstRunDone
             p[Keys.tmdb] = next.tmdbKey
@@ -336,6 +337,7 @@ class SettingsRepository @Inject constructor(
             recConcurrentLimit = getOr(Keys.recConcurrent, 2),
             recTreeUri = getOr(Keys.recTree, ""),
             recDeleteWatched = getOr(Keys.recDeleteWatched, false),
+            heroTrailers = getOr(Keys.heroTrailers, false),
             updateOnStart = getOr(Keys.updateOnStart, false),
             firstRunDone = getOr(Keys.firstRun, false),
             tmdbKey = getOr(Keys.tmdb, ""),
@@ -440,6 +442,7 @@ class SettingsRepository @Inject constructor(
         val recConcurrent = intPreferencesKey("recConcurrent")
         val recTree = stringPreferencesKey("recTree")
         val recDeleteWatched = booleanPreferencesKey("recDeleteWatched")
+        val heroTrailers = booleanPreferencesKey("heroTrailers")
         val updateOnStart = booleanPreferencesKey("updateOnStart")
         val firstRun = booleanPreferencesKey("firstRun")
         val tmdb = stringPreferencesKey("tmdb")

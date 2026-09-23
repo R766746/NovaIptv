@@ -443,6 +443,24 @@ fun MobileSettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_hero_trailers)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_hero_trailers_summary))
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = settings.heroTrailers,
+                            onCheckedChange = { checked ->
+                                onUpdate { s -> s.copy(heroTrailers = checked) }
+                            },
+                        )
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
             // Parental Controls Section
             item {
                 SettingsSectionHeader("Parental Controls")

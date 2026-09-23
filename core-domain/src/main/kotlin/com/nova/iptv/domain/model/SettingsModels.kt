@@ -108,6 +108,9 @@ data class AppSettings(
     val recConcurrentLimit: Int = 2,
     val recTreeUri: String = "",
     val recDeleteWatched: Boolean = false,
+    // Trailers from the Home spotlight, played in the app. Off by default: it spends provider/TMDB
+    // lookups and Wi-Fi data the viewer did not ask for.
+    val heroTrailers: Boolean = false,
     val updateOnStart: Boolean = false,
     val firstRunDone: Boolean = false,
     val tmdbKey: String = "",

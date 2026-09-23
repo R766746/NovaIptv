@@ -307,6 +307,8 @@ fun MobileNavHost(
                         // refresh is visible from Home instead of looking like an empty library.
                         val syncViewModel: SettingsViewModel = hiltViewModel()
                         val playlistSync by syncViewModel.playlistSync.collectAsStateWithLifecycle()
+                        // Spotlight trailer (opt-in); its own flow so the shared Home state is untouched.
+                        val heroTrailer by homeViewModel.heroTrailer.collectAsStateWithLifecycle()
 
                         MobileHomeScreen(
                             state = state,
@@ -394,6 +396,10 @@ fun MobileNavHost(
                             onDismissSync = { syncViewModel.dismissSyncResult() },
                             onPrefetchEpg = { channelIds -> homeViewModel.prefetchRailEpg(channelIds) },
                             onRequestPersonalisedRails = { homeViewModel.requestPersonalisedRails() },
+                            heroTrailer = heroTrailer,
+                            onHeroTrailer = { slide -> homeViewModel.playHeroTrailer(slide) },
+                            onHeroTrailerFailed = { homeViewModel.heroTrailerFailed() },
+                            onCloseHeroTrailer = { homeViewModel.closeHeroTrailer() },
                         )
                     }
                     composable(MobileScreen.Live.route) {

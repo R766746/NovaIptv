@@ -18,6 +18,9 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderRepository
+import com.nova.iptv.data.player.TrailerSource
+import com.nova.iptv.data.player.YoutubeTrailerPage
+import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.CatalogGroup
@@ -157,6 +160,24 @@ data class HomeHeroSlide(
     val history: WatchHistory? = null,
 )
 
+/**
+ * The spotlight trailer, as the Home screen needs it: either an in-app source is playing, or there is
+ * none and the YouTube results page is shown in the same window (which carries its own explicit
+ * "Open in YouTube" button). Nothing here ever launches the external app by itself.
+ */
+data class HeroTrailerUi(
+    val visible: Boolean = false,
+    val busy: Boolean = false,
+    val title: String = "",
+    val year: Int? = null,
+    val sources: List<TrailerSource> = emptyList(),
+    val index: Int = 0,
+    /** Set once every in-app source has failed, or when none was found. */
+    val searchUrl: String? = null,
+) {
+    val source: TrailerSource? get() = sources.getOrNull(index)
+}
+
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
@@ -167,6 +188,7 @@ class HomeViewModel @Inject constructor(
     private val premiumActionGate: PremiumActionGate,
     private val xtreamApi: XtreamApi,
     private val streamResolver: com.nova.iptv.data.player.StreamResolver,
+    private val artwork: ArtworkResolver,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -673,6 +695,67 @@ class HomeViewModel @Inject constructor(
         if (open.isNotEmpty() && !openRails.value.containsAll(open)) {
             openRails.value = openRails.value + open
         }
+    }
+
+    private val heroTrailerState = MutableStateFlow(HeroTrailerUi())
+
+    /** Mobile spotlight trailer. Exposed on its own so the shared Home state stays untouched. */
+    val heroTrailer: StateFlow<HeroTrailerUi> get() = heroTrailerState
+
+    /**
+     * Resolves the trailer for a spotlight title and plays it in-app. Off unless the viewer turned
+     * the setting on; the first source is played, and when there is none the YouTube results page is
+     * shown in the same window instead of handing the viewer to another app.
+     */
+    fun playHeroTrailer(slide: HomeHeroSlide) {
+        val vod = slide.vod ?: return
+        if (!settingsRepo.settings.value.heroTrailers) return
+        if (!HeroTrailerPolicy.eligible(slide)) return
+        val current = heroTrailerState.value
+        if (current.busy || current.visible) return
+        viewModelScope.launch {
+            heroTrailerState.value = HeroTrailerUi(
+                visible = true,
+                busy = true,
+                title = vod.title,
+                year = vod.year.takeIf { it > 0 },
+            )
+            val year = vod.year.takeIf { it > 0 }
+            val sources = runCatching {
+                artwork.resolveTrailers(
+                    title = vod.title,
+                    year = year,
+                    movie = vod.kind == VodKind.MOVIE,
+                    tmdbId = vod.tmdbId,
+                )
+            }.getOrDefault(emptyList())
+            heroTrailerState.value = HeroTrailerUi(
+                visible = true,
+                busy = false,
+                title = vod.title,
+                year = year,
+                sources = sources,
+                searchUrl = if (sources.isEmpty()) YoutubeTrailerPage.searchUrl(vod.title, year) else null,
+            )
+        }
+    }
+
+    /** The in-window trailer failed: walk the resolved sources, then show the results page. */
+    fun heroTrailerFailed() {
+        val current = heroTrailerState.value
+        if (current.index < current.sources.lastIndex) {
+            heroTrailerState.value = current.copy(index = current.index + 1)
+            return
+        }
+        heroTrailerState.value = current.copy(
+            sources = emptyList(),
+            index = 0,
+            searchUrl = YoutubeTrailerPage.searchUrl(current.title, current.year),
+        )
+    }
+
+    fun closeHeroTrailer() {
+        heroTrailerState.value = HeroTrailerUi()
     }
 
     /**
