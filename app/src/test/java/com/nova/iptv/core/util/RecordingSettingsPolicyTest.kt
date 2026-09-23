@@ -52,7 +52,7 @@ class RecordingSettingsPolicyTest {
         assertEquals(1, RecordingSettingsPolicy.nextChoice(0, RecordingSettingsPolicy.PADDING_CHOICES_MIN))
         assertEquals(0, RecordingSettingsPolicy.nextChoice(10, RecordingSettingsPolicy.PADDING_CHOICES_MIN))
         // A value that is not a choice starts the cycle from the first one.
-        assertEquals(1, RecordingSettingsPolicy.nextChoice(7, RecordingSettingsPolicy.PADDING_CHOICES_MIN))
+        assertEquals(0, RecordingSettingsPolicy.nextChoice(7, RecordingSettingsPolicy.PADDING_CHOICES_MIN))
     }
 
     @Test

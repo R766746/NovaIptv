@@ -312,10 +312,11 @@ private fun DetailHeader(
                         contentColor = Color.Black,
                     ),
                     shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.play), fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.play), fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
@@ -323,6 +324,7 @@ private fun DetailHeader(
                     enabled = !trailerBusy,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Videocam,
@@ -330,11 +332,12 @@ private fun DetailHeader(
                         tint = Color(0xFFC9A36A),
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (trailerBusy) "…" else stringResource(R.string.trailer),
                         color = Color(0xFFC9A36A),
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                     )
                 }
             }
