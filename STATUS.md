@@ -1171,10 +1171,9 @@ The phone's local playback is stopped on a successful handoff.
 Not compiled here: this round adds a new dependency, manifest entries, a foreground service and the
 sender wiring, so the build machine is the compile authority. Nothing on the TV side was touched.
 
- # #   2 0 2 6 - 0 9 - 2 3 :   C a s t   T e a r d o w n   &   L i f e c y c l e   F i x e s 
- -   F i x e d   ' d e v i c e   c o u l d   n o t   p l a y   s t r e a m '   e r r o r   o n   f i r s t   t a p   b y   a d d i n g   a   1 . 5 s   s t a b i l i z a t i o n   d e l a y   f o r   c o l d   r e c e i v e r   b o o t s   ( 7 0 f a f 4 c ) . 
- -   I m p l e m e n t e d   T V   r e s u m e   p o s i t i o n   s n a p s h o t t i n g   s o   p h o n e   r e s u m e s   p l a y b a c k   e x a c t l y   w h e r e   T V   l e f t   o f f   ( 6 5 6 6 e a d ) . 
- -   R e - a r c h i t e c t e d   C a s t M e d i a G a t e w a y   l o a d ( )   w i t h   n o n - b l o c k i n g   c o r o u t i n e   c a l l b a c k s   t o   p r e v e n t   C a s t   S D K   d e a d l o c k s   ( e b 7 6 0 4 3 ) . 
- -   A t t e m p t e d   f i x e s   f o r   T V   R e m o t e   ' C a n c e l '   g h o s t   s e s s i o n s   ( w a t c h d o g   +   p e r s i s t e n t   l i s t e n e r s ) ,   b u t   i s s u e   p e r s i s t s   d u e   t o   T V   O S   b a c k g r o u n d i n g   b e h a v i o r . 
- -   N e x t :   I n v e s t i g a t e   C u s t o m   W e b   R e c e i v e r   o r   a l t e r n a t i v e   t e a r d o w n   d e t e c t i o n   f o r   g h o s t   s e s s i o n s ,   t h e n   i n v e s t i g a t e   T V   U I   v i d e o   c r a s h .  
- 
+## 2026-09-23: Cast Teardown & Lifecycle Fixes
+- Fixed 'device could not play stream' error on first tap by adding a 1.5s stabilization delay for cold receiver boots (70faf4c).
+- Implemented TV resume position snapshotting so phone resumes playback exactly where TV left off (6566ead).
+- Re-architected CastMediaGateway load() with non-blocking coroutine callbacks to prevent Cast SDK deadlocks (eb76043).
+- Attempted fixes for TV Remote 'Cancel' ghost sessions (watchdog + persistent listeners), but issue persists due to TV OS backgrounding behavior.
+- Next: Investigate Custom Web Receiver or alternative teardown detection for ghost sessions, then investigate TV UI video crash.
