@@ -57,7 +57,7 @@ object CastStreamUrls {
 
     private val URI_ATTRIBUTE = Regex("URI=\"([^\"]*)\"")
 
-    private fun extension(url: String): String {
+    fun extension(url: String): String {
         val path = url.substringBefore('?').substringBefore('#')
         val dot = path.lastIndexOf('.')
         if (dot < 0 || dot == path.lastIndex) return ""

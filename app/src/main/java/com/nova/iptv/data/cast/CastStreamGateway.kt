@@ -87,7 +87,11 @@ class CastStreamGateway @Inject constructor(
         }
         val token = register(upstreamUrl, headers, kind)
         CastGatewayService.start(context, title)
-        return "http://$address:$port/cast/$token"
+        val ext = CastStreamUrls.extension(upstreamUrl)
+        val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
+        val lanUrl = "http://$address:$port/cast/$token$extSuffix"
+        Log.d(TAG, "Shared stream at $lanUrl for $upstreamUrl (kind=$kind)")
+        return lanUrl
     }
 
     /** Stops serving; the receiver keeps whatever it already buffered. */
@@ -139,6 +143,7 @@ class CastStreamGateway @Inject constructor(
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
             val requestLine = readLine(input) ?: return
+            Log.d(TAG, "Incoming cast request: $requestLine")
             val headers = LinkedHashMap<String, String>()
             while (true) {
                 val line = readLine(input) ?: break
@@ -153,7 +158,8 @@ class CastStreamGateway @Inject constructor(
                 return
             }
             val path = parts.getOrNull(1).orEmpty()
-            val token = path.substringAfterLast('/')
+            val tokenWithExt = path.substringAfterLast('/')
+            val token = tokenWithExt.substringBefore('.')
             val entry = entries[token]
             if (entry == null) {
                 respond(output, 404, "text/plain", "unknown stream".toByteArray(), null)
@@ -186,7 +192,9 @@ class CastStreamGateway @Inject constructor(
                 val rewritten = CastStreamUrls.rewritePlaylist(text, upstreamUrl) { uri ->
                     val kind = if (CastStreamUrls.mimeFor(uri) == CastStreamUrls.HLS_MIME) Kind.PLAYLIST else Kind.MEDIA
                     val address = localAddress() ?: return@rewritePlaylist uri
-                    "http://$address:$port/cast/${register(uri, entry.headers, kind)}"
+                    val ext = CastStreamUrls.extension(uri)
+                    val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
+                    "http://$address:$port/cast/${register(uri, entry.headers, kind)}$extSuffix"
                 }
                 respond(output, 200, CastStreamUrls.HLS_MIME, rewritten.toByteArray(), null)
             } else {
