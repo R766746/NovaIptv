@@ -1082,3 +1082,33 @@ history row is a series, so a film whose subtitle looks like `S2E5` no longer pr
 
 Open on the phone: the section itself (cycle the limit to 1 and try two overlapping recordings; confirm the
 storage line matches what you recorded; delete-all), plus the P3 rail checks.
+
+## 2026-09-22: Home hero trailers (opt-in, off by default) — commit `70cd0cb`
+
+The last item on the Home plan. A spotlight slide can now offer its trailer, played in the same window
+by the detail screen's overlay; it stays off until the viewer switches it on, because it spends a
+metadata lookup and Wi-Fi data they did not ask for. Nothing auto-plays.
+
+**Setting.** `AppSettings.heroTrailers` with its own DataStore key (`heroTrailers`, default false) and a
+"Trailers on the home hero" row in the phone's Playback section. Only the mobile Home screen reads it,
+so TV Home is untouched.
+
+**Who is offered the button.** `HeroTrailerPolicy` (`ui/home`, pure, 5 tests): a slide is eligible when
+it is not live, carries a resolved `VodItem`, and has a non-blank title; `offered(slide, enabled)` adds
+the setting. The pager asks the policy per slide, so a live slide never shows the button and an
+unresolved fallback hero never pretends to have one.
+
+**Resolution and fallback.** `playHeroTrailer` resolves through the same `ArtworkResolver` chain the
+detail screen uses (`resolveTrailers` → YouTube first, then the store preview), plays the first source
+in `MobileTrailerOverlay`, and on failure `heroTrailerFailed` walks the remaining sources. When none is
+left (or none was found) the YouTube *results page* shows inside the app, where the overlay's explicit
+"Open in YouTube" button is the only route to another app. The trailer state is its own
+`StateFlow` on the ViewModel, so the shared Home state and its nested `combine` are untouched.
+
+**Screen.** `MobileHomeHeroPager` gained `showTrailer`/`onTrailerClick`/`paused`: the "Trailer" button
+sits next to Play/Details, and hero auto-advance pauses while the overlay is up. The overlay is a
+full-screen sibling of the scrolling column (the same shape the detail screen uses) rather than a
+dialog, so the WebView keeps the exact behaviour that path is known to have.
+
+Not compiled here: this round adds one Compose section, a new opt-in row, and the hero/overlay wiring —
+the build machine is still the compile authority for `70cd0cb`.

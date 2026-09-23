@@ -379,7 +379,8 @@ unaffected, and every generated rail's title states its reason.
   rail; Continue Watching row in the content pane; `BringIntoViewSpec` pivot so focused cards are not
   edge-pinned). This is the only TV change proposed anywhere in this document.
 - Trailers from the hero (the detail screen already proves the WebView path in-app) — costs Wi-Fi data,
-  so opt-in per settings, default off.
+  **implemented** opt-in, default off: `AppSettings.heroTrailers`, a "Trailer" button on catalog
+  spotlight slides, and the detail screen's overlay in the same window (see the implementation notes).
 
 ---
 
@@ -545,7 +546,13 @@ gate that would open nothing.
 ### Not done (deliberately)
 
 - **Trailers from the hero** — the last item on the plan's list and the only one that spends provider
-  bandwidth, so it lands behind an opt-in setting, default off.
+  bandwidth, so it landed behind an opt-in setting, default off. The spotlight card shows a "Trailer"
+  button only for catalog slides whose item resolved; `HeroTrailerPolicy` decides that (pure,
+  unit-tested), and the button is the whole feature — nothing auto-plays.
+- Resolution reuses the detail screen's chain (`ArtworkResolver.resolveTrailers`): the first source
+  plays in the same window through `MobileTrailerOverlay`, a failure walks the remaining sources, and
+  when none is left the YouTube results page appears *inside the app*. The overlay's own "Open in
+  YouTube" button remains the only way out to another app. Hero auto-advance pauses while it plays.
 - **TV Home changes** (hero spot, Continue Watching row, `BringIntoViewSpec`) — still **[TV, needs your
   OK]**, and untouched.
 - **Reminders in the recordings rail**: D.6 lists `ReminderRepository` alongside recordings, but
