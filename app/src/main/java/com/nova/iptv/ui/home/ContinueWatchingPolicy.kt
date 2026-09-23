@@ -39,6 +39,7 @@ internal object ContinueWatchingPolicy {
 
     /** `S2E5` when the row names an episode, `null` for a film. */
     fun episodeLabel(entry: WatchHistory): String? {
+        if (entry.kind != WatchKind.SERIES) return null
         val (season, episode) = UpNextPolicy.seasonEpisodeOf(entry) ?: return null
         return "S${season}E$episode"
     }

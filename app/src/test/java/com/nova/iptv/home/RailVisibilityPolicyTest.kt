@@ -31,10 +31,10 @@ class RailVisibilityPolicyTest {
         val open = RailVisibilityPolicy.openUpTo(listOf("movies"))
 
         assertEquals(
-            setOf(HomeRail.MY_LIST, HomeRail.LIVE, HomeRail.NEW_ON_PROVIDER, HomeRail.MOVIES),
+            setOf(HomeRail.MY_LIST, HomeRail.LIVE, HomeRail.NEW_ON_PROVIDER, HomeRail.MOVIES, HomeRail.SERIES),
             open,
         )
-        assertTrue("nothing below the fold yet", HomeRail.SERIES !in open)
+        assertTrue("nothing below the fold yet", HomeRail.GENRE_MOVIES !in open)
     }
 
     @Test
