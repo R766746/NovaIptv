@@ -42,6 +42,11 @@ import com.nova.iptv.R
 import com.nova.iptv.ui.mobile.components.MobileRatingBadge
 import com.nova.iptv.ui.theme.MobileDimens
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
@@ -65,6 +70,7 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.ui.home.HomeHeroKind
 import com.nova.iptv.ui.home.HomeHeroSlide
+import com.nova.iptv.ui.home.ContinueWatchingPolicy
 import com.nova.iptv.ui.home.UpNext
 import kotlinx.coroutines.delay
 
@@ -587,9 +593,14 @@ private fun MobileHomeSyncBanner(
 fun MobileContinueWatchingRail(
     historyItems: List<WatchHistory>,
     onClick: (WatchHistory) -> Unit,
+    onRemove: (WatchHistory) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (historyItems.isEmpty()) return
+
+    // Long press opens this; the card itself is a swipe-hostile place for the gesture (the rail is a
+    // horizontal scroller, so a horizontal drag belongs to the row, not the card).
+    val pendingRemoval = remember { mutableStateOf<WatchHistory?>(null) }
 
     Column(modifier = modifier) {
         Text(
@@ -607,30 +618,82 @@ fun MobileContinueWatchingRail(
             items(historyItems, key = { it.id }) { item ->
                 MobileContinueWatchingCard(
                     history = item,
-                    onClick = { onClick(item) }
+                    onClick = { onClick(item) },
+                    onLongClick = { pendingRemoval.value = item }
                 )
             }
         }
     }
+
+    val removal = pendingRemoval.value
+    if (removal != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRemoval.value = null },
+            title = {
+                Text(
+                    text = stringResource(R.string.mobile_home_continue_remove_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.mobile_home_continue_remove_message, removal.title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemoval.value = null
+                        onRemove(removal)
+                    }
+                ) {
+                    Text(stringResource(R.string.mobile_home_continue_remove_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval.value = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MobileContinueWatchingCard(
     history: WatchHistory,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // "S2E5 · 12 min left" for an episode, "12 min left" for a film, empty when the row knows
+    // neither — the endpoint, not the raw progress, is what a viewer decides with.
+    val episode = ContinueWatchingPolicy.episodeLabel(history)
+    val remainingText = when (val remaining = ContinueWatchingPolicy.remainingMs(history)?.let(ContinueWatchingPolicy::remaining)) {
+        null -> null
+        ContinueWatchingPolicy.Remaining.LessThanMinute -> stringResource(R.string.mobile_home_left_under_minute)
+        is ContinueWatchingPolicy.Remaining.Minutes -> stringResource(R.string.mobile_home_left_minutes, remaining.minutes)
+        is ContinueWatchingPolicy.Remaining.Hours ->
+            if (remaining.minutes == 0) stringResource(R.string.mobile_home_left_hours, remaining.hours)
+            else stringResource(R.string.mobile_home_left_hours_minutes, remaining.hours, remaining.minutes)
+    }
+    val detail = listOfNotNull(episode, remainingText).joinToString(" · ")
+
     ElevatedCard(
-        onClick = onClick,
         modifier = modifier
             .width(160.dp)
-            .height(100.dp),
+            .height(100.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(MobileDimens.CardRadius)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
                 model = history.posterUrl,
-                contentDescription = history.title,
+                contentDescription = if (detail.isBlank()) history.title else "${history.title}, $detail",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -670,9 +733,9 @@ fun MobileContinueWatchingCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (history.subtitle.isNotBlank()) {
+                if (detail.isNotBlank()) {
                     Text(
-                        text = history.subtitle,
+                        text = detail,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.LightGray,
                         maxLines = 1,
@@ -696,6 +759,7 @@ fun MobileHomeScreen(
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
+    onRemoveHistory: (WatchHistory) -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
@@ -783,12 +847,15 @@ fun MobileHomeScreen(
                 }
 
                 // Continue Watching — the first row after the spotlight, never below the rails.
-                val continueCandidates = state.history.filter { it.isContinueCandidate() }
-                if (continueCandidates.isNotEmpty()) {
+                // Newest row per series, so an evening of episodes is one card with the episode it
+                // points at, not three cards for the same series.
+                val continueRail = ContinueWatchingPolicy.rail(state.history)
+                if (continueRail.isNotEmpty()) {
                     item(key = "continue") {
                         MobileContinueWatchingRail(
-                            historyItems = continueCandidates,
+                            historyItems = continueRail,
                             onClick = onHistoryClick,
+                            onRemove = onRemoveHistory,
                         )
                     }
                 }

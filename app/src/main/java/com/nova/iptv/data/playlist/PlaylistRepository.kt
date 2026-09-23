@@ -229,6 +229,12 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     )
     override suspend fun recordWatch(history: WatchHistory)
     override suspend fun clearHistory()
+
+    /**
+     * Drops a single history row — Continue Watching's "remove". A view change, not data loss: the
+     * row comes back the moment the title is played again.
+     */
+    suspend fun removeHistory(id: String)
     suspend fun genres(playlistId: String, kind: String): List<String>
     override suspend fun resolvedPassword(playlist: Playlist): String
 }
@@ -1690,6 +1696,8 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun clearHistory() = db.history().deleteAll()
+
+    override suspend fun removeHistory(id: String) = db.history().delete(id)
 
     override suspend fun genres(playlistId: String, kind: String): List<String> {
         if (playlistId.isBlank()) return emptyList()

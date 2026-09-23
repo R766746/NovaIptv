@@ -572,6 +572,15 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * Drops one Continue Watching row. Nothing else has to be refreshed by hand: the history flow is
+     * already collected into [cachedHistory], and the rails recompute off its count/newest-progress
+     * signature, so the card, the spotlight and Up next all move together.
+     */
+    fun removeFromContinue(entry: WatchHistory) {
+        viewModelScope.launch { playlists.removeHistory(entry.id) }
+    }
+
+    /**
      * Rebuilds the phone Home spotlight when the active playlist changes, a new title becomes the
      * most recent history entry, or that entry's progress crosses another percent.
      *

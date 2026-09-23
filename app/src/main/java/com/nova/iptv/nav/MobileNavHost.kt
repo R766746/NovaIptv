@@ -335,6 +335,7 @@ fun MobileNavHost(
                                 }
                                 target?.let { navController.navigate(MobileScreen.player(it)) }
                             },
+                            onRemoveHistory = { history -> homeViewModel.removeFromContinue(history) },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },
