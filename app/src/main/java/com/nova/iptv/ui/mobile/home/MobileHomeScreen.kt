@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
@@ -47,6 +50,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
@@ -71,8 +75,10 @@ import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.ui.home.HomeHeroKind
 import com.nova.iptv.ui.home.HomeHeroSlide
 import com.nova.iptv.ui.home.ContinueWatchingPolicy
+import com.nova.iptv.ui.home.HomeRail
 import com.nova.iptv.ui.home.UpNext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Hero auto-advance interval; only used when the pager holds more than one slide. */
 private const val HERO_ADVANCE_MS = 6_000L
@@ -747,6 +753,38 @@ fun MobileContinueWatchingCard(
     }
 }
 
+/**
+ * True while a gated rail has nothing to show *yet*: its gate is still shut, or its page is in
+ * flight. A settled rail with no items is genuinely empty and stays hidden, exactly as before.
+ */
+private fun railPending(items: LazyPagingItems<*>, open: Boolean): Boolean =
+    items.itemCount == 0 && (!open || items.loadState.refresh is LoadState.Loading)
+
+/**
+ * The strip a rail shows while its page is not there yet. Reserving it is not cosmetic: a rail that
+ * is not composed never reports itself visible, so hiding a not-yet-collected rail would keep its own
+ * data gate shut for good.
+ */
+@Composable
+private fun MobileRailPlaceholder(cardWidth: Dp, cardHeight: Dp) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MobileDimens.ScreenPadX),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            Box(
+                modifier = Modifier
+                    .width(cardWidth)
+                    .height(cardHeight)
+                    .clip(RoundedCornerShape(MobileDimens.CardRadius))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)),
+            )
+        }
+    }
+}
+
 @Composable
 fun MobileHomeScreen(
     state: HomeUiState,
@@ -760,6 +798,7 @@ fun MobileHomeScreen(
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
     onRemoveHistory: (WatchHistory) -> Unit = {},
+    onRailsVisible: (Collection<String>) -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
@@ -785,7 +824,18 @@ fun MobileHomeScreen(
             // so the shared (TV) ViewModel never pays for them.
             LaunchedEffect(Unit) { onRequestPersonalisedRails() }
 
+            // Rails are collected only when they come near the viewport. The list is the only thing
+            // that knows what "near" means, so it reports the keys it can see and the ViewModel
+            // latches them open; a rail that never opens stays a strip, never a query.
+            val listState = rememberLazyListState()
+            LaunchedEffect(listState, onRailsVisible) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
+                    .distinctUntilChanged()
+                    .collect { keys -> onRailsVisible(keys) }
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().weight(1f),
                 contentPadding = PaddingValues(bottom = MobileDimens.ScreenPadY),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -869,7 +919,8 @@ fun MobileHomeScreen(
                 }
 
                 // My List — movies and series in one rail, since the watchlist is one list.
-                if (!state.firstRun && (myList.itemCount > 0 || state.isLoading)) {
+                val myListPending = railPending(myList, HomeRail.MY_LIST in state.openRails)
+                if (!state.firstRun && (myList.itemCount > 0 || myListPending)) {
                     item(key = "my-list") {
                         Column {
                             MobileHomeRailHeader(
@@ -877,6 +928,12 @@ fun MobileHomeScreen(
                                 onSeeAll = { onSeeAll(HomeCategory.MOVIES) },
                             )
                             Spacer(modifier = Modifier.height(10.dp))
+                            if (myList.itemCount == 0) {
+                                MobileRailPlaceholder(
+                                    cardWidth = MobileDimens.PosterWidth,
+                                    cardHeight = MobileDimens.PosterHeight,
+                                )
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -896,9 +953,10 @@ fun MobileHomeScreen(
                     }
                 }
 
-                // Live Now. Rails whose catalog is empty are hidden rather than shown as a bare
-                // header, unless the library is still loading.
-                if (!state.firstRun && (liveChannels.itemCount > 0 || state.isLoading)) {
+                // Live Now. A rail whose page has arrived and is empty is hidden rather than shown
+                // as a bare header; a rail that has not been collected yet keeps its strip.
+                val livePending = railPending(liveChannels, HomeRail.LIVE in state.openRails)
+                if (!state.firstRun && (liveChannels.itemCount > 0 || livePending)) {
                 item(key = "live") {
                     Column {
                         MobileHomeRailHeader(
@@ -906,6 +964,12 @@ fun MobileHomeScreen(
                             onSeeAll = { onSeeAll(HomeCategory.LIVE) },
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (liveChannels.itemCount == 0) {
+                            MobileRailPlaceholder(
+                                cardWidth = MobileDimens.ChannelCardWidth,
+                                cardHeight = MobileDimens.ChannelCardHeight,
+                            )
+                        }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -969,13 +1033,20 @@ fun MobileHomeScreen(
 
                 // New on your provider. Hidden when Movies already sorts by newest, which would make
                 // this rail a copy of the Movies one.
+                val newMoviesPending = railPending(newMovies, HomeRail.NEW_ON_PROVIDER in state.openRails)
                 if (!state.firstRun && state.settings.movieSort != CatalogSort.NEWEST &&
-                    (newMovies.itemCount > 0 || state.isLoading)
+                    (newMovies.itemCount > 0 || newMoviesPending)
                 ) {
                     item(key = "new-on-provider") {
                         Column {
                             MobileHomeRailHeader(title = stringResource(R.string.mobile_home_new_on_provider))
                             Spacer(modifier = Modifier.height(10.dp))
+                            if (newMovies.itemCount == 0) {
+                                MobileRailPlaceholder(
+                                    cardWidth = MobileDimens.PosterWidth,
+                                    cardHeight = MobileDimens.PosterHeight,
+                                )
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -996,7 +1067,8 @@ fun MobileHomeScreen(
                 }
 
                 // Movies
-                if (!state.firstRun && (movies.itemCount > 0 || state.isLoading)) {
+                val moviesPending = railPending(movies, HomeRail.MOVIES in state.openRails)
+                if (!state.firstRun && (movies.itemCount > 0 || moviesPending)) {
                 item(key = "movies") {
                     Column {
                         MobileHomeRailHeader(
@@ -1004,6 +1076,12 @@ fun MobileHomeScreen(
                             onSeeAll = { onSeeAll(HomeCategory.MOVIES) },
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (movies.itemCount == 0) {
+                            MobileRailPlaceholder(
+                                cardWidth = MobileDimens.PosterWidth,
+                                cardHeight = MobileDimens.PosterHeight,
+                            )
+                        }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1024,7 +1102,8 @@ fun MobileHomeScreen(
                 }
 
                 // Series
-                if (!state.firstRun && (series.itemCount > 0 || state.isLoading)) {
+                val seriesPending = railPending(series, HomeRail.SERIES in state.openRails)
+                if (!state.firstRun && (series.itemCount > 0 || seriesPending)) {
                 item(key = "series") {
                     Column {
                         MobileHomeRailHeader(
@@ -1032,6 +1111,12 @@ fun MobileHomeScreen(
                             onSeeAll = { onSeeAll(HomeCategory.SERIES) },
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (series.itemCount == 0) {
+                            MobileRailPlaceholder(
+                                cardWidth = MobileDimens.PosterWidth,
+                                cardHeight = MobileDimens.PosterHeight,
+                            )
+                        }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

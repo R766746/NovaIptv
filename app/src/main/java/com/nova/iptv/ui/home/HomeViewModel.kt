@@ -95,6 +95,12 @@ data class HomeUiState(
     val becauseYouWatched: BecauseYouWatched? = null,
     /** The episode after the last one this viewer finished, or null. */
     val upNext: UpNext? = null,
+    /**
+     * Rails whose data has been requested. A rail that is not in here is still a placeholder strip on
+     * the screen — which is what keeps its own gate reachable, because an item that is never composed
+     * never reports itself visible.
+     */
+    val openRails: Set<HomeRail> = emptySet(),
 )
 
 /**
@@ -157,6 +163,7 @@ class HomeViewModel @Inject constructor(
     private var becauseJob: Job? = null
     private var upNextJob: Job? = null
     private var personalisedRailsRequested = false
+    private val openRails = MutableStateFlow<Set<HomeRail>>(emptySet())
     private val shortEpgAttemptedAt = HashMap<String, Long>()
     private val shortEpgLock = Any()
     private val shortEpgPermits = Semaphore(4)
@@ -241,7 +248,7 @@ class HomeViewModel @Inject constructor(
      * selection would filter the rails invisibly. Each tab owns its own ViewModel instance, so these
      * are not extra shared work — they are the same queries without the group clause.
      */
-    val homeMoviesPaging = combine(playlistId, movieQuery, movieSort) { pid, query, sort ->
+    private val homeMoviesRail = combine(playlistId, movieQuery, movieSort) { pid, query, sort ->
         MoviePageRequest(pid, "all", query, sort)
     }.flatMapLatest { request ->
         playlists.pagedVod(
@@ -253,9 +260,11 @@ class HomeViewModel @Inject constructor(
             query = request.query,
             sort = request.sort,
         )
-    }.cachedIn(viewModelScope)
+    }
 
-    val homeSeriesPaging = combine(playlistId, seriesQuery, seriesSort) { pid, query, sort ->
+    val homeMoviesPaging = gatedRail(HomeRail.MOVIES, homeMoviesRail)
+
+    private val homeSeriesRail = combine(playlistId, seriesQuery, seriesSort) { pid, query, sort ->
         MoviePageRequest(pid, "all", query, sort)
     }.flatMapLatest { request ->
         playlists.pagedVod(
@@ -267,7 +276,9 @@ class HomeViewModel @Inject constructor(
             query = request.query,
             sort = request.sort,
         )
-    }.cachedIn(viewModelScope)
+    }
+
+    val homeSeriesPaging = gatedRail(HomeRail.SERIES, homeSeriesRail)
 
     /**
      * "My List": one paged list across movies **and** series. Gated on the watchlist counts, so an
@@ -277,18 +288,20 @@ class HomeViewModel @Inject constructor(
         movies > 0 || series > 0
     }
 
-    val homeWatchlistPaging = combine(playlistId, hasAnyWatchlist, movieQuery) { pid, hasItems, query ->
+    private val homeWatchlistRail = combine(playlistId, hasAnyWatchlist, movieQuery) { pid, hasItems, query ->
         Triple(pid, hasItems, query)
     }.flatMapLatest { (pid, hasItems, query) ->
         if (!hasItems || pid.isBlank()) flowOf(PagingData.empty())
         else playlists.pagedWatchlist(playlistId = pid, query = query, sort = CatalogSort.TITLE)
-    }.cachedIn(viewModelScope)
+    }
+
+    val homeWatchlistPaging = gatedRail(HomeRail.MY_LIST, homeWatchlistRail)
 
     /**
      * "New on your provider" rail: the newest movies regardless of the browser sort. The screen
      * hides it when the user already sorts Movies by newest, so it never duplicates that rail.
      */
-    val homeNewMoviePaging = combine(playlistId, movieQuery) { pid, query ->
+    private val homeNewMovieRail = combine(playlistId, movieQuery) { pid, query ->
         MoviePageRequest(pid, "all", query, CatalogSort.NEWEST)
     }.flatMapLatest { request ->
         playlists.pagedVod(
@@ -300,13 +313,17 @@ class HomeViewModel @Inject constructor(
             query = request.query,
             sort = request.sort,
         )
-    }.cachedIn(viewModelScope)
+    }
 
-    val homeLivePaging = combine(playlistId, liveQuery, liveSort) { pid, query, sort ->
+    val homeNewMoviePaging = gatedRail(HomeRail.NEW_ON_PROVIDER, homeNewMovieRail)
+
+    private val homeLiveRail = combine(playlistId, liveQuery, liveSort) { pid, query, sort ->
         MoviePageRequest(pid, "all", query, sort)
     }.flatMapLatest { request ->
         playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort)
-    }.cachedIn(viewModelScope)
+    }
+
+    val homeLivePaging = gatedRail(HomeRail.LIVE, homeLiveRail)
 
     val liveGroupsFlow = combine(
         combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
@@ -456,7 +473,9 @@ class HomeViewModel @Inject constructor(
         combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
         combine(
             combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
-            combine(focused, previewChannel, recordingActivity, upNext) { e, f, g, h -> listOf(e, f, g, h) }
+            combine(focused, previewChannel, recordingActivity, upNext, openRails) { e, f, g, h, i ->
+                listOf(e, f, g, h, i)
+            }
         ) { s2a, s2b -> s2a + s2b },
         combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
     ) { s1, s2, s3 ->
@@ -475,6 +494,7 @@ class HomeViewModel @Inject constructor(
         val preview = s2[5] as Channel?
         val recordingActivity = s2[6] as RecordingActivity
         val upNext = s2[7] as UpNext?
+        val rails = s2[8] as Set<HomeRail>
         
         val groups = s3.first
         val loading = s3.second
@@ -497,6 +517,7 @@ class HomeViewModel @Inject constructor(
             heroSlides = hero,
             becauseYouWatched = because,
             upNext = upNext,
+            openRails = rails,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -552,6 +573,30 @@ class HomeViewModel @Inject constructor(
         }
 
     }
+
+    /**
+     * Opens the rails the list has scrolled near. The caller passes the `LazyColumn` item keys it can
+     * see; opening latches, so scrolling back up never re-fetches a page that is already there.
+     */
+    fun requestRails(visibleKeys: Collection<String>) {
+        if (visibleKeys.isEmpty()) return
+        val open = RailVisibilityPolicy.openUpTo(visibleKeys)
+        if (open.isNotEmpty() && !openRails.value.containsAll(open)) {
+            openRails.value = openRails.value + open
+        }
+    }
+
+    /**
+     * Defers a rail's collection until [requestRails] opens it. `PagingData` is cold: while the gate
+     * is shut the pager is never subscribed, so a rail below the fold costs one empty emission
+     * instead of a catalog query — which is the whole point of the performance budget in D.8.
+     */
+    private fun <T : Any> gatedRail(rail: HomeRail, source: Flow<PagingData<T>>): Flow<PagingData<T>> =
+        openRails
+            .map { rail in it }
+            .distinctUntilChanged()
+            .flatMapLatest { open -> if (open) source else flowOf(PagingData.empty()) }
+            .cachedIn(viewModelScope)
 
     /**
      * Starts the phone Home spotlight and the personalised rails.
