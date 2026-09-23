@@ -135,7 +135,7 @@ class CastMediaGateway @Inject constructor(
         // Cast session cleanly, leaving the phone stuck thinking it's still casting.
         // We run a continuous watchdog that pings the TV's media receiver. If the TV fails to 
         // respond to status requests, we know the receiver app was killed/frozen and we sever the connection.
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             while (true) {
                 delay(3000L)
                 val client = sessionManager?.currentCastSession?.remoteMediaClient
