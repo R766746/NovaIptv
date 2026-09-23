@@ -18,7 +18,6 @@ enum class HomeRail(val key: String) {
     SERIES("series"),
     GENRE_MOVIES("genre-movies"),
     GENRE_SERIES("genre-series"),
-    RECORDINGS("recordings"),
 }
 
 /**

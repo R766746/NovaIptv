@@ -67,28 +67,21 @@ class RailVisibilityPolicyTest {
 
     @Test
     fun theFurthestDownVisibleRailDecides() {
-        // Only the furthest-down visible rail matters: "because" is not a gated rail, and a fling to
-        // the bottom must not open everything at once just because several keys were visible.
-        val open = RailVisibilityPolicy.openUpTo(listOf("my-list", "genre-movies"))
+        // Only the furthest-down visible rail matters: a fling past several rails must not open
+        // everything at once just because more than one key happened to be on screen.
+        val open = RailVisibilityPolicy.openUpTo(listOf("live", "movies"))
 
         assertEquals(
-            setOf(
-                HomeRail.MY_LIST,
-                HomeRail.LIVE,
-                HomeRail.NEW_ON_PROVIDER,
-                HomeRail.MOVIES,
-                HomeRail.SERIES,
-                HomeRail.GENRE_MOVIES,
-                HomeRail.GENRE_SERIES,
-            ),
+            setOf(HomeRail.MY_LIST, HomeRail.LIVE, HomeRail.NEW_ON_PROVIDER, HomeRail.MOVIES, HomeRail.SERIES),
             open,
         )
-        assertTrue(HomeRail.RECORDINGS !in open)
+        assertTrue(HomeRail.GENRE_MOVIES !in open)
     }
 
     @Test
     fun theLastRailCannotOverrunTheList() {
-        val open = RailVisibilityPolicy.openUpTo(listOf("recordings"))
+        // The last gated rail plus the prepare-ahead step must not run off the end of the list.
+        val open = RailVisibilityPolicy.openUpTo(listOf("genre-series"))
 
         assertEquals(HomeRail.entries.toSet(), open)
     }

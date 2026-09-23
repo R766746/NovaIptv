@@ -66,9 +66,26 @@ import javax.inject.Inject
 @Immutable
 data class GroupItem(val id: String, val label: String, val count: Int, val pinned: Boolean = false)
 
+/** Rows the phone Home Recordings rail shows at most — one screen of cards. */
+private const val RECORDINGS_RAIL_LIMIT = 10
+
 private data class RecordingActivity(
     val programIds: Set<String> = emptySet(),
     val recordingNow: Boolean = false,
+    val upcoming: List<HomeRecording> = emptyList(),
+)
+
+/**
+ * One row of the phone Home "Recordings" rail: what is recording now, or what is scheduled next.
+ * The recording entity carries no artwork, so the card is text — title plus status.
+ */
+data class HomeRecording(
+    val id: String,
+    val title: String,
+    val channelId: String,
+    val startMs: Long,
+    val endMs: Long,
+    val recording: Boolean,
 )
 
 data class HomeUiState(
@@ -101,6 +118,12 @@ data class HomeUiState(
      * never reports itself visible.
      */
     val openRails: Set<HomeRail> = emptySet(),
+    /** Genre the rotating movie rail shows today, or null when the library has no genres. */
+    val genreMovieRail: String? = null,
+    /** Genre the rotating series rail shows today, or null. */
+    val genreSeriesRail: String? = null,
+    /** Recording and scheduled rows for the Recordings rail; empty when nothing is recording. */
+    val recordings: List<HomeRecording> = emptyList(),
 )
 
 /**
@@ -180,12 +203,27 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val recordingActivity = recordings.observe()
         .map { rows ->
+            // One pass for the three things the phone Home needs from these rows: which programmes are
+            // spoken for, whether anything is recording right now, and what to show in the rail.
+            val active = rows.filter {
+                it.status == RecordingStatus.SCHEDULED || it.status == RecordingStatus.RECORDING
+            }
             RecordingActivity(
-                programIds = rows.asSequence()
-                .filter { it.status == RecordingStatus.SCHEDULED || it.status == RecordingStatus.RECORDING }
-                .map { it.programId }
-                .toSet(),
-                recordingNow = rows.any { it.status == RecordingStatus.RECORDING },
+                programIds = active.map { it.programId }.toSet(),
+                recordingNow = active.any { it.status == RecordingStatus.RECORDING },
+                upcoming = active
+                    .sortedBy { it.startMs }
+                    .take(RECORDINGS_RAIL_LIMIT)
+                    .map { row ->
+                        HomeRecording(
+                            id = row.id,
+                            title = row.title,
+                            channelId = row.channelId,
+                            startMs = row.startMs,
+                            endMs = row.endMs,
+                            recording = row.status == RecordingStatus.RECORDING,
+                        )
+                    },
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecordingActivity())
@@ -324,6 +362,53 @@ class HomeViewModel @Inject constructor(
     }
 
     val homeLivePaging = gatedRail(HomeRail.LIVE, homeLiveRail)
+
+    /**
+     * The rotating genre rails. The pick is per calendar day (see [GenreRailPolicy]) and is read
+     * straight off the group census the browser already keeps, so a rail always names a genre the
+     * provider carries enough of to fill.
+     */
+    private val genreMoviePick = movieGroups
+        .map { groups -> GenreRailPolicy.pick(groups, GenreRailPolicy.dayIndex(System.currentTimeMillis())) }
+        .distinctUntilChanged()
+    private val genreSeriesPick = seriesGroups
+        .map { groups -> GenreRailPolicy.pick(groups, GenreRailPolicy.dayIndex(System.currentTimeMillis())) }
+        .distinctUntilChanged()
+    private val genrePicks = combine(genreMoviePick, genreSeriesPick) { movie, series -> movie to series }
+
+    private val homeGenreMovieRail = combine(playlistId, genreMoviePick, movieQuery) { pid, genre, query ->
+        Triple(pid, genre, query)
+    }.flatMapLatest { (pid, genre, query) ->
+        if (genre == null || pid.isBlank()) flowOf(PagingData.empty())
+        else playlists.pagedVod(
+            playlistId = pid,
+            kind = VodKind.MOVIE.name,
+            genre = genre,
+            continueWatching = false,
+            watchlist = false,
+            query = query,
+            sort = CatalogSort.PROVIDER,
+        )
+    }
+
+    val homeGenreMoviePaging = gatedRail(HomeRail.GENRE_MOVIES, homeGenreMovieRail)
+
+    private val homeGenreSeriesRail = combine(playlistId, genreSeriesPick, seriesQuery) { pid, genre, query ->
+        Triple(pid, genre, query)
+    }.flatMapLatest { (pid, genre, query) ->
+        if (genre == null || pid.isBlank()) flowOf(PagingData.empty())
+        else playlists.pagedVod(
+            playlistId = pid,
+            kind = VodKind.SERIES.name,
+            genre = genre,
+            continueWatching = false,
+            watchlist = false,
+            query = query,
+            sort = CatalogSort.PROVIDER,
+        )
+    }
+
+    val homeGenreSeriesPaging = gatedRail(HomeRail.GENRE_SERIES, homeGenreSeriesRail)
 
     val liveGroupsFlow = combine(
         combine(liveGroupCounts, liveChannelCount, liveFavoriteCount, liveRecentCount) { groups, all, favs, recent ->
@@ -477,7 +562,7 @@ class HomeViewModel @Inject constructor(
                 listOf(e, f, g, h, i)
             }
         ) { s2a, s2b -> s2a + s2b },
-        combine(groupsFlow, isLoading) { groups, loading -> groups to loading },
+        combine(groupsFlow, isLoading, genrePicks) { groups, loading, picks -> Triple(groups, loading, picks) },
     ) { s1, s2, s3 ->
         val settings = s1[0] as AppSettings
         val configuredPlaylists = s1[1] as List<Playlist>
@@ -498,6 +583,7 @@ class HomeViewModel @Inject constructor(
         
         val groups = s3.first
         val loading = s3.second
+        val genreRailPicks = s3.third
 
         HomeUiState(
             settings = settings,
@@ -518,6 +604,9 @@ class HomeViewModel @Inject constructor(
             becauseYouWatched = because,
             upNext = upNext,
             openRails = rails,
+            genreMovieRail = genreRailPicks.first,
+            genreSeriesRail = genreRailPicks.second,
+            recordings = recordingActivity.upcoming,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

@@ -301,6 +301,8 @@ fun MobileNavHost(
                         val series = homeViewModel.homeSeriesPaging.collectAsLazyPagingItems()
                         val newMovies = homeViewModel.homeNewMoviePaging.collectAsLazyPagingItems()
                         val myList = homeViewModel.homeWatchlistPaging.collectAsLazyPagingItems()
+                        val genreMovies = homeViewModel.homeGenreMoviePaging.collectAsLazyPagingItems()
+                        val genreSeries = homeViewModel.homeGenreSeriesPaging.collectAsLazyPagingItems()
                         // Same singleton importer the settings screen observes, so a failed
                         // refresh is visible from Home instead of looking like an empty library.
                         val syncViewModel: SettingsViewModel = hiltViewModel()
@@ -313,6 +315,8 @@ fun MobileNavHost(
                             series = series,
                             newMovies = newMovies,
                             myList = myList,
+                            genreMovies = genreMovies,
+                            genreSeries = genreSeries,
                             playlistSync = playlistSync,
                             onChannelClick = { channel ->
                                 val target = PlayTarget.live(
@@ -337,6 +341,18 @@ fun MobileNavHost(
                             },
                             onRemoveHistory = { history -> homeViewModel.removeFromContinue(history) },
                             onRailsVisible = { keys -> homeViewModel.requestRails(keys) },
+                            onRecordingClick = { recording ->
+                                // A scheduled or running capture has no file to play yet; the channel
+                                // it is recording is the honest destination.
+                                navController.navigate(
+                                    MobileScreen.player(
+                                        PlayTarget.live(
+                                            channelId = recording.channelId,
+                                            title = recording.title,
+                                        )
+                                    )
+                                )
+                            },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },

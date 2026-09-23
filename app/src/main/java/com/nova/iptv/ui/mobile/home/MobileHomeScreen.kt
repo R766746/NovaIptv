@@ -76,6 +76,7 @@ import com.nova.iptv.ui.home.HomeHeroKind
 import com.nova.iptv.ui.home.HomeHeroSlide
 import com.nova.iptv.ui.home.ContinueWatchingPolicy
 import com.nova.iptv.ui.home.HomeRail
+import com.nova.iptv.ui.home.HomeRecording
 import com.nova.iptv.ui.home.UpNext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -793,12 +794,15 @@ fun MobileHomeScreen(
     series: LazyPagingItems<VodItem>,
     newMovies: LazyPagingItems<VodItem>,
     myList: LazyPagingItems<VodItem>,
+    genreMovies: LazyPagingItems<VodItem>,
+    genreSeries: LazyPagingItems<VodItem>,
     playlistSync: ImportProgress? = null,
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
     onRemoveHistory: (WatchHistory) -> Unit = {},
     onRailsVisible: (Collection<String>) -> Unit = {},
+    onRecordingClick: (HomeRecording) -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
@@ -1135,6 +1139,103 @@ fun MobileHomeScreen(
                     }
                 }
                 }
+
+                // Genre rotation, one rail per kind: a different genre each day, always one the
+                // provider carries enough of to fill the row. Gated like every other rail.
+                state.genreMovieRail?.let { genre ->
+                    val genreMoviesPending = railPending(genreMovies, HomeRail.GENRE_MOVIES in state.openRails)
+                    if (!state.firstRun && (genreMovies.itemCount > 0 || genreMoviesPending)) {
+                        item(key = "genre-movies") {
+                            Column {
+                                MobileHomeRailHeader(
+                                    title = stringResource(R.string.mobile_home_genre_movies, genre),
+                                    onSeeAll = { onSeeAll(HomeCategory.MOVIES) },
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                if (genreMovies.itemCount == 0) {
+                                    MobileRailPlaceholder(
+                                        cardWidth = MobileDimens.PosterWidth,
+                                        cardHeight = MobileDimens.PosterHeight,
+                                    )
+                                }
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(
+                                        count = genreMovies.itemCount,
+                                        key = genreMovies.itemKey { it.id },
+                                        contentType = genreMovies.itemContentType { "vod" },
+                                    ) { index ->
+                                        val item = genreMovies[index]
+                                        if (item != null) {
+                                            MobileVodCard(vod = item, onClick = { onVodClick(item) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                state.genreSeriesRail?.let { genre ->
+                    val genreSeriesPending = railPending(genreSeries, HomeRail.GENRE_SERIES in state.openRails)
+                    if (!state.firstRun && (genreSeries.itemCount > 0 || genreSeriesPending)) {
+                        item(key = "genre-series") {
+                            Column {
+                                MobileHomeRailHeader(
+                                    title = stringResource(R.string.mobile_home_genre_series, genre),
+                                    onSeeAll = { onSeeAll(HomeCategory.SERIES) },
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                if (genreSeries.itemCount == 0) {
+                                    MobileRailPlaceholder(
+                                        cardWidth = MobileDimens.PosterWidth,
+                                        cardHeight = MobileDimens.PosterHeight,
+                                    )
+                                }
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(
+                                        count = genreSeries.itemCount,
+                                        key = genreSeries.itemKey { it.id },
+                                        contentType = genreSeries.itemContentType { "vod" },
+                                    ) { index ->
+                                        val item = genreSeries[index]
+                                        if (item != null) {
+                                            MobileVodCard(vod = item, onClick = { onVodClick(item) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Recordings — only while something is recording or scheduled, and not gated: the
+                // rows come from the same flow the recording badges already read.
+                if (state.recordings.isNotEmpty()) {
+                    item(key = "recordings") {
+                        Column {
+                            MobileHomeRailHeader(title = stringResource(R.string.mobile_home_recordings))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(state.recordings, key = { it.id }) { recording ->
+                                    MobileRecordingCard(
+                                        recording = recording,
+                                        clock24h = state.settings.clock24h,
+                                        onClick = { onRecordingClick(recording) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1267,5 +1368,49 @@ fun MobileVodCard(
             rating = vod.rating,
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
         )
+    }
+}
+
+/**
+ * One recording or scheduled capture. There is no artwork on a recording row, and the useful facts are
+ * "is it running" and "when", so the card is text with the status line colour-coded.
+ */
+@Composable
+fun MobileRecordingCard(
+    recording: HomeRecording,
+    clock24h: Boolean = true,
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(
+        onClick = onClick,
+        modifier = modifier
+            .width(200.dp)
+            .height(84.dp),
+        shape = RoundedCornerShape(MobileDimens.CardRadius)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = if (recording.recording) stringResource(R.string.mobile_home_recording_now)
+                else stringResource(R.string.mobile_home_recording_starts, TimeFmt.clock(recording.startMs, clock24h)),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (recording.recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = recording.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
