@@ -1175,5 +1175,5 @@ sender wiring, so the build machine is the compile authority. Nothing on the TV 
 - Fixed 'device could not play stream' error on first tap by adding a 1.5s stabilization delay for cold receiver boots (70faf4c).
 - Implemented TV resume position snapshotting so phone resumes playback exactly where TV left off (6566ead).
 - Re-architected CastMediaGateway load() with non-blocking coroutine callbacks to prevent Cast SDK deadlocks (eb76043).
-- Attempted fixes for TV Remote 'Cancel' ghost sessions (watchdog + persistent listeners), but issue persists due to TV OS backgrounding behavior.
+- Attempted fixes for TV Remote 'Cancel' ghost sessions (watchdog + persistent listeners), but issue persists due to TV OS backgrounding behavior. See `docs/CAST_TEARDOWN_2026-09-23.md` for full technical details.
 - Next: Investigate Custom Web Receiver or alternative teardown detection for ghost sessions, then investigate TV UI video crash.
