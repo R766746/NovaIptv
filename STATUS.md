@@ -1019,7 +1019,7 @@ Up next) are still open on the phone.
 ## 2026-09-22: Home P3.1-P3.3 - Continue Watching, rail gating, the last two rails
 
 Three commits on the branch, all mobile-only and all static-checked; **none has been compiled yet** -
-the build machine is the compile authority (/ needed one fix there,
+the build machine is the compile authority (`VodPageQueryTest`/`UpNextPolicyTest` needed one fix there,
 and this round adds new Compose APIs and a five-stream `combine`).
 
 **`7891be0` - episode-aware Continue Watching (B7).** `ContinueWatchingPolicy` (pure, 13 new tests)
