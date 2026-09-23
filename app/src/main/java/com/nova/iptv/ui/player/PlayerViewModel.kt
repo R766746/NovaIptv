@@ -1284,21 +1284,23 @@ class PlayerViewModel @Inject constructor(
             var wasCasting = false
             castMedia.casting.collect { handoff ->
                 val nowCasting = handoff != null
-                _state.value = _state.value.copy(
-                    casting = nowCasting,
-                    castDeviceName = handoff?.deviceName.orEmpty(),
-                )
-                // When the TV session ends externally (user pressed Stop on TV remote, or TV lost power),
-                // automatically resume local playback so the phone picks up where it left off.
+                // Snapshot the TV's position BEFORE the session disappears so we can resume from there.
                 if (wasCasting && !nowCasting) {
+                    val posMs = castMedia.approximatePositionMs()
                     castStreams.stop()
                     val target = _state.value.target
                     val url = castStreamUrl.ifBlank { target?.url.orEmpty() }
                     if (url.isNotBlank() && target != null) {
-                        playerManager.play(target, castHeaders)
+                        // Play target carries a resumeMs field — rebuild it with the captured position
+                        val resumeTarget = if (posMs > 0L) target.copy(resumeMs = posMs) else target
+                        playerManager.play(resumeTarget, castHeaders)
                         showTemporaryMessage(context.getString(R.string.mobile_cast_stopped))
                     }
                 }
+                _state.value = _state.value.copy(
+                    casting = nowCasting,
+                    castDeviceName = handoff?.deviceName.orEmpty(),
+                )
                 wasCasting = nowCasting
             }
         }

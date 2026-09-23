@@ -113,6 +113,14 @@ class CastMediaGateway @Inject constructor(
         return manager.currentCastSession != null
     }
 
+    /**
+     * Returns the TV's current playback position in ms, so the phone can resume from there
+     * when casting ends. Zero if the session/client is unavailable.
+     */
+    fun approximatePositionMs(): Long = runCatching {
+        sessionManager?.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L
+    }.getOrDefault(0L)
+
     /** Hands the gateway URL to the receiver. */
     suspend fun load(target: CastTarget): Result<Unit> {
         val manager = sessionManager ?: return Result.failure(IllegalStateException("no_cast"))
@@ -128,56 +136,23 @@ class CastMediaGateway @Inject constructor(
             .setMetadata(meta)
             .build()
 
-        return runCatching {
-            val started = kotlinx.coroutines.withTimeoutOrNull(LOAD_TIMEOUT_MS) {
-                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                    val listener = object : com.google.android.gms.cast.framework.media.RemoteMediaClient.Listener {
-                        override fun onStatusUpdated() {
-                            val state = client.mediaStatus?.playerState
-                            Log.d(TAG, "cast player state: $state")
-                            when (state) {
-                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING,
-                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_BUFFERING,
-                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_LOADING -> {
-                                    client.removeListener(this)
-                                    if (cont.isActive) cont.resume(Unit) {}
-                                }
-                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE -> {
-                                    val idleReason = client.mediaStatus?.idleReason
-                                    // ERROR means the TV couldn't play it; FINISHED means user stopped it
-                                    if (idleReason == com.google.android.gms.cast.MediaStatus.IDLE_REASON_ERROR) {
-                                        Log.w(TAG, "cast idle ERROR after load")
-                                        client.removeListener(this)
-                                        if (cont.isActive) cont.cancel(Exception("idle_error"))
-                                    }
-                                    // FINISHED/NONE while loading = ignore, wait for next status update
-                                }
-                            }
+        // Fire the load request and wait only for the SDK to confirm it accepted the command.
+        // We do NOT wait for the TV's player state to change — that can take several seconds and
+        // causes the double-tap UX issue. The cast icon turns on immediately on SDK acceptance.
+        // If the TV ultimately can't play the stream, the session will end and _casting → null.
+        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
+                .setResultCallback { result ->
+                    Log.d(TAG, "cast load result statusCode=${result.status.statusCode} msg=${result.status.statusMessage}")
+                    if (cont.isActive) {
+                        if (result.status.isSuccess) {
+                            _casting.value = CastHandoff(deviceName, target.title)
+                            cont.resume(Result.success(Unit)) {}
+                        } else {
+                            cont.resume(Result.failure(Exception("load_failed: ${result.status.statusMessage}"))) {}
                         }
-                        override fun onMetadataUpdated() {}
-                        override fun onQueueStatusUpdated() {}
-                        override fun onPreloadStatusUpdated() {}
-                        override fun onSendingRemoteMediaRequest() {}
-                        override fun onAdBreakStatusUpdated() {}
                     }
-                    client.addListener(listener)
-                    cont.invokeOnCancellation { client.removeListener(listener) }
-
-                    client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
-                        .setResultCallback { result ->
-                            Log.d(TAG, "cast load result statusCode=${result.status.statusCode} msg=${result.status.statusMessage}")
-                            if (!result.status.isSuccess) {
-                                client.removeListener(listener)
-                                if (cont.isActive) cont.cancel(Exception("load_failed: ${result.status.statusMessage}"))
-                            }
-                            // On success, wait for the listener to confirm LOADING/BUFFERING/PLAYING
-                        }
                 }
-            }
-            // If we timed out (started==null), the request was still accepted by the SDK — treat as success.
-            // This handles the case where the TV is slow to update its player state.
-            Log.d(TAG, "cast load completed (timed_out=${started == null})")
-            _casting.value = CastHandoff(deviceName, target.title)
         }
     }
 
