@@ -64,6 +64,7 @@ class CastStreamGateway @Inject constructor(
     fun localAddress(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
+            .sortedByDescending { it.name.startsWith("wlan") }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
             .map { it.hostAddress.orEmpty() }
@@ -146,6 +147,11 @@ class CastStreamGateway @Inject constructor(
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
             val parts = requestLine.split(' ')
+            val method = parts.getOrNull(0)?.uppercase() ?: ""
+            if (method == "OPTIONS") {
+                respond(output, 204, "text/plain", ByteArray(0), null)
+                return
+            }
             val path = parts.getOrNull(1).orEmpty()
             val token = path.substringAfterLast('/')
             val entry = entries[token]
@@ -158,7 +164,7 @@ class CastStreamGateway @Inject constructor(
     }
 
     private fun serve(entry: Entry, requestHeaders: Map<String, String>, output: OutputStream) {
-        if (entry.kind == Kind.PROGRESSIVE) {
+        if (entry.kind == Kind.PROGRESSIVE || entry.kind == Kind.MEDIA) {
             proxyMedia(entry, requestHeaders, output)
             return
         }
@@ -240,7 +246,12 @@ class CastStreamGateway @Inject constructor(
         length: Long?,
         extra: Map<String, String>,
     ) {
-        val reason = if (code == 200) "OK" else "Not Found"
+        val reason = when (code) {
+            200 -> "OK"
+            204 -> "No Content"
+            206 -> "Partial Content"
+            else -> "Not Found"
+        }
         val head = StringBuilder()
             .append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n")
             .append("Content-Type: ").append(contentType).append("\r\n")
