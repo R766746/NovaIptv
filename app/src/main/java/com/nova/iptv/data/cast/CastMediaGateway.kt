@@ -129,42 +129,54 @@ class CastMediaGateway @Inject constructor(
             .build()
 
         return runCatching {
-            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                val listener = object : com.google.android.gms.cast.framework.media.RemoteMediaClient.Listener {
-                    override fun onStatusUpdated() {
-                        val state = client.mediaStatus?.playerState
-                        Log.d(TAG, "cast player state: $state")
-                        if (state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING ||
-                            state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_BUFFERING) {
-                            client.removeListener(this)
-                            if (cont.isActive) cont.resume(Unit) {}
-                        } else if (state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE) {
-                            val idleReason = client.mediaStatus?.idleReason
-                            Log.w(TAG, "cast idle after load, reason=$idleReason")
-                            client.removeListener(this)
-                            if (cont.isActive) cont.cancel(Exception("idle_reason=$idleReason"))
+            val started = kotlinx.coroutines.withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    val listener = object : com.google.android.gms.cast.framework.media.RemoteMediaClient.Listener {
+                        override fun onStatusUpdated() {
+                            val state = client.mediaStatus?.playerState
+                            Log.d(TAG, "cast player state: $state")
+                            when (state) {
+                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING,
+                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_BUFFERING,
+                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_LOADING -> {
+                                    client.removeListener(this)
+                                    if (cont.isActive) cont.resume(Unit) {}
+                                }
+                                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE -> {
+                                    val idleReason = client.mediaStatus?.idleReason
+                                    // ERROR means the TV couldn't play it; FINISHED means user stopped it
+                                    if (idleReason == com.google.android.gms.cast.MediaStatus.IDLE_REASON_ERROR) {
+                                        Log.w(TAG, "cast idle ERROR after load")
+                                        client.removeListener(this)
+                                        if (cont.isActive) cont.cancel(Exception("idle_error"))
+                                    }
+                                    // FINISHED/NONE while loading = ignore, wait for next status update
+                                }
+                            }
                         }
+                        override fun onMetadataUpdated() {}
+                        override fun onQueueStatusUpdated() {}
+                        override fun onPreloadStatusUpdated() {}
+                        override fun onSendingRemoteMediaRequest() {}
+                        override fun onAdBreakStatusUpdated() {}
                     }
-                    override fun onMetadataUpdated() {}
-                    override fun onQueueStatusUpdated() {}
-                    override fun onPreloadStatusUpdated() {}
-                    override fun onSendingRemoteMediaRequest() {}
-                    override fun onAdBreakStatusUpdated() {}
-                }
-                client.addListener(listener)
-                cont.invokeOnCancellation { client.removeListener(listener) }
+                    client.addListener(listener)
+                    cont.invokeOnCancellation { client.removeListener(listener) }
 
-                // PendingResult.setResultCallback keeps us on Main — no blocking thread switch needed.
-                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
-                    .setResultCallback { result ->
-                        Log.d(TAG, "cast load result statusCode=${result.status.statusCode} msg=${result.status.statusMessage}")
-                        if (!result.status.isSuccess) {
-                            client.removeListener(listener)
-                            if (cont.isActive) cont.cancel(Exception("load_failed: ${result.status.statusMessage}"))
+                    client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
+                        .setResultCallback { result ->
+                            Log.d(TAG, "cast load result statusCode=${result.status.statusCode} msg=${result.status.statusMessage}")
+                            if (!result.status.isSuccess) {
+                                client.removeListener(listener)
+                                if (cont.isActive) cont.cancel(Exception("load_failed: ${result.status.statusMessage}"))
+                            }
+                            // On success, wait for the listener to confirm LOADING/BUFFERING/PLAYING
                         }
-                        // If successful, the listener above will complete the continuation when PLAYING/BUFFERING
-                    }
+                }
             }
+            // If we timed out (started==null), the request was still accepted by the SDK — treat as success.
+            // This handles the case where the TV is slow to update its player state.
+            Log.d(TAG, "cast load completed (timed_out=${started == null})")
             _casting.value = CastHandoff(deviceName, target.title)
         }
     }
@@ -203,6 +215,6 @@ class CastMediaGateway @Inject constructor(
         const val TAG = "CastMediaGateway"
         const val SESSION_TIMEOUT_MS = 8_000L
         const val SESSION_POLL_MS = 200L
-        const val LOAD_TIMEOUT_SECONDS = 15L
+        const val LOAD_TIMEOUT_MS = 12_000L  // max wait for TV to enter LOADING/BUFFERING/PLAYING
     }
 }

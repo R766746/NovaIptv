@@ -1281,11 +1281,25 @@ class PlayerViewModel @Inject constructor(
         // can reach; everything else would just fail after the tap.
         _state.value = _state.value.copy(castAvailable = castMedia.available() && castStreams.canServe())
         viewModelScope.launch {
+            var wasCasting = false
             castMedia.casting.collect { handoff ->
+                val nowCasting = handoff != null
                 _state.value = _state.value.copy(
-                    casting = handoff != null,
+                    casting = nowCasting,
                     castDeviceName = handoff?.deviceName.orEmpty(),
                 )
+                // When the TV session ends externally (user pressed Stop on TV remote, or TV lost power),
+                // automatically resume local playback so the phone picks up where it left off.
+                if (wasCasting && !nowCasting) {
+                    castStreams.stop()
+                    val target = _state.value.target
+                    val url = castStreamUrl.ifBlank { target?.url.orEmpty() }
+                    if (url.isNotBlank() && target != null) {
+                        playerManager.play(target, castHeaders)
+                        showTemporaryMessage(context.getString(R.string.mobile_cast_stopped))
+                    }
+                }
+                wasCasting = nowCasting
             }
         }
     }
