@@ -114,23 +114,29 @@ class CastMediaGateway @Inject constructor(
     }
 
     /** Hands the gateway URL to the receiver. */
-    suspend fun load(target: CastTarget): Result<Unit> = withContext(Dispatchers.IO) {
-        val manager = sessionManager ?: return@withContext Result.failure(IllegalStateException("no_cast"))
-        val session = manager.currentCastSession ?: return@withContext Result.failure(IllegalStateException("no_session"))
-        val client = session.remoteMediaClient ?: return@withContext Result.failure(IllegalStateException("no_media_client"))
-        runCatching {
-            val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
-            meta.putString(MediaMetadata.KEY_TITLE, target.title)
-            val mediaInfo = MediaInfo.Builder(target.url)
-                .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
-                .setContentType(target.mime)
-                .setMetadata(meta)
-                .build()
-            
-            client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
-                .await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            
-            _casting.value = CastHandoff(session.castDevice?.friendlyName.orEmpty(), target.title)
+    suspend fun load(target: CastTarget): Result<Unit> {
+        val manager = sessionManager ?: return Result.failure(IllegalStateException("no_cast"))
+        val session = manager.currentCastSession ?: return Result.failure(IllegalStateException("no_session"))
+        val client = session.remoteMediaClient ?: return Result.failure(IllegalStateException("no_media_client"))
+        val deviceName = session.castDevice?.friendlyName.orEmpty()
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
+                meta.putString(MediaMetadata.KEY_TITLE, target.title)
+                val mediaInfo = MediaInfo.Builder(target.url)
+                    .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
+                    .setContentType(target.mime)
+                    .setMetadata(meta)
+                    .build()
+                
+                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
+                    .await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                
+                withContext(Dispatchers.Main) {
+                    _casting.value = CastHandoff(deviceName, target.title)
+                }
+            }
         }
     }
 
