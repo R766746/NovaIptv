@@ -1046,3 +1046,39 @@ none, tap opens the channel being recorded. `HomeRail.RECORDINGS` removed (not a
 **New device checks** (added to the plan): slow-scroll each rail filling without a blank strip and no
 re-fetch on scrolling back; Up next after finishing an episode; long-press removal clearing card and
 spotlight slide; the Recordings rail appearing and disappearing with the schedule.
+
+## 2026-09-22: Recordings settings on the phone (concurrency, retention, storage)
+
+Device report: recording itself works (permission prompt, then it records), but the Settings tab showed
+nothing about recordings - no way to see or change how many captures may run, or what happens to the files
+afterwards. The TV app has had a Recordings section all along; the phone never did. Commit `527cba7`.
+
+**`RecordingSettingsPolicy`** (`core/util`, pure, 5 new tests) is now the single place the limits are
+clamped and described: `concurrent(limit)` falls back to the shipped cap of 2 for anything outside 1/2/3,
+`canStartAnother(active, limit)`, `nextChoice(...)` for the tap-to-cycle rows, and `formatBytes(...)` for
+the storage line.
+
+**The concurrent limit is real, not cosmetic.** `AppSettings.recConcurrentLimit` (default 2) has its own
+DataStore key (`recConcurrent`); `RecordingService` no longer compares against the hard-coded
+`RecordingCapacityPolicy.MAX_CONCURRENT`, and both `wouldExceed(...)` call sites in `RecordingRepository`
+pass the clamped setting - so a limit of 1 both refuses a second live capture and refuses to schedule an
+overlapping one. `MAX_CONCURRENT` stays as the default the policy falls back to.
+
+**Storage.** `RecordingRepository.availableRecordingBytes()` (already present as internal) now feeds the
+screen the free space of the active recording volume, and a new `deleteAll()` backs the destructive row: it
+stops active captures, deletes every file, and *advances* recurring/series rules the way single-record
+deletion does, so clearing storage does not silently end a series recording.
+
+**Mobile UI** (`MobileSettingsScreen`, section placed above Data & Storage): storage folder picker with a
+persisted grant plus a "use app storage" row (and an explicit line when the device has no picker),
+"Recordings at once" with the live count ("1 recording now", "2 scheduled, none running", "Nothing
+recording right now"), the padding cycle, "Delete completed after watching", and a stored-recordings row
+showing size, count, free space and a confirm-gated "Delete all". `SettingsViewModel` (shared with TV) only
+gained state (`recordingSummary`) and one function - no TV composable changed.
+
+**Kept from the local session (`663814c`)**: `ContinueWatchingPolicy.episodeLabel` returns null unless the
+history row is a series, so a film whose subtitle looks like `S2E5` no longer prints an episode label;
+`RailVisibilityPolicyTest` expectations corrected for the prepare-ahead window.
+
+Open on the phone: the section itself (cycle the limit to 1 and try two overlapping recordings; confirm the
+storage line matches what you recorded; delete-all), plus the P3 rail checks.
