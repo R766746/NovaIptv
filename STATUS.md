@@ -1131,7 +1131,7 @@ expectation; I added the concurrent-list case (invalid `7` -> `1`) so both lists
 also means the rest of the two new policies (`RecordingSettingsPolicy`, `HeroTrailerPolicy`, 10 tests)
 ran green on the build machine.
 
-**Same defect class in my own new hero CTA row (`fe541af`).** The hero CTA row from
+**Same defect class in my own new hero CTA row (the companion commit, "Home hero CTA row: wrap rather than squeeze a label").** The hero CTA row from
 `70cd0cb` is three buttons (Play/Resume, Details, Trailer) in a plain `Row`: at a large font scale or on
 a narrow viewport the last label could be squeezed the same way. It is now a `FlowRow` with 8 dp
 spacing, so the cluster wraps onto a second line instead of squashing a label; each label is
