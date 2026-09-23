@@ -1,0 +1,169 @@
+package com.nova.iptv.data.cast
+
+import android.content.Context
+import android.util.Log
+import com.google.android.gms.cast.CastMediaControlIntent
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadOptions
+import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManager
+import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.tasks.Tasks
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+
+/** A Cast device on the current network. */
+data class CastDevice(val id: String, val name: String)
+
+/** What the player shows while the TV is playing: which title, on which device. */
+data class CastHandoff(val deviceName: String, val title: String)
+
+/**
+ * The Google Cast side of casting: which devices exist, which one is selected, and the media load that
+ * starts playback on it.
+ *
+ * The sender uses the **Default Media Receiver**, which needs no registration in the Cast Developer
+ * Console — the app ships no receiver of its own. The receiver still fetches the URL itself, so what
+ * gets loaded is the gateway's LAN URL, never the provider URL.
+ *
+ * Everything here is defensive by design: a missing Play Services install or a device without Cast
+ * support must simply leave `castingAvailable` false instead of failing the player.
+ */
+@Singleton
+class CastMediaGateway @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+
+    data class CastTarget(val url: String, val mime: String, val live: Boolean, val title: String)
+
+    private val _casting = MutableStateFlow<CastHandoff?>(null)
+    val casting: StateFlow<CastHandoff?> = _casting
+
+    /** Null when this phone has no usable Cast support (no Play Services, no SDK init, no Wi-Fi). */
+    val castContext: CastContext? by lazy {
+        runCatching { CastContext.getSharedInstance(context) }
+            .onFailure { Log.w(TAG, "Google Cast is unavailable on this device", it) }
+            .getOrNull()
+    }
+
+    private val sessionManager: SessionManager? get() = castContext?.sessionManager
+
+    private val listener = object : SessionManagerListener<CastSession> {
+        override fun onSessionStarted(session: CastSession, sessionId: String) = Unit
+        override fun onSessionStarting(session: CastSession) = Unit
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = Unit
+        override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
+        override fun onSessionStartFailed(session: CastSession, error: Int) {
+            Log.w(TAG, "cast session failed to start: $error")
+            _casting.value = null
+        }
+
+        override fun onSessionEnded(session: CastSession, error: Int) {
+            _casting.value = null
+        }
+
+        override fun onSessionEnding(session: CastSession) = Unit
+        override fun onSessionSuspended(session: CastSession, reason: Int) = Unit
+    }
+
+    init {
+        runCatching { sessionManager?.addSessionManagerListener(listener, CastSession::class.java) }
+    }
+
+    fun available(): Boolean = sessionManager != null
+
+    /** Devices as the MediaRouter sees them right now. Pair this with a discovery callback. */
+    fun devices(): List<CastDevice> = routes()
+
+    fun select(device: CastDevice): Boolean {
+        val route = routes(includeAll = true).firstOrNull { it.id == device.id } ?: return false
+        return runCatching {
+            // Selecting the route is what tells SessionManager to start a cast session; the SDK's own
+            // device dialog does exactly this when a device is tapped.
+            route.select()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun activeDeviceName(): String? = runCatching {
+        sessionManager?.currentCastSession?.castDevice?.friendlyName
+    }.getOrNull()
+
+    /** Waits out the route selection → session start handshake, which is not instant. */
+    suspend fun awaitSession(timeoutMs: Long = SESSION_TIMEOUT_MS): Boolean {
+        val manager = sessionManager ?: return false
+        var waited = 0L
+        while (waited < timeoutMs) {
+            if (manager.currentCastSession != null) return true
+            delay(SESSION_POLL_MS)
+            waited += SESSION_POLL_MS
+        }
+        return manager.currentCastSession != null
+    }
+
+    /** Hands the gateway URL to the receiver. */
+    suspend fun load(target: CastTarget): Result<Unit> = withContext(Dispatchers.IO) {
+        val manager = sessionManager ?: return@withContext Result.failure(IllegalStateException("no_cast"))
+        val session = manager.currentCastSession ?: return@withContext Result.failure(IllegalStateException("no_session"))
+        val client = session.remoteMediaClient ?: return@withContext Result.failure(IllegalStateException("no_media_client"))
+        runCatching {
+            val mediaInfo = MediaInfo.Builder(target.url)
+                .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
+                .setContentType(target.mime)
+                .setMetadata(MediaMetadata.Builder().setTitle(target.title).build())
+                .build()
+            Tasks.await(
+                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build()),
+                LOAD_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS,
+            )
+            _casting.value = CastHandoff(session.castDevice?.friendlyName.orEmpty(), target.title)
+        }
+    }
+
+    /** Replaces what the TV is playing, keeping the session — this is how zapping works while casting. */
+    suspend fun reload(target: CastTarget): Result<Unit> = load(target)
+
+    fun stop() {
+        _casting.value = null
+        runCatching { sessionManager?.endCurrentSession(true) }
+    }
+
+    /**
+     * MediaRouter only surfaces devices while a discovery callback is registered, so asking for the list
+     * without this returns nothing on a cold start.
+     */
+    private fun routes(includeAll: Boolean = false): List<CastDevice> = runCatching {
+        val router = androidx.mediarouter.media.MediaRouter.getInstance(context)
+        val selector = androidx.mediarouter.media.MediaRouteSelector.Builder()
+            .addControlCategory(
+                CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID),
+            )
+            .build()
+        if (!includeAll) {
+            router.addCallback(selector, discoveryCallback, androidx.mediarouter.media.MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
+        }
+        router.routes
+            .filter { it.matchesSelector(selector) }
+            .map { CastDevice(id = it.id, name = it.name) }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    private val discoveryCallback = object : androidx.mediarouter.media.MediaRouter.Callback() {}
+
+    private companion object {
+        const val TAG = "CastMediaGateway"
+        const val SESSION_TIMEOUT_MS = 8_000L
+        const val SESSION_POLL_MS = 200L
+        const val LOAD_TIMEOUT_SECONDS = 15L
+    }
+}

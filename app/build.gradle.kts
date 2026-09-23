@@ -297,6 +297,9 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
+    // Casting: the sender SDK with the Default Media Receiver, which needs no Cast Developer Console
+    // registration. The receiver fetches the URL itself; player state stays with the local ExoPlayer.
+    implementation(libs.play.services.cast.framework)
 
 
     implementation(libs.hilt.android)

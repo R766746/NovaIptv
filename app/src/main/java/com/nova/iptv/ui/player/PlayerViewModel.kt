@@ -23,6 +23,10 @@ import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
+import com.nova.iptv.data.cast.CastDevice
+import com.nova.iptv.data.cast.CastMediaGateway
+import com.nova.iptv.data.cast.CastStreamGateway
+import com.nova.iptv.data.cast.CastStreamUrls
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -141,6 +145,13 @@ data class PlayerUiState(
     val sleepTimerExpired: Boolean = false,
     val previousChannelId: String = "",
     val quickList: QuickListState = QuickListState(),
+    // Casting: `castSheet` is the device chooser, `casting` is what the player shows while the TV
+    // plays. `castAvailable` is false on phones without a usable Cast stack, which hides the button.
+    val castAvailable: Boolean = false,
+    val castSheet: Boolean = false,
+    val castDevices: List<CastDevice> = emptyList(),
+    val casting: Boolean = false,
+    val castDeviceName: String = "",
 )
 
 internal object SleepTimerPolicy {
@@ -179,6 +190,8 @@ class PlayerViewModel @Inject constructor(
     private val openSubtitles: OpenSubtitlesRepository,
     private val streamResolver: StreamResolver,
     private val providerCoordinator: ProviderConnectionCoordinator,
+    private val castMedia: CastMediaGateway,
+    private val castStreams: CastStreamGateway,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -368,6 +381,9 @@ class PlayerViewModel @Inject constructor(
                 channel?.userAgent?.ifBlank { null } ?: playlist?.userAgent,
                 channel?.referrer?.ifBlank { null } ?: playlist?.referrer,
             )
+            // Kept for casting: the receiver cannot send these headers itself, so the gateway does.
+            castStreamUrl = url.orEmpty()
+            castHeaders = headers
             val lastChannelHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
             val previousChannelId = if (play.kind.equals("LIVE", true) && channel != null) {
                 LastChannelPolicy.previousFor(channel.id, lastChannelHistory)
@@ -441,7 +457,15 @@ class PlayerViewModel @Inject constructor(
                         return@launch
                     }
                 }
-                playerManager.play(play, headers)
+                if (castMedia.casting.value != null) {
+                    // A zap while casting is a request to change what the TV plays, not to start
+                    // playing on the phone. The provider lease above stays held by the phone for that.
+                    viewModelScope.launch {
+                        sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())
+                    }
+                } else {
+                    playerManager.play(play, headers)
+                }
                 // Apply a saved resume point before the first frame: ExoPlayer
                 // holds the seek while preparing and starts at that position.
                 play.resumeMs?.takeIf { it > 0L }?.let { resume ->
@@ -1246,6 +1270,108 @@ class PlayerViewModel @Inject constructor(
                 url = url,
             ),
         )
+    }
+
+    /** Headers of the stream currently on screen, so the receiver's copy is fetched the same way. */
+    private var castStreamUrl: String = ""
+    private var castHeaders: Map<String, String> = emptyMap()
+
+    init {
+        // The button only makes sense where the SDK is present and the phone has a LAN address the TV
+        // can reach; everything else would just fail after the tap.
+        _state.value = _state.value.copy(castAvailable = castMedia.available() && castStreams.canServe())
+        viewModelScope.launch {
+            castMedia.casting.collect { handoff ->
+                _state.value = _state.value.copy(
+                    casting = handoff != null,
+                    castDeviceName = handoff?.deviceName.orEmpty(),
+                )
+            }
+        }
+    }
+
+    fun openCastSheet() {
+        if (!castMedia.available()) {
+            showTemporaryMessage(context.getString(R.string.mobile_cast_unavailable))
+            return
+        }
+        // A failed tap is always explained, never silent.
+        if (!castStreams.canServe()) {
+            showTemporaryMessage(context.getString(R.string.mobile_cast_needs_wifi))
+            return
+        }
+        _state.value = _state.value.copy(castSheet = true, castDevices = castMedia.devices())
+    }
+
+    fun refreshCastDevices() {
+        _state.value = _state.value.copy(castDevices = castMedia.devices())
+    }
+
+    /** The list grows as discovery finds devices; the sheet asks again while it is open. */
+    fun closeCastSheet() {
+        _state.value = _state.value.copy(castSheet = false)
+    }
+
+    fun castTo(device: CastDevice) {
+        val target = _state.value.target ?: return
+        val url = castStreamUrl.ifBlank { target.url.orEmpty() }
+        val title = target.title.orEmpty()
+        _state.value = _state.value.copy(castSheet = false)
+        if (url.isBlank()) {
+            showTemporaryMessage(context.getString(R.string.mobile_cast_failed_load))
+            return
+        }
+        viewModelScope.launch {
+            if (!castMedia.select(device)) {
+                showTemporaryMessage(context.getString(R.string.mobile_cast_failed_device))
+                return@launch
+            }
+            if (!castMedia.awaitSession()) {
+                showTemporaryMessage(context.getString(R.string.mobile_cast_failed_session))
+                return@launch
+            }
+            if (sendToReceiver(url, title).not()) {
+                showTemporaryMessage(context.getString(R.string.mobile_cast_failed_load))
+                return@launch
+            }
+            // The TV owns playback now: stop the phone's decoder so the account is not holding two
+            // connections for one viewer.
+            playerManager.stopMain()
+            playerManager.releasePreview()
+            showTemporaryMessage(context.getString(R.string.mobile_cast_started, device.name))
+        }
+    }
+
+    fun stopCasting() {
+        castMedia.stop()
+        castStreams.stop()
+        _state.value = _state.value.copy(casting = false, castDeviceName = "")
+        showTemporaryMessage(context.getString(R.string.mobile_cast_stopped))
+    }
+
+    /**
+     * Publishes [url] through the LAN gateway and loads it on the receiver. Raw transport streams are
+     * swapped for their HLS twin first — the receiver cannot decode MPEG-TS, and IPTV providers serve
+     * both shapes for the same channel.
+     */
+    private suspend fun sendToReceiver(url: String, title: String): Boolean {
+        val playable = if (CastStreamUrls.castable(url)) url else CastStreamUrls.hlsVariant(url)
+        if (playable == null) {
+            showTemporaryMessage(context.getString(R.string.mobile_cast_not_supported))
+            return false
+        }
+        val local = castStreams.share(playable, castHeaders, title) ?: run {
+            showTemporaryMessage(context.getString(R.string.mobile_cast_needs_wifi))
+            return false
+        }
+        return castMedia.load(
+            CastMediaGateway.CastTarget(
+                url = local,
+                mime = CastStreamUrls.mimeFor(playable),
+                live = _state.value.isLive || _state.value.isCatchup,
+                title = title.ifBlank { context.getString(R.string.app_name) },
+            ),
+        ).isSuccess
     }
 
     private fun showTemporaryMessage(message: String) {

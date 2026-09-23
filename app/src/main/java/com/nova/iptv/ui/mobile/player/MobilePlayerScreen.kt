@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -56,6 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -92,6 +94,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nova.iptv.MainActivity
 import com.nova.iptv.R
+import com.nova.iptv.data.cast.CastDevice
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.nav.PlayTarget
@@ -99,6 +102,7 @@ import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
 import com.nova.iptv.ui.player.PlayerUiState
 import com.nova.iptv.ui.player.PlayerViewModel
+import com.nova.iptv.ui.theme.MobileDimens
 import com.nova.iptv.ui.player.QuickChannelItem
 import com.nova.iptv.ui.player.QuickListState
 import kotlinx.coroutines.delay
@@ -159,6 +163,9 @@ fun MobilePlayerScreen(
     val zapTransition by playerField(vm, 0L) { it.zapTransition }
     val nextCountdown by playerField(vm, null as Int?) { it.nextEpisodeCountdown }
     val sleepTimerEndAtMs by playerField(vm, 0L) { it.sleepTimerEndAtMs }
+    val castAvailable by playerField(vm, false) { it.castAvailable }
+    val castDeviceName by playerField(vm, "") { it.castDeviceName }
+    val castDevices by playerField(vm, emptyList<CastDevice>()) { it.castDevices }
 
     val displayTitle = channelName?.takeIf { it.isNotBlank() }
         ?: target.title?.takeIf { it.isNotBlank() }
@@ -167,6 +174,7 @@ fun MobilePlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var optionsOpen by remember { mutableStateOf(false) }
     var channelsOpen by remember { mutableStateOf(false) }
+    var castOpen by remember { mutableStateOf(false) }
     var seekBadge by remember { mutableStateOf<Int?>(null) }
     var gestureIndicator by remember { mutableStateOf<PlayerGestureIndicator?>(null) }
     var zapCardVisible by remember { mutableStateOf(false) }
@@ -365,6 +373,13 @@ fun MobilePlayerScreen(
                         } else null
                     },
                     onOptions = { optionsOpen = true },
+                    onCast = if (castAvailable) {
+                        {
+                            vm.openCastSheet()
+                            castOpen = true
+                        }
+                    } else null,
+                    castDeviceName = castDeviceName,
                 )
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -379,6 +394,18 @@ fun MobilePlayerScreen(
                 )
             }
         }
+    }
+
+    if (castOpen) {
+        PlayerCastSheet(
+            vm = vm,
+            devices = castDevices,
+            castingDeviceName = castDeviceName,
+            onDismiss = {
+                castOpen = false
+                vm.closeCastSheet()
+            },
+        )
     }
 
     if (optionsOpen) {
@@ -521,6 +548,8 @@ private fun PlayerTopBar(
     onChannels: (() -> Unit)?,
     onPictureInPicture: (() -> Unit)?,
     onOptions: () -> Unit,
+    onCast: (() -> Unit)? = null,
+    castDeviceName: String = "",
 ) {
     val nowNext by playerField(vm, null as Pair<String, String>?) { state ->
         val now = state.nowNext.now ?: return@playerField null
@@ -581,6 +610,20 @@ private fun PlayerTopBar(
                         imageVector = Icons.Default.Videocam,
                         contentDescription = stringResource(R.string.player_picture_in_picture),
                         tint = Color.White,
+                    )
+                }
+            }
+            // Only where Cast exists and the phone has a LAN address the TV can reach.
+            if (onCast != null) {
+                IconButton(onClick = onCast) {
+                    Icon(
+                        imageVector = Icons.Default.Cast,
+                        contentDescription = if (castDeviceName.isBlank()) {
+                            stringResource(R.string.mobile_cast_button)
+                        } else {
+                            stringResource(R.string.mobile_cast_playing_on, castDeviceName)
+                        },
+                        tint = if (castDeviceName.isBlank()) Color.White else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1080,6 +1123,89 @@ private fun PlayerNextEpisodeCard(vm: PlayerViewModel, countdown: Int?, modifier
 private enum class PlayerSheetPage { MAIN, AUDIO, SUBTITLES, ASPECT, SLEEP }
 
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
+@Composable
+/**
+ * Device chooser. Cast devices appear on the network a few seconds after discovery starts, so the list
+ * is polled while the sheet is open instead of showing a one-shot "nothing found".
+ */
+@Composable
+private fun PlayerCastSheet(
+    vm: PlayerViewModel,
+    devices: List<CastDevice>,
+    castingDeviceName: String,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    LaunchedEffect(Unit) {
+        // Discovery is up to ~10 s; poll so a device that wakes up mid-sheet still shows up.
+        repeat(CAST_DISCOVERY_POLLS) {
+            delay(CAST_DISCOVERY_POLL_MS)
+            vm.refreshCastDevices()
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MobileDimens.ScreenPadX)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.mobile_cast_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (castingDeviceName.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.mobile_cast_playing_on, castingDeviceName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mobile_cast_stop)) },
+                    leadingContent = {
+                        Icon(Icons.Default.Cast, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable {
+                        vm.stopCasting()
+                        onDismiss()
+                    },
+                )
+            }
+            if (devices.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.mobile_cast_searching),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else {
+                devices.forEach { device ->
+                    ListItem(
+                        headlineContent = { Text(device.name) },
+                        leadingContent = {
+                            Icon(Icons.Default.Cast, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        modifier = Modifier.clickable {
+                            vm.castTo(device)
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val CAST_DISCOVERY_POLL_MS = 1_000L
+private const val CAST_DISCOVERY_POLLS = 12
+
 @Composable
 private fun PlayerOptionsSheet(
     vm: PlayerViewModel,

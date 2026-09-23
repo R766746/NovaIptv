@@ -1136,3 +1136,37 @@ ran green on the build machine.
 a narrow viewport the last label could be squeezed the same way. It is now a `FlowRow` with 8 dp
 spacing, so the cluster wraps onto a second line instead of squashing a label; each label is
 `maxLines = 1` with ellipsis. With everything fitting the layout is unchanged.
+
+## 2026-09-22: Casting from the mobile player (Chromecast + on-phone relay)
+
+Asked for on the player, chosen from the options doc (`docs/CASTING_OPTIONS_2026-09-22.md`): route A,
+everything castable, button in the mobile player only. Design and limits are written up in
+`docs/CASTING_2026-09-22.md`.
+
+**Why a relay exists at all.** A Cast receiver fetches the stream itself, so the provider's `User-Agent`
+/ `Referer` never reach it and HLS needs CORS headers the provider does not send. `CastStreamGateway` is
+a small HTTP server on the phone that re-fetches upstream *with the playlist's headers* and re-serves
+playlists (rewriting segment, `#EXT-X-KEY` and `#EXT-X-MAP` URIs, relative ones resolved against the
+playlist URL), segments and progressive MP4 with CORS. That is also what makes local recordings castable:
+they become plain LAN URLs. `CastGatewayService` (foreground, `dataSync`) keeps the socket alive with the
+screen off and carries "Stop casting".
+
+**Raw MPEG-TS cannot be cast** — no receiver decodes it — so `CastStreamUrls.hlsVariant` swaps
+`/live/user/pass/1234.ts` for its `.m3u8` twin before casting, which is what Xtream providers publish for
+the same channel. `CastStreamUrls` is pure and unit-tested (7 tests: mime mapping, the HLS twin including
+a token query, playlist detection, absolute/relative/`URI=` rewriting, blank lines).
+
+**Sender.** `NovaCastOptionsProvider` (manifest metadata) declares the Default Media Receiver, so **no
+Cast Developer Console registration is needed**. `CastMediaGateway` wraps the SDK: Cast routes from
+`MediaRouter`, `route.select()` to start a session, `awaitSession()` for the route→session handshake,
+then `RemoteMediaClient.load(...)`. Dependencies: `play-services-cast-framework` only (`media3-cast` was
+considered and deliberately left out — see the doc).
+
+**Player.** `MobilePlayerScreen`: Cast icon in the top bar (hidden when Cast is unavailable or the phone
+has no LAN address), device sheet with discovery polling, "playing on <device>" state. `PlayerViewModel`:
+cast state, `castTo`/`stopCasting`, and one behavioural change — **zapping while casting re-loads the
+stream on the TV instead of starting the phone's decoder**, so the account never holds two connections.
+The phone's local playback is stopped on a successful handoff.
+
+Not compiled here: this round adds a new dependency, manifest entries, a foreground service and the
+sender wiring, so the build machine is the compile authority. Nothing on the TV side was touched.
