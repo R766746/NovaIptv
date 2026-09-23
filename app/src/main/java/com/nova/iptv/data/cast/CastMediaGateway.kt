@@ -62,6 +62,10 @@ class CastMediaGateway @Inject constructor(
         override fun onSessionStarting(session: CastSession) = Unit
         override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = Unit
         override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
+        override fun onSessionResumeFailed(session: CastSession, error: Int) {
+            Log.w(TAG, "cast session failed to resume: $error")
+            _casting.value = null
+        }
         override fun onSessionStartFailed(session: CastSession, error: Int) {
             Log.w(TAG, "cast session failed to start: $error")
             _casting.value = null
@@ -85,11 +89,10 @@ class CastMediaGateway @Inject constructor(
     fun devices(): List<CastDevice> = routes()
 
     fun select(device: CastDevice): Boolean {
-        val route = routes(includeAll = true).firstOrNull { it.id == device.id } ?: return false
         return runCatching {
-            // Selecting the route is what tells SessionManager to start a cast session; the SDK's own
-            // device dialog does exactly this when a device is tapped.
-            route.select()
+            val router = androidx.mediarouter.media.MediaRouter.getInstance(context)
+            val route = router.routes.firstOrNull { it.id == device.id } ?: return false
+            router.selectRoute(route)
             true
         }.getOrDefault(false)
     }
@@ -116,16 +119,17 @@ class CastMediaGateway @Inject constructor(
         val session = manager.currentCastSession ?: return@withContext Result.failure(IllegalStateException("no_session"))
         val client = session.remoteMediaClient ?: return@withContext Result.failure(IllegalStateException("no_media_client"))
         runCatching {
+            val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
+            meta.putString(MediaMetadata.KEY_TITLE, target.title)
             val mediaInfo = MediaInfo.Builder(target.url)
                 .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
                 .setContentType(target.mime)
-                .setMetadata(MediaMetadata.Builder().setTitle(target.title).build())
+                .setMetadata(meta)
                 .build()
-            Tasks.await(
-                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build()),
-                LOAD_TIMEOUT_SECONDS,
-                TimeUnit.SECONDS,
-            )
+            
+            client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
+                .await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            
             _casting.value = CastHandoff(session.castDevice?.friendlyName.orEmpty(), target.title)
         }
     }

@@ -34,10 +34,10 @@ object CastStreamUrls {
         val cut = url.indexOf('?')
         val path = if (cut >= 0) url.substring(0, cut) else url
         val query = if (cut >= 0) url.substring(cut) else ""
-        return path.dropLast(3) + "m3u8" + query
+        return path.dropLast(3) + ".m3u8" + query
     }
 
-    fun isHlsPlaylist(body: String): Boolean = body.trimStart().startsWith("#EXTM3U")
+    fun isHlsPlaylist(body: String): Boolean = body.trimStart().removePrefix("\uFEFF").trimStart().startsWith("#EXTM3U")
 
     /**
      * Rewrites every URI a playlist points at — `#EXT-X-KEY` and `#EXT-X-MAP` attributes as well as

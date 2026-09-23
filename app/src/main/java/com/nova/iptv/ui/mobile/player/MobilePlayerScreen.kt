@@ -1128,7 +1128,6 @@ private enum class PlayerSheetPage { MAIN, AUDIO, SUBTITLES, ASPECT, SLEEP }
  * Device chooser. Cast devices appear on the network a few seconds after discovery starts, so the list
  * is polled while the sheet is open instead of showing a one-shot "nothing found".
  */
-@Composable
 private fun PlayerCastSheet(
     vm: PlayerViewModel,
     devices: List<CastDevice>,
@@ -1206,6 +1205,7 @@ private fun PlayerCastSheet(
 private const val CAST_DISCOVERY_POLL_MS = 1_000L
 private const val CAST_DISCOVERY_POLLS = 12
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerOptionsSheet(
     vm: PlayerViewModel,
