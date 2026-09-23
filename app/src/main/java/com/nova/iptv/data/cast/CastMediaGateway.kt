@@ -120,23 +120,52 @@ class CastMediaGateway @Inject constructor(
         val client = session.remoteMediaClient ?: return Result.failure(IllegalStateException("no_media_client"))
         val deviceName = session.castDevice?.friendlyName.orEmpty()
 
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
-                meta.putString(MediaMetadata.KEY_TITLE, target.title)
-                val mediaInfo = MediaInfo.Builder(target.url)
-                    .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
-                    .setContentType(target.mime)
-                    .setMetadata(meta)
-                    .build()
-                
-                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
-                    .await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                
-                withContext(Dispatchers.Main) {
-                    _casting.value = CastHandoff(deviceName, target.title)
+        val meta = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
+        meta.putString(MediaMetadata.KEY_TITLE, target.title)
+        val mediaInfo = MediaInfo.Builder(target.url)
+            .setStreamType(if (target.live) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType(target.mime)
+            .setMetadata(meta)
+            .build()
+
+        return runCatching {
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                val listener = object : com.google.android.gms.cast.framework.media.RemoteMediaClient.Listener {
+                    override fun onStatusUpdated() {
+                        val state = client.mediaStatus?.playerState
+                        Log.d(TAG, "cast player state: $state")
+                        if (state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING ||
+                            state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_BUFFERING) {
+                            client.removeListener(this)
+                            if (cont.isActive) cont.resume(Unit) {}
+                        } else if (state == com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE) {
+                            val idleReason = client.mediaStatus?.idleReason
+                            Log.w(TAG, "cast idle after load, reason=$idleReason")
+                            client.removeListener(this)
+                            if (cont.isActive) cont.cancel(Exception("idle_reason=$idleReason"))
+                        }
+                    }
+                    override fun onMetadataUpdated() {}
+                    override fun onQueueStatusUpdated() {}
+                    override fun onPreloadStatusUpdated() {}
+                    override fun onSendingRemoteMediaRequest() {}
+                    override fun onAdBreakStatusUpdated() {}
                 }
+                client.addListener(listener)
+                cont.invokeOnCancellation { client.removeListener(listener) }
+
+                // PendingResult.setResultCallback keeps us on Main — no blocking thread switch needed.
+                client.load(mediaInfo, MediaLoadOptions.Builder().setAutoplay(true).build())
+                    .setResultCallback { result ->
+                        Log.d(TAG, "cast load result statusCode=${result.status.statusCode} msg=${result.status.statusMessage}")
+                        if (!result.status.isSuccess) {
+                            client.removeListener(listener)
+                            if (cont.isActive) cont.cancel(Exception("load_failed: ${result.status.statusMessage}"))
+                        }
+                        // If successful, the listener above will complete the continuation when PLAYING/BUFFERING
+                    }
             }
+            _casting.value = CastHandoff(deviceName, target.title)
         }
     }
 
