@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import com.nova.iptv.data.network.mobilesetup.MobileSetupPayload
 import com.nova.iptv.data.network.mobilesetup.MobileSetupServer
 import com.nova.iptv.data.network.mobilesetup.MobileSourceType
@@ -984,91 +985,125 @@ private fun MobileLoginForm(
         val qr = vm.mobileServerQr
         val url = vm.mobileServerUrl
         if (vm.isMobileServerRunning && qr != null && url != null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(210.dp)
-                        .background(Color.White, RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                    contentAlignment = Alignment.Center,
+            val isPortrait = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+
+            val innerContent = @Composable {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Image(
-                        bitmap = qr,
-                        contentDescription = stringResource(R.string.login_through_mobile),
-                        modifier = Modifier.fillMaxSize(),
+                    Icon(
+                        imageVector = Icons.Default.Wifi,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        stringResource(R.string.mobile_setup_same_wifi),
+                        color = colors.muted,
+                        fontSize = 13.sp,
                     )
                 }
 
-                Spacer(Modifier.width(36.dp))
+                Text(
+                    stringResource(R.string.mobile_setup_browser_hint),
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
 
-                Column(
-                    modifier = Modifier.widthIn(max = 440.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface2, RoundedCornerShape(10.dp))
+                        .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Wifi,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            stringResource(R.string.mobile_setup_same_wifi),
-                            color = colors.muted,
-                            fontSize = 13.sp,
-                        )
-                    }
-
                     Text(
-                        stringResource(R.string.mobile_setup_browser_hint),
-                        color = colors.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        url,
+                        color = colors.accent,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
                     )
+                }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Box(
                         Modifier
-                            .fillMaxWidth()
-                            .background(colors.surface2, RoundedCornerShape(10.dp))
-                            .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .size(10.dp)
+                            .background(
+                                if (vm.mobileSetupMessage != null) colors.accent else Color(0xFF4CAF50),
+                                CircleShape,
+                            ),
+                    )
+                    Text(
+                        vm.mobileSetupMessage ?: stringResource(R.string.mobile_setup_waiting),
+                        color = if (vm.mobileSetupMessage != null) colors.accent else colors.onBackground,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            if (isPortrait) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(210.dp)
+                            .background(Color.White, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            url,
-                            color = colors.accent,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
+                        Image(
+                            bitmap = qr,
+                            contentDescription = stringResource(R.string.login_through_mobile),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        innerContent()
+                    }
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(210.dp)
+                            .background(Color.White, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            bitmap = qr,
+                            contentDescription = stringResource(R.string.login_through_mobile),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Spacer(Modifier.width(36.dp))
+
+                    Column(
+                        modifier = Modifier.widthIn(max = 440.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            Modifier
-                                .size(10.dp)
-                                .background(
-                                    if (vm.mobileSetupMessage != null) colors.accent else Color(0xFF4CAF50),
-                                    CircleShape,
-                                ),
-                        )
-                        Text(
-                            vm.mobileSetupMessage ?: stringResource(R.string.mobile_setup_waiting),
-                            color = if (vm.mobileSetupMessage != null) colors.accent else colors.onBackground,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        innerContent()
                     }
                 }
             }

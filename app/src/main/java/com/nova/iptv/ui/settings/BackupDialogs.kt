@@ -415,6 +415,29 @@ fun BackupRestoreDialog(
         }
     }
 
+    val filePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val tempFile = java.io.File(context.cacheDir, "imported_backup.json")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    tempFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                val info = com.nova.iptv.data.local.media.BackupFileInfo(
+                    name = tempFile.name,
+                    file = tempFile,
+                    sizeBytes = tempFile.length(),
+                    lastModified = tempFile.lastModified(),
+                    locationLabel = "Selected File"
+                )
+                pendingFile = info
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -575,8 +598,12 @@ fun BackupRestoreDialog(
                         // Footer
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            FocusButton(
+                                label = stringResource(R.string.action_browse_file),
+                                onClick = { filePickerLauncher.launch(arrayOf("application/json", "*/*")) },
+                            )
                             FocusButton(
                                 label = stringResource(R.string.action_cancel),
                                 onClick = onDismiss,
