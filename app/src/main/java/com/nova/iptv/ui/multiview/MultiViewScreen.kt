@@ -62,6 +62,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
 import com.nova.iptv.R
 import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
@@ -312,6 +313,7 @@ fun MultiViewRoute(
     var players by remember { mutableStateOf<List<androidx.media3.exoplayer.ExoPlayer?>>(emptyList()) }
     var boundChannelIds by remember { mutableStateOf(List(4) { "" }) }
     var performanceFallback by remember { mutableStateOf(false) }
+    var showLimitWarning by remember { mutableStateOf(false) }
     var tilePlaybackStates by remember {
         mutableStateOf(List(4) { TilePlaybackState.EMPTY })
     }
@@ -402,7 +404,18 @@ fun MultiViewRoute(
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         NovaTopBar(settings.clock24h) {
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                providerReportedLimit?.takeIf { it < maxActiveTiles }?.let { limit ->
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = stringResource(R.string.provider_limit_notice, limit, maxActiveTiles),
+                        tint = colors.accent,
+                        modifier = Modifier
+                            .padding(end = 16.dp)
+                            .dpadClickable { showLimitWarning = true }
+                            .padding(8.dp)
+                    )
+                }
                 MultiViewLayoutIcon(
                     tileCount = 2,
                     selected = layout == 2,
@@ -425,14 +438,6 @@ fun MultiViewRoute(
             Text(
                 stringResource(R.string.multiview_decoder_fallback),
                 color = colors.danger,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
-        }
-        providerReportedLimit?.takeIf { it < maxActiveTiles }?.let { limit ->
-            Text(
-                stringResource(R.string.provider_limit_notice, limit, maxActiveTiles),
-                color = colors.muted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
@@ -468,6 +473,32 @@ fun MultiViewRoute(
                             lowerQualityFeed = lowerQualityFeeds.getOrElse(index) { false },
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
+                    }
+                }
+            }
+        }
+        if (showLimitWarning) {
+            providerReportedLimit?.let { limit ->
+                Dialog(
+                    onDismissRequest = { showLimitWarning = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                ) {
+                    BackHandler { showLimitWarning = false }
+                    Box(Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
+                        Column(
+                            Modifier.width(440.dp).background(colors.surface2, RoundedCornerShape(12.dp)).padding(24.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.provider_limit_notice, limit, maxActiveTiles),
+                                color = colors.onBackground,
+                                fontSize = 16.sp
+                            )
+                            FocusButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { showLimitWarning = false },
+                                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+                            )
+                        }
                     }
                 }
             }
