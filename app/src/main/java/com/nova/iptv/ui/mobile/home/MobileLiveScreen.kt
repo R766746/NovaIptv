@@ -120,7 +120,8 @@ fun MobileLiveScreen(
     // navigation host gates.
     val isLocked: (Channel) -> Boolean = remember(state.settings) {
         val lockSettings = state.settings.asLockSettings()
-        { channel: Channel -> MobileParentalPolicy.isLocked(channel, lockSettings) }
+        val predicate: (Channel) -> Boolean = { channel -> MobileParentalPolicy.isLocked(channel, lockSettings) }
+        predicate
     }
     val landscape = LocalConfiguration.current.screenWidthDp >= 600 ||
         LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE

@@ -1,0 +1,7 @@
+Consolidated verification against `DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` (2026-09-19, `eb5f2f7`):
+
+Verified claims: Theme.kt colors (#C9A36A, #08070C, #E24B5A), typography negative spacing (-0.4/-0.2sp), NovaEmphasized easing, FocusAnimMs=130; PlayerScreen.kt 8 submenu states, GlassPanel 300.dp, quick zap badge 946-973, error card 420.dp; MobileHomeScreen.kt MobileHomeTopBar headlineMedium, MobileHomeHeroSlideCard FlowRow, MobileUpNextCard ElevatedCard (not LinearProgressIndicator), hero maxLines=2 already present (line matches spec); AddPlaylistScreen.kt subtitle "URL, Xtream, Stalker", HeaderBackButton Icons.Default.Close (line 782), 4 ModeTiles, SmartForm detects XTREAM/STALKER/1STREAM/M3U; SettingsScreen.kt 1,831 lines, SettingsSection enum 7 sections, RemoteButtonPolicy absent (RemoteButtonAction present), RecordingSummary with count/bytes/freeBytes/active/scheduled.
+
+Minor correction: hero title maxLines=2 is already implemented; LinearProgressIndicator is correctly in MobileContinueWatchingCard (line 745), not in MobileUpNextCard — the design report's implied swap was a misreading.
+
+Top 3 prioritized actions (verified, from design report Short-term): (1) Replace `Close` with `ArrowBack` in AddPlaylistScreen.kt line 782; (2) Rewrite ModeTile subtitles to action descriptions ("Enter URL or portal", etc.); (3) Add a thin storage-usage progress bar to Settings > Recordings (RecordingSummary verified with count/bytes/freeBytes). No new recommendations — these three come directly from the design report's sprint-1 directive (§5, §9 Short-term).
