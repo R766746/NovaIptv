@@ -237,8 +237,16 @@ class CastStreamGateway @Inject constructor(
             live.header("Accept-Ranges")?.let { extra["Accept-Ranges"] = it }
             val contentType = live.header("Content-Type")?.takeIf { it.isNotBlank() } ?: "video/mp4"
             writeHeaders(output, live.code, contentType, body.contentLength().takeIf { it >= 0 }, extra)
-            runCatching { body.byteStream().copyTo(output, DEFAULT_BUFFER_SIZE) }
-            runCatching { output.flush() }
+            runCatching {
+                val input = body.byteStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var read: Int
+                while (input.read(buffer).also { read = it } >= 0) {
+                    output.write(buffer, 0, read)
+                    lastRequestAtMs.set(System.currentTimeMillis())
+                }
+                output.flush()
+            }
         }
     }
 

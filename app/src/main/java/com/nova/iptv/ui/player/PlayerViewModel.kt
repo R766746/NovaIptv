@@ -465,7 +465,8 @@ class PlayerViewModel @Inject constructor(
                     // A zap while casting is a request to change what the TV plays, not to start
                     // playing on the phone. The provider lease above stays held by the phone for that.
                     viewModelScope.launch {
-                        if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness()
+                        val baseline = castStreams.requestCount()
+                        if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness(baseline)
                     }
                 } else {
                     playerManager.play(play, headers)
@@ -1367,6 +1368,7 @@ class PlayerViewModel @Inject constructor(
                 showTemporaryMessage(context.getString(R.string.mobile_cast_failed_session))
                 return@launch
             }
+            val baseline = castStreams.requestCount()
             if (sendToReceiver(url, title).not()) {
                 showTemporaryMessage(context.getString(R.string.mobile_cast_failed_load))
                 return@launch
@@ -1375,7 +1377,7 @@ class PlayerViewModel @Inject constructor(
             // connections for one viewer.
             playerManager.stopMain()
             playerManager.releasePreview()
-            watchCastLiveness()
+            watchCastLiveness(baseline)
             showTemporaryMessage(context.getString(R.string.mobile_cast_started, device.name))
         }
     }
@@ -1438,9 +1440,8 @@ class PlayerViewModel @Inject constructor(
      * background, or a long pause). Either way the existing teardown path takes over: the session ends,
      * the relay stops, and the phone resumes from the TV's last position.
      */
-    private fun watchCastLiveness() {
+    private fun watchCastLiveness(baseline: Long) {
         castMonitorJob?.cancel()
-        val baseline = castStreams.requestCount()
         val startedAt = System.currentTimeMillis()
         castMonitorJob = viewModelScope.launch {
             var confirmed = false
@@ -1450,10 +1451,11 @@ class PlayerViewModel @Inject constructor(
                 delay(castPollMs)
                 val now = System.currentTimeMillis()
                 val count = castStreams.requestCount()
-                if (count > lastSeen) {
+                val activeMs = castStreams.lastRequestAtMs()
+                if (count > lastSeen || activeMs > lastActivityMs) {
                     lastSeen = count
-                    lastActivityMs = now
-                    confirmed = true
+                    lastActivityMs = maxOf(activeMs, lastActivityMs)
+                    if (activeMs > 0) confirmed = true
                     continue
                 }
                 when (CastLivenessPolicy.verdict(startedAt, lastActivityMs, confirmed, now)) {
