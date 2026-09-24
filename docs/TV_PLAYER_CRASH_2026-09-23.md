@@ -23,6 +23,13 @@ Both are now soft: the refusal is logged and playback continues with the player 
 a resource guard, and one decoder too many is a better outcome than a hard crash. In the promotion path
 the preview player has already been re-parented, so "continue" is also the consistent state.
 
+The same reasoning applies to every `acquire*()` call in the app — `acquireFullscreen()`, `acquirePreview()`,
+`acquireMultiView()` and `TileLease` acquisition all return "no" as a normal answer when the device is busy.
+`tools/static_checks.py` now enforces this (rule 6, with a self-test case): `check`/`require`/`error`/
+`checkNotNull` around an `acquire*()` call is reported as a hard finding, so the crash cannot quietly come
+back in a later edit. Run `python3 tools/static_checks.py` before a build; `--selftest` proves the rule
+still detects the pattern.
+
 **This fits the report exactly:** MultiView (up to four decoders) or a fresh preview is the state that
 makes the budget refuse, and MultiView is a *TV-only* feature — which is why the phone never sees it.
 

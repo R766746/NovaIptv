@@ -12,6 +12,10 @@ showed up in the local Gradle build:
      `com.nova.iptv.domain.model`, so a file in another package must import it explicitly.
      Files that use a wildcard import (`import com.nova.iptv.domain.model.*`) get it for
      free, which is why this hides so well.
+  3. **A refused resource thrown as an exception** — `check(budget.acquireFullscreen())` read
+     like an assertion, but `acquire*()` says "no" whenever the decoders are already busy
+     (MultiView), and that answer took the TV player down. `acquire*()` refusals are expected
+     states, so wrapping one in `check`/`require`/`error`/`checkNotNull` is a bug.
 
 Usage:
     python3 tools/static_checks.py                      # whole app + core modules
@@ -53,6 +57,10 @@ DEFAULT_TYPES = {
 }
 
 CALL_RE = re.compile(r"(?<!\.)\b([a-z_]\w*)\s*\(")
+# `check(budget.acquireFullscreen())` - see rule 6 in check_file()
+THROWING_ACQUIRE_RE = re.compile(
+    r"\b(?:check|require|checkNotNull|error)\s*\((?:(?!\n|\)\s*\{)[^()])*?\b(acquire[A-Za-z0-9_]*)\s*\(", 
+)
 DOT_CALL_RE = re.compile(r"\.([a-z_]\w*)\s*\(")
 
 # Kotlin stdlib members/extensions are always in scope; never report them.
@@ -607,6 +615,17 @@ def check_file(
         if ref not in strings:
             findings.append(f"R.string.{ref} does not exist in strings.xml")
 
+    # --- 6. a refused resource must not become a crash ----------------------------------
+    # `acquire*()` is a request for a scarce resource (decoders, connections) whose "no" is a
+    # normal answer. `check(budget.acquireFullscreen())` turned that answer into an
+    # IllegalStateException and took the TV player down with it; the fix is to log and adapt.
+    for match in THROWING_ACQUIRE_RE.finditer(code):
+        findings.append(
+            f"'{match.group(1)}()' refusal is thrown at line "
+            f"{code[: match.start()].count(chr(10)) + 1} — an unavailable decoder/connection is an "
+            f"expected state: log it and continue",
+        )
+
     return findings
 
 
@@ -664,6 +683,18 @@ val label = R.string.mobile_does_not_exist_zzz
 """,
     ),
     (
+        "thrown decoder-budget refusal (the TV crash)",
+        "'acquireFullscreen()' refusal is thrown",
+        """
+package com.nova.iptv.demo
+fun demo(budget: Any): Boolean {
+    releaseMultiView()
+    check(budget.acquireFullscreen()) { "Fullscreen decoder budget unavailable" }
+    return true
+}
+""",
+    ),
+    (
         "unused import",
         "unused import 'VodItem'",
         """
@@ -700,6 +731,16 @@ import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.fraction
 fun demo(history: Map<String, WatchHistory>): Boolean =
     history["x"]?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f } != null
+""",
+    """
+package com.nova.iptv.demo
+fun demo(budget: Any): Boolean {
+    releaseMultiView()
+    if (!budget.acquireFullscreen()) {
+        log("fullscreen decoder budget refused; continuing")
+    }
+    return true
+}
 """,
 ]
 

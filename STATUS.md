@@ -1205,3 +1205,19 @@ the player down: `mainPlayer()` (Home -> tap a channel/movie -> full screen, aft
 report and is TV-specific because MultiView is. `docs/TV_PLAYER_CRASH_2026-09-23.md` has the confirmation
 recipe (Play Console vitals, or the adb logcat lines to look for) and the next candidates if the trace
 says otherwise.
+
+### Round 2 (same day): one message, not two - and a guard so the crash cannot come back
+
+Two follow-ups after re-reading the ghost-session flow and the crash path end to end:
+
+- **The end-of-session message was racing itself.** The liveness watcher showed "Lost the connection to the
+  TV - resuming here" and the teardown collector then showed "Casting stopped" milliseconds later, so the
+  informative message was never actually visible. The reason now travels in a field the collector reads and
+  clears, so a lost connection and an ordinary stop each get their own single message.
+- **The watchdog logs the numbers it decided on** (`%d ms silent, %d request(s) served`), so one
+  `adb logcat -s Timber:* | grep -i cast` from the phone says which of the three paths fired - the docs show
+  the exact lines.
+- **`tools/static_checks.py` rule 6:** `check`/`require`/`error`/`checkNotNull` around an `acquire*()` call is
+  now a hard finding, with a self-test fixture built from the exact TV crash line
+  (`check(budget.acquireFullscreen())`). An `acquire*()` refusal is an expected state, not an assertion
+  failure - the rule makes the regression impossible to reintroduce silently.
