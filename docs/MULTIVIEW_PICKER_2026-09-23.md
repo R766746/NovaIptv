@@ -72,3 +72,30 @@ CP1252 and re-read it as UTF-8) found the same damage in five more files, includ
 reported — the sort menu's "selected" marker in `HomeVodToolbar.kt` and four check marks in
 `ManualRecordingDialog.kt`. All repaired, and `tools/static_checks.py` rule 7 now fails the checks on any
 new occurrence. Details and the sweep command: `docs/ENCODING_2026-09-24.md`.
+
+## Follow-up 2026-09-24: the rest of the "black block", and the Cancel button
+
+The local session found a second cause for the black band at the bottom of the picker, and it is a real
+one. The dialog's Cancel button sat *below* the two columns, so the columns' `Row(weight = 1f)` had to give
+up the button's full height: the channel list was cut short well above the bottom of the screen, and the
+unfocused button (transparent background, text only) read as an empty black band under the list. Both
+causes are now fixed and they were complementary — the on-screen keyboard covered the list, and the Cancel
+button shortened it. Cancel now lives under the category column, where it costs the channel list nothing.
+
+Also fixed in the same commit: the mobile app's first launch went straight into the credential form
+(`initialMode = AddMode.MOBILE_LOGIN`). It now opens the same chooser the TV does (`AddMode.PICK`), from
+which Mobile login is one tile away — so nothing became unreachable, the choice merely moved in front where
+it belongs.
+
+### Polishing the top-bar warning icon (same round)
+
+The connection-limit notice stopped being a text row and became a warning icon next to the layout toggles,
+which frees a whole row on a four-tile layout. Two things were added to fit this codebase's TV rules:
+
+- **The icon now shows focus** — surface background plus a glow ring when focused, brighter tint, and
+  `Role.Button` with a short description ("Provider connection limit"). On a TV an icon button with no
+  focus ring is an icon button the viewer cannot find; the neighbouring layout toggles have had this
+  treatment all along.
+- **The dialog asks for focus on its first frame** (`withFrameNanos` then `requestFocus`), the same
+  pattern as `ExitConfirm` and the other dialogs here. A TV dialog that opens with no focus owner is a
+  dialog the remote cannot drive. Its single button is now "Done" — nothing is being cancelled.

@@ -1259,3 +1259,20 @@ self-test fixture must be damaged for the rule to have something to detect.
 Also checked and clean: no file in the repo has NUL bytes (UTF-16 damage) or CRLF endings. Four Kotlin
 files carry a UTF-8 BOM — harmless to kotlinc, same hazard family — left alone rather than touching files
 nobody asked about. Full write-up: `docs/ENCODING_2026-09-24.md`.
+
+## 2026-09-24 (round 2): the picker's truncated list, and the warning icon polished
+
+Two follow-ups from the local session on the multi-view picker, both kept:
+
+- **The "black band" had a second cause.** Cancel sat below the two columns, so the columns' weighted Row
+  had to surrender the button's height and the channel list stopped well short of the bottom; an unfocused
+  button (no background) then read as an empty black band. Cancel moved under the category column, and the
+  channel list now runs the full height. Complementary to the keyboard fix from the round before - one
+  covered the list, the other shortened it.
+- **Mobile first launch** went straight into the credential form; it now opens the same chooser the TV
+  shows (`AddMode.PICK`), with Mobile login one tile away, so nothing became unreachable.
+
+Also polished in the same round (their collapse of the connection-limit notice into a top-bar icon is
+kept): the new icon now draws a focus ring and reports `Role.Button` with a short description instead of a
+full sentence, and its dialog requests focus on the first frame like every other dialog here - a TV dialog
+with no focus owner is one the remote cannot drive. Its button says "Done", not "Cancel".

@@ -860,6 +860,7 @@
     <string name="multiview_search_hint">Search 10,000+ channels… Press OK to type</string>
     <string name="multiview_categories">LIVE TV CATEGORIES</string>
     <string name="multiview_group_selected">✓  %1$s</string>
+    <string name="multiview_provider_limit_icon">Provider connection limit</string>
     <string name="all_channels">All Channels</string>
     <string name="clear_search">Clear search</string>
     <string name="multiview_two_view">Two-channel view</string>

@@ -314,6 +314,7 @@ fun MultiViewRoute(
     var boundChannelIds by remember { mutableStateOf(List(4) { "" }) }
     var performanceFallback by remember { mutableStateOf(false) }
     var showLimitWarning by remember { mutableStateOf(false) }
+    var warningFocused by remember { mutableStateOf(false) }
     var tilePlaybackStates by remember {
         mutableStateOf(List(4) { TilePlaybackState.EMPTY })
     }
@@ -406,15 +407,31 @@ fun MultiViewRoute(
         NovaTopBar(settings.clock24h) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 providerReportedLimit?.takeIf { it < maxActiveTiles }?.let { limit ->
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = stringResource(R.string.provider_limit_notice, limit, maxActiveTiles),
-                        tint = colors.accent,
-                        modifier = Modifier
-                            .padding(end = 16.dp)
+                    // Same focus treatment as the layout toggles beside it: on a TV, an icon button
+                    // without a focus ring is an icon button the viewer cannot find. The full notice
+                    // belongs in the dialog; the icon's description names it briefly.
+                    val limitIconDescription = stringResource(R.string.multiview_provider_limit_icon)
+                    Box(
+                        Modifier
+                            .padding(end = 12.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (warningFocused) colors.surface2 else androidx.compose.ui.graphics.Color.Transparent)
+                            .glowBorderOnFocus(radius = 8.dp)
+                            .onFocusChanged { warningFocused = it.isFocused }
+                            .semantics {
+                                contentDescription = limitIconDescription
+                                role = Role.Button
+                            }
                             .dpadClickable { showLimitWarning = true }
-                            .padding(8.dp)
-                    )
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = if (warningFocused) colors.accent else colors.muted,
+                        )
+                    }
                 }
                 MultiViewLayoutIcon(
                     tileCount = 2,
@@ -484,6 +501,14 @@ fun MultiViewRoute(
                     properties = DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     BackHandler { showLimitWarning = false }
+                    val dismissFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        // A dialog opens with no focus owner unless it is asked for one, and a TV
+                        // dialog with no focus owner is a dialog the remote cannot drive. The extra
+                        // frame is for the dialog's window to exist first.
+                        withFrameNanos { }
+                        runCatching { dismissFocus.requestFocus() }
+                    }
                     Box(Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
                         Column(
                             Modifier.width(440.dp).background(colors.surface2, RoundedCornerShape(12.dp)).padding(24.dp),
@@ -494,9 +519,9 @@ fun MultiViewRoute(
                                 fontSize = 16.sp
                             )
                             FocusButton(
-                                label = stringResource(R.string.action_cancel),
+                                label = stringResource(R.string.action_done),
                                 onClick = { showLimitWarning = false },
-                                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+                                modifier = Modifier.fillMaxWidth().padding(top = 24.dp).focusRequester(dismissFocus)
                             )
                         }
                     }
