@@ -1299,3 +1299,55 @@ Also logged: theme collapsed from four values to a boolean (silently rewrites CI
 text-size row despite `fontScale` being wired app-wide, no About/version/privacy/diagnostics, no way to clear
 favorites (which mobile Home and Guide both display), and 37 hardcoded English strings including all section
 headers and the whole PIN dialog. Three decisions are waiting on the user before any of it is built.
+
+## 2026-09-24 (round 3): the mobile Settings improvements are in
+
+The review above was implemented on the phone, after the user's answers to its three questions (parental →
+enforce on mobile; subscription → manageable on either device; source picker/EPG → my call, with their note
+that TV channels are mostly watched on TV).
+
+**Nothing on the TV changed.** Every file touched is either the phone's own screen, a shared repository, or
+the tooling; the TV's parental gate, settings panes and player are untouched, and the phone still has no
+transitive route into them.
+
+What the phone can now do that it could not before:
+
+- **Parental controls actually do something.** A locked channel (flagged, or in a locked group) is left out
+  of the Live list, exactly as the TV Guide leaves it out, and every path that opens a locked channel -
+  tap in Live, a search result - asks for the PIN first through a touch dialog built for a phone
+  (`MobilePinDialog`; the TV's dialog is a hardware-keypad one and cannot be used here). The PIN is the same
+  hash the TV checks, so one PIN works on both. The unlock is remembered for the session and dropped as soon
+  as any setting changes.
+- **The parental section in Settings is itself protected:** with a PIN set, the pane asks for the current PIN
+  before it can be opened or changed, and "Change PIN" requires the current one. Locked groups are managed
+  per group from the active source, the same list the TV shows.
+- **Premium denials are handled.** `MobileNavHost` now collects `premiumActionGate.request` like the TV root
+  does: a denied action opens the subscription screen (a new `mobile/subscription` destination reusing
+  `SubscriptionRoute`), a pending purchase refreshes billing and says so. The gate was latently dead on the
+  phone - the player's Record button and every other premium tap went nowhere.
+- **Subscription, About and links** are reachable on the phone, so a mobile-only user can see plans, restore
+  a purchase, read the version and open privacy/feedback.
+- **Sources can be switched and edited.** The active source is a row with a picker, and each source gets an
+  edit dialog: URL/portal, MAC, username, password (blank keeps the stored one), EPG URL, user agent,
+  auto-update window and enabled - the same fields the TV editor writes, through the same
+  `savePlaylistSource`, so an endpoint change re-imports exactly as on the TV.
+- **The destructive rows now ask first and answer back:** delete source (naming the source), clear history,
+  clear caches, clear favorites all confirm, and every one of them ends in a Toast.
+- **Appearance and data:** the theme is a real four-way choice again instead of a switch that rewrote CINEMA
+  and DARK to MIDNIGHT, text size is adjustable through `fontScale`, favorites can be cleared (mobile Home
+  and Guide both display them), and the last 37 hardcoded English strings in the screen - every section
+  header, the PIN dialog, all row copy - are resources.
+
+Verification before committing: `tools/static_checks.py` on the whole repo (179 files, **0 hard findings**,
+154 warnings, all of them the pre-existing unused imports), the tool's own 13-case self-test, and a
+brace/paren balance walk over every changed file. No JDK or Android SDK exists in this sandbox, so the
+Gradle build and the unit tests still have to run on the user's machine - `MobileParentalPolicyTest` gained
+two cases (settings adapter, gate pass-through) and is the one test that belongs to this change.
+
+**A tool bug was found and fixed on the way.** The comment stripper inside `tools/static_checks.py` left a
+`${...}` string template open forever, so everything after the first template in a file was scanned in the
+wrong state; when a later string contained `/*` (the backup import's `"*/*"` mime type) the rest of the file
+was swallowed as a comment and the checks silently stopped looking at it - which is how the screen was
+reported as having an unused `BuildConfig` import that it plainly uses. The depth now starts at 0, a
+self-test control locks the regression (verified by re-introducing the bug: the control fails), and the
+repo-wide warning count dropped by seven false "unused import" reports.

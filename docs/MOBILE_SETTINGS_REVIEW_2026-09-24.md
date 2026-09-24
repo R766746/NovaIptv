@@ -5,8 +5,29 @@ Scope: `ui/mobile/settings/MobileSettingsScreen.kt` (829 lines, 7 sections, ~25 
 actually stores (≈100 fields), the TV Settings screen's seven panes
 (`ui/settings/SettingsScreen.kt`, 1902 lines), and what the mobile screens themselves ask the user to do.
 
-**Nothing in this document has been implemented** — it is the review that was asked for. Each item names the
-files it touches so it can be picked up independently.
+**Status: implemented the same day, on the phone only.** The table below is the review as it was written;
+what each finding became is recorded here so the two never drift apart.
+
+| # | Finding | What happened |
+|---|---|---|
+| 1 | Parental controls inert on mobile | **Built.** Locked channels are left out of the Live list (TV-Guide rule) and every path that opens one asks for the PIN: taps in Live and search results, through `MobileParentalGate` + a touch `MobilePinDialog`. The Settings pane is PIN-gated too, and changing the PIN requires the current one. |
+| 2 | Premium actions fail silently | **Built.** `MobileNavHost` collects `premiumActionGate.request` exactly as the TV root does and opens the subscription screen on denial; a pending purchase refreshes billing and reports it. |
+| 3 | No confirmation on destructive rows | **Built.** Delete source (named in the prompt), clear history, clear caches and clear favorites all confirm first. |
+| 4 | No feedback after clearing | **Built.** Every one of those actions ends in a Toast. |
+| 5 | No source picker | **Built.** The active source is a row with a picker; `SettingsViewModel.selectPlaylist` does the switch. |
+| 6 | No source editing | **Built.** `MobileSourceEditor` writes the same fields as the TV editor through `savePlaylistSource`, so an endpoint change re-imports. |
+| 7 | No EPG management | **Deliberately skipped** on the user's steer ("TV channels mostly user watch on tv"). The edit dialog does carry the per-source EPG URL. |
+| 8 | Theme is a boolean over four themes | **Built.** A four-way chooser; the stored theme is shown, never rewritten. |
+| 9 | No text-size control | **Built.** A `fontScale` row cycling the same four steps the TV offers. |
+| 10 | No About / version / privacy | **Built** (version line, privacy, feedback, the player-only notice). Diagnostics stays TV-side. |
+| 11 | Favorites can't be cleared | **Built.** A clear-favorites row, confirmed, with feedback. |
+| 12 | No subscription surface | **Built.** A settings row plus the new `mobile/subscription` destination. |
+| 13 | Advanced playback knobs | **Not taken** in this round (subtitle size, buffer size, EPG-on-start). |
+| 14 | 37 hardcoded strings | **Built.** Every string in the screen is a resource now. |
+| 15 | Flat 25-row list, no grouping | **Not taken.** The rows gained headers, but no search or Advanced section. |
+| 16 | Mobile-first niceties | **Not taken.** |
+
+The original text follows, unchanged, because it is the record of what was wrong and why.
 
 ---
 

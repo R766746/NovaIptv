@@ -146,6 +146,20 @@ For each test:
   - Confirm there are no focus traps, invisible focus states, or unexpected background movement.
   - Result/notes:
 
+- [ ] 21 — Phone: parental controls, premium and Settings
+  - Phone only. Set a PIN in Settings, enable parental controls, lock one group.
+  - Re-open Settings: the parental pane asks for the PIN; cancel it and confirm nothing there can be changed.
+  - Enter the PIN, then check the Live list: the locked group's channels are gone.
+  - Search for one of those channels and open it: the PIN prompt appears, and the channel plays only after
+    the correct PIN.
+  - Lock a single channel with the per-channel lock (TV side) and confirm the phone asks for it too.
+  - With enforcement still off on this build, tap Record in the mobile player: the subscription screen opens
+    instead of nothing happening. Confirm the same from Settings > Vesper Premium.
+  - Delete a source, clear history, clear caches and clear favorites: each asks first, each ends in a message.
+  - Switch the active source from Settings and confirm the phone browses the other source.
+  - Edit a source (change the EPG URL) and confirm it saves without deleting the source.
+  - Result/notes:
+
 - [ ] 20 — Launch and offline behavior
   - Test a cold launch with internet access.
   - Close and relaunch the app.

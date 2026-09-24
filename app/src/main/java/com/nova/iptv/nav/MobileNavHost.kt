@@ -1,6 +1,7 @@
 package com.nova.iptv.nav
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -44,8 +46,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
+import com.nova.iptv.R
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.AppSettings
+import com.nova.iptv.domain.monetization.FeatureAccess
 import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.ui.guide.GuideViewModel
@@ -56,6 +60,10 @@ import com.nova.iptv.ui.mobile.home.MobileLiveScreen
 import com.nova.iptv.ui.mobile.home.MobileLiveViewModel
 import com.nova.iptv.ui.mobile.home.MobileMoviesScreen
 import com.nova.iptv.ui.mobile.home.MobileSeriesScreen
+import com.nova.iptv.ui.mobile.parental.MobileParentalGate
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
+import com.nova.iptv.ui.mobile.parental.rememberMobileParentalGate
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.domain.model.fraction
@@ -68,6 +76,7 @@ import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
 import com.nova.iptv.ui.playlist.AddMode
 import com.nova.iptv.ui.playlist.AddPlaylistRoute
+import com.nova.iptv.ui.subscription.SubscriptionRoute
 import com.nova.iptv.ui.settings.SettingsViewModel
 import com.nova.iptv.ui.vod.DetailViewModel
 
@@ -75,9 +84,12 @@ import com.nova.iptv.ui.vod.DetailViewModel
  * Single routing rule for a search hit so the preview rails and the "See all" screen can never
  * disagree about where a tap lands.
  */
-private fun NavHostController.navigateToSearchHit(hit: SearchHit) {
+private fun NavHostController.navigateToSearchHit(hit: SearchHit, gate: MobileParentalGate) {
     when (hit.kind) {
-        "channel" -> navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+        // A locked channel still asks for the PIN when it is opened from search.
+        "channel" -> gate.play(hit.id) {
+            navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+        }
         "movie" -> navigate(MobileScreen.detail("MOVIE", hit.id))
         "series" -> navigate(MobileScreen.detail("SERIES", hit.id))
         else -> navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
@@ -94,6 +106,7 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
     data object Guide : MobileScreen("mobile/guide", "Guide", Icons.Default.Event)
     data object Search : MobileScreen("mobile/search", "Search", Icons.Default.Search)
     data object Settings : MobileScreen("mobile/settings", "Settings", Icons.Default.Settings)
+    data object Subscription : MobileScreen("mobile/subscription", "Subscription", Icons.Default.Settings)
 
     companion object {
         const val SearchCategory = "mobile/search_category/{kind}/{query}"
@@ -149,6 +162,39 @@ fun MobileNavHost(
 
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
     val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
+
+    // A locked channel asks for the PIN here, once, wherever the tap came from: the Live list, a
+    // search result, or the guide.
+    val parentalGate = rememberMobileParentalGate(
+        isLocked = { channelId ->
+            val channel = vm.playlists.channelById(channelId)
+            channel != null && MobileParentalPolicy.isLocked(channel, vm.settings.settings.value.asLockSettings())
+        },
+        verifyPin = { pin -> vm.settings.verifyPin(pin) },
+    )
+
+    // Premium features requested anywhere on the phone (recording, extra sources, ...) surface here.
+    // The phone never renders the TV graph, so without this the request was simply dropped.
+    LaunchedEffect(premiumRequest?.id) {
+        val request = premiumRequest ?: return@LaunchedEffect
+        vm.premiumActionGate.consume(request.id)
+        when (request.access) {
+            FeatureAccess.Allowed -> Unit
+            FeatureAccess.Pending -> {
+                vm.refreshBilling()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.subscription_checking_action),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            is FeatureAccess.Denied -> if (currentRoute != MobileScreen.Subscription.route) {
+                navController.navigate(MobileScreen.Subscription.route) { launchSingleTop = true }
+            }
+        }
+    }
 
     // Adaptive detection: < 600dp = Phone (Compact), >= 600dp = Tablet/Foldable (Medium/Expanded)
     val configuration = LocalConfiguration.current
@@ -416,19 +462,28 @@ fun MobileNavHost(
                             selectedGroupId = state.groupId,
                             onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
                             onSortSelected = { sort -> homeViewModel.updateLiveBrowser(LIVE_QUERY, sort) },
-                            onChannelSelect = { channel -> homeViewModel.selectPreviewChannel(channel.id) },
+                            onChannelSelect = { channel ->
+                                // The gate holds the action until the PIN clears, then the preview
+                                // starts on the channel the user actually tapped.
+                                parentalGate.play(channel.id) {
+                                    homeViewModel.selectPreviewChannel(channel.id)
+                                }
+                            },
                             onPlayFullscreen = { channel ->
-                                // Hand the running preview decoder to the player screen instead of
-                                // tearing it down: the player promotes it, so fullscreen is instant.
-                                liveGuideViewModel.beginHandoff()
-                                val target = PlayTarget.live(
-                                    channelId = channel.id,
-                                    title = channel.name,
-                                    number = channel.number,
-                                    url = channel.streamUrl,
-                                    groupId = channel.groupName,
-                                )
-                                navController.navigate(MobileScreen.player(target))
+                                parentalGate.play(channel.id) {
+                                    // Hand the running preview decoder to the player screen instead
+                                    // of tearing it down: the player promotes it, so fullscreen is
+                                    // instant.
+                                    liveGuideViewModel.beginHandoff()
+                                    val target = PlayTarget.live(
+                                        channelId = channel.id,
+                                        title = channel.name,
+                                        number = channel.number,
+                                        url = channel.streamUrl,
+                                        groupId = channel.groupName,
+                                    )
+                                    navController.navigate(MobileScreen.player(target))
+                                }
                             },
                             vm = liveGuideViewModel,
                             onSearchClick = {
@@ -496,7 +551,7 @@ fun MobileNavHost(
                         MobileSearchScreen(
                             state = state,
                             onQueryChange = searchViewModel::onQueryChange,
-                            onHitClick = { hit -> navController.navigateToSearchHit(hit) },
+                            onHitClick = { hit -> navController.navigateToSearchHit(hit, parentalGate) },
                             onMoreClick = { kind -> navController.navigate(MobileScreen.searchCategory(kind, state.query.trim())) },
                         )
                     }
@@ -515,7 +570,15 @@ fun MobileNavHost(
                             query = viewModel.query,
                             results = results,
                             onBack = { navController.popBackStack() },
-                            onHitClick = { hit -> navController.navigateToSearchHit(hit) },
+                            onHitClick = { hit -> navController.navigateToSearchHit(hit, parentalGate) },
+                        )
+                    }
+                    composable(MobileScreen.Subscription.route) {
+                        // Same billing screen the TV uses; on the phone it is reached from Settings
+                        // and from any premium feature the user tried to use here.
+                        SubscriptionRoute(
+                            onBack = { navController.popBackStack() },
+                            returnAfterPurchase = true,
                         )
                     }
                     composable(MobileScreen.Settings.route) {
@@ -527,6 +590,9 @@ fun MobileNavHost(
                         val refreshLabel by settingsViewModel.refreshLabel.collectAsStateWithLifecycle()
                         val currentSettings = loadedSettings ?: AppSettings()
                         val recordingSummary by settingsViewModel.recordingSummary.collectAsStateWithLifecycle()
+                        val channelGroups by settingsViewModel.groups.collectAsStateWithLifecycle(
+                            initialValue = emptyList(),
+                        )
 
                         MobileSettingsScreen(
                             settings = currentSettings,
@@ -534,14 +600,27 @@ fun MobileNavHost(
                             playlistSync = playlistSync,
                             refreshingIds = refreshingIds,
                             refreshLabel = refreshLabel,
-                            onUpdate = { transform -> settingsViewModel.update(transform) },
+                            channelGroups = channelGroups,
+                            onUpdate = { transform ->
+                                settingsViewModel.update(transform)
+                                // Any settings change drops what the PIN already unlocked, so a
+                                // group locked now asks for the PIN even if it played a moment ago.
+                                parentalGate.forgetUnlockedChannels()
+                            },
                             onAddPlaylist = { navController.navigate(MobileScreen.AddPlaylist.route) },
                             onRefreshPlaylist = { pl -> settingsViewModel.refresh(pl) },
                             onCancelRefreshPlaylist = { id -> settingsViewModel.cancelRefresh(id) },
                             onDeletePlaylist = { id -> settingsViewModel.delete(id) },
+                            onSaveSource = { playlist, draft -> settingsViewModel.savePlaylistSource(playlist, draft) },
+                            onSelectPlaylist = { id -> settingsViewModel.selectPlaylist(id) },
                             onSetPin = { pin -> settingsViewModel.setPin(pin) },
+                            onVerifyPin = { pin -> settingsViewModel.settings.verifyPin(pin) },
                             onClearCaches = { settingsViewModel.clearCaches() },
                             onClearHistory = { settingsViewModel.clearHistory() },
+                            onClearFavorites = { settingsViewModel.clearFavorites() },
+                            onOpenSubscription = {
+                                navController.navigate(MobileScreen.Subscription.route)
+                            },
                             recordingSummary = recordingSummary,
                             onDeleteAllRecordings = { settingsViewModel.deleteAllRecordings() },
                             onExportBackup = { uri -> settingsViewModel.export(uri) },

@@ -2,10 +2,12 @@ package com.nova.iptv.ui.mobile.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,11 +25,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -40,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +65,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
 import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.TimeFmt
@@ -66,12 +73,26 @@ import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ThemeName
+import com.nova.iptv.ui.mobile.parental.MobilePinDialog
+import com.nova.iptv.ui.settings.PlaylistSourceDraft
 import com.nova.iptv.ui.settings.RecordingSummary
+import kotlinx.coroutines.launch
+
+/** Destructive rows that must ask first. Deleting a source is the one with real consequences. */
+private enum class MobileConfirm { DELETE_SOURCE, CLEAR_HISTORY, CLEAR_CACHES, CLEAR_FAVORITES }
+
+/** Which action is waiting on the parental PIN. */
+private enum class MobilePinPrompt { UNLOCK_PARENTAL, CHANGE_PIN }
+
+/** Font scales the phone offers; the TV allows the same set. */
+private val MOBILE_FONT_SCALES = listOf(0.9f, 1.0f, 1.1f, 1.25f)
 
 @Composable
 fun MobileSettingsScreen(
     settings: AppSettings,
     playlists: List<Playlist> = emptyList(),
+    // Channel group names of the active source, for the parental lock list.
+    channelGroups: List<String> = emptyList(),
     // Live resync progress; non-null from the moment a source update starts until the next one.
     playlistSync: ImportProgress? = null,
     // Ids currently resyncing, so each source row can show its own spinner.
@@ -84,9 +105,18 @@ fun MobileSettingsScreen(
     // Stops a resync that is wedged or no longer wanted.
     onCancelRefreshPlaylist: (String) -> Unit = {},
     onDeletePlaylist: (String) -> Unit = {},
+    // Editing a source that already exists: URL, EPG address, user agent, auto-update, enabled.
+    onSaveSource: (Playlist, PlaylistSourceDraft) -> Unit = { _, _ -> },
+    // Which source this device browses. Each device keeps its own choice.
+    onSelectPlaylist: (String) -> Unit = {},
     onSetPin: (String) -> Unit = {},
+    // Verifies the PIN the user types before a protected action is allowed through.
+    onVerifyPin: suspend (String) -> Boolean = { false },
     onClearCaches: () -> Unit = {},
     onClearHistory: () -> Unit = {},
+    onClearFavorites: () -> Unit = {},
+    // Premium plans and purchase restore, on this device.
+    onOpenSubscription: () -> Unit = {},
     // Recordings: what is stored, and what is running right now.
     recordingSummary: RecordingSummary = RecordingSummary(),
     onDeleteAllRecordings: () -> Unit = {},
@@ -98,8 +128,28 @@ fun MobileSettingsScreen(
     var pinInput by remember { mutableStateOf("") }
     var confirmDeleteRecordings by remember { mutableStateOf(false) }
     var folderPickerUnavailable by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<MobileConfirm?>(null) }
+    var pendingDeleteSource by remember { mutableStateOf<Playlist?>(null) }
+    var themePickerOpen by remember { mutableStateOf(false) }
+    var sourcePickerOpen by remember { mutableStateOf(false) }
+    var editingSource by remember { mutableStateOf<Playlist?>(null) }
+    // Unlocked for this visit only: leaving Settings re-locks the parental section.
+    var parentalUnlocked by remember { mutableStateOf(false) }
+    var pinPrompt by remember { mutableStateOf<MobilePinPrompt?>(null) }
+    var pinPromptError by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Every fire-and-forget action ends in a message; a tap that does something must say so.
+    val announce: (Int) -> Unit = { messageRes ->
+        Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
+    }
+
+    val parentalHasPin = settings.parentalPinHash.isNotBlank()
+    val parentalSectionLocked = settings.parentalEnabled && parentalHasPin && !parentalUnlocked
+    val activeSource = playlists.firstOrNull { it.id == settings.lastPlaylistId }
+        ?: playlists.firstOrNull()
     val recordingFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -171,7 +221,9 @@ fun MobileSettingsScreen(
             },
             title = {
                 Text(
-                    text = "Set Parental PIN",
+                    text = stringResource(
+                        if (parentalHasPin) R.string.parental_change else R.string.parental_set,
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -179,7 +231,7 @@ fun MobileSettingsScreen(
             text = {
                 Column {
                     Text(
-                        text = "Enter a numeric PIN to protect mature content and parental settings.",
+                        text = stringResource(R.string.mobile_settings_pin_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 12.dp),
@@ -187,7 +239,7 @@ fun MobileSettingsScreen(
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 8) pinInput = it.filter(Char::isDigit) },
-                        label = { Text("4-8 Digit PIN") },
+                        label = { Text(stringResource(R.string.mobile_pin_label)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -207,7 +259,7 @@ fun MobileSettingsScreen(
                     },
                     enabled = pinInput.length >= 4,
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
@@ -217,8 +269,204 @@ fun MobileSettingsScreen(
                         pinInput = ""
                     },
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
+            },
+        )
+    }
+
+    // --- confirmations for the rows that destroy data -------------------------------------
+    pendingConfirm?.let { confirm ->
+        val source = pendingDeleteSource
+        val (titleRes, bodyRes) = when (confirm) {
+            MobileConfirm.DELETE_SOURCE ->
+                R.string.mobile_settings_confirm_delete_source_title to
+                    R.string.mobile_settings_confirm_delete_source_body
+            MobileConfirm.CLEAR_HISTORY ->
+                R.string.mobile_settings_confirm_clear_history_title to
+                    R.string.mobile_settings_confirm_clear_history_body
+            MobileConfirm.CLEAR_CACHES ->
+                R.string.mobile_settings_confirm_clear_caches_title to
+                    R.string.mobile_settings_confirm_clear_caches_body
+            MobileConfirm.CLEAR_FAVORITES ->
+                R.string.mobile_settings_confirm_clear_favorites_title to
+                    R.string.mobile_settings_confirm_clear_favorites_body
+        }
+        AlertDialog(
+            onDismissRequest = {
+                pendingConfirm = null
+                pendingDeleteSource = null
+            },
+            title = { Text(stringResource(titleRes)) },
+            text = {
+                Text(
+                    // The source name is part of the warning: "delete this source?" is not enough when
+                    // a device holds three of them.
+                    text = if (confirm == MobileConfirm.DELETE_SOURCE && source != null) {
+                        stringResource(bodyRes, source.name)
+                    } else {
+                        stringResource(bodyRes)
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingConfirm = null
+                        when (confirm) {
+                            MobileConfirm.DELETE_SOURCE -> {
+                                val target = pendingDeleteSource
+                                pendingDeleteSource = null
+                                if (target != null) {
+                                    onDeletePlaylist(target.id)
+                                    announce(R.string.mobile_settings_source_deleted)
+                                }
+                            }
+                            MobileConfirm.CLEAR_HISTORY -> {
+                                onClearHistory()
+                                announce(R.string.mobile_settings_history_cleared)
+                            }
+                            MobileConfirm.CLEAR_CACHES -> {
+                                onClearCaches()
+                                announce(R.string.mobile_settings_caches_cleared)
+                            }
+                            MobileConfirm.CLEAR_FAVORITES -> {
+                                onClearFavorites()
+                                announce(R.string.mobile_settings_favorites_cleared)
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.mobile_rec_delete_all_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingConfirm = null
+                        pendingDeleteSource = null
+                    },
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    // --- which source this device browses ------------------------------------------------
+    if (sourcePickerOpen) {
+        AlertDialog(
+            onDismissRequest = { sourcePickerOpen = false },
+            title = { Text(stringResource(R.string.mobile_settings_choose_source)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    playlists.forEach { playlist ->
+                        val selected = playlist.id == activeSource?.id
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    text = playlist.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            supportingContent = {
+                                Text(playlist.type.name, style = MaterialTheme.typography.bodySmall)
+                            },
+                            leadingContent = {
+                                RadioButton(selected = selected, onClick = null)
+                            },
+                            modifier = Modifier.clickable {
+                                sourcePickerOpen = false
+                                onSelectPlaylist(playlist.id)
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { sourcePickerOpen = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    // --- theme chooser --------------------------------------------------------------------
+    if (themePickerOpen) {
+        AlertDialog(
+            onDismissRequest = { themePickerOpen = false },
+            title = { Text(stringResource(R.string.mobile_settings_choose_theme)) },
+            text = {
+                Column {
+                    ThemeName.entries.forEach { theme ->
+                        ListItem(
+                            headlineContent = { Text(themeLabel(theme)) },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = settings.theme == theme,
+                                    onClick = null,
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                themePickerOpen = false
+                                onUpdate { current -> current.copy(theme = theme) }
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { themePickerOpen = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    // --- editing one source ---------------------------------------------------------------
+    editingSource?.let { source ->
+        MobileSourceEditor(
+            playlist = source,
+            passwordKnown = source.resolvedPassword.isNotBlank(),
+            onSave = { draft ->
+                editingSource = null
+                onSaveSource(source, draft)
+                announce(R.string.mobile_settings_source_saved)
+            },
+            onDismiss = { editingSource = null },
+        )
+    }
+
+    // --- parental PIN prompts -------------------------------------------------------------
+    pinPrompt?.let { prompt ->
+        MobilePinDialog(
+            title = stringResource(
+                if (prompt == MobilePinPrompt.UNLOCK_PARENTAL) {
+                    R.string.mobile_settings_parental_unlock
+                } else {
+                    R.string.mobile_settings_parental_current
+                },
+            ),
+            error = pinPromptError,
+            onSubmit = { pin ->
+                scope.launch {
+                    if (onVerifyPin(pin)) {
+                        pinPromptError = false
+                        when (prompt) {
+                            MobilePinPrompt.UNLOCK_PARENTAL -> parentalUnlocked = true
+                            MobilePinPrompt.CHANGE_PIN -> showPinDialog = true
+                        }
+                        pinPrompt = null
+                    } else {
+                        pinPromptError = true
+                    }
+                }
+            },
+            onDismiss = {
+                pinPrompt = null
+                pinPromptError = false
             },
         )
     }
@@ -233,7 +481,7 @@ fun MobileSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Settings",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -243,17 +491,48 @@ fun MobileSettingsScreen(
 
             // Playlists & Sources Section
             item {
-                SettingsSectionHeader("Playlists & Sources")
+                SettingsSectionHeader(stringResource(R.string.sec_playlists))
+            }
+
+            if (playlists.isNotEmpty()) {
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.mobile_settings_active_source)) },
+                        supportingContent = {
+                            Text(
+                                text = activeSource?.let { source ->
+                                    "${source.name} \u00b7 " +
+                                        stringResource(R.string.mobile_settings_active_source_summary)
+                                }.orEmpty(),
+                                maxLines = 2,
+                            )
+                        },
+                        trailingContent = {
+                            TextButton(onClick = { sourcePickerOpen = true }) {
+                                Text(stringResource(R.string.mobile_settings_choose_source))
+                            }
+                        },
+                        modifier = Modifier.clickable(enabled = playlists.size > 1) {
+                            sourcePickerOpen = true
+                        },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                }
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("Add Playlist", fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text("Add M3U, Xtream, or Stalker portal") },
+                    headlineContent = {
+                        Text(
+                            text = stringResource(R.string.mobile_settings_add_playlist),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_add_playlist_summary)) },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Add Playlist",
+                            contentDescription = stringResource(R.string.mobile_settings_add_playlist),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
@@ -312,6 +591,13 @@ fun MobileSettingsScreen(
                     },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { editingSource = playlist }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.mobile_settings_edit_source),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             IconButton(
                                 onClick = { onRefreshPlaylist(playlist) },
                                 enabled = playlist.id !in refreshingIds,
@@ -338,10 +624,15 @@ fun MobileSettingsScreen(
                                     )
                                 }
                             }
-                            IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                            IconButton(
+                                onClick = {
+                                    pendingDeleteSource = playlist
+                                    pendingConfirm = MobileConfirm.DELETE_SOURCE
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete Playlist",
+                                    contentDescription = stringResource(R.string.mobile_settings_confirm_delete_source_title),
                                     tint = MaterialTheme.colorScheme.error,
                                 )
                             }
@@ -353,13 +644,13 @@ fun MobileSettingsScreen(
 
             // General / Display Section
             item {
-                SettingsSectionHeader("General & Display")
+                SettingsSectionHeader(stringResource(R.string.sec_general))
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("24-Hour Clock") },
-                    supportingContent = { Text("Show time in 24-hour format") },
+                    headlineContent = { Text(stringResource(R.string.clock_24h)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_clock_summary)) },
                     trailingContent = {
                         Switch(
                             checked = settings.clock24h,
@@ -374,8 +665,10 @@ fun MobileSettingsScreen(
 
             item {
                 ListItem(
-                    headlineContent = { Text("Channel Numbers") },
-                    supportingContent = { Text("Display numeric channel indices in listings") },
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_channel_numbers)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_channel_numbers_summary))
+                    },
                     trailingContent = {
                         Switch(
                             checked = settings.showNumbers,
@@ -389,32 +682,55 @@ fun MobileSettingsScreen(
             }
 
             item {
+                val currentScale = settings.fontScale
                 ListItem(
-                    headlineContent = { Text("Dark Theme") },
-                    supportingContent = { Text(if (settings.theme == ThemeName.LIGHT) "Light Theme" else "Dark/Midnight Theme") },
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_text_size)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_text_size_summary)) },
                     trailingContent = {
-                        Switch(
-                            checked = settings.theme != ThemeName.LIGHT,
-                            onCheckedChange = { isDark ->
-                                onUpdate { s ->
-                                    s.copy(theme = if (isDark) ThemeName.MIDNIGHT else ThemeName.LIGHT)
-                                }
-                            },
+                        Text(
+                            text = "${(currentScale * 100).toInt()}%",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
                         )
                     },
+                    modifier = Modifier.clickable {
+                        val index = MOBILE_FONT_SCALES.indexOfFirst { kotlin.math.abs(it - currentScale) < 0.001f }
+                        val next = MOBILE_FONT_SCALES[(if (index < 0) 1 else index + 1) % MOBILE_FONT_SCALES.size]
+                        onUpdate { s -> s.copy(fontScale = next) }
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                // A switch cannot represent four themes, and the old one silently rewrote DARK or
+                // CINEMA to MIDNIGHT when it was toggled. The value that is set is the value shown.
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.appearance_theme)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_theme_summary)) },
+                    trailingContent = {
+                        Text(
+                            text = themeLabel(settings.theme),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
+                    modifier = Modifier.clickable { themePickerOpen = true },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
             // Playback Section
             item {
-                SettingsSectionHeader("Playback")
+                SettingsSectionHeader(stringResource(R.string.sec_player))
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("Autoplay Next Episode") },
-                    supportingContent = { Text("Automatically play subsequent episodes in series") },
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_autoplay_next)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_autoplay_next_summary))
+                    },
                     trailingContent = {
                         Switch(
                             checked = settings.autoPlayNextEpisode,
@@ -429,8 +745,10 @@ fun MobileSettingsScreen(
 
             item {
                 ListItem(
-                    headlineContent = { Text("Video Tunneling") },
-                    supportingContent = { Text("Hardware-accelerated live video pipeline") },
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_tunneling)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_tunneling_summary))
+                    },
                     trailingContent = {
                         Switch(
                             checked = settings.liveTunneling,
@@ -463,48 +781,133 @@ fun MobileSettingsScreen(
 
             // Parental Controls Section
             item {
-                SettingsSectionHeader("Parental Controls")
+                SettingsSectionHeader(stringResource(R.string.sec_parental))
             }
 
-            item {
-                ListItem(
-                    headlineContent = { Text("Parental Controls Enabled") },
-                    supportingContent = {
+            if (parentalSectionLocked) {
+                // Locked the same way the TV pane is: with a PIN set, the section cannot be changed
+                // until the PIN is entered, so the device a child is holding cannot be unlocked by
+                // simply walking into Settings and switching the controls off.
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.mobile_settings_parental_locked)) },
+                        supportingContent = { Text(stringResource(R.string.mobile_settings_parental_locked_summary)) },
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingContent = {
+                            TextButton(onClick = { pinPrompt = MobilePinPrompt.UNLOCK_PARENTAL }) {
+                                Text(stringResource(R.string.mobile_settings_parental_unlock))
+                            }
+                        },
+                        modifier = Modifier.clickable { pinPrompt = MobilePinPrompt.UNLOCK_PARENTAL },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                }
+            } else {
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.mobile_settings_parental_enabled)) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    if (settings.parentalPinHash.isBlank()) {
+                                        R.string.mobile_settings_pin_missing
+                                    } else {
+                                        R.string.mobile_settings_pin_active
+                                    },
+                                ),
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.parentalEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && settings.parentalPinHash.isBlank()) {
+                                        showPinDialog = true
+                                    } else {
+                                        onUpdate { s -> s.copy(parentalEnabled = enabled) }
+                                    }
+                                },
+                            )
+                        },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                }
+
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.parental_change)) },
+                        supportingContent = { Text(stringResource(R.string.mobile_settings_pin_summary)) },
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = stringResource(R.string.parental_change),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            // Changing a PIN is itself protected: the current one is required first.
+                            if (parentalHasPin) {
+                                pinPrompt = MobilePinPrompt.CHANGE_PIN
+                            } else {
+                                showPinDialog = true
+                            }
+                        },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                }
+
+                if (settings.parentalEnabled) {
+                    item {
                         Text(
-                            if (settings.parentalPinHash.isBlank()) "PIN not configured"
-                            else "PIN protection active",
+                            text = stringResource(R.string.mobile_settings_parental_groups_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.parentalEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled && settings.parentalPinHash.isBlank()) {
-                                    showPinDialog = true
-                                } else {
-                                    onUpdate { s -> s.copy(parentalEnabled = enabled) }
-                                }
+                    }
+                    item {
+                        Text(
+                            text = stringResource(R.string.parental_locked_groups),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(channelGroups, key = { it }) { group ->
+                        val groupLocked = group in settings.lockedGroups
+                        ListItem(
+                            headlineContent = {
+                                Text(text = group, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            trailingContent = {
+                                Switch(
+                                    checked = groupLocked,
+                                    onCheckedChange = { lock ->
+                                        onUpdate { current ->
+                                            current.copy(
+                                                lockedGroups = if (lock) {
+                                                    current.lockedGroups + group
+                                                } else {
+                                                    current.lockedGroups - group
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
                             },
                         )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text("Change PIN") },
-                    supportingContent = { Text("Set or update your parental control security PIN") },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Change PIN",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { showPinDialog = true },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                    }
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                    }
+                }
             }
 
             // Recordings Section. The phone has no Recordings screen, so the controls that decide
@@ -674,49 +1077,71 @@ fun MobileSettingsScreen(
 
             // Data & Storage Section
             item {
-                SettingsSectionHeader("Data & Storage")
+                SettingsSectionHeader(stringResource(R.string.mobile_settings_sec_data))
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("Clear Image Caches") },
-                    supportingContent = { Text("Clear cached channel logos and movie artwork") },
+                    headlineContent = { Text(stringResource(R.string.clear_cache)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_clear_cache_summary))
+                    },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.CleaningServices,
-                            contentDescription = "Clear Caches",
+                            contentDescription = stringResource(R.string.clear_cache),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
-                    modifier = Modifier.clickable { onClearCaches() },
+                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_CACHES },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("Clear Watch History") },
-                    supportingContent = { Text("Clear resume points and recently watched items") },
+                    headlineContent = { Text(stringResource(R.string.clear_history)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.mobile_settings_clear_history_summary))
+                    },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.History,
-                            contentDescription = "Clear History",
+                            contentDescription = stringResource(R.string.clear_history),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
-                    modifier = Modifier.clickable { onClearHistory() },
+                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_HISTORY },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                // The phone shows favorites in My List and in the Guide's Favorites tab, so it has to
+                // be able to clear them too - the TV has had this row all along.
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.mobile_settings_clear_favorites)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_clear_favorites_summary)) },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_FAVORITES },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
             item {
                 ListItem(
-                    headlineContent = { Text("Export Backup") },
-                    supportingContent = { Text("Export playlists, groups, and settings to JSON file") },
+                    headlineContent = { Text(stringResource(R.string.backup_export)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_export_summary)) },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.FileUpload,
-                            contentDescription = "Export Backup",
+                            contentDescription = stringResource(R.string.backup_export),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
@@ -727,20 +1152,99 @@ fun MobileSettingsScreen(
 
             item {
                 ListItem(
-                    headlineContent = { Text("Import Backup") },
-                    supportingContent = { Text("Restore playlists, groups, and settings from JSON file") },
+                    headlineContent = { Text(stringResource(R.string.backup_import)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_import_summary)) },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.FileDownload,
-                            contentDescription = "Import Backup",
+                            contentDescription = stringResource(R.string.backup_import),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
                     modifier = Modifier.clickable { importLauncher.launch(arrayOf("application/json", "*/*")) },
                 )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            // Subscription lives here as well as on the TV: whichever device the viewer picked up can
+            // show the plans and restore a purchase.
+            item {
+                SettingsSectionHeader(stringResource(R.string.sec_subscription))
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.subscription_title)) },
+                    supportingContent = { Text(stringResource(R.string.mobile_settings_subscription_summary)) },
+                    modifier = Modifier.clickable { onOpenSubscription() },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                SettingsSectionHeader(stringResource(R.string.sec_about))
+            }
+
+            item {
+                SettingsSectionHeaderText(
+                    stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                )
+                Text(
+                    text = stringResource(R.string.about_player_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.about_privacy)) },
+                    modifier = Modifier.clickable { openUrl(context, R.string.privacy_url) },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.about_feedback)) },
+                    modifier = Modifier.clickable { openUrl(context, R.string.feedback_url) },
+                )
             }
         }
     }
+}
+
+/** Opens a link from settings without taking the app down when no browser answers. */
+private fun openUrl(context: android.content.Context, urlRes: Int) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(urlRes))),
+        )
+    }
+}
+
+/** The stored theme as its own name; the old boolean could not tell CINEMA from MIDNIGHT. */
+@Composable
+private fun themeLabel(theme: ThemeName): String = stringResource(
+    when (theme) {
+        ThemeName.MIDNIGHT -> R.string.theme_midnight
+        ThemeName.DARK -> R.string.theme_dark
+        ThemeName.CINEMA -> R.string.theme_cinema
+        ThemeName.LIGHT -> R.string.theme_light
+    },
+)
+
+/** A plain headline for a value (the About version line), not a tappable row. */
+@Composable
+private fun SettingsSectionHeaderText(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

@@ -334,7 +334,11 @@ def strip_comments(text: str) -> str:
                 continue
             out.append(c)
             if c == "$" and text.startswith("${", i):
-                stack.append(["interp", 1])
+                # Depth starts at 0, not 1: `${` is the opening brace, so the matching `}` is seen
+                # with depth 1 and closes the interpolation. Starting at 1 left it open forever,
+                # which swallowed the rest of any file containing a `${...}` template - the checks
+                # then silently stopped seeing most of that file.
+                stack.append(["interp", 0])
                 out.append(c)
                 i += 1
                 continue
@@ -772,11 +776,24 @@ fun demo(budget: Any): Boolean {
     return true
 }
 """,
+    # A `${...}` template followed by a string that looks like a comment opener: the comment stripper
+    # once left the interpolation open forever, so the `"*/*"` below started a block comment that ate
+    # the rest of the file. `Uri` then read as unused - a false warning that hid the region from
+    # every later check too. This control fails loudly if that regression comes back.
+    """
+package com.nova.iptv.demo
+import android.net.Uri
+fun demo(name: String): String {
+    val label = "hello ${name}"
+    val mime = "*/*"
+    return Uri.encode(label) + mime
+}
+""",
 ]
 
 
 def selftest() -> int:
-    """Prove the checks still catch the three regressions they were written for.
+    """Prove the checks still catch the regressions they were written for.
 
     Each fixture is a miniature of a real bug that reached the local Gradle build; the control
     fixtures are the same code with the imports restored and must stay silent. Run this after

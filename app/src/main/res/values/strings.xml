@@ -861,6 +861,84 @@
     <string name="multiview_categories">LIVE TV CATEGORIES</string>
     <string name="multiview_group_selected">✓  %1$s</string>
     <string name="multiview_provider_limit_icon">Provider connection limit</string>
+
+    <!-- Mobile Settings: source management, parental gate, appearance, confirmations. -->
+    <string name="mobile_pin_label">4-8 digit PIN</string>
+    <string name="mobile_settings_sec_data">Data &amp; Storage</string>
+    <string name="mobile_settings_add_playlist">Add playlist</string>
+    <string name="mobile_settings_add_playlist_summary">Add an M3U, Xtream or Stalker source</string>
+    <string name="mobile_settings_clock_summary">Show the time as 24-hour</string>
+    <string name="mobile_settings_channel_numbers">Channel numbers</string>
+    <string name="mobile_settings_channel_numbers_summary">Show the numeric index next to each channel</string>
+    <string name="mobile_settings_autoplay_next">Autoplay next episode</string>
+    <string name="mobile_settings_autoplay_next_summary">Start the following episode automatically</string>
+    <string name="mobile_settings_tunneling">Video tunneling</string>
+    <string name="mobile_settings_tunneling_summary">Hardware-accelerated live video pipeline</string>
+    <string name="mobile_settings_parental_enabled">Parental controls enabled</string>
+    <string name="mobile_settings_pin_missing">No PIN set yet</string>
+    <string name="mobile_settings_pin_active">PIN protection is on</string>
+    <string name="mobile_settings_pin_summary">Set or change the PIN that protects locked content</string>
+    <string name="mobile_settings_clear_cache_summary">Clear cached channel logos and artwork</string>
+    <string name="mobile_settings_clear_history_summary">Clear resume points and recently watched items</string>
+    <string name="mobile_settings_export_summary">Save playlists, groups and settings to a JSON file</string>
+    <string name="mobile_settings_import_summary">Restore playlists, groups and settings from a JSON file</string>
+    <string name="mobile_settings_pin_body">Enter a numeric PIN to protect mature content and parental settings on this device.</string>
+    <string name="mobile_settings_clear_favorites">Clear favorites</string>
+    <string name="mobile_settings_clear_favorites_summary">Unmark every favorite saved on this device</string>
+    <string name="mobile_settings_active_source">Active source</string>
+    <string name="mobile_settings_active_source_summary">Which source this phone browses. Each device keeps its own choice.</string>
+    <string name="mobile_settings_choose_source">Choose a source</string>
+    <string name="mobile_settings_edit_source">Edit source</string>
+    <string name="mobile_settings_edit_source_summary">Fix a URL, add an EPG address, or disable a source without deleting it. Leave the password blank to keep the stored one.</string>
+    <string name="mobile_settings_source_name">Name</string>
+    <string name="mobile_settings_source_url">Source URL (M3U or Xtream host)</string>
+    <string name="mobile_settings_source_portal">Portal URL</string>
+    <string name="mobile_settings_source_mac">MAC address</string>
+    <string name="mobile_settings_source_username">Username</string>
+    <string name="mobile_settings_source_password">Password</string>
+    <string name="mobile_settings_source_password_keep">Leave blank to keep the saved password</string>
+    <string name="mobile_settings_source_password_missing">No password saved yet - enter it to re-import</string>
+    <string name="mobile_settings_source_epg">EPG URL (XMLTV)</string>
+    <string name="mobile_settings_source_epg_hint">Optional. Used for program data when the source does not provide its own.</string>
+    <string name="mobile_settings_source_ua">User agent</string>
+    <string name="mobile_settings_source_ua_hint">Only change this if the provider requires it.</string>
+    <string name="mobile_settings_source_auto_update">Automatic updates</string>
+    <string name="mobile_settings_source_auto_update_summary">Refresh this source in the background</string>
+    <string name="mobile_settings_source_interval">Update every (hours)</string>
+    <string name="mobile_settings_source_interval_hint">Between 1 and 168 hours.</string>
+    <string name="mobile_settings_source_enabled">Source enabled</string>
+    <string name="mobile_settings_source_enabled_summary">Turn off to hide it everywhere without deleting it</string>
+    <string name="mobile_settings_source_saved">Source updated</string>
+
+    <string name="mobile_settings_theme_summary">Colour scheme for this device</string>
+    <string name="mobile_settings_choose_theme">Choose a theme</string>
+    <string name="mobile_settings_text_size">Text size</string>
+    <string name="mobile_settings_text_size_summary">Scales text across the app. System display settings also apply.</string>
+
+    <string name="mobile_settings_parental_locked">Parental controls</string>
+    <string name="mobile_settings_parental_locked_summary">Locked - enter your PIN to change these settings</string>
+    <string name="mobile_settings_parental_groups_hint">Tap a group to lock or unlock it on this device. Locked groups are hidden in the Guide and ask for the PIN before playback.</string>
+    <string name="mobile_settings_parental_current">Enter your current PIN</string>
+    <string name="mobile_settings_parental_unlock">Unlock parental controls</string>
+    <string name="mobile_parental_pin_title">Enter your PIN</string>
+    <string name="mobile_parental_pin_body">This channel is protected by parental controls.</string>
+
+    <string name="mobile_settings_subscription_summary">Premium features, plans and purchase restore</string>
+    <string name="mobile_settings_about_summary">Version, privacy policy, terms and feedback</string>
+
+    <string name="mobile_settings_confirm_delete_source_title">Delete this source?</string>
+    <string name="mobile_settings_confirm_delete_source_body">%1$s and every channel, movie and series it imported will be removed from this device. You can add it again later, but it has to be imported from scratch.</string>
+    <string name="mobile_settings_confirm_clear_history_title">Clear watch history?</string>
+    <string name="mobile_settings_confirm_clear_history_body">Resume points and the Continue Watching rail will be cleared on this device.</string>
+    <string name="mobile_settings_confirm_clear_caches_title">Clear image caches?</string>
+    <string name="mobile_settings_confirm_clear_caches_body">Channel logos and artwork will be downloaded again as you browse. Nothing else is affected.</string>
+    <string name="mobile_settings_confirm_clear_favorites_title">Clear favorites?</string>
+    <string name="mobile_settings_confirm_clear_favorites_body">Every channel and title marked as a favorite on this device will be unmarked.</string>
+
+    <string name="mobile_settings_caches_cleared">Image caches cleared</string>
+    <string name="mobile_settings_history_cleared">Watch history cleared</string>
+    <string name="mobile_settings_favorites_cleared">Favorites cleared</string>
+    <string name="mobile_settings_source_deleted">Source deleted</string>
     <string name="all_channels">All Channels</string>
     <string name="clear_search">Clear search</string>
     <string name="multiview_two_view">Two-channel view</string>

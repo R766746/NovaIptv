@@ -76,6 +76,8 @@ import com.nova.iptv.ui.home.HomeUiState
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileErrorState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.ui.theme.MobileDimens
 
 /** Two taps inside this window on the same row mean "full screen", not two preview switches. */
@@ -113,6 +115,13 @@ fun MobileLiveScreen(
     val previewAlive by vm.previewAlive.collectAsStateWithLifecycle()
     val previewChannel = state.previewChannel
     val clock24h = state.settings.clock24h
+    // Same rule the TV applies in its guide: a locked channel is not part of the browsable list.
+    // The PIN path still exists for locked channels reached another way (a search result), which the
+    // navigation host gates.
+    val isLocked: (Channel) -> Boolean = remember(state.settings) {
+        val lockSettings = state.settings.asLockSettings()
+        { channel: Channel -> MobileParentalPolicy.isLocked(channel, lockSettings) }
+    }
     val landscape = LocalConfiguration.current.screenWidthDp >= 600 ||
         LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
@@ -208,6 +217,7 @@ fun MobileLiveScreen(
                         vm = vm,
                         tick = tick,
                         clock24h = clock24h,
+                        isLocked = isLocked,
                         onChannelSelect = selectChannel,
                         onPlayFullscreen = onPlayFullscreen,
                         modifier = Modifier
@@ -234,6 +244,7 @@ fun MobileLiveScreen(
                     vm = vm,
                     tick = tick,
                     clock24h = clock24h,
+                    isLocked = isLocked,
                     onChannelSelect = selectChannel,
                     onPlayFullscreen = onPlayFullscreen,
                     modifier = Modifier
@@ -423,6 +434,7 @@ private fun ChannelGuideList(
     vm: MobileLiveViewModel,
     tick: Long,
     clock24h: Boolean,
+    isLocked: (Channel) -> Boolean,
     onChannelSelect: (Channel) -> Unit,
     onPlayFullscreen: (Channel) -> Unit,
     modifier: Modifier = Modifier,
@@ -461,6 +473,9 @@ private fun ChannelGuideList(
                     contentType = liveChannels.itemContentType { "channel-guide" },
                 ) { index ->
                     val channel = liveChannels[index] ?: return@items
+                    // Locked channels are skipped rather than filtered out of the paging source, so
+                    // the loaded window, the keys and the scroll position all stay as they were.
+                    if (isLocked(channel)) return@items
                     MobileGuideChannelRow(
                         channel = channel,
                         isPreviewing = channel.id == previewId,

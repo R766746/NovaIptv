@@ -194,6 +194,14 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override suspend fun renameChannel(channelId: String, displayName: String)
     override suspend fun setChannelNumber(channelId: String, number: Int?)
     suspend fun channelByNumber(playlistId: String, number: Int): Channel?
+
+    /**
+     * One channel by id, resolved the same way the lists are (renames, custom groups, credentials).
+     *
+     * Exists for gates that hold a channel *id* rather than a channel - the phone's parental check runs
+     * on a playback target, which carries the id and nothing else.
+     */
+    suspend fun channelById(id: String): Channel?
     override suspend fun moveChannelToGroup(channelId: String, groupName: String)
     override suspend fun clearChannelOverrides(channelId: String)
     suspend fun reorderGroupChannels(playlistId: String, groupName: String, channelIds: List<String>)
@@ -1384,6 +1392,14 @@ class PlaylistRepositoryImpl @Inject constructor(
         updateChannelOverride(channelId) { row, channel ->
             row.withCustomNumber(channel.number, number)
         }
+    }
+
+    override suspend fun channelById(id: String): Channel? {
+        val entity = db.channels().byId(id) ?: return null
+        val override = db.channelOverrides().byChannelId(entity.id)
+        val overrideMap = override?.let { mapOf(it.channelId to it) } ?: emptyMap()
+        val creds = loadCreds(entity.playlistId)
+        return resolvedChannel(entity, overrideMap, creds)
     }
 
     override suspend fun channelByNumber(playlistId: String, number: Int): Channel? {
