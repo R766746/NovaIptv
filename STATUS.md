@@ -1276,3 +1276,26 @@ Also polished in the same round (their collapse of the connection-limit notice i
 kept): the new icon now draws a focus ring and reports `Role.Button` with a short description instead of a
 full sentence, and its dialog requests focus on the first frame like every other dialog here - a TV dialog
 with no focus owner is one the remote cannot drive. Its button says "Done", not "Cancel".
+
+## 2026-09-24: mobile Settings reviewed (findings only, nothing changed)
+
+Deep review of the mobile Settings screen against the settings model and the TV panes:
+`docs/MOBILE_SETTINGS_REVIEW_2026-09-24.md`. The four findings that matter most:
+
+1. **Parental controls are inert on mobile.** The screen offers the enable switch and a PIN, but no mobile
+   screen reads `parentalEnabled`/`lockedGroups` - only TV Guide/Home do - so locked groups stay visible and
+   playable on the phone. The switch is also not PIN-gated and "Change PIN" never asks for the current one.
+   Either enforce it on mobile or stop offering it there; both are documented options.
+2. **Premium taps fail silently.** The mobile player's Record button hits
+   `premiumActionGate.allow(SCHEDULED_RECORDING)`, whose denial is published for a root navigator to handle:
+   `NovaNavHost` handles it, `MobileNavHost` never collects it. Latent today (enforcement defaults to off),
+   but it lands the day enforcement is switched on. `SubscriptionScreen` already exists, TV-wired only.
+3. **No confirmation for delete-source / clear-history / clear-caches**, and clearing caches or history gives
+   no feedback at all - indistinguishable from a dead tap.
+4. **No source picker and no source editing on mobile**, so a two-source user cannot switch what the phone
+   browses, and a typo'd or dead source cannot be fixed or disabled without deleting it.
+
+Also logged: theme collapsed from four values to a boolean (silently rewrites CINEMA/DARK to MIDNIGHT), no
+text-size row despite `fontScale` being wired app-wide, no About/version/privacy/diagnostics, no way to clear
+favorites (which mobile Home and Guide both display), and 37 hardcoded English strings including all section
+headers and the whole PIN dialog. Three decisions are waiting on the user before any of it is built.
