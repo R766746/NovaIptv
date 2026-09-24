@@ -136,7 +136,7 @@ internal fun ManualRecordingDialog(
                                     contentType = { "manual-channel" },
                                 ) { index ->
                                     val channel = channels[index] ?: return@items
-                                    val selectedPrefix = if (selected?.id == channel.id) "âœ“  " else ""
+                                    val selectedPrefix = if (selected?.id == channel.id) "✓  " else ""
                                     FocusButton(
                                         label = "$selectedPrefix${channel.name}",
                                         onClick = { selected = channel },
@@ -279,21 +279,21 @@ internal fun ManualRecordingDialog(
                         Text(stringResource(R.string.rec_repeat), color = colors.muted, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth()) {
                             FocusButton(
-                                if (recurrence == null) "âœ“ ${stringResource(R.string.rec_repeat_once)}"
+                                if (recurrence == null) "✓ ${stringResource(R.string.rec_repeat_once)}"
                                 else stringResource(R.string.rec_repeat_once),
                                 onClick = { recurrence = null },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(6.dp))
                             FocusButton(
-                                if (recurrence == RecordingRecurrence.DAILY) "âœ“ ${stringResource(R.string.rec_repeat_daily)}"
+                                if (recurrence == RecordingRecurrence.DAILY) "✓ ${stringResource(R.string.rec_repeat_daily)}"
                                 else stringResource(R.string.rec_repeat_daily),
                                 onClick = { recurrence = RecordingRecurrence.DAILY },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(6.dp))
                             FocusButton(
-                                if (recurrence == RecordingRecurrence.WEEKLY) "âœ“ ${stringResource(R.string.rec_repeat_weekly)}"
+                                if (recurrence == RecordingRecurrence.WEEKLY) "✓ ${stringResource(R.string.rec_repeat_weekly)}"
                                 else stringResource(R.string.rec_repeat_weekly),
                                 onClick = { recurrence = RecordingRecurrence.WEEKLY },
                                 modifier = Modifier.weight(1f),

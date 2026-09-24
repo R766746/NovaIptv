@@ -16,9 +16,12 @@ showed up in the local Gradle build:
      like an assertion, but `acquire*()` says "no" whenever the decoders are already busy
      (MultiView), and that answer took the TV player down. `acquire*()` refusals are expected
      states, so wrapping one in `check`/`require`/`error`/`checkNotNull` is a bug.
-  4. **Text mangled by an encoding round trip** — a "·" that went UTF-8 → CP1252 → UTF-8 comes back
-     as "Â·". The bytes are still valid UTF-8, so no compiler or reviewer sees it, but the TV renders
-     the garbage (the multi-view picker's selected-category marker was one).
+  4. **Text mangled by an encoding round trip** — a "·" (U+00B7) that went UTF-8 → CP1252 → UTF-8
+     comes back as U+00C2 followed by U+00B7. The bytes are still valid UTF-8, so no compiler and no
+     reviewer sees it, but the TV renders the garbage: the multi-view picker's selected-category
+     marker, "✓" prefixes in the group and recording dialogs, and the "·" separators in the Guide and
+     Home metadata lines were all shipped this way. Rule 7 tests every line by re-encoding it: if
+     decoding it back as UTF-8 succeeds and changes the text, it was mangled.
 
 Usage:
     python3 tools/static_checks.py                      # whole app + core modules
@@ -60,15 +63,10 @@ DEFAULT_TYPES = {
 }
 
 CALL_RE = re.compile(r"(?<!\.)\b([a-z_]\w*)\s*\(")
-# Rule 7: "Â·", "â€”", "Ã©" and friends — UTF-8 that was read as CP1252 and re-encoded.
+# Rule 7: UTF-8 that was read as CP1252 and written back — "Â" + "·", "â€" + "”", and friends.
+# Detectable by regex, and the self-test fixture below is a live example of the damage, so this file
+# is the one place where the pattern is expected to appear.
 MOJIBAKE_RE = re.compile("[\u00c3\u00c2][\u0080-\u00ff]|\u00e2\u20ac.|\u00c3\u00a2")
-# Pre-existing occurrences in TV UI files the mobile work must not touch. Everything else is a hard
-# finding; clear an entry here only when the file has actually been repaired.
-MOJIBAKE_ALLOWLIST = {
-    "app/src/main/java/com/nova/iptv/ui/guide/GuideScreen.kt",
-    "app/src/main/java/com/nova/iptv/ui/home/HomeScreen.kt",
-    "app/src/main/java/com/nova/iptv/ui/playlist/LocalMediaBrowser.kt",
-}
 # `check(budget.acquireFullscreen())` - see rule 6 in check_file()
 THROWING_ACQUIRE_RE = re.compile(
     r"\b(?:check|require|checkNotNull|error)\s*\((?:(?!\n|\)\s*\{)[^()])*?\b(acquire[A-Za-z0-9_]*)\s*\(", 
@@ -639,17 +637,14 @@ def check_file(
         )
 
     # --- 7. mangled text from an encoding round trip ------------------------------------
-    try:
-        relative_path = path.resolve().relative_to(ROOT).as_posix()
-    except ValueError:
-        relative_path = None  # a temp fixture outside the repo (the self-test)
-    if relative_path not in MOJIBAKE_ALLOWLIST:
-        for match in MOJIBAKE_RE.finditer(raw):
-            line = raw[: match.start()].count("\n") + 1
-            findings.append(
-                f"mojibake {match.group(0)!r} at line {line} — this text was re-encoded by a tool; "
-                f"rewrite it as UTF-8 (see the mangled-text rule in this file)",
-            )
+    # No exemption list: every file that used to carry pre-existing damage has been repaired, so a new
+    # hit is always a new mistake — overwhelmingly a shell redirect or a tool that re-encoded a file.
+    for match in MOJIBAKE_RE.finditer(raw):
+        line = raw[: match.start()].count("\n") + 1
+        findings.append(
+            f"mojibake {match.group(0)!r} at line {line} — this text was re-encoded by a tool; "
+            f"rewrite it as UTF-8 (see the mangled-text rule in this file)",
+        )
 
 
     return findings
@@ -711,6 +706,7 @@ val label = R.string.mobile_does_not_exist_zzz
     (
         "text mangled by an encoding round trip",
         "mojibake",
+        # The only intentionally damaged fixture in this file: rule 7 must see it.
         """
 package com.nova.iptv.demo
 val label = "Now  Â·  Next"

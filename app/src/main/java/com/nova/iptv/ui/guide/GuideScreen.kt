@@ -531,7 +531,7 @@ private fun GuideToolbar(
             val refreshed = if (state.lastEpgAtMs > 0) formatDateTime(state.lastEpgAtMs) else stringResource(R.string.guide_never_refreshed)
             Text(
                 stringResource(R.string.guide_health, state.matchedChannels, total, percent, refreshed) +
-                    state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  Â·  $it" }.orEmpty(),
+                    state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
                 color = if (state.refreshing) colors.accent else colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -857,20 +857,20 @@ private fun ProgramInfoDialog(
                 Column(Modifier.padding(24.dp)) {
                     Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${channel?.name.orEmpty()}  Â·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
+                        "${channel?.name.orEmpty()}  ·  ${TimeFmt.range(program.startMs, program.endMs, clock24h)}",
                         color = colors.muted,
                         fontSize = 13.sp,
                     )
                     val categoryLabel = program.categories
                         .ifEmpty { program.category.takeIf(String::isNotBlank)?.let(::listOf).orEmpty() }
                         .distinct()
-                        .joinToString(" Â· ")
+                        .joinToString(" · ")
                     if (categoryLabel.isNotBlank()) {
                         Text(categoryLabel, color = colors.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                     val metadata = listOf(program.episode, program.subTitle, program.rating).filter(String::isNotBlank)
                     if (metadata.isNotEmpty()) {
-                        Text(metadata.joinToString("  Â·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(metadata.joinToString("  ·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (catchupAvailable && expiresAt != null && expiresAt != Long.MAX_VALUE) {
                         Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accent, fontSize = 11.sp)
@@ -975,7 +975,7 @@ private fun GuideSearchDialog(
                                 contentType = { _, _ -> "program-result" },
                             ) { _, program ->
                                 FocusButton(
-                                    "${program.title}  Â·  ${formatDateTime(program.startMs)}",
+                                    "${program.title}  ·  ${formatDateTime(program.startMs)}",
                                     { onPick(program) },
                                     Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                 )

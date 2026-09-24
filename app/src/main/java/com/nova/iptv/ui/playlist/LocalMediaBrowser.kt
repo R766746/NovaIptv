@@ -401,7 +401,7 @@ private fun VideoCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
+                        Text("•", color = colors.muted, fontSize = 11.sp)
                     }
                     if (item.durationMs > 0L) {
                         Text(
@@ -410,7 +410,7 @@ private fun VideoCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
+                        Text("•", color = colors.muted, fontSize = 11.sp)
                     }
                     Text(
                         item.formattedSize,
@@ -482,7 +482,7 @@ private fun AudioCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("â€¢", color = colors.muted, fontSize = 11.sp)
+                        Text("•", color = colors.muted, fontSize = 11.sp)
                     }
                     Text(
                         item.formattedSize,
@@ -556,7 +556,7 @@ private fun StorageNodeCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (node.isPlaylistFile) {
-                        "${stringResource(R.string.local_media_import_playlist)} â€¢ ${node.formattedSize}"
+                        "${stringResource(R.string.local_media_import_playlist)} • ${node.formattedSize}"
                     } else {
                         node.formattedSize
                     },

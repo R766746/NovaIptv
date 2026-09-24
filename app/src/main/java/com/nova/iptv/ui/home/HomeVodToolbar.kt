@@ -340,7 +340,7 @@ internal fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (selected) "âœ“  $label" else label,
+            if (selected) "✓  $label" else label,
             color = if (focused) onTint else colors.onBackground,
             fontSize = 13.sp,
             fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,

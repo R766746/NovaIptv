@@ -63,9 +63,12 @@ outside.
 4. Press OK on a channel → it is placed in the tile.
 5. Category list: the selected entry carries a `✓` prefix — no garbled characters.
 
-## Not touched
+## The same class of damage elsewhere — now fixed
 
 The rest of the multi-view screen (tiles, layouts, tile actions, leases, the decoder fallback) is unchanged.
-Two files still carry the same class of mojibake from the same era — `GuideScreen.kt` and `HomeScreen.kt`
-(`"  Â·  "` between metadata fields) and `LocalMediaBrowser.kt` (bullets) — left alone because those are TV
-UI files that must not change without your say-so. Say the word and they are a four-line fix.
+
+The mojibake found here was not unique: a repo-wide sweep (reverse the corruption — decode each line as
+CP1252 and re-read it as UTF-8) found the same damage in five more files, including two nobody had
+reported — the sort menu's "selected" marker in `HomeVodToolbar.kt` and four check marks in
+`ManualRecordingDialog.kt`. All repaired, and `tools/static_checks.py` rule 7 now fails the checks on any
+new occurrence. Details and the sweep command: `docs/ENCODING_2026-09-24.md`.

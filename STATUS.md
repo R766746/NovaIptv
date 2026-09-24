@@ -1239,3 +1239,23 @@ the dialog. The handler is gone (the field owns its lifecycle, as in the Guide's
 requested on the search field when the picker opens, the row draws an accent focus border, the mojibake
 "selected category" marker is a real `✓` from a string resource, and the hint now matches the flow. See
 `docs/MULTIVIEW_PICKER_2026-09-23.md`.
+
+## 2026-09-24: text-encoding damage repaired repo-wide, and guarded
+
+The `Â·` separators in the Guide and Home metadata lines, the `â€¢` bullets in the media browser and the
+`âœ“` markers in the Home sort menu and the recording dialog were all the same bug, and all shipped: a file
+written as UTF-8, read by a tool as CP1252, written back as UTF-8 — one character becomes two, and the
+result is still *valid UTF-8*, so no compiler and no review ever noticed. A sweep that reverses the
+corruption (decode each line as CP1252, re-read it as UTF-8) found **21 lines in 6 files**, including two
+files nobody had reported: `HomeVodToolbar.kt` and `ManualRecordingDialog.kt`. All are repaired
+character-for-character — no structural change to those TV files — and the user-visible result is a proper
+`·`, `•`, `✓`, `—`, `↕` and `★`.
+
+`tools/static_checks.py` rule 7 catches the class as a hard finding, and its exemption list is gone: with
+every pre-existing occurrence repaired, a new hit is always a new mistake. The selftest (12 cases) includes
+a real damaged fixture. The one remaining example in the repo is inside the checker itself, where the
+self-test fixture must be damaged for the rule to have something to detect.
+
+Also checked and clean: no file in the repo has NUL bytes (UTF-16 damage) or CRLF endings. Four Kotlin
+files carry a UTF-8 BOM — harmless to kotlinc, same hazard family — left alone rather than touching files
+nobody asked about. Full write-up: `docs/ENCODING_2026-09-24.md`.

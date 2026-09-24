@@ -597,7 +597,7 @@ fun HomeScreen(
                                 // now owns the full content area below the top bar.
                                 val pagedItems = if (state.category == HomeCategory.MOVIES) movieItems else seriesItems
                                 if (pagedItems != null) {
-                                    // key() is not ColumnScope â€” do not use Modifier.weight here.
+                                    // key() is not ColumnScope — do not use Modifier.weight here.
                                     key(contentListKey) {
                                         PagedVodPane(
                                             items = pagedItems,
@@ -990,8 +990,8 @@ private fun GroupPane(
                     Spacer(Modifier.width(9.dp))
                     Text(
                         when {
-                            reordering && !fixed -> "â†•  ${g.label}"
-                            g.pinned -> "â˜…  ${g.label}"
+                            reordering && !fixed -> "↕  ${g.label}"
+                            g.pinned -> "★  ${g.label}"
                             else -> g.label
                         },
                         color = if (focused) onTint else colors.onBackground,
@@ -1624,7 +1624,7 @@ private fun FolderPosHeadline(
     }
     val pos = (index.intValue + 1).coerceAtLeast(1).coerceAtMost(total.coerceAtLeast(1))
     Text(
-        text = "$label  Â·  $pos / $total",
+        text = "$label  ·  $pos / $total",
         color = colors.onBackground,
         fontSize = if (compact) 16.sp else 15.sp,
         fontWeight = FontWeight.Bold,
@@ -1681,7 +1681,7 @@ private fun PagedVodPane(
     val gridState = remember(listKey) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     // Atomic so onPreviewKeyEvent can close the gate on this same KeyEvent,
     // before LazyGrid composes newly revealed posters. Snapshot state would
-    // only flip on the next frame â€” too late, Coil already started.
+    // only flip on the next frame — too late, Coil already started.
     val posterLoadGate = remember { AtomicBoolean(true) }
     val lastNavAt = remember { longArrayOf(0L) }
     var resumeImagesTick by remember { mutableIntStateOf(0) }
@@ -1767,7 +1767,7 @@ private fun PagedVodPane(
     ) {
         items(
             count = items.itemCount,
-            // Index-only: peek() going null â†’ item used to flip
+            // Index-only: peek() going null → item used to flip
             // vod-slot-N to id~N and crash the grid mid-hold.
             key = { idx -> "vod-$idx" },
             contentType = { "poster" },
