@@ -62,7 +62,10 @@ class CastLivenessPolicyTest {
 
     @Test
     fun activityKeepsASessionAliveIndefinitely() {
-        // A stream that is genuinely playing keeps fetching segments, so the silence never grows.
+        // A playing stream keeps the relay busy without ever going quiet: segments for an HLS
+        // receiver, an unbroken byte stream for a progressive one. The relay reports both as
+        // activity, so silence never grows — tracking *requests* alone is what killed progressive
+        // casts that were playing perfectly.
         var lastActivity = t0
         var now = t0
         repeat(30) {

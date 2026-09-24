@@ -16,6 +16,9 @@ showed up in the local Gradle build:
      like an assertion, but `acquire*()` says "no" whenever the decoders are already busy
      (MultiView), and that answer took the TV player down. `acquire*()` refusals are expected
      states, so wrapping one in `check`/`require`/`error`/`checkNotNull` is a bug.
+  4. **Text mangled by an encoding round trip** — a "·" that went UTF-8 → CP1252 → UTF-8 comes back
+     as "Â·". The bytes are still valid UTF-8, so no compiler or reviewer sees it, but the TV renders
+     the garbage (the multi-view picker's selected-category marker was one).
 
 Usage:
     python3 tools/static_checks.py                      # whole app + core modules
@@ -57,6 +60,15 @@ DEFAULT_TYPES = {
 }
 
 CALL_RE = re.compile(r"(?<!\.)\b([a-z_]\w*)\s*\(")
+# Rule 7: "Â·", "â€”", "Ã©" and friends — UTF-8 that was read as CP1252 and re-encoded.
+MOJIBAKE_RE = re.compile("[\u00c3\u00c2][\u0080-\u00ff]|\u00e2\u20ac.|\u00c3\u00a2")
+# Pre-existing occurrences in TV UI files the mobile work must not touch. Everything else is a hard
+# finding; clear an entry here only when the file has actually been repaired.
+MOJIBAKE_ALLOWLIST = {
+    "app/src/main/java/com/nova/iptv/ui/guide/GuideScreen.kt",
+    "app/src/main/java/com/nova/iptv/ui/home/HomeScreen.kt",
+    "app/src/main/java/com/nova/iptv/ui/playlist/LocalMediaBrowser.kt",
+}
 # `check(budget.acquireFullscreen())` - see rule 6 in check_file()
 THROWING_ACQUIRE_RE = re.compile(
     r"\b(?:check|require|checkNotNull|error)\s*\((?:(?!\n|\)\s*\{)[^()])*?\b(acquire[A-Za-z0-9_]*)\s*\(", 
@@ -626,6 +638,20 @@ def check_file(
             f"expected state: log it and continue",
         )
 
+    # --- 7. mangled text from an encoding round trip ------------------------------------
+    try:
+        relative_path = path.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        relative_path = None  # a temp fixture outside the repo (the self-test)
+    if relative_path not in MOJIBAKE_ALLOWLIST:
+        for match in MOJIBAKE_RE.finditer(raw):
+            line = raw[: match.start()].count("\n") + 1
+            findings.append(
+                f"mojibake {match.group(0)!r} at line {line} — this text was re-encoded by a tool; "
+                f"rewrite it as UTF-8 (see the mangled-text rule in this file)",
+            )
+
+
     return findings
 
 
@@ -680,6 +706,14 @@ fun demo(): Int {
         """
 package com.nova.iptv.demo
 val label = R.string.mobile_does_not_exist_zzz
+""",
+    ),
+    (
+        "text mangled by an encoding round trip",
+        "mojibake",
+        """
+package com.nova.iptv.demo
+val label = "Now  Â·  Next"
 """,
     ),
     (

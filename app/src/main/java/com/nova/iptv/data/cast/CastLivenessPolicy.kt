@@ -1,8 +1,11 @@
 package com.nova.iptv.data.cast
 
 /**
- * Whether the TV is still actually playing, judged from the one signal the phone owns: the receiver
- * fetches every segment through [CastStreamGateway], so *requests stopping* means playback stopped.
+ * Whether the TV is still actually playing, judged from the one signal the phone owns: everything the
+ * receiver plays comes through [CastStreamGateway], so *activity stopping* means playback stopped.
+ * Activity is deliberately both signals the relay sees: a request arriving (an HLS receiver asks for
+ * every segment by name) and bytes it accepts (a progressive stream is a single request that then runs
+ * for hours — counting requests alone declared those healthy casts dead after the grace window).
  *
  * This exists because the Cast SDK cannot answer the question on a Google TV. When the receiver is
  * backgrounded, the TV freezes it without sending `PLAYER_STATE_IDLE` and without severing the socket,

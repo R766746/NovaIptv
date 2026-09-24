@@ -55,10 +55,12 @@ class CastStreamGateway @Inject constructor(
     }
     private val running = AtomicBoolean(false)
 
-    // Ground truth for "is the TV still playing": the receiver fetches every segment here, so a request
-    // count that stops growing means playback stopped — regardless of what the Cast SDK reports.
+    // Ground truth for "is the TV still playing": the receiver fetches every segment here, so activity
+    // that stops means playback stopped — regardless of what the Cast SDK reports. Both signals count as
+    // activity: an HLS receiver makes a request per segment, while a progressive stream makes exactly one
+    // request and then streams bytes for hours, so the byte loop below advances the same stamp.
     private val requestCount = AtomicLong(0L)
-    private val lastRequestAtMs = AtomicLong(0L)
+    private val lastActivityAtMs = AtomicLong(0L)
 
     @Volatile
     private var server: ServerSocket? = null
@@ -103,12 +105,12 @@ class CastStreamGateway @Inject constructor(
     /** How many requests the receiver has made since the app started; a baseline makes it per-load. */
     fun requestCount(): Long = requestCount.get()
 
-    /** Time of the receiver's last request, or 0 when it has never fetched anything. */
-    fun lastRequestAtMs(): Long = lastRequestAtMs.get()
+    /** Last time the receiver did anything — a request, or bytes it accepted — or 0 if never. */
+    fun lastActivityAtMs(): Long = lastActivityAtMs.get()
 
-    /** Milliseconds since the receiver last fetched, or Long.MAX_VALUE when it never has. */
+    /** Milliseconds since the receiver was last active, or Long.MAX_VALUE when it never has been. */
     fun idleMs(nowMs: Long = System.currentTimeMillis()): Long =
-        lastRequestAtMs.get().takeIf { it > 0L }?.let { nowMs - it } ?: Long.MAX_VALUE
+        lastActivityAtMs.get().takeIf { it > 0L }?.let { nowMs - it } ?: Long.MAX_VALUE
 
     /** Stops serving; the receiver keeps whatever it already buffered. */
     fun stop() {
@@ -169,7 +171,7 @@ class CastStreamGateway @Inject constructor(
             }
             val parts = requestLine.split(' ')
             requestCount.incrementAndGet()
-            lastRequestAtMs.set(System.currentTimeMillis())
+            lastActivityAtMs.set(System.currentTimeMillis())
             val method = parts.getOrNull(0)?.uppercase() ?: ""
             if (method == "OPTIONS") {
                 respond(output, 204, "text/plain", ByteArray(0), null)
@@ -238,12 +240,17 @@ class CastStreamGateway @Inject constructor(
             val contentType = live.header("Content-Type")?.takeIf { it.isNotBlank() } ?: "video/mp4"
             writeHeaders(output, live.code, contentType, body.contentLength().takeIf { it >= 0 }, extra)
             runCatching {
+                // Streaming the body by hand (rather than copyTo) is what makes a progressive cast
+                // self-evidently alive: every accepted chunk is proof the receiver is still playing,
+                // even though it will never send a second request.
                 val input = body.byteStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var read: Int
-                while (input.read(buffer).also { read = it } >= 0) {
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
                     output.write(buffer, 0, read)
-                    lastRequestAtMs.set(System.currentTimeMillis())
+                    lastActivityAtMs.set(System.currentTimeMillis())
                 }
                 output.flush()
             }

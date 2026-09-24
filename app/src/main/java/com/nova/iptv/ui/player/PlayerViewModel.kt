@@ -1451,7 +1451,7 @@ class PlayerViewModel @Inject constructor(
                 delay(castPollMs)
                 val now = System.currentTimeMillis()
                 val count = castStreams.requestCount()
-                val activeMs = castStreams.lastRequestAtMs()
+                val activeMs = castStreams.lastActivityAtMs()
                 if (count > lastSeen || activeMs > lastActivityMs) {
                     lastSeen = count
                     lastActivityMs = maxOf(activeMs, lastActivityMs)

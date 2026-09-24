@@ -2,7 +2,6 @@
 
 package com.nova.iptv.ui.multiview
 
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.nova.iptv.ui.components.TvTextField
@@ -28,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,9 +35,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -314,7 +311,6 @@ fun MultiViewRoute(
     var actionsFor by remember { mutableIntStateOf(-1) }
     var players by remember { mutableStateOf<List<androidx.media3.exoplayer.ExoPlayer?>>(emptyList()) }
     var boundChannelIds by remember { mutableStateOf(List(4) { "" }) }
-    var pickerSearchEditing by remember { mutableStateOf(false) }
     var performanceFallback by remember { mutableStateOf(false) }
     var tilePlaybackStates by remember {
         mutableStateOf(List(4) { TilePlaybackState.EMPTY })
@@ -524,24 +520,32 @@ fun MultiViewRoute(
         if (pickerFor >= 0) {
             val keyboard = LocalSoftwareKeyboardController.current
             val closePicker = {
-                pickerSearchEditing = false
+                // The system keyboard belongs to the text field; the field hides it when editing
+                // stops. This is the safety net for the dialog closing while it is still up.
                 keyboard?.hide()
                 vm.setPickerQuery("")
                 vm.setPickerGroup("all")
                 pickerFor = -1
             }
-            LaunchedEffect(pickerSearchEditing) {
-                if (pickerSearchEditing) keyboard?.show()
-            }
             Dialog(
                 onDismissRequest = closePicker,
                 properties = DialogProperties(usePlatformDefaultWidth = false),
             ) {
-                BackHandler {
-                    if (pickerSearchEditing) {
-                        pickerSearchEditing = false
-                        keyboard?.hide()
-                    } else closePicker()
+                // While the search field is editing, the field consumes Back itself to stop editing
+                // and hide the keyboard, so this only fires once focus is back on the dialog.
+                BackHandler { closePicker() }
+                val searchFocus = remember { FocusRequester() }
+                var searchFocused by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    // Search is the primary target here - a provider can hold thousands of channels -
+                    // so land on it rather than on the first category, and no D-pad guesswork is
+                    // needed to reach it. The category list is one Down press away. The dialog window
+                    // needs a frame to exist before a focus request can land, hence the second try.
+                    repeat(2) {
+                        withFrameNanos { }
+                        runCatching { searchFocus.requestFocus() }
+                        if (searchFocused) return@LaunchedEffect
+                    }
                 }
                 Box(
                     Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.94f)).padding(64.dp),
@@ -555,7 +559,11 @@ fun MultiViewRoute(
                                 TvLazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                                     item {
                                         FocusButton(
-                                            label = if (pickerGroup == "all") "Ã¢Å“â€œ  ${stringResource(R.string.all_channels)}" else stringResource(R.string.all_channels),
+                                            label = if (pickerGroup == "all") {
+                                                stringResource(R.string.multiview_group_selected, stringResource(R.string.all_channels))
+                                            } else {
+                                                stringResource(R.string.all_channels)
+                                            },
                                             onClick = { vm.setPickerGroup("all") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -563,7 +571,11 @@ fun MultiViewRoute(
                                     items(pickerGroups, key = { it.name }) { group ->
                                         val label = "${group.name}  (${group.count})"
                                         FocusButton(
-                                            label = if (pickerGroup == "g:${group.name}") "Ã¢Å“â€œ  $label" else label,
+                                            label = if (pickerGroup == "g:${group.name}") {
+                                                stringResource(R.string.multiview_group_selected, label)
+                                            } else {
+                                                label
+                                            },
                                             onClick = { vm.setPickerGroup("g:${group.name}") },
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                         )
@@ -575,10 +587,19 @@ fun MultiViewRoute(
                             Row(
                             Modifier.fillMaxWidth()
                                 .background(colors.surface2, RoundedCornerShape(8.dp))
-                                .border(1.dp, colors.muted.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .border(
+                                    width = if (searchFocused) 2.dp else 1.dp,
+                                    color = if (searchFocused) colors.accent else colors.muted.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(8.dp),
+                                )
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // No key handler here on purpose: TvTextField owns its TV edit lifecycle
+                            // (OK starts editing, OK/Back stops it, D-pad leaves and hides the
+                            // keyboard). A handler in front of it consumed the OK press before the
+                            // field saw it, which left the field read-only while the keyboard opened
+                            // over the list - nothing could be typed.
                             TvTextField(
                                 value = pickerQuery,
                                 onValueChange = vm::setPickerQuery,
@@ -586,19 +607,16 @@ fun MultiViewRoute(
                                 textStyle = TextStyle(color = colors.onBackground, fontSize = 15.sp),
                                 cursorBrush = SolidColor(colors.accent),
                                 modifier = Modifier.weight(1f).padding(vertical = 12.dp)
-                                    .onPreviewKeyEvent { event ->
-                                        val activate = event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER ||
-                                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
-                                        if (activate && event.type == KeyEventType.KeyUp) {
-                                            pickerSearchEditing = true
-                                            true
-                                        } else false
-                                    },
+                                    .focusRequester(searchFocus)
+                                    .onFocusChanged { searchFocused = it.isFocused },
                                 decorationBox = @Composable { inner ->
                                     Box {
                                         if (pickerQuery.isBlank()) {
-                                            Text(stringResource(R.string.multiview_search_hint), color = colors.muted, fontSize = 15.sp)
+                                            Text(
+                                                stringResource(R.string.multiview_search_hint),
+                                                color = if (searchFocused) colors.onBackground else colors.muted,
+                                                fontSize = 15.sp,
+                                            )
                                         }
                                         inner()
                                     }
@@ -614,9 +632,9 @@ fun MultiViewRoute(
                                             role = Role.Button
                                         }
                                         .dpadClickable {
+                                            // Clearing keeps the field in editing mode (pressing Down
+                                            // is the deliberate way out, and it hides the keyboard).
                                             vm.setPickerQuery("")
-                                            pickerSearchEditing = false
-                                            keyboard?.hide()
                                         }
                                         .padding(8.dp),
                                     contentAlignment = Alignment.Center,

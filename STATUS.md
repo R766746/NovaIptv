@@ -1221,3 +1221,21 @@ Two follow-ups after re-reading the ghost-session flow and the crash path end to
   now a hard finding, with a self-test fixture built from the exact TV crash line
   (`check(budget.acquireFullscreen())`). An `acquire*()` refusal is an expected state, not an assertion
   failure - the rule makes the regression impossible to reintroduce silently.
+
+## 2026-09-23 (round 3): multi-view picker search fixed; cast liveness reads bytes, not just requests
+
+**Ghost session:** device-confirmed working. The relay watchdog ends the session when the TV goes quiet, and
+the local session corrected a real hole in the first cut: a progressive (`.mp4`) cast is a *single* HTTP
+request that streams for hours, so counting requests alone declared a healthy cast dead 20 s in. The relay
+now stamps liveness on bytes accepted as well as on request arrival, and the watcher takes its baseline
+before the load so its own traffic cannot be mistaken for the baseline. Both signals read as alive; paused
+or backgrounded receivers still go quiet inside the window.
+
+**Multi-view picker (TV report: "cannot move focus to search, cannot type, black block over the channels"):**
+one bug with three faces. The picker installed its own key handler *in front of* `TvTextField`'s, consuming
+the OK press that starts editing — so the field stayed `readOnly` while the picker asked the TV to show its
+keyboard over the list. Nothing could be typed into an open keyboard window, and the D-pad stopped driving
+the dialog. The handler is gone (the field owns its lifecycle, as in the Guide's search dialog), focus is
+requested on the search field when the picker opens, the row draws an accent focus border, the mojibake
+"selected category" marker is a real `✓` from a string resource, and the hint now matches the flow. See
+`docs/MULTIVIEW_PICKER_2026-09-23.md`.

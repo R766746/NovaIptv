@@ -856,9 +856,10 @@
     <string name="multiview_lowram">This device is low on RAM. 9-up is disabled; using 4 tiles.</string>
     <string name="multiview_pick">Pick a channel</string>
     <string name="multiview_pick_all">Choose a live channel</string>
-    <string name="multiview_picker_hint">All channels · OK to select · Back to cancel</string>
+    <string name="multiview_picker_hint">Search or browse · OK on Search to type · Back to cancel</string>
     <string name="multiview_search_hint">Search 10,000+ channels… Press OK to type</string>
     <string name="multiview_categories">LIVE TV CATEGORIES</string>
+    <string name="multiview_group_selected">✓  %1$s</string>
     <string name="all_channels">All Channels</string>
     <string name="clear_search">Clear search</string>
     <string name="multiview_two_view">Two-channel view</string>
