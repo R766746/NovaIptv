@@ -581,6 +581,11 @@ fun MultiViewRoute(
                                         )
                                     }
                                 }
+                                FocusButton(
+                                    label = stringResource(R.string.action_cancel),
+                                    onClick = closePicker,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                                )
                             }
                             Spacer(Modifier.width(22.dp))
                             Column(Modifier.weight(1f).fillMaxSize()) {
@@ -669,7 +674,6 @@ fun MultiViewRoute(
                         }
                             }
                         }
-                        FocusButton(label = stringResource(R.string.action_cancel), onClick = closePicker)
                     }
                 }
             }

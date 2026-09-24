@@ -271,7 +271,7 @@ fun MobileNavHost(
 
                     composable(MobileScreen.AddPlaylist.route) {
                         AddPlaylistRoute(
-                            initialMode = AddMode.MOBILE_LOGIN,
+                            initialMode = AddMode.PICK,
                             onDone = {
                                 navController.navigate(MobileScreen.Home.route) {
                                     popUpTo(MobileScreen.Splash.route) { inclusive = true }
