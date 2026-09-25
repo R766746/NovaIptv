@@ -245,7 +245,7 @@ fun BackupExportDialog(
                                     .height(120.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("Detecting storage...", color = colors.muted, fontSize = 13.sp)
+                                Text(stringResource(R.string.backup_detecting_storage), color = colors.muted, fontSize = 13.sp)
                             }
                         } else {
                             LazyColumn(
@@ -349,7 +349,7 @@ private fun DestinationCard(
         if (selected) {
             Icon(
                 imageVector = Icons.Default.Check,
-                contentDescription = "Selected",
+                contentDescription = stringResource(R.string.cd_selected),
                 tint = colors.accent,
                 modifier = Modifier.size(20.dp),
             )
@@ -437,7 +437,7 @@ fun BackupRestoreDialog(
                         file = tempFile,
                         sizeBytes = tempFile.length(),
                         lastModified = tempFile.lastModified(),
-                        locationLabel = "Selected File"
+                        locationLabel = context.getString(R.string.backup_selected_file)
                     )
                 } else {
                     runCatching { tempFile.delete() }
@@ -558,7 +558,7 @@ fun BackupRestoreDialog(
                                     .height(140.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("Scanning for backups...", color = colors.muted, fontSize = 13.sp)
+                                Text(stringResource(R.string.backup_scanning), color = colors.muted, fontSize = 13.sp)
                             }
                         } else if (backups.isEmpty()) {
                             Column(

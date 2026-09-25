@@ -15,10 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
@@ -26,9 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nova.iptv.R
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.ui.guide.GUIDE_GROUP_ALL
@@ -55,7 +54,7 @@ fun MobileGuideScreen(
             )
 
             Text(
-                text = "TV Guide",
+                text = stringResource(R.string.sec_tv_guide),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -76,14 +75,14 @@ fun MobileGuideScreen(
                         com.nova.iptv.ui.mobile.home.MobilePillTab(
                             selected = state.selectedGroup == GUIDE_GROUP_ALL,
                             onClick = { onGroupSelected(GUIDE_GROUP_ALL) },
-                            label = "All"
+                            label = stringResource(R.string.group_all)
                         )
                     }
                     item {
                         com.nova.iptv.ui.mobile.home.MobilePillTab(
                             selected = state.selectedGroup == GUIDE_GROUP_FAVORITES,
                             onClick = { onGroupSelected(GUIDE_GROUP_FAVORITES) },
-                            label = "Favorites"
+                            label = stringResource(R.string.group_favorites)
                         )
                     }
                     items(state.groups) { group ->
@@ -100,9 +99,9 @@ fun MobileGuideScreen(
             }
 
             if (state.loading) {
-                com.nova.iptv.ui.mobile.components.MobileLoadingState(message = "Loading guide...")
+                com.nova.iptv.ui.mobile.components.MobileLoadingState(message = stringResource(R.string.mobile_guide_loading))
             } else if (state.rows.isEmpty()) {
-                com.nova.iptv.ui.mobile.components.MobileEmptyState(message = "No channels or guide data available.")
+                com.nova.iptv.ui.mobile.components.MobileEmptyState(message = stringResource(R.string.mobile_guide_empty))
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -201,7 +200,7 @@ private fun MobileGuideRowItem(
                 }
             } else {
                 Text(
-                    text = "No program information",
+                    text = stringResource(R.string.guide_no_information),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -229,7 +228,7 @@ private fun MobileGuideRowItem(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (program.category.isNotBlank()) program.category else "Program",
+                                    text = if (program.category.isNotBlank()) program.category else stringResource(R.string.mobile_guide_program_fallback),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

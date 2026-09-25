@@ -111,6 +111,10 @@
     <string name="playlist_file_label">FILE</string>
     <string name="action_browse_file">BROWSE FILE</string>
     <string name="backup_import_pick_failed">Could not read that file. Pick another one.</string>
+    <string name="backup_detecting_storage">Detecting storage…</string>
+    <string name="backup_scanning">Scanning for backups…</string>
+    <string name="backup_selected_file">Selected file</string>
+    <string name="cd_selected">Selected</string>
     <string name="field_1stream_server">1STREAM SERVER / HOST</string>
     <string name="field_stalker_portal_hint">PORTAL URL (e.g. http://example.com/c/)</string>
     <string name="field_stream_url_hint">STREAM URL (HLS / TS / MP4 / MKV)</string>
@@ -1042,6 +1046,13 @@
     <string name="mobile_home_season_episode">S%1$dE%2$d</string>
     <string name="mobile_home_ends_at">ends %1$s</string>
     <string name="mobile_home_loading">Loading your library…</string>
+    <string name="mobile_state_loading">Loading…</string>
+    <string name="mobile_state_empty">No content available.</string>
+    <string name="mobile_state_error">An error occurred.</string>
+    <string name="cd_error">Error</string>
+    <string name="mobile_guide_loading">Loading guide…</string>
+    <string name="mobile_guide_empty">No channels or guide data available.</string>
+    <string name="mobile_guide_program_fallback">Program</string>
     <string name="mobile_home_first_run_title">Add your first playlist</string>
     <string name="mobile_home_first_run_body">Connect a provider to fill Live TV, Movies and Series.</string>
     <string name="mobile_home_first_run_add">Add playlist</string>

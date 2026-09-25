@@ -1462,3 +1462,18 @@ Verification (sandbox, no JDK): brace balance 0 on all touched Kotlin files;
 `tools/static_checks.py` → 180 files / 154 warnings / 0 hard (same warning floor as before;
 no new unknown `R.string`, no brace/trailing-lambda hits on our files). Selftest 15/0.
 Local Gradle assemble + visual pass is the user's gate.
+
+## Round 7 — string extraction polish (2026-09-24)
+
+Mobile Tier A verified on device. Next low-risk polish: leftover hardcoded
+English on mobile state defaults, the mobile guide screen, and the backup
+dialogs (including the `"Selected File"` picker label left from `3752113`).
+
+- `MobileStateComponents` defaults + Retry/Error CD → `strings.xml`
+- `MobileGuideScreen` title, All/Favorites chips, loading/empty, programme fallback
+- `BackupDialogs` detecting/scanning labels, selected CD, picker `locationLabel`
+
+Reuse existing keys where they already fit (`sec_tv_guide`, `group_all`,
+`group_favorites`, `guide_no_information`, `action_retry`). static_checks:
+180 / 153 warnings / 0 hard (one warning fewer after dropping three unused
+guide imports). Selftest 15/0.
