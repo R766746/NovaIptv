@@ -59,8 +59,12 @@ class CastStreamGateway @Inject constructor(
     // that stops means playback stopped — regardless of what the Cast SDK reports. Both signals count as
     // activity: an HLS receiver makes a request per segment, while a progressive stream makes exactly one
     // request and then streams bytes for hours, so the byte loop below advances the same stamp.
+    // serveGeneration bumps on every share(); activity is tagged with the generation that was current
+    // when the byte/request landed, so a draining progressive socket cannot confirm the next load.
     private val requestCount = AtomicLong(0L)
     private val lastActivityAtMs = AtomicLong(0L)
+    private val serveGeneration = AtomicLong(0L)
+    private val lastActivityGeneration = AtomicLong(0L)
 
     @Volatile
     private var server: ServerSocket? = null
@@ -88,6 +92,9 @@ class CastStreamGateway @Inject constructor(
     fun share(upstreamUrl: String, headers: Map<String, String>, title: String): String? {
         val address = localAddress() ?: return null
         if (!ensureServer()) return null
+        // New root stream: bump generation so leftover progressive bytes on a prior socket cannot
+        // confirm the watcher for this load. Segment rewrites under the same share keep the generation.
+        serveGeneration.incrementAndGet()
         val kind = if (CastStreamUrls.mimeFor(upstreamUrl) == CastStreamUrls.HLS_MIME) {
             Kind.PLAYLIST
         } else {
@@ -107,6 +114,19 @@ class CastStreamGateway @Inject constructor(
 
     /** Last time the receiver did anything — a request, or bytes it accepted — or 0 if never. */
     fun lastActivityAtMs(): Long = lastActivityAtMs.get()
+
+    /** Serve generation that last stamped activity (0 if the relay has never been hit). */
+    fun lastActivityGeneration(): Long = lastActivityGeneration.get()
+
+    /**
+     * Capture liveness signals **before** a load is accepted (and before [share] bumps the
+     * generation). The watcher only treats post-share activity as belonging to this load.
+     */
+    fun loadBaseline(): CastLivenessPolicy.LoadBaseline = CastLivenessPolicy.LoadBaseline(
+        requestCount = requestCount.get(),
+        lastActivityAtMs = lastActivityAtMs.get(),
+        serveGeneration = serveGeneration.get(),
+    )
 
     /** Milliseconds since the receiver was last active, or Long.MAX_VALUE when it never has been. */
     fun idleMs(nowMs: Long = System.currentTimeMillis()): Long =
@@ -170,8 +190,10 @@ class CastStreamGateway @Inject constructor(
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
             val parts = requestLine.split(' ')
-            requestCount.incrementAndGet()
-            lastActivityAtMs.set(System.currentTimeMillis())
+            // Pin generation at request open: a progressive body can drain for hours after the next
+            // share() bumps serveGeneration, and those leftover chunks must keep the old tag.
+            val requestGeneration = serveGeneration.get()
+            markActivity(generation = requestGeneration, countRequest = true)
             val method = parts.getOrNull(0)?.uppercase() ?: ""
             if (method == "OPTIONS") {
                 respond(output, 204, "text/plain", ByteArray(0), null)
@@ -185,13 +207,18 @@ class CastStreamGateway @Inject constructor(
                 respond(output, 404, "text/plain", "unknown stream".toByteArray(), null)
                 return
             }
-            serve(entry, headers, output)
+            serve(entry, headers, output, requestGeneration)
         }
     }
 
-    private fun serve(entry: Entry, requestHeaders: Map<String, String>, output: OutputStream) {
+    private fun serve(
+        entry: Entry,
+        requestHeaders: Map<String, String>,
+        output: OutputStream,
+        requestGeneration: Long,
+    ) {
         if (entry.kind == Kind.PROGRESSIVE || entry.kind == Kind.MEDIA) {
-            proxyMedia(entry, requestHeaders, output)
+            proxyMedia(entry, requestHeaders, output, requestGeneration)
             return
         }
         // Manifests are small; segments are a few megabytes. Buffering them keeps this readable and
@@ -224,7 +251,12 @@ class CastStreamGateway @Inject constructor(
         }
     }
 
-    private fun proxyMedia(entry: Entry, requestHeaders: Map<String, String>, output: OutputStream) {
+    private fun proxyMedia(
+        entry: Entry,
+        requestHeaders: Map<String, String>,
+        output: OutputStream,
+        requestGeneration: Long,
+    ) {
         val response = fetch(entry, requestHeaders, ranged = true) ?: run {
             respond(output, 502, "text/plain", "upstream failed".toByteArray(), null)
             return
@@ -242,7 +274,8 @@ class CastStreamGateway @Inject constructor(
             runCatching {
                 // Streaming the body by hand (rather than copyTo) is what makes a progressive cast
                 // self-evidently alive: every accepted chunk is proof the receiver is still playing,
-                // even though it will never send a second request.
+                // even though it will never send a second request. Chunks keep the generation pinned
+                // at request open so a later share() cannot re-tag a draining socket as "this load".
                 val input = body.byteStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 while (true) {
@@ -250,11 +283,26 @@ class CastStreamGateway @Inject constructor(
                     if (read < 0) break
                     if (read == 0) continue
                     output.write(buffer, 0, read)
-                    lastActivityAtMs.set(System.currentTimeMillis())
+                    markActivity(generation = requestGeneration, countRequest = false)
                 }
                 output.flush()
             }
         }
+    }
+
+    /**
+     * @param generation serve generation that owned this request when it opened
+     * @param countRequest true for a new HTTP request line (HLS segment / progressive open);
+     * false for progressive body chunks so one long stream does not inflate [requestCount]
+     */
+    private fun markActivity(generation: Long, countRequest: Boolean = true) {
+        if (countRequest) requestCount.incrementAndGet()
+        // Only the latest share()'s traffic moves the liveness clock. A progressive body pinned to an
+        // older generation can drain for a long time after the next share; those bytes must not keep
+        // a new load "confirmed" or hide a NEVER_STARTED handoff.
+        if (generation != serveGeneration.get()) return
+        lastActivityAtMs.set(System.currentTimeMillis())
+        lastActivityGeneration.set(generation)
     }
 
     private fun fetch(entry: Entry, requestHeaders: Map<String, String>, ranged: Boolean): Response? = runCatching {

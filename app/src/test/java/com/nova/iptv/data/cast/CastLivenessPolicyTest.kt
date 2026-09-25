@@ -106,4 +106,36 @@ class CastLivenessPolicyTest {
         // Well past the threshold: this is the frozen-receiver case that produced ghost audio.
         assertTrue(CastLivenessPolicy.sessionStale(10 * 60_000L))
     }
+
+    @Test
+    fun leftoverProgressiveActivityDoesNotCountAsThisLoad() {
+        // share() bumps serveGeneration after loadBaseline() is taken. Activity still tagged with
+        // the previous generation is a draining progressive socket, not the new handoff.
+        val baseline = CastLivenessPolicy.LoadBaseline(
+            requestCount = 40L,
+            lastActivityAtMs = t0 + 30_000L,
+            serveGeneration = 3L,
+        )
+        assertFalse(CastLivenessPolicy.isFreshActivity(activityGeneration = 3L, baselineGeneration = baseline.serveGeneration))
+        assertFalse(CastLivenessPolicy.isFreshActivity(activityGeneration = 0L, baselineGeneration = baseline.serveGeneration))
+        assertTrue(CastLivenessPolicy.isFreshActivity(activityGeneration = 4L, baselineGeneration = baseline.serveGeneration))
+    }
+
+    @Test
+    fun aNewLoadWithOnlyStaleActivityStillFailsTheHandoff() {
+        // Watcher seeds lastActivityMs at load acceptance and never confirms on stale generation.
+        // After START_GRACE the verdict must still be NEVER_STARTED — the bug that let a prior
+        // progressive stamp silence this path.
+        val started = t0
+        val lastActivity = started // seeded from the load clock, not the leftover stamp
+        assertEquals(
+            CastLivenessPolicy.Verdict.NEVER_STARTED,
+            CastLivenessPolicy.verdict(
+                started,
+                lastActivity,
+                confirmed = false,
+                nowMs = started + CastLivenessPolicy.START_GRACE_MS + 1L,
+            ),
+        )
+    }
 }

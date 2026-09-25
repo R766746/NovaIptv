@@ -1477,3 +1477,20 @@ Reuse existing keys where they already fit (`sec_tv_guide`, `group_all`,
 `group_favorites`, `guide_no_information`, `action_retry`). static_checks:
 180 / 153 warnings / 0 hard (one warning fewer after dropping three unused
 guide imports). Selftest 15/0.
+
+## Round 8 — cast progressive start-grace seeding (2026-09-24)
+
+Priority after Tier A + string polish: real reliability hole, smaller blast radius than the
+TV player tab-bar or BringIntoViewSpec.
+
+**Bug:** after a progressive (`.mp4`) cast, `lastActivityAtMs` stays hot. The next load's
+watcher treated any `activeMs > 0` as confirmation, so a failed handoff never hit
+`NEVER_STARTED` and a draining progressive socket could keep a new load looking alive.
+
+**Fix:** `LoadBaseline` (request count + activity + serve generation) taken before load;
+`share()` bumps generation; request-open pins generation for the whole body; `markActivity`
+ignores leftover generations; watcher confirms only on fresh generation and seeds grace from
+the load clock. Unit tests cover the floor rule and the NEVER_STARTED path under stale activity.
+
+Touches: `CastLivenessPolicy`, `CastStreamGateway`, `PlayerViewModel.watchCastLiveness`,
+`CastLivenessPolicyTest`, `docs/CASTING_2026-09-22.md`.

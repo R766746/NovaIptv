@@ -49,4 +49,25 @@ internal object CastLivenessPolicy {
 
     /** True when the existing session has been quiet long enough that a new load must not trust it. */
     fun sessionStale(idleMs: Long): Boolean = idleMs > STALE_SESSION_MS
+
+    /**
+     * Snapshot of the relay taken **before** a load is sent. [serveGeneration] is the value
+     * *before* [CastStreamGateway.share] bumps it — any activity stamped with a higher generation
+     * belongs to this load. A progressive cast leaves [CastStreamGateway.lastActivityAtMs] set for
+     * hours and can keep writing on a draining socket after the next share; the generation is what
+     * keeps that leftover from looking like a confirmed handoff (which would silence NEVER_STARTED).
+     */
+    data class LoadBaseline(
+        val requestCount: Long,
+        val lastActivityAtMs: Long,
+        val serveGeneration: Long,
+    )
+
+    /**
+     * True when the relay has observed work for a serve generation newer than the pre-load floor.
+     * Prefer this over comparing timestamps alone: a draining progressive stream can still advance
+     * [lastActivityAtMs] after the next [share] without belonging to it.
+     */
+    fun isFreshActivity(activityGeneration: Long, baselineGeneration: Long): Boolean =
+        activityGeneration > baselineGeneration
 }

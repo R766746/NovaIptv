@@ -465,7 +465,7 @@ class PlayerViewModel @Inject constructor(
                     // A zap while casting is a request to change what the TV plays, not to start
                     // playing on the phone. The provider lease above stays held by the phone for that.
                     viewModelScope.launch {
-                        val baseline = castStreams.requestCount()
+                        val baseline = castStreams.loadBaseline()
                         if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness(baseline)
                     }
                 } else {
@@ -1368,7 +1368,7 @@ class PlayerViewModel @Inject constructor(
                 showTemporaryMessage(context.getString(R.string.mobile_cast_failed_session))
                 return@launch
             }
-            val baseline = castStreams.requestCount()
+            val baseline = castStreams.loadBaseline()
             if (sendToReceiver(url, title).not()) {
                 showTemporaryMessage(context.getString(R.string.mobile_cast_failed_load))
                 return@launch
@@ -1440,22 +1440,26 @@ class PlayerViewModel @Inject constructor(
      * background, or a long pause). Either way the existing teardown path takes over: the session ends,
      * the relay stops, and the phone resumes from the TV's last position.
      */
-    private fun watchCastLiveness(baseline: Long) {
+    private fun watchCastLiveness(baseline: CastLivenessPolicy.LoadBaseline) {
         castMonitorJob?.cancel()
         val startedAt = System.currentTimeMillis()
+        // Seed lastActivity with the load clock so START_GRACE runs from acceptance, not from a
+        // leftover progressive-stream stamp that may still sit on the gateway.
         castMonitorJob = viewModelScope.launch {
             var confirmed = false
             var lastActivityMs = startedAt
-            var lastSeen = baseline
+            var lastSeen = baseline.requestCount
             while (castMedia.casting.value != null) {
                 delay(castPollMs)
                 val now = System.currentTimeMillis()
                 val count = castStreams.requestCount()
                 val activeMs = castStreams.lastActivityAtMs()
-                if (count > lastSeen || activeMs > lastActivityMs) {
-                    lastSeen = count
-                    lastActivityMs = maxOf(activeMs, lastActivityMs)
-                    if (activeMs > 0) confirmed = true
+                val activityGen = castStreams.lastActivityGeneration()
+                val fresh = CastLivenessPolicy.isFreshActivity(activityGen, baseline.serveGeneration)
+                if (fresh && (count > lastSeen || activeMs > lastActivityMs)) {
+                    lastSeen = maxOf(lastSeen, count)
+                    lastActivityMs = maxOf(lastActivityMs, activeMs, now)
+                    confirmed = true
                     continue
                 }
                 when (CastLivenessPolicy.verdict(startedAt, lastActivityMs, confirmed, now)) {
@@ -1463,9 +1467,11 @@ class PlayerViewModel @Inject constructor(
                     CastLivenessPolicy.Verdict.NEVER_STARTED -> {
                         Timber.w(
                             "cast: receiver never fetched the stream (%d ms since load, %d request(s) " +
-                                "total); ending the session",
+                                "total, gen %d→%d); ending the session",
                             now - startedAt,
                             count,
+                            baseline.serveGeneration,
+                            activityGen,
                         )
                         castConnectionLost = true
                         castMedia.stop()
