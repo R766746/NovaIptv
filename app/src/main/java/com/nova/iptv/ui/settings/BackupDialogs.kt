@@ -619,7 +619,17 @@ fun BackupRestoreDialog(
                         ) {
                             FocusButton(
                                 label = stringResource(R.string.action_browse_file),
-                                onClick = { filePickerLauncher.launch(arrayOf("application/json", "*/*")) },
+                                onClick = {
+                                    try {
+                                        filePickerLauncher.launch(arrayOf("application/json", "*/*"))
+                                    } catch (e: android.content.ActivityNotFoundException) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.getString(R.string.backup_import_pick_failed),
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                },
                             )
                             FocusButton(
                                 label = stringResource(R.string.action_cancel),

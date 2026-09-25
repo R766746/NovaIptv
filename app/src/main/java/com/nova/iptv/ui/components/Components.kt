@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -315,6 +316,7 @@ fun ChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Medium,
+                modifier = if (focused) Modifier.basicMarquee() else Modifier,
             )
             if (style != ListStyle.COMPACT) {
                 Text(
@@ -522,6 +524,7 @@ fun PosterCard(
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = if (focused) Modifier.basicMarquee() else Modifier,
         )
         if (year > 0) {
             Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
@@ -888,6 +891,7 @@ private fun LiveGuideChannelRow(
                     fontWeight = FontWeight.Medium,
                     maxLines = if (recording) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (focused && selectedCell == 0) Modifier.basicMarquee() else Modifier,
                 )
                 if (recording) {
                     Text(stringResource(R.string.player_recording_badge), color = Color(0xFFFF4D4D), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
