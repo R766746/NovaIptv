@@ -163,7 +163,7 @@ fun MiniEpgDrawer(
                 // Left Arrow Button
                 MiniEpgNavButton(
                     icon = Icons.Default.ChevronLeft,
-                    contentDescription = "Previous category",
+                    contentDescription = stringResource(R.string.mini_epg_prev_category),
                     onClick = onGroupPrevious,
                 )
 
@@ -194,7 +194,7 @@ fun MiniEpgDrawer(
                 // Right Arrow Button
                 MiniEpgNavButton(
                     icon = Icons.Default.ChevronRight,
-                    contentDescription = "Next category",
+                    contentDescription = stringResource(R.string.mini_epg_next_category),
                     onClick = onGroupNext,
                 )
             }

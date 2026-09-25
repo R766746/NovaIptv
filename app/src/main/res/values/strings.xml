@@ -68,6 +68,8 @@
     <string name="local_media_grant_permission">Grant Access</string>
     <string name="local_media_empty">No media files found</string>
     <string name="local_media_empty_desc">Connect a USB storage drive or copy media files to your device.</string>
+    <string name="local_media_folder_empty">This folder is empty</string>
+    <string name="local_media_folder_empty_desc">No supported audio, video, or playlist files found.</string>
     <string name="local_media_search_placeholder">Search files…</string>
     <string name="local_media_up_directory">.. (Up one level)</string>
     <string name="local_media_storage_internal">Internal Storage</string>
@@ -1125,6 +1127,8 @@
     <string name="player_hide_channel_confirm">Hide \"%1$s\" from channel lists? You can restore hidden channels anytime in Settings > Playlists > Channels.</string>
     <string name="mini_epg_channels_count">%1$d channels</string>
     <string name="mini_epg_title">Quick Channel List</string>
+    <string name="mini_epg_prev_category">Previous category</string>
+    <string name="mini_epg_next_category">Next category</string>
     <string name="mini_epg_empty_group">No channels in this group</string>
     <string name="channel_editor_number">Number</string>
     <string name="channel_editor_number_title">Edit Channel Number</string>

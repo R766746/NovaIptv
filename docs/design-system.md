@@ -127,7 +127,7 @@ bar: ratio = `bytes / (bytes + freeBytes)` when free is known.
 ## Related docs
 
 - `docs/DESIGN_DOCS_REVIEW_2026-09-24.md` — audit of the two root design essays
-- `DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` / `DESIGN_VISION_2026.md` —
+- `docs/DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` / `docs/DESIGN_VISION_2026.md` —
   historical; banners mark them as non-authoritative
 
 ## Player options sheet (TV)

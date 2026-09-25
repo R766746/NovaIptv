@@ -173,7 +173,7 @@ private fun SearchCategoryFeed(
     ) {
         searchRail(
             sectionKey = KIND_LIVE,
-            title = "Live TV",
+            title = stringResource(R.string.cat_live),
             hits = state.live,
             isPoster = false,
             onHitClick = onHitClick,
@@ -181,7 +181,7 @@ private fun SearchCategoryFeed(
         )
         searchRail(
             sectionKey = KIND_MOVIE,
-            title = "Movies",
+            title = stringResource(R.string.cat_movies),
             hits = state.movies,
             isPoster = true,
             onHitClick = onHitClick,
@@ -189,7 +189,7 @@ private fun SearchCategoryFeed(
         )
         searchRail(
             sectionKey = KIND_SERIES,
-            title = "TV Shows",
+            title = stringResource(R.string.cat_series),
             hits = state.series,
             isPoster = true,
             onHitClick = onHitClick,

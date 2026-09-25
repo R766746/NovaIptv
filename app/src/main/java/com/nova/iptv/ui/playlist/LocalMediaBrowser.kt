@@ -170,7 +170,7 @@ fun LocalMediaBrowser(
             if (hasPermission) {
                 FocusIconButton(
                     icon = Icons.Default.Refresh,
-                    contentDescription = "Refresh",
+                    contentDescription = stringResource(R.string.action_refresh),
                     onClick = { vm.loadLocalMedia() },
                 )
             }
@@ -314,8 +314,8 @@ fun LocalMediaBrowser(
                         if (nodes.isEmpty() && vm.currentFolderPath != null) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 EmptyMediaState(
-                                    message = "This folder is empty",
-                                    subtitle = "No supported audio, video, or playlist files found.",
+                                    message = stringResource(R.string.local_media_folder_empty),
+                                    subtitle = stringResource(R.string.local_media_folder_empty_desc),
                                 )
                             }
                         } else {

@@ -1386,8 +1386,8 @@ Also from the same session, kept and reviewed:
 - The local `@Composable` lambda in `AddPlaylistScreen.kt` now carries an explicit
   `@Composable () -> Unit` type rather than `= @Composable { ... }` — same behaviour, one less thing that
   depends on annotation-target subtleties.
-- Four design documents arrived at the repo root (`DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md`,
-  `DESIGN_VISION_2026.md`, `UI_COMPARATIVE_ANALYSIS.md`, `DESIGN_REPORT_CONSOLIDATED_VERIFICATION.md`).
+- Four design documents arrived at the repo root (`docs/DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md`,
+  `docs/DESIGN_VISION_2026.md`, `docs/UI_COMPARATIVE_ANALYSIS.md`, `docs/DESIGN_REPORT_CONSOLIDATED_VERIFICATION.md`).
   Documents only — no code changed. Their sprint-1 items (back-arrow instead of Close in the add-playlist
   header, rewritten mode-tile subtitles, a storage bar in Settings > Recordings) touch shared/TV files, so
   they wait for the user's OK like every other TV item.
@@ -1520,3 +1520,13 @@ recordings all go through `FocusKit`.
 
 Device gate: D-pad feel on a real TV + optional `ChannelScrollBenchmark` re-run if the
 pivot fraction is ever changed. Sandbox has no JDK; local Gradle is the compile gate.
+
+## Round 11 — leftover string extraction + design-doc filing (2026-09-24)
+
+Priorities 1–5 verified. Housekeeping pass:
+
+- Mobile search rail titles → `cat_live` / `cat_movies` / `cat_series`
+- Local media empty-folder copy + Refresh CD → resources
+- Mini-EPG previous/next category content descriptions → resources
+- Root design essays moved under `docs/` so they stop competing with `STATUS.md`
+  for authority (`docs/design-system.md` remains the live token source)

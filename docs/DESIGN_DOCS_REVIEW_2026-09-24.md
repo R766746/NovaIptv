@@ -1,6 +1,6 @@
 # The two design documents, checked against the tree (2026-09-24)
 
-Reviewed: `DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` and `DESIGN_VISION_2026.md`, both committed in
+Reviewed: `docs/DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` and `docs/DESIGN_VISION_2026.md`, both committed in
 `ae0024c` and sitting at the repo root. Method: every line-level claim in both documents was checked against
 the source at `3752113` — files opened, constants read, symbols grepped — rather than accepted on its own
 authority. Where a document cites a commit, the commit was resolved in this repo.
@@ -153,7 +153,7 @@ the vision document rates "Low effort".
 
 ## 6. Process notes
 
-- Both documents live at the repo root. Research documents in this repo live in `docs/`
+- Both documents now live under `docs/` (moved 2026-09-24). Research documents in this repo live in `docs/`
   (`docs/CASTING_2026-09-22.md`, `docs/HOME_SCREEN_IMPROVEMENT_PLAN_2026-09-21.md`, …). Move them, or they
   become the fourth root-level design document competing with `STATUS.md` for authority.
 - Cite symbols, not line numbers. `PlayerScreen.kt` grew 34 % since this assessment; every line number in it
