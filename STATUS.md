@@ -1507,3 +1507,16 @@ Track lists only render on nested audio/video/sub (they previously also appeared
 non-sleep section via an `if (isSleep) … else` fall-through).
 
 D-pad acceptance is the user's gate — this is the TV surface with the most crash/focus history.
+
+## Round 10 — TV rail smooth-snap via BringIntoViewSpec (2026-09-24)
+
+Priority 5 after the player tab bar verified on device.
+
+Every `TvLazy*` list/grid now provides a shared `LocalBringIntoViewSpec` that pivots the
+focused child to the leading third of the viewport (28%) with the focus motion curve, and
+snaps instantly on low-RAM / animations-off. Pure pivot math is pinned by `NovaTvScrollTest`
+(5 cases). No per-screen call-site churn — Home, Guide, Search, Settings, MultiView, VOD,
+recordings all go through `FocusKit`.
+
+Device gate: D-pad feel on a real TV + optional `ChannelScrollBenchmark` re-run if the
+pivot fraction is ever changed. Sandbox has no JDK; local Gradle is the compile gate.

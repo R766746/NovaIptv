@@ -3,11 +3,15 @@ package com.nova.iptv.nav
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +64,7 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFocusEasing
 import com.nova.iptv.ui.theme.NovaFocusScale
 import com.nova.iptv.core.perf.LowRam
+import kotlin.math.abs
 
 /**
  * TV focus helpers. Official TvLazy* types from androidx.tv.foundation were
@@ -66,6 +72,86 @@ import com.nova.iptv.core.perf.LowRam
  */
 @Composable
 fun rememberFocusRestorer(): FocusRequester = remember { FocusRequester() }
+
+/**
+ * Pure scroll math for TV rails — same formula as Android's TV list guide
+ * (`parentFraction` / `childFraction` pivot), so focused items sit off the
+ * trailing edge instead of Compose's default "minimum scroll to fully visible".
+ *
+ * Defaults: leading edge near 28% of the viewport. Pinned by [NovaTvScrollTest].
+ */
+object NovaTvScroll {
+    const val DEFAULT_PARENT_FRACTION = 0.28f
+    const val DEFAULT_CHILD_FRACTION = 0f
+
+    /** @deprecated Use [DEFAULT_PARENT_FRACTION]. Kept so older notes still resolve. */
+    const val DEFAULT_PIVOT_FRACTION = DEFAULT_PARENT_FRACTION
+
+    fun pivotDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+        parentFraction: Float = DEFAULT_PARENT_FRACTION,
+        childFraction: Float = DEFAULT_CHILD_FRACTION,
+    ): Float {
+        if (containerSize <= 0f) return 0f
+        val sizeOfItem = abs(size)
+        val childSmallerThanParent = sizeOfItem <= containerSize
+        val initialTargetForLeadingEdge =
+            parentFraction * containerSize - childFraction * sizeOfItem
+        val targetForLeadingEdge =
+            if (childSmallerThanParent && containerSize - initialTargetForLeadingEdge < sizeOfItem) {
+                // Near the end of the list: pack the trailing edge to the container edge.
+                containerSize - sizeOfItem
+            } else {
+                initialTargetForLeadingEdge
+            }
+        return offset - targetForLeadingEdge
+    }
+}
+
+/**
+ * Smooth-snap [BringIntoViewSpec] for every [TvLazyRow]/[TvLazyColumn]/[TvLazyVerticalGrid].
+ * Low-RAM / animations-off devices request a snap animation; foundation 1.8 may ignore the
+ * animation spec, but the pivot distance still applies on every focus move.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberNovaTvBringIntoViewSpec(
+    parentFraction: Float = NovaTvScroll.DEFAULT_PARENT_FRACTION,
+    childFraction: Float = NovaTvScroll.DEFAULT_CHILD_FRACTION,
+): BringIntoViewSpec {
+    val animate = !LowRam.isLowRam && LocalAnimMs.current > 0
+    return remember(animate, parentFraction, childFraction) {
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> =
+                if (animate) {
+                    tween(durationMillis = FocusAnimMs, easing = NovaFocusEasing)
+                } else {
+                    snap()
+                }
+
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float,
+            ): Float = NovaTvScroll.pivotDistance(
+                offset = offset,
+                size = size,
+                containerSize = containerSize,
+                parentFraction = parentFraction,
+                childFraction = childFraction,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProvideTvBringIntoView(content: @Composable () -> Unit) {
+    val spec = rememberNovaTvBringIntoViewSpec()
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
 
 fun Modifier.tvFocusable(
     requester: FocusRequester? = null,
@@ -323,18 +409,20 @@ fun TvLazyColumn(
     content: LazyListScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
-    LazyColumn(
-        modifier = modifier.limitDpadRepeatRate(
-            lastAcceptedAt = { lastAcceptedRepeatAt },
-            onAccepted = { lastAcceptedRepeatAt = it },
-            minIntervalMs = dpadRepeatMs,
-        ),
-        state = state,
-        contentPadding = contentPadding,
-        verticalArrangement = verticalArrangement,
-        horizontalAlignment = horizontalAlignment,
-        content = content,
-    )
+    ProvideTvBringIntoView {
+        LazyColumn(
+            modifier = modifier.limitDpadRepeatRate(
+                lastAcceptedAt = { lastAcceptedRepeatAt },
+                onAccepted = { lastAcceptedRepeatAt = it },
+                minIntervalMs = dpadRepeatMs,
+            ),
+            state = state,
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement,
+            horizontalAlignment = horizontalAlignment,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -347,17 +435,19 @@ fun TvLazyRow(
     content: LazyListScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
-    LazyRow(
-        modifier = modifier.limitDpadRepeatRate(
-            lastAcceptedAt = { lastAcceptedRepeatAt },
-            onAccepted = { lastAcceptedRepeatAt = it },
-        ),
-        state = state,
-        contentPadding = contentPadding,
-        horizontalArrangement = horizontalArrangement,
-        verticalAlignment = verticalAlignment,
-        content = content,
-    )
+    ProvideTvBringIntoView {
+        LazyRow(
+            modifier = modifier.limitDpadRepeatRate(
+                lastAcceptedAt = { lastAcceptedRepeatAt },
+                onAccepted = { lastAcceptedRepeatAt = it },
+            ),
+            state = state,
+            contentPadding = contentPadding,
+            horizontalArrangement = horizontalArrangement,
+            verticalAlignment = verticalAlignment,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -372,19 +462,21 @@ fun TvLazyVerticalGrid(
     content: LazyGridScope.() -> Unit,
 ) {
     var lastAcceptedRepeatAt by remember { mutableLongStateOf(0L) }
-    LazyVerticalGrid(
-        columns = columns,
-        modifier = modifier.limitDpadRepeatRate(
-            lastAcceptedAt = { lastAcceptedRepeatAt },
-            onAccepted = { lastAcceptedRepeatAt = it },
-            minIntervalMs = dpadRepeatMs,
-        ),
-        state = state,
-        contentPadding = contentPadding,
-        verticalArrangement = verticalArrangement,
-        horizontalArrangement = horizontalArrangement,
-        content = content,
-    )
+    ProvideTvBringIntoView {
+        LazyVerticalGrid(
+            columns = columns,
+            modifier = modifier.limitDpadRepeatRate(
+                lastAcceptedAt = { lastAcceptedRepeatAt },
+                onAccepted = { lastAcceptedRepeatAt = it },
+                minIntervalMs = dpadRepeatMs,
+            ),
+            state = state,
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement,
+            horizontalArrangement = horizontalArrangement,
+            content = content,
+        )
+    }
 }
 
 /** Keep held-key focus traversal below the layout rate of low-powered TV devices. */

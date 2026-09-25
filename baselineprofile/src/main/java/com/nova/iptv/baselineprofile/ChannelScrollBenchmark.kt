@@ -13,6 +13,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @LargeTest
 class ChannelScrollBenchmark {
+    // Re-run after changing NovaTvScroll.DEFAULT_PIVOT_FRACTION or the TvLazy BringIntoViewSpec
+    // animation: hold-Down frame timing is the regression signal for rail smooth-snap.
+
     @get:Rule
     val benchmarkRule = MacrobenchmarkRule()
 

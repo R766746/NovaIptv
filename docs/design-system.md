@@ -136,3 +136,16 @@ Top-level sections are a **horizontal tab row** (Playback when live / Picture & 
 Nested drills (Audio, Subtitles, Video quality, Sleep) keep a **back arrow + title** header.
 Back: nested → parent tab; top-level tab → close sheet. Do not put Quick List or Archive in this sheet.
 
+## TV rail scroll (`BringIntoViewSpec`)
+
+All `TvLazyRow` / `TvLazyColumn` / `TvLazyVerticalGrid` provide a shared
+`LocalBringIntoViewSpec` from `FocusKit` (Android TV list guide formula):
+
+- Pivot: `parentFraction = 0.28`, `childFraction = 0` (leading edge near 28% of viewport)
+- Motion request: `FocusAnimMs` + `NovaFocusEasing`; **snap** when `LowRam` or animations off
+  (foundation 1.8 may ignore the animation spec; the pivot distance still applies)
+- Math is pure and unit-tested (`NovaTvScrollTest`); device feel is gated by
+  `ChannelScrollBenchmark` (re-run after changing the fractions)
+
+Do not add a second per-screen BringIntoViewSpec without a reason that beats the shared one.
+
