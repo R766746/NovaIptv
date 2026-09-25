@@ -7,6 +7,9 @@
 
 ---
 
+> **Reviewed 2026-09-24** against the tree at `3752113`: see `docs/DESIGN_DOCS_REVIEW_2026-09-24.md`.
+> Parts of this vision are already implemented (multiview audio focus, hero title clamp) and several technical paths name files, methods and a dependency that do not exist in this repository. Read the review before treating any item as new scope.
+
 ## Executive Summary
 
 This document synthesizes verified technical feasibility with strategic project goals to define a **World-Class UI/UX vision** for Nova IPTV. Crucially, our verification revealed that the "Home Screen Improvement Plan" (documented in `HOME_SCREEN_IMPROVEMENT_PLAN_2026-09-21.md`) has **already been fully implemented** in the current codebase. This means Nova's foundation is stronger than anticipated—we are not fixing defects, but **elevating an already-excellent experience** to the tier of Netflix, Disney+, and premium IPTV players.

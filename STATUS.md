@@ -1395,3 +1395,40 @@ Also from the same session, kept and reviewed:
 Verified before committing: whole-repo static checks (**179 files, 0 hard findings, 154 warnings, all
 pre-existing unused imports**), self-test **15/15**, and a brace/paren walk over every file touched in this
 round.
+
+## 2026-09-24 (round 5): the two design documents, checked line by line
+
+The design documents that arrived with `ae0024c` were reviewed against the tree, claim by claim. The full
+write-up is `docs/DESIGN_DOCS_REVIEW_2026-09-24.md`; the short version:
+
+- **The assessment is the better document.** Its readings are exact where it matters: palette, type scale,
+  easing constants, the 156/72 dp category pane, the four different GlassPanel widths (560/420/360/300 —
+  a real inconsistency), the 7-section Settings enum, the text-only `RecordingSummary`, and the Close icon in
+  the add-playlist header.
+- **Several of its line-level claims are stale or wrong**, and its own verification document already caught
+  one of them. The hero title is already clamped to two lines and the CTAs are already a FlowRow (that was
+  `7c8d40b`/`864802c`); `scaleOnFocus` is 1.05f, not the 1.02f quoted; `PlayerScreen.kt` is 1,463 lines, not
+  1,094; the swipe-to-volume/brightness gestures it lists as deferred have been in the mobile player since
+  the touch rebuild; and the poster-column math it wants changed is fixed *because* the adaptive version
+  crashed Compose on large folders.
+- **The vision document proposes work that is already shipped.** Its "audio focus indicator" for multiview is
+  implemented (`MultiViewScreen.kt:254` sets the focused tile's player to full volume and shows a badge), and
+  its hero-title item is done. It also names a file that does not exist (`MultiviewTile.kt`), two methods
+  that do not exist (`addChannelToMultiView`, `PlayerViewModel.toggleFullscreen`), a dependency that is not
+  declared (`androidx.palette`), and misplaces `focusHighlight` (it lives in `nav/FocusKit.kt`, not
+  `Components.kt`).
+- **Three proposals I would not build as written:** focus-a-tile-then-auto-fullscreen (it would fight the
+  focus-switching that chooses which tile's audio you hear, on the screen with the longest crash history),
+  adaptive accent theming by genre (contradicts the same author's "keep the gold sacred", needs a new
+  dependency, and would fight the four themes we just repaired), and navigation sounds (a TV tuner used at
+  night does not want clicks on every D-pad move).
+- **What survives is a short, honest list:** two GlassPanel widths instead of four, a storage-usage bar in
+  Recordings, a back arrow and title on the player submenu (not the tab-bar rewrite), the add-playlist
+  arrow/subtitle tidy, one focus-scale token audited across its nine call sites, mobile micro-haptics (nothing
+  in the app uses haptics today), and `docs/design-system.md`. Seven items; five of them touch TV or shared
+  files and are therefore parked pending the user's OK, like every other TV item.
+
+Also noted for the record: the effort estimates in both documents assume changes are free. Here a change
+costs a ~2,000-second build plus a device pass, so their "30-minute" items are realistically afternoons and
+their "2–3 week" vision is a month or more. And both documents should be cited by symbol rather than line
+number — `PlayerScreen.kt` grew 34 % since the assessment was written.

@@ -6,6 +6,9 @@
 
 ---
 
+> **Reviewed 2026-09-24** against the tree at `3752113`: see `docs/DESIGN_DOCS_REVIEW_2026-09-24.md`.
+> Several line-level claims here are stale (the hero title is already clamped to two lines, `scaleOnFocus` is 1.05f, `PlayerScreen.kt` is 1,463 lines) and the poster-density suggestion conflicts with a fixed crash. The palette, type and motion readings are accurate.
+
 ## Executive Summary — The Short Answer
 
 **If I were you, I would keep almost everything you have, but I would design it with one governing principle:** *The app is already a luxury product. Do not make it "friendly." Make it authoritative.*
