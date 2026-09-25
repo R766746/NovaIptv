@@ -1079,6 +1079,12 @@ fun PlayerScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .focusRequester(sheetFocus)
+                                .clip(RoundedCornerShape(8.dp))
+                                .focusHighlight(
+                                    focusedScale = 1f,
+                                    cornerRadius = 8.dp,
+                                    tint = colors.accent.copy(alpha = 0.12f),
+                                )
                                 .dpadClickable(onClick = goNestedBack)
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
