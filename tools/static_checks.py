@@ -27,7 +27,13 @@ showed up in the local Gradle build:
      marker, "✓" prefixes in the group and recording dialogs, and the "·" separators in the Guide and
      Home metadata lines were all shipped this way. Rule 7 tests every line by re-encoding it: if
      decoding it back as UTF-8 succeeds and changes the text, it was mangled.
-  6. **`stringResource` passed into a `LazyListScope` / `LazyGridScope` extension** — LazyColumn's
+  7. **A Compose/library modifier extension used without an import** — `Modifier.focusRequester(...)`
+     is declared in AndroidX, so nothing in this repo declares it and rule 2 cannot see it. The
+     import of the `FocusRequester` *class* made it read as fine, and only CI could see the error.
+  8. **A literal `$` that Kotlin reads as a string template** — `"...Stubs$DocumentsStub"` is a hard
+     compile error in the test source set, where no other rule looked before the test sources were
+     added to the scan.
+  9. **`stringResource` passed into a `LazyListScope` / `LazyGridScope` extension** — LazyColumn's
      content lambda is `LazyListScope.() -> Unit`, not `@Composable`, so `searchRail(title =
      stringResource(...))` is a hard compile error ("@Composable invocations can only happen from
      the context of a @Composable function"). Rule 9 reports the shape; the fix is to resolve the
@@ -51,7 +57,13 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCAN_DIRS = ["app/src/main/java", "core-domain/src/main/kotlin", "core-import/src/main/kotlin"]
+SCAN_DIRS = [
+    "app/src/main/java",
+    "app/src/test/java",
+    "core-domain/src/main/kotlin",
+    "core-import/src/main/kotlin",
+    "core-import/src/test/kotlin",
+]
 
 # Kotlin/JVM names that are always in scope (kotlin.* and java.lang.* defaults) plus the
 # generated `R` class. Anything else capitalised has to come from an import or the same file.
@@ -246,6 +258,8 @@ DECL_RE = re.compile(
 )
 PARAM_RE = re.compile(r"[\s,(]([a-z_]\w*)\s*:")
 LAMBDA_PARAM_RE = re.compile(r"\{\s*([a-zA-Z_]\w*)\s*(?:,\s*[a-zA-Z_]\w*\s*)*->")
+# `val (season, episode) = ...` - destructured names are in scope for the rest of the block.
+DESTRUCTURE_RE = re.compile(r"\b(?:val|var)\s*\(([^()]*)\)")
 FOR_RE = re.compile(r"\bfor\s*\(\s*([a-zA-Z_]\w*)")
 MODIFIERS = (
     r"(?:(?:public|internal|private|protected|suspend|tailrec|inline|operator|override|open|"
@@ -319,6 +333,83 @@ def in_modifier_chain(code: str, dot_index: int, modifier_named: set[str]) -> bo
     return False
 
 
+def string_template_findings(raw: str, declared: set[str]) -> list[str]:
+    """`"...$DocumentsStub"` where the name after `$` is not in scope.
+
+    Kotlin reads `$name` inside a string as a template reference, so a literal dollar sign in a
+    class name, a Windows path or a shell snippet has to be written `\$name`. Getting that wrong
+    is a hard compile error in the *test* source set, where no other rule looks. `${...}`
+    interpolations and `\\$` escapes are skipped, as are `//` and `/* */` comments.
+    """
+    findings: list[str] = []
+    i, n = 0, len(raw)
+    state = "code"  # code | str | raw | line | block
+    while i < n:
+        c = raw[i]
+        if state == "code":
+            if raw.startswith("//", i):
+                state = "line"
+                i += 2
+                continue
+            if raw.startswith("/*", i):
+                state = "block"
+                i += 2
+                continue
+            if c == "\'":
+                i += 2
+                continue
+            if c == '"':
+                if raw.startswith('"""', i):
+                    state = "raw"
+                    i += 3
+                else:
+                    state = "str"
+                    i += 1
+                continue
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+            i += 1
+            continue
+        if state == "block":
+            if raw.startswith("*/", i):
+                state = "code"
+                i += 2
+                continue
+            i += 1
+            continue
+        if state == "str" and c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            if state == "raw":
+                if raw.startswith('"""', i):
+                    state = "code"
+                    i += 3
+                    continue
+                i += 1
+                continue
+            state = "code"
+            i += 1
+            continue
+        if c == "$":
+            match = re.match(r"\$([A-Za-z_]\w*)", raw[i:])
+            if match:
+                name = match.group(1)
+                if name not in declared and name not in {"it", "this"}:
+                    line = raw[:i].count("\n") + 1
+                    findings.append(
+                        f"line {line}: '${name}' inside a string is parsed as a template reference "
+                        f"and '{name}' is not declared here - write '\\${name}' for a literal dollar sign",
+                    )
+                i += match.end()
+                continue
+        i += 1
+    return findings
+
+
 def strip_non_code(text: str) -> str:
     r"""Remove comments, strings and raw strings so scans only see real code.
 
@@ -343,6 +434,16 @@ def strip_non_code(text: str) -> str:
     while i < n:
         kind = stack[-1][0]
         c = text[i]
+        # Kotlin allows backticks around identifiers, which tests use for prose names
+        # (``fun `retries a forbidden Xtream API request`()``). The words inside are not code, so
+        # they must not be scanned for symbols: `Xtream` in that name is not a missing import.
+        if kind == "code" and c == "`":
+            end = text.find("`", i + 1)
+            if end == -1:
+                break
+            out.append("backtickName")
+            i = end + 1
+            continue
         if kind == "line":
             if c == "\n":
                 stack.pop()
@@ -714,6 +815,8 @@ def check_file(
     # --- 1. references to symbols this file cannot resolve -----------------------------
     declared = set(DECL_RE.findall(code)) | set(PARAM_RE.findall(code))
     declared |= set(LAMBDA_PARAM_RE.findall(code)) | set(FOR_RE.findall(code))
+    for group in DESTRUCTURE_RE.findall(code):
+        declared |= {part.split(":")[0].strip() for part in group.split(",") if part.strip()}
     visible_packages = {pkg} | wildcards
     visible = set(imported) | declared | DEFAULT_TYPES | STDLIB_MEMBERS
     # Names whose declared type is Modifier: they are legal receivers for a modifier chain.
@@ -773,6 +876,9 @@ def check_file(
             f"line {line}: '.{name}(...)' needs an explicit import "
             f"(androidx.compose.ui.focus.focusRequester / androidx.compose.foundation.*)",
         )
+
+    # --- 1c. `$name` inside a string that Kotlin would read as a template ----------------
+    findings.extend(string_template_findings(raw, declared))
 
     # --- 2. extension declarations used without an import ------------------------------
     # Two passes of increasing confidence:
@@ -881,6 +987,28 @@ def check_file(
 
 SELFTEST_CASES = [
     # (label, expected finding substring, fixture source)
+    (
+        "missing Compose modifier extension import (the focusRequester regression)",
+        "'.focusRequester(...)' needs an explicit import",
+        """
+package com.nova.iptv.demo
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.fillMaxWidth
+fun demo(focus: FocusRequester): Modifier = Modifier
+    .fillMaxWidth()
+    .focusRequester(focus)
+""",
+    ),
+    (
+        "literal dollar sign read as a template (the DocumentsStub regression)",
+        "'$DocumentsStub' inside a string is parsed as a template",
+        """
+package com.nova.iptv.demo
+fun demo(): Boolean =
+    isStub("com.google.android.tv.frameworkpackagestubs", "com.google.android.tv.frameworkpackagestubs.Stubs$DocumentsStub")
+""",
+    ),
     (
         "missing Compose import (the MobileSortControls regression)",
         "unresolved symbol 'Column'",

@@ -16,7 +16,7 @@ class DocumentPickerAvailabilityTest {
         assertTrue(
             DocumentPickerAvailability.isStubHandler(
                 "com.google.android.tv.frameworkpackagestubs",
-                "com.google.android.tv.frameworkpackagestubs.Stubs$DocumentsStub",
+                "com.google.android.tv.frameworkpackagestubs.Stubs\$DocumentsStub",
             ),
         )
     }
@@ -44,7 +44,7 @@ class DocumentPickerAvailabilityTest {
     @Test
     fun `stub markers are matched case insensitively`() {
         assertTrue(DocumentPickerAvailability.isStubHandler("com.oem.FrameworkPackageStubs", "a.b.C"))
-        assertTrue(DocumentPickerAvailability.isStubHandler("com.oem.tv", "com.oem.tv.Stubs$DocumentsStub"))
+        assertTrue(DocumentPickerAvailability.isStubHandler("com.oem.tv", "com.oem.tv.Stubs\$DocumentsStub"))
     }
 
     @Test
