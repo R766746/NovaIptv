@@ -179,6 +179,11 @@ class MultiViewViewModel @Inject constructor(
         pickerGroup.value = value
     }
 
+    /**
+     * Resolve a tile's playable stream URL. For Stalker portals this hits the portal and can throw —
+     * callers must treat failure as a tile error and **not** fall back to the raw CMD string, which
+     * is not a network URL (PlayerViewModel already fails closed the same way).
+     */
     suspend fun resolvePlaybackChannel(channel: Channel): Channel {
         val resolved = playlists.resolveMultiViewChannel(channel)
         val playlist = playlists.getPlaylist(resolved.playlistId)
@@ -187,6 +192,13 @@ class MultiViewViewModel @Inject constructor(
             return resolved.copy(streamUrl = streamUrl)
         }
         return resolved
+    }
+
+    suspend fun invalidateStalkerCaches(channel: Channel) {
+        val playlist = playlists.getPlaylist(channel.playlistId) ?: return
+        if (playlist.type == PlaylistType.STALKER) {
+            streamResolver.invalidateStalkerCaches(playlist)
+        }
     }
 
     fun selectTile(index: Int, channel: Channel) {

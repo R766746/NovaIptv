@@ -1540,3 +1540,16 @@ the branch as `b6c780e` (resolve strings in the enclosing `@Composable`).
 `tools/static_checks.py` rule 9 now reports that shape as a hard finding, with a selftest
 fixture built from the regression and a control matching the fix. Selftest 17/0; repo still
 150 warnings / 0 hard. Current `MobileSearchScreen` is silent under the rule.
+
+## Round 13 — release sweep + MultiView Stalker fail-closed (2026-09-25)
+
+Full nook-and-corner pass after design debt cleared. TEST_TODO #21/#22 are **code-complete**
+(device verification only). Real defect found and fixed:
+
+- **MultiView Stalker resolve failure** used to `getOrDefault(channel)` and hand the raw portal
+  CMD to ExoPlayer. Fullscreen player already failed closed; MultiView now marks the tile
+  `ERROR`, invalidates Stalker caches, releases the lease, and does not play the CMD.
+  `playMultiView` failures also bind the channel id so the effect cannot spin retries.
+
+Prioritized board: `docs/RELEASE_CANDIDATE_BUGS_2026-09-25.md` (P0 CI + website cut, P1
+strings/BOM/import hygiene, P2 store).

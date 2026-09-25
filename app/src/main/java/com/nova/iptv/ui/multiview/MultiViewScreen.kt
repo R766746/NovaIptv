@@ -363,8 +363,28 @@ fun MultiViewRoute(
                 // Avoid opening four network connections and hardware codecs
                 // on the same frame, which overwhelms smaller TV chipsets.
                 if (started > 0) delay(if (layout == 4) 350L else 150L)
-                val playbackChannel = runCatching { vm.resolvePlaybackChannel(channel) }
-                    .getOrDefault(channel)
+                // Fail closed on Stalker resolution: the raw CMD is not a network URL. PlayerViewModel
+                // already does this; MultiView used to fall back to the CMD and burn a decoder.
+                val playbackChannel = try {
+                    vm.resolvePlaybackChannel(channel)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (playbackChannel == null) {
+                    vm.invalidateStalkerCaches(channel)
+                    val err = tilePlaybackStates.toMutableList()
+                    if (index in err.indices) {
+                        err[index] = TilePlaybackState.ERROR
+                        tilePlaybackStates = err
+                    }
+                    updated[index] = channel.id
+                    boundChannelIds = updated.toList()
+                    vm.releaseTileLease(index)
+                    started++
+                    return@forEachIndexed
+                }
                 vm.acquireTileLease(index, playbackChannel)
                 val qualityFlags = lowerQualityFeeds.toMutableList()
                 qualityFlags[index] = playbackChannel.id != channel.id
@@ -379,6 +399,16 @@ fun MultiViewRoute(
                 }.onSuccess {
                     updated[index] = channel.id
                     boundChannelIds = updated.toList()
+                }.onFailure {
+                    // Bind the id so LaunchedEffect does not spin retries every frame.
+                    updated[index] = channel.id
+                    boundChannelIds = updated.toList()
+                    val err = tilePlaybackStates.toMutableList()
+                    if (index in err.indices) {
+                        err[index] = TilePlaybackState.ERROR
+                        tilePlaybackStates = err
+                    }
+                    scope.launch { vm.releaseTileLease(index) }
                 }
                 started++
             }
