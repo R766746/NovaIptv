@@ -12,8 +12,8 @@ This board is **code-verified defects and release blockers**, ranked for the nex
 
 | Item | Code verdict | Still needs |
 |---|---|---|
-| **#21** Phone parental, premium, Settings | **Implemented.** `MobileParentalPolicy` + `MobileParentalGate` on Live / search / guide; PIN lock on Settings parental pane; confirm dialogs for delete source / clear history / caches / favorites; source switch + editor; Record → `PremiumActionGate` → Subscription on both nav hosts. Enforcement is **off** by default (`MONETIZATION_ENFORCEMENT_ENABLED=false`) so Record currently succeeds unless you build with enforcement on — matches the TEST_TODO note. | **Device pass only.** Mark `[x]` after phone run. |
-| **#22** Mobile-login QR + backup picker | **Implemented.** `MobileLoginForm` portrait (QR above) / landscape (QR left); `BackupRestoreDialog` uses `OpenDocument`, cancel leaves state alone, copy failure → `pickerFailed`. | **Device pass only.** |
+| **#21** Phone parental, premium, Settings | **Implemented + device-passed 2026-09-25.** | Done. |
+| **#22** Mobile-login QR + backup picker | **Implemented + device-passed 2026-09-25.** | Done. |
 
 No further code work on 21/22 unless device finds a miss.
 
@@ -24,7 +24,7 @@ No further code work on 21/22 unless device finds a miss.
 | # | Bug | Evidence | Status |
 |---|---|---|---|
 | **P0-1** | **MultiView Stalker auth failure fell back to raw portal CMD** and fed it to ExoPlayer (not a URL). Fullscreen player already failed closed; MultiView did not. | `MultiViewScreen` `runCatching { resolve… }.getOrDefault(channel)` | **Fixed this pass** — tile → `ERROR`, caches invalidated, lease released, no CMD playback. |
-| **P0-2** | **GitHub Actions red on every PR** at `android-actions/setup-android@v3` before Gradle. Blocks merge confidence and any “green CI” release story. | Recent runs die at setup-android; assemble never starts | **Infra.** Needs authorized workflow change (drop the action; use ubuntu preinstalled SDK + `sdkmanager`). |
+| **P0-2** | **GitHub Actions red on every PR** at `android-actions/setup-android@v3` before Gradle. | Was dying at setup-android (`tools` package removed). | **Fixed Round 14** — runner SDK + explicit `sdkmanager` platforms/build-tools 36. |
 | **P0-3** | **Website / package version drift for the next cut** | App is `versionName 1.0.6` / `versionCode 6`. Public handoff still describes **v1.0.4**. `docs/index.html` has no download / changelog. Live site is `R766746/vesper-website` (separate repo). | **Release ops** when cutting APK: bump if needed, publish APK + checksum, update website + `AGENT_HANDOFF` version table. |
 
 ---

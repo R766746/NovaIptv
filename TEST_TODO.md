@@ -146,7 +146,7 @@ For each test:
   - Confirm there are no focus traps, invisible focus states, or unexpected background movement.
   - Result/notes:
 
-- [ ] 21 — Phone: parental controls, premium and Settings
+- [x] 21 — Phone: parental controls, premium and Settings
   - Phone only. Set a PIN in Settings, enable parental controls, lock one group.
   - Re-open Settings: the parental pane asks for the PIN; cancel it and confirm nothing there can be changed.
   - Enter the PIN, then check the Live list: the locked group's channels are gone.
@@ -158,15 +158,16 @@ For each test:
   - Delete a source, clear history, clear caches and clear favorites: each asks first, each ends in a message.
   - Switch the active source from Settings and confirm the phone browses the other source.
   - Edit a source (change the EPG URL) and confirm it saves without deleting the source.
-  - Result/notes:
+  - Result/notes: Passed on phone device (2026-09-25). Local agent confirmed after MultiView Stalker fail-closed
+    build `5057c69` / branch head; Gradle assembleDebug + unit tests green.
 
-- [ ] 22 — Phone: mobile-login setup block and backup file picker
+- [x] 22 — Phone: mobile-login setup block and backup file picker
   - Phone, in portrait: open Add source > Mobile login. The QR sits above the address and the status line.
   - Rotate to landscape: QR on the left, address and status on the right, nothing clipped.
   - Open Settings > Restore from file (mobile) and, on the TV, the same dialog: BROWSE FILE opens the system
     picker, and a chosen .json lands in the confirm step with the right file name.
   - Cancel out of the picker: nothing changes and no confirmation appears.
-  - Result/notes:
+  - Result/notes: Passed on phone device (2026-09-25), same session as #21.
 
 - [ ] 20 — Launch and offline behavior
   - Test a cold launch with internet access.

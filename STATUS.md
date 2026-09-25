@@ -1553,3 +1553,15 @@ Full nook-and-corner pass after design debt cleared. TEST_TODO #21/#22 are **cod
 
 Prioritized board: `docs/RELEASE_CANDIDATE_BUGS_2026-09-25.md` (P0 CI + website cut, P1
 strings/BOM/import hygiene, P2 store).
+
+## Round 14 — CI unblocked + TEST_TODO 21/22 closed (2026-09-25)
+
+Device: TEST_TODO **#21** (mobile parental / premium / Settings) and **#22** (mobile-login QR +
+backup picker) passed on phone. Gradle assemble + unit tests green on the MultiView fail-closed
+head (`5057c69`).
+
+**CI (P0-2):** every recent PR died at `android-actions/setup-android@v3` because that action still
+asks `sdkmanager` for the removed legacy `tools` package (`Failed to find package 'tools'`).
+Workflow now uses the `ubuntu-latest` preinstalled SDK at `$ANDROID_HOME`, drops any stale
+`tools/` directory, accepts licenses, and installs `platforms;android-36` + `build-tools;36.0.0`
+via the runner's own `sdkmanager`. Same change on the instrumentation job. No app code change.

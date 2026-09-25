@@ -19,9 +19,39 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      # ubuntu-latest already ships an Android SDK at $ANDROID_HOME.
+      # android-actions/setup-android@v3 dies here because it still asks
+      # sdkmanager for the removed legacy "tools" package (Failed to find
+      # package 'tools', exit 1) — every PR since ~Sep 2026 never reached
+      # Gradle. Prefer the runner SDK + explicit packages over that action.
+      - name: Configure Android SDK
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME must be set on ubuntu-latest}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          # Stale local 'tools' makes modern sdkmanager try to refresh a
+          # package Google no longer publishes.
+          rm -rf "$ANDROID_HOME/tools"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n1 || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $ANDROID_HOME" >&2
+            ls -la "$ANDROID_HOME" >&2 || true
+            exit 1
+          fi
+          echo "Using sdkmanager at $SDKMANAGER"
+          mkdir -p "$ANDROID_HOME/licenses"
+          # Standard Android SDK license hashes accepted by CI images.
+          yes | "$SDKMANAGER" --licenses >/tmp/sdk-licenses.log 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
+
       - uses: gradle/actions/setup-gradle@v4
       - name: Assemble app variants
         run: ./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace
@@ -51,9 +81,30 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Configure Android SDK
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME must be set on ubuntu-latest}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          rm -rf "$ANDROID_HOME/tools"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n1 || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $ANDROID_HOME" >&2
+            ls -la "$ANDROID_HOME" >&2 || true
+            exit 1
+          fi
+          echo "Using sdkmanager at $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/tmp/sdk-licenses.log 2>&1 || true
+          # Emulator job needs platform-tools; the runner action installs the API image.
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
+
       - uses: gradle/actions/setup-gradle@v4
       - name: Enable KVM
         run: |
