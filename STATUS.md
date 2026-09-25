@@ -1582,3 +1582,13 @@ After TEST_TODO 21/22 device pass + CI SDK unblocked (`8f05d6c`):
 **Still on the human for the public cut:** build signed release APK on Windows with
 keystore + TMDB key, upload to `R766746/vesper-website` releases as `v1.0.7`, update
 the live site if it is not Pages-from-this-repo, record SHA-256.
+
+## Round 16 — do not overwrite vesper-website (2026-09-25)
+
+The Round 15 barebones `docs/index.html` was accidentally synced onto
+`R766746/vesper-website` and wiped the styled marketing landing page. Local agent
+reverted that site and fixed download logic in `assets/site.js` for v1.0.7.
+
+**Guardrail:** `docs/index.html` is now a **docs-mirror warning page**, not a product
+homepage. Privacy/terms under `docs/` remain legal mirrors only. Version bumps and
+download UI belong exclusively in `vesper-website`.

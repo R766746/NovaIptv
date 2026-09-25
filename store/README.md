@@ -20,11 +20,16 @@ No copyrighted channel or studio logos on these files.
 
 ## Hosting privacy + terms
 
-Play needs a public HTTPS URL. The HTML is in `docs/` (and copies here).
+Play needs a public HTTPS URL. Canonical public pages live on **vesper-website**
+(`https://r766746.github.io/vesper-website/privacy.html`). Copies under `docs/` and
+`store/` in *this* repo are mirrors for review and offline reading.
 
-1. GitHub → repo **Settings → Pages** → Deploy from branch `arena/01a01aa3-novaiptv` / folder `/docs`.
-2. Confirm `https://r766746.github.io/NovaIptv/privacy.html` loads (no geo-block).
-3. If you host elsewhere, change `privacy_url` / `terms_url` in `strings.xml` and rebuild.
+**Never bulk-copy `NovaIptv/docs/*.html` onto `vesper-website/`.** That overwrites the
+styled marketing site (`index.html`, `assets/site.js`, nav). For a version cut:
+
+1. Bump/download logic only in `vesper-website` (release tag + `assets/site.js`).
+2. Edit privacy/terms dates **in vesper-website**, then optionally mirror the same text back here.
+3. Keep app `privacy_url` / `terms_url` pointing at the live vesper-website HTTPS URLs.
 
 About in the app opens those URLs.
 

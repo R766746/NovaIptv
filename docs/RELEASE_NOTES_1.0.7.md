@@ -1,3 +1,7 @@
+> **Website publish:** paste this body into a `vesper-website` GitHub Release (`v1.0.7`).
+> Do **not** copy `docs/index.html` from this repo onto the website — the marketing
+> landing page and `assets/site.js` stay in `R766746/vesper-website` only.
+
 # Vesper 1.0.7
 
 **Package:** `studio.vesper.player`  

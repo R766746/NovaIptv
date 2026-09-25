@@ -3,50 +3,42 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Vesper — Android TV &amp; phone player</title>
+  <meta name="robots" content="noindex"/>
+  <title>Vesper app docs (not the public website)</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #08070C; color: #F4F0E8; max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.55; }
+    body { font-family: system-ui, sans-serif; background: #08070C; color: #F4F0E8; max-width: 640px; margin: 48px auto; padding: 0 20px; line-height: 1.55; }
     a { color: #C9A36A; }
     .muted { color: #9A9286; }
-    h1 { font-weight: 600; letter-spacing: 0.04em; }
-    h2 { font-weight: 600; margin-top: 2rem; font-size: 1.1rem; }
+    .warn { border: 1px solid #C9A36A; border-radius: 10px; padding: 1rem 1.1rem; margin: 1.25rem 0; background: #16120a; }
     code { background: #16141C; padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.92em; }
-    ul { padding-left: 1.2rem; }
-    .card { background: #121018; border: 1px solid #2A2733; border-radius: 12px; padding: 1.1rem 1.25rem; margin: 1.25rem 0; }
   </style>
 </head>
 <body>
-  <h1>VESPER</h1>
-  <p>A player. Not a provider.</p>
-  <p class="muted">Package <code>studio.vesper.player</code> · Android TV and phone · current build <strong>1.0.7</strong> (versionCode 7)</p>
-
-  <div class="card">
-    <p><strong>What it is.</strong> Vesper plays live TV, movies, and series from <em>your</em> M3U, Xtream-compatible, or Stalker/MAG sources. It does not sell, host, or recommend channels.</p>
-    <p><a href="privacy.html">Privacy policy</a> · <a href="terms.html">Terms of use</a></p>
+  <h1>App docs mirror</h1>
+  <div class="warn">
+    <p><strong>Do not copy this folder over <code>vesper-website</code>.</strong></p>
+    <p class="muted" style="margin-bottom:0">
+      The public marketing site (styled landing page, download buttons, <code>assets/site.js</code>,
+      changelog) lives only in the separate repo
+      <a href="https://github.com/R766746/vesper-website">R766746/vesper-website</a>.
+      Syncing <code>NovaIptv/docs/*.html</code> onto that site will wipe the design.
+      Bump the download version in <code>vesper-website/assets/site.js</code> (or the release tag the
+      script already follows) and edit privacy/terms <em>in that repo</em>.
+    </p>
   </div>
 
-  <h2>Download</h2>
-  <p class="muted">Sideload APKs are published on the project website release page (not from this docs mirror alone):</p>
-  <ul>
-    <li><a href="https://github.com/R766746/vesper-website/releases">github.com/R766746/vesper-website/releases</a></li>
-    <li>Prefer the latest <code>v1.0.7</code> (or newer) asset once uploaded; verify the SHA-256 next to the APK.</li>
-  </ul>
-  <p class="muted">Play Store listing (when live) uses the same package id. Sideload and Play builds must not be mixed without uninstalling first if signatures differ.</p>
+  <p>This tree is a <strong>legal / Play Console mirror</strong> of privacy and terms for the Android app About links and store review. It is not the product homepage.</p>
 
-  <h2>1.0.7 highlights</h2>
   <ul>
-    <li>Mobile parental PIN, locked groups, and Settings data confirms (device-verified).</li>
-    <li>Mobile-login QR layout (portrait/landscape) and backup file picker (device-verified).</li>
-    <li>Cast progressive start-grace so a new load is not kept alive by leftover socket activity.</li>
-    <li>TV player options sheet uses a horizontal tab bar (Playback / Picture / Tools).</li>
-    <li>Shared TV rail smooth-snap (<code>BringIntoViewSpec</code>, 28% pivot) on every <code>TvLazy*</code> list.</li>
-    <li>MultiView fails closed when a Stalker portal URL cannot be resolved (no raw CMD fallback).</li>
-    <li>CI uses the GitHub runner Android SDK (no broken legacy <code>tools</code> package).</li>
+    <li><a href="privacy.html">Privacy policy</a> (mirror)</li>
+    <li><a href="terms.html">Terms of use</a> (mirror)</li>
+    <li><a href="RELEASE_NOTES_1.0.7.md">Release notes 1.0.7</a> (source for the website release body)</li>
   </ul>
 
-  <h2>Earlier public line</h2>
-  <p class="muted">v1.0.4 remains the previous published sideload line. 1.0.5–1.0.6 were intermediate source versions on the development branch.</p>
-
-  <p class="muted">Contact <a href="mailto:vesper_player@proton.me">vesper_player@proton.me</a></p>
+  <p class="muted">
+    Public site: <a href="https://r766746.github.io/vesper-website/">r766746.github.io/vesper-website</a><br/>
+    APK releases: <a href="https://github.com/R766746/vesper-website/releases">github.com/R766746/vesper-website/releases</a><br/>
+    App package <code>studio.vesper.player</code> · current source cut <strong>1.0.7</strong> (versionCode 7)
+  </p>
 </body>
 </html>
