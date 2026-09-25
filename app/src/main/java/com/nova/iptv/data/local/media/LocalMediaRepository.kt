@@ -281,6 +281,70 @@ class LocalMediaRepository @Inject constructor(
         }.getOrDefault(0)
     }
 
+    /**
+     * Roots for the in-app backup file browser. Android TV has no DocumentsUI, so the restore
+     * dialog walks the same storage roots as the local-media browser instead of asking the
+     * system for a document picker. The app's own external folder is always readable without any
+     * permission, so it is offered even when shared storage is not.
+     */
+    suspend fun getBackupBrowserRoots(): List<StorageNodeItem> = withContext(Dispatchers.IO) {
+        val roots = getStorageRoots().toMutableList()
+        val appDir = context.getExternalFilesDir(null)
+        if (appDir != null && roots.none { it.path == appDir.absolutePath }) {
+            roots.add(
+                StorageNodeItem(
+                    name = "App Storage",
+                    path = appDir.absolutePath,
+                    isDirectory = true,
+                    itemCount = countAccessibleItems(appDir),
+                ),
+            )
+        }
+        roots
+    }
+
+    /**
+     * Folder listing for the in-app backup file browser: subdirectories plus `.json` files.
+     * [getFolderContents] only surfaces media/playlist files, which would hide every backup.
+     */
+    suspend fun getBackupFolderContents(dirPath: String): List<StorageNodeItem> = withContext(Dispatchers.IO) {
+        val target = File(dirPath)
+        if (!target.exists() || !target.canRead()) return@withContext emptyList()
+
+        val nodes = mutableListOf<StorageNodeItem>()
+        val files = target.listFiles() ?: return@withContext emptyList()
+
+        for (file in files) {
+            if (file.name.startsWith(".")) continue
+            if (file.isDirectory) {
+                nodes.add(
+                    StorageNodeItem(
+                        name = file.name,
+                        path = file.absolutePath,
+                        isDirectory = true,
+                        itemCount = countAccessibleItems(file),
+                    ),
+                )
+            } else if (file.extension.equals("json", ignoreCase = true)) {
+                nodes.add(
+                    StorageNodeItem(
+                        name = file.name,
+                        path = file.absolutePath,
+                        isDirectory = false,
+                        isBackupFile = true,
+                        sizeBytes = file.length(),
+                        uri = Uri.fromFile(file).toString(),
+                    ),
+                )
+            }
+        }
+
+        nodes.sortedWith(
+            compareByDescending<StorageNodeItem> { it.isDirectory }
+                .thenBy { it.name.lowercase(Locale.ROOT) },
+        )
+    }
+
     suspend fun getBackupDestinations(): List<BackupLocation> = withContext(Dispatchers.IO) {
         val list = mutableListOf<BackupLocation>()
 

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +65,7 @@ import com.nova.iptv.data.local.media.LocalMediaItem
 import com.nova.iptv.data.local.media.StorageNodeItem
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
+import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
 import androidx.tv.material3.Icon
@@ -239,7 +239,7 @@ fun LocalMediaBrowser(
                             subtitle = stringResource(R.string.local_media_empty_desc),
                         )
                     } else {
-                        LazyVerticalGrid(
+                        TvLazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 240.dp),
                             contentPadding = PaddingValues(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -272,7 +272,7 @@ fun LocalMediaBrowser(
                             subtitle = stringResource(R.string.local_media_empty_desc),
                         )
                     } else {
-                        LazyVerticalGrid(
+                        TvLazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 240.dp),
                             contentPadding = PaddingValues(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -296,7 +296,7 @@ fun LocalMediaBrowser(
                         vm.folderNodes.filter { it.name.lowercase(Locale.ROOT).contains(query) }
                     }
 
-                    LazyVerticalGrid(
+                    TvLazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 220.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

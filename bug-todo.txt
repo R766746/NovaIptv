@@ -1,3 +1,6 @@
 bug and todo list
 
 1. [done] remove the demo play list completely from the app and show only the welcome screen
+2. [done] add playlist screen: advanced settings row had no focus indication (2026-09-25)
+3. [done] add playlist screen: hardware back now returns to Home instead of asking to exit (2026-09-25)
+4. [done] restore backup: "You don't have an app that can do this" toast - TV has no system file picker, in-app storage browser added (2026-09-25)

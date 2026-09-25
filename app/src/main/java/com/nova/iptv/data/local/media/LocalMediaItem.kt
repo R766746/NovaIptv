@@ -25,6 +25,7 @@ data class StorageNodeItem(
     val isDirectory: Boolean,
     val isMediaFile: Boolean = false,
     val isPlaylistFile: Boolean = false,
+    val isBackupFile: Boolean = false,
     val sizeBytes: Long = 0L,
     val itemCount: Int = 0,
     val uri: String = "",

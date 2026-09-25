@@ -1,16 +1,9 @@
 package com.nova.iptv.ui.playlist
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,13 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.TvTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
@@ -54,9 +48,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -96,6 +92,7 @@ import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.dpadClickable
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.nav.scaleOnFocus
 import com.nova.iptv.ui.components.FocusButton
@@ -373,39 +370,8 @@ fun AddPlaylistRoute(
     vm: AddPlaylistViewModel = hiltViewModel(),
 ) {
     val colors = LocalNovaPalette.current
-    val context = LocalContext.current
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
-    val filePlaylistName = stringResource(R.string.playlist_file_default_name)
-
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
-            vm.importFile(filePlaylistName, it.toString(), onDone)
-        }
-    }
-
-    val localMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
-            val path = it.lastPathSegment ?: "Media"
-            if (onPlayTarget != null) {
-                onPlayTarget(PlayTarget.localMedia(it.toString(), path))
-            } else {
-                vm.importFile(path, it.toString(), onDone)
-            }
-        }
-    }
 
     Box(
         Modifier
@@ -846,6 +812,13 @@ private fun SmartForm(
     var forceType by rememberSaveable { mutableStateOf<String?>(null) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     val colors = LocalNovaPalette.current
+    val nameFocus = remember { FocusRequester() }
+    // Land focus on the first field: a TV form that opens with nothing focused looks dead until
+    // the user presses a direction key.
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { nameFocus.requestFocus() }
+    }
 
     val lowerUrl = url.trim().lowercase()
     val detectedType = forceType ?: when {
@@ -880,7 +853,11 @@ private fun SmartForm(
             fontWeight = FontWeight.Bold,
         )
 
-        Field(stringResource(R.string.field_name), name) { name = it }
+        Field(
+            label = stringResource(R.string.field_name),
+            value = name,
+            modifier = Modifier.focusRequester(nameFocus),
+        ) { name = it }
         Field(stringResource(R.string.field_url), url) { url = it }
 
         Row(
@@ -905,13 +882,37 @@ private fun SmartForm(
         } else if (detectedType == "STALKER") {
             Field(stringResource(R.string.field_mac_address), mac) { mac = it }
         } else {
-            // M3U advanced
-            Row(Modifier.fillMaxWidth()) {
+            // M3U advanced. This row used to be a bare dpadClickable Text: focus moved onto it
+            // with no visual change at all, so on a TV it looked like focus had been lost.
+            var advancedFocused by remember { mutableStateOf(false) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface2)
+                    .border(1.dp, colors.muted.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .onFocusChanged { advancedFocused = it.isFocused }
+                    .focusHighlight(
+                        cornerRadius = 10.dp,
+                        tint = colors.accent.copy(alpha = 0.12f),
+                    )
+                    .dpadClickable { showAdvanced = !showAdvanced }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     stringResource(R.string.playlist_advanced_settings),
-                    color = colors.muted,
+                    color = if (advancedFocused) colors.accent else colors.onBackground,
                     fontSize = 12.sp,
-                    modifier = Modifier.dpadClickable { showAdvanced = !showAdvanced }.padding(vertical = 8.dp)
+                    fontWeight = if (advancedFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = if (advancedFocused) colors.accent else colors.muted,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             if (showAdvanced) {
@@ -1159,14 +1160,21 @@ private fun MobileLoginForm(
 private fun Field(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
     secret: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
     var focused by rememberSaveable { mutableStateOf(false) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label,
+            color = if (focused) colors.accent else colors.muted,
+            fontSize = 11.sp,
+            letterSpacing = 1.2.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

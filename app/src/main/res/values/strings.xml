@@ -113,6 +113,10 @@
     <string name="playlist_file_label">FILE</string>
     <string name="action_browse_file">BROWSE FILE</string>
     <string name="backup_import_pick_failed">Could not read that file. Pick another one.</string>
+    <string name="backup_import_browse_storage">BROWSE STORAGE</string>
+    <string name="backup_import_browse_title">Browse this TV or USB storage for a backup file:</string>
+    <string name="backup_all_files_title">Storage access needed</string>
+    <string name="backup_all_files_desc">Android TV has no system file picker, so Vesper reads storage directly. Grant all-files access to reach backups in Downloads, Documents or on a USB drive.</string>
     <string name="backup_detecting_storage">Detecting storage…</string>
     <string name="backup_scanning">Scanning for backups…</string>
     <string name="backup_selected_file">Selected file</string>

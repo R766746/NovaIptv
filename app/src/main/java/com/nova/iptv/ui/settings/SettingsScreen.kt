@@ -7,7 +7,6 @@ import com.nova.iptv.domain.contract.SettingsAccess
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +67,7 @@ import com.nova.iptv.R
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.core.util.GroupOrder
+import com.nova.iptv.core.util.DocumentPickerAvailability
 import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.data.recordings.RecordingRepository
 import coil.ImageLoader
@@ -1039,52 +1039,18 @@ fun SettingsScreen(
             onUpdate { s -> s.copy(recTreeUri = it.toString()) }
         }
     }
-    val isTvDevice = remember(ctx) {
-        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    // SAF probing lives in one place now: Android TV resolves these actions to framework stubs
+    // that only show the "You don't have an app that can do this" toast, so the old local check
+    // plus its leanback short-circuit both mis-detected TV boxes. See DocumentPickerAvailability.
+    val hasFolderPicker = remember(ctx) { DocumentPickerAvailability.hasOpenDocumentTreePicker(ctx) }
+    val hasDocPicker = remember(ctx) {
+        DocumentPickerAvailability.hasCreateDocumentPicker(ctx) &&
+            DocumentPickerAvailability.hasOpenDocumentPicker(ctx)
     }
-    fun isRealPicker(pkg: String, name: String): Boolean {
-        val lowerPkg = pkg.lowercase()
-        val lowerName = name.lowercase()
-        return !lowerPkg.contains("frameworkpackagestubs") &&
-            !lowerPkg.contains(".stub") &&
-            !lowerPkg.contains("stubs") &&
-            !lowerName.contains("stub")
-    }
-    val hasFolderPicker = remember(ctx, isTvDevice) {
-        !isTvDevice && ctx.packageManager
-            .queryIntentActivities(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PackageManager.MATCH_DEFAULT_ONLY)
-            .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
-    }
-    val hasDocPicker = remember(ctx, isTvDevice) {
-        if (isTvDevice) {
-            false
-        } else {
-            val createIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-            }
-            val openIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-            }
-            val canCreate = ctx.packageManager.queryIntentActivities(createIntent, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
-            val canOpen = ctx.packageManager.queryIntentActivities(openIntent, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
-            canCreate && canOpen
+    fun hasEpgFilePicker(): Boolean =
+        listOf("text/xml", "application/xml", "*/*").any { mimeType ->
+            DocumentPickerAvailability.hasOpenDocumentPicker(ctx, mimeType)
         }
-    }
-    fun hasEpgFilePicker(): Boolean {
-        if (isTvDevice) return false
-        return listOf("text/xml", "application/xml", "*/*").any { mimeType ->
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = mimeType
-            }
-            ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                .any { isRealPicker(it.activityInfo.packageName.orEmpty(), it.activityInfo.name.orEmpty()) }
-        }
-    }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         NovaTopBar(settings.clock24h)

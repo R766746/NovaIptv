@@ -67,6 +67,24 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 
+/** Where a BACK press on [route] lands. Extracted from the composable so the rule is testable. */
+internal enum class BackDecision { EXIT_APP, POP_BACK_STACK, GO_HOME }
+
+/**
+ * BACK behaviour for the TV shell.
+ *
+ * Add Playlist is the first screen of a fresh install (Splash is popped when we land there), so
+ * "back" has to open Home instead of asking whether to exit the app. The route carries an
+ * optional `?mode=` argument, hence startsWith rather than equals.
+ */
+internal fun backDecision(route: String?, hasPreviousBackStackEntry: Boolean): BackDecision = when {
+    route?.startsWith("player") == true -> BackDecision.POP_BACK_STACK
+    route == Routes.Home || route == Routes.HomeFavorites || route == Routes.Splash -> BackDecision.EXIT_APP
+    route?.startsWith(Routes.AddPlaylist) == true -> BackDecision.GO_HOME
+    hasPreviousBackStackEntry -> BackDecision.POP_BACK_STACK
+    else -> BackDecision.EXIT_APP
+}
+
 @HiltViewModel
 class RootViewModel @Inject constructor(
     val settings: SettingsRepository,
@@ -169,11 +187,14 @@ fun NovaNav(
         }
 
         BackHandler(enabled = true) {
-            when {
-                route?.startsWith("player") == true -> nav.popBackStack()
-                route == Routes.Home || route == Routes.HomeFavorites || route == Routes.Splash -> exit = true
-                nav.previousBackStackEntry != null -> nav.popBackStack()
-                else -> exit = true
+            when (backDecision(route, nav.previousBackStackEntry != null)) {
+                BackDecision.EXIT_APP -> exit = true
+                BackDecision.POP_BACK_STACK -> nav.popBackStack()
+                BackDecision.GO_HOME -> {
+                    if (!nav.popBackStack()) {
+                        nav.navigate(Routes.Home) { popUpTo(0) { inclusive = true } }
+                    }
+                }
             }
         }
 
