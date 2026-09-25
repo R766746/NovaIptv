@@ -27,6 +27,11 @@ showed up in the local Gradle build:
      marker, "✓" prefixes in the group and recording dialogs, and the "·" separators in the Guide and
      Home metadata lines were all shipped this way. Rule 7 tests every line by re-encoding it: if
      decoding it back as UTF-8 succeeds and changes the text, it was mangled.
+  6. **`stringResource` passed into a `LazyListScope` / `LazyGridScope` extension** — LazyColumn's
+     content lambda is `LazyListScope.() -> Unit`, not `@Composable`, so `searchRail(title =
+     stringResource(...))` is a hard compile error ("@Composable invocations can only happen from
+     the context of a @Composable function"). Rule 9 reports the shape; the fix is to resolve the
+     string in the enclosing `@Composable` and pass the plain `String` in (`b6c780e`).
 
 Usage:
     python3 tools/static_checks.py                      # whole app + core modules
@@ -119,6 +124,64 @@ def trailing_lambda_findings(raw: str) -> list[str]:
                 )
         previous = line
         previous_no = no
+    return findings
+
+
+# LazyListScope / LazyGridScope extension declarations (receiver written out).
+LAZY_SCOPE_EXT_RE = re.compile(
+    r"^\s*(?:private\s+|internal\s+|public\s+|protected\s+)*"
+    r"fun\s+(Lazy(?:List|Grid)Scope)\.(\w+)\s*\(",
+    re.M,
+)
+
+
+def lazy_scope_string_resource_findings(raw: str) -> list[str]:
+    """Rule 9: stringResource evaluated as an argument to a LazyListScope/LazyGridScope extension.
+
+    LazyColumn's content lambda is `LazyListScope.() -> Unit`, not `@Composable`. Arguments to a
+    scope extension (e.g. `searchRail(title = stringResource(...))`) are evaluated in that scope,
+    so Compose rejects the call. Resolve the string in the enclosing `@Composable` and pass a plain
+    String — that is the fix that landed as `b6c780e`.
+    """
+    names = {m.group(2) for m in LAZY_SCOPE_EXT_RE.finditer(raw)}
+    if not names:
+        return []
+    findings: list[str] = []
+    # Call site: name( ... stringResource ... ) with balanced parens, no nested-name requirement.
+    call_re = re.compile(
+        r"\b(" + "|".join(re.escape(n) for n in sorted(names)) + r")\s*\(",
+    )
+    for match in call_re.finditer(raw):
+        name = match.group(1)
+        start = match.end()  # just after '('
+        depth = 1
+        i = start
+        while i < len(raw) and depth:
+            ch = raw[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            i += 1
+        args = raw[start : i - 1]
+        if "stringResource" not in args:
+            continue
+        # Skip the extension's own parameter list / body if the match landed on the declaration.
+        decl_line_start = raw.rfind("\n", 0, match.start()) + 1
+        decl_prefix = raw[decl_line_start : match.start()]
+        if re.search(r"\bfun\s*$", decl_prefix) or "fun " in decl_prefix:
+            continue
+        if LAZY_SCOPE_EXT_RE.search(raw[decl_line_start:i]):
+            # Declaration line itself contains the fun LazyListScope.name( pattern.
+            header = raw[decl_line_start:i]
+            if re.search(rf"fun\s+Lazy(?:List|Grid)Scope\.{re.escape(name)}\s*\(", header):
+                continue
+        line = raw[: match.start()].count("\n") + 1
+        findings.append(
+            f"line {line}: stringResource(...) is passed into LazyListScope/LazyGridScope extension "
+            f"'{name}(...)' — the Lazy content lambda is not @Composable, so resolve the string in "
+            f"the enclosing composable and pass a plain String (see b6c780e)",
+        )
     return findings
 
 
@@ -712,6 +775,8 @@ def check_file(
     # --- 8. a lambda literal on the line after a call ------------------------------------
     findings.extend(trailing_lambda_findings(raw))
 
+    # --- 9. stringResource passed into a LazyListScope / LazyGridScope extension ----------
+    findings.extend(lazy_scope_string_resource_findings(raw))
 
     return findings
 
@@ -812,6 +877,26 @@ import com.nova.iptv.domain.model.fraction
 fun demo(state: WatchHistory?): Float = state?.fraction ?: 0f
 """,
     ),
+    (
+        "stringResource passed into LazyListScope extension (the MobileSearchScreen regression)",
+        "stringResource(...) is passed into LazyListScope/LazyGridScope extension 'searchRail",
+        """
+package com.nova.iptv.demo
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+private fun LazyListScope.searchRail(title: String) {
+    item { }
+}
+@Composable
+fun Demo() {
+    LazyColumn {
+        searchRail(title = stringResource(R.string.cat_live))
+    }
+}
+""",
+    ),
 ]
 
 SELFTEST_CONTROLS = [
@@ -869,6 +954,24 @@ fun demo(name: String): String {
     val label = "hello ${name}"
     val mime = "*/*"
     return Uri.encode(label) + mime
+}
+""",
+    # Rule 9 fix shape: resolve the string in the composable, pass a plain String into the scope ext.
+    """
+package com.nova.iptv.demo
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+private fun LazyListScope.searchRail(title: String) {
+    item { }
+}
+@Composable
+fun Demo() {
+    val titleLive = stringResource(R.string.cat_live)
+    LazyColumn {
+        searchRail(title = titleLive)
+    }
 }
 """,
 ]

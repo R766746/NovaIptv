@@ -1530,3 +1530,13 @@ Priorities 1–5 verified. Housekeeping pass:
 - Mini-EPG previous/next category content descriptions → resources
 - Root design essays moved under `docs/` so they stop competing with `STATUS.md`
   for authority (`docs/design-system.md` remains the live token source)
+
+## Round 12 — static rule 9 for LazyListScope + stringResource (2026-09-24)
+
+Local compile gate on `a10e16c` caught `stringResource` evaluated inside a `LazyListScope`
+extension call (`searchRail(title = stringResource(...))`) — hard Compose error. Fixed on
+the branch as `b6c780e` (resolve strings in the enclosing `@Composable`).
+
+`tools/static_checks.py` rule 9 now reports that shape as a hard finding, with a selftest
+fixture built from the regression and a control matching the fix. Selftest 17/0; repo still
+150 warnings / 0 hard. Current `MobileSearchScreen` is silent under the rule.
