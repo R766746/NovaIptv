@@ -166,6 +166,10 @@ private fun SearchCategoryFeed(
     onMoreClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val titleLive = stringResource(R.string.cat_live)
+    val titleMovies = stringResource(R.string.cat_movies)
+    val titleSeries = stringResource(R.string.cat_series)
+
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 16.dp),
@@ -173,7 +177,7 @@ private fun SearchCategoryFeed(
     ) {
         searchRail(
             sectionKey = KIND_LIVE,
-            title = stringResource(R.string.cat_live),
+            title = titleLive,
             hits = state.live,
             isPoster = false,
             onHitClick = onHitClick,
@@ -181,7 +185,7 @@ private fun SearchCategoryFeed(
         )
         searchRail(
             sectionKey = KIND_MOVIE,
-            title = stringResource(R.string.cat_movies),
+            title = titleMovies,
             hits = state.movies,
             isPoster = true,
             onHitClick = onHitClick,
@@ -189,7 +193,7 @@ private fun SearchCategoryFeed(
         )
         searchRail(
             sectionKey = KIND_SERIES,
-            title = stringResource(R.string.cat_series),
+            title = titleSeries,
             hits = state.series,
             isPoster = true,
             onHitClick = onHitClick,
