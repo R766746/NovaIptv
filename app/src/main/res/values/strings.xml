@@ -282,6 +282,13 @@
     <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
     <string name="tmdb_fill">Fill missing posters (TMDB, iTunes, Wikipedia…)</string>
     <string name="tmdb_fill_idle_hint">Vesper also looks up a few missing posters automatically in the background when the TV is online. A large library can take several passes.</string>
+
+    <string name="artwork_enrich_all_have_posters">Every title already has a poster.</string>
+    <string name="artwork_enrich_progress">Looking up posters… %1$d of %2$d missing titles checked, %3$d posters saved.</string>
+    <string name="artwork_enrich_saved_complete">Saved %1$d new posters. Every title now has artwork.</string>
+    <string name="artwork_enrich_saved_partial">Saved %1$d new posters. %2$d titles still have no artwork.</string>
+    <string name="artwork_enrich_none_found">Looked up %1$d titles. None had artwork online. %2$d still missing.</string>
+    <string name="artwork_enrich_stopped">Poster lookup stopped. Check the connection and try again.</string>
     <string name="key_press_ok">Press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>

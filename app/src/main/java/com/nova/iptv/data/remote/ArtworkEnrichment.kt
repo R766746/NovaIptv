@@ -1,7 +1,10 @@
 package com.nova.iptv.data.remote
 
+import android.content.Context
+import com.nova.iptv.R
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.delay
@@ -23,6 +26,7 @@ data class ArtworkEnrichStatus(
  */
 @Singleton
 class ArtworkEnrichment @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val playlists: PlaylistRepository,
     private val artwork: ArtworkResolver,
     private val settings: SettingsRepository,
@@ -43,17 +47,21 @@ class ArtworkEnrichment @Inject constructor(
             val pid = resolvePlaylistId()
             val totalMissing = playlists.countMissingPosters(pid)
             if (totalMissing == 0) {
-                return publish(ArtworkEnrichStatus(message = "Every title already has a poster."))
+                return publish(
+                    ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_all_have_posters)),
+                )
             }
             val take = (limit ?: totalMissing).coerceAtMost(totalMissing)
             val missing = playlists.missingWithoutPoster(pid, take)
             if (missing.isEmpty()) {
-                return publish(ArtworkEnrichStatus(message = "Every title already has a poster."))
+                return publish(
+                    ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_all_have_posters)),
+                )
             }
             publish(
                 ArtworkEnrichStatus(
                     running = true,
-                    message = "Looking up posters… 0 of ${missing.size} missing titles checked.",
+                    message = context.getString(R.string.artwork_enrich_progress, 0, missing.size, 0),
                 ),
             )
             var saved = 0
@@ -79,7 +87,12 @@ class ArtworkEnrichment @Inject constructor(
                     publish(
                         ArtworkEnrichStatus(
                             running = true,
-                            message = "Looking up posters… $checked of ${missing.size} missing titles checked, $saved posters saved.",
+                            message = context.getString(
+                                R.string.artwork_enrich_progress,
+                                checked,
+                                missing.size,
+                                saved,
+                            ),
                         ),
                     )
                 }
@@ -88,17 +101,17 @@ class ArtworkEnrichment @Inject constructor(
             val still = playlists.countMissingPosters(pid)
             val message = when {
                 saved > 0 && still == 0 ->
-                    "Saved $saved new posters. Every title now has artwork."
+                    context.getString(R.string.artwork_enrich_saved_complete, saved)
                 saved > 0 ->
-                    "Saved $saved new posters. $still titles still have no artwork."
+                    context.getString(R.string.artwork_enrich_saved_partial, saved, still)
                 else ->
-                    "Looked up ${missing.size} titles. None had artwork online. $still still missing."
+                    context.getString(R.string.artwork_enrich_none_found, missing.size, still)
             }
             return publish(ArtworkEnrichStatus(message = message))
         } catch (t: Throwable) {
             Timber.e(t, "artwork enrich failed")
             return publish(
-                ArtworkEnrichStatus(message = "Poster lookup stopped. Check the connection and try again."),
+                ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_stopped)),
             )
         } finally {
             mutex.unlock()

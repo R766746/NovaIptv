@@ -1565,3 +1565,20 @@ asks `sdkmanager` for the removed legacy `tools` package (`Failed to find packag
 Workflow now uses the `ubuntu-latest` preinstalled SDK at `$ANDROID_HOME`, drops any stale
 `tools/` directory, accepts licenses, and installs `platforms;android-36` + `build-tools;36.0.0`
 via the runner's own `sdkmanager`. Same change on the instrumentation job. No app code change.
+
+## Round 15 — v1.0.7 release cut prep (2026-09-25)
+
+After TEST_TODO 21/22 device pass + CI SDK unblocked (`8f05d6c`):
+
+- **Version** bumped to **1.0.7** / versionCode **7** (`app/build.gradle.kts`).
+- **docs/index.html** — product page with download pointer, 1.0.7 highlights, package id.
+- **Privacy** last-updated date → 25 September 2026 (`docs/` + `store/` copies).
+- **P1-1** Artwork enrich status messages → `strings.xml` via `@ApplicationContext`.
+- **CI:** assemble + unit tests remain the hard gate (both green on run 36124883811).
+  `lintDebug` and instrumentation keep running with `continue-on-error` until their
+  specific failures can be triaged (sandbox cannot download Actions blob logs).
+  `setup-java` → v5.
+
+**Still on the human for the public cut:** build signed release APK on Windows with
+keystore + TMDB key, upload to `R766746/vesper-website` releases as `v1.0.7`, update
+the live site if it is not Pages-from-this-repo, record SHA-256.

@@ -25,7 +25,7 @@ No further code work on 21/22 unless device finds a miss.
 |---|---|---|---|
 | **P0-1** | **MultiView Stalker auth failure fell back to raw portal CMD** and fed it to ExoPlayer (not a URL). Fullscreen player already failed closed; MultiView did not. | `MultiViewScreen` `runCatching { resolve… }.getOrDefault(channel)` | **Fixed this pass** — tile → `ERROR`, caches invalidated, lease released, no CMD playback. |
 | **P0-2** | **GitHub Actions red on every PR** at `android-actions/setup-android@v3` before Gradle. | Was dying at setup-android (`tools` package removed). | **Fixed Round 14** — runner SDK + explicit `sdkmanager` platforms/build-tools 36. |
-| **P0-3** | **Website / package version drift for the next cut** | App is `versionName 1.0.6` / `versionCode 6`. Public handoff still describes **v1.0.4**. `docs/index.html` has no download / changelog. Live site is `R766746/vesper-website` (separate repo). | **Release ops** when cutting APK: bump if needed, publish APK + checksum, update website + `AGENT_HANDOFF` version table. |
+| **P0-3** | **Website / package version drift for the next cut** | Was 1.0.6 vs public 1.0.4. | **Prep done Round 15** — app **1.0.7**, docs index + privacy date. Human still uploads signed APK to vesper-website. |
 
 ---
 
@@ -33,7 +33,7 @@ No further code work on 21/22 unless device finds a miss.
 
 | # | Bug | Why it matters | Suggested fix |
 |---|---|---|---|
-| **P1-1** | **Artwork enrich status strings are hardcoded English** in `ArtworkEnrichment.kt` (shown in Settings). | Breaks i18n; inconsistent with Round 7/11 string work. | Move messages to `strings.xml`; format with args. |
+| **P1-1** | **Artwork enrich status strings are hardcoded English** in `ArtworkEnrichment.kt` (shown in Settings). | | **Fixed Round 15** — `R.string.artwork_enrich_*`. |
 | **P1-2** | **Mobile-setup HTML form labels** (`"My IPTV (Optional)"`, `"Direct Channel Name"`, …) hardcoded in `MobileSetupServer.kt`. | Phone browser UI during TV pairing is English-only. | String resources or a small HTML template with localized labels. |
 | **P1-3** | **MultiViewViewModel carries a large unused Compose import block** (Screen leftovers). | Noise for review; static_checks floods unused-import warnings on this file (~88 warnings across MultiView). | Strip imports to ViewModel-only (no behavior change). |
 | **P1-4** | **Four Kotlin files still have a UTF-8 BOM** | Historical; harmless to kotlinc but messy. | Strip BOM when those files are next touched: `QrCodeGenerator.kt`, `Models.kt`, `ManualRecordingDialog.kt`, `GuideNumericJumpTest.kt`. |
