@@ -1494,3 +1494,16 @@ the load clock. Unit tests cover the floor rule and the NEVER_STARTED path under
 
 Touches: `CastLivenessPolicy`, `CastStreamGateway`, `PlayerViewModel.watchCastLiveness`,
 `CastLivenessPolicyTest`, `docs/CASTING_2026-09-22.md`.
+
+## Round 9 — TV player options tab bar (2026-09-24)
+
+Priority 4 after cast start-grace (`bbeb342` + local `07056f4` visibility fix).
+
+Replaced the root options list (Playback / Picture / Tools as full-width buttons) with a
+horizontal tab row on the side sheet. Opening the sheet lands on Playback (live) or Picture
+(VOD). Nested audio / subtitles / video / sleep keep the back-arrow header from Round 6.
+Back from a top-level tab closes the sheet; back from nested returns to the parent tab.
+Track lists only render on nested audio/video/sub (they previously also appeared under every
+non-sleep section via an `if (isSleep) … else` fall-through).
+
+D-pad acceptance is the user's gate — this is the TV surface with the most crash/focus history.

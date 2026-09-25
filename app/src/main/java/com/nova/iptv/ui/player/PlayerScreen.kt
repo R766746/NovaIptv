@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,6 +100,7 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.nav.dpadClickable
+import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.ui.home.ChannelActionsDialog
@@ -548,8 +551,15 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(state.sheet) {
-        if (!state.sheet) subMenu = null
+    LaunchedEffect(state.sheet, state.isLive) {
+        if (state.sheet) {
+            // Land on a top-level tab immediately so the sheet is never an empty root menu.
+            if (subMenu == null) {
+                subMenu = if (state.isLive) "playback" else "picture"
+            }
+        } else {
+            subMenu = null
+        }
     }
 
     LaunchedEffect(state.sheet, subMenu) {
@@ -589,7 +599,9 @@ fun PlayerScreen(
                             state.quickList.contextChannel != null -> onDismissQuickListContext()
                             state.quickList.mode == QuickListMode.ARCHIVE -> onCloseChannelArchive()
                             state.quickList.visible -> onDismissQuickList()
-                            state.sheet && subMenu != null -> subMenu = null
+                            state.sheet && subMenu in setOf("audio", "video", "sub") -> subMenu = "picture"
+                            state.sheet && subMenu == "sleep" -> subMenu = "tools"
+                            state.sheet && subMenu != null -> onCloseSheet()
                             state.sheet -> onCloseSheet()
                             state.overlay -> onHideOverlay()
                             else -> onBack()
@@ -647,7 +659,8 @@ fun PlayerScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    if (state.sheet && subMenu != null) subMenu = null
+                    if (state.sheet && subMenu in setOf("audio", "video", "sub")) subMenu = "picture"
+                    else if (state.sheet && subMenu == "sleep") subMenu = "tools"
                     else if (state.sheet) onCloseSheet()
                     else if (state.overlay) onHideOverlay()
                     else onKey(KeyEvent.KEYCODE_DPAD_CENTER, true, false)
@@ -1032,42 +1045,41 @@ fun PlayerScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (subMenu == null) {
-                        Text(stringResource(R.string.player_options_header), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
-                        if (state.isLive) {
-                            FocusButton(label = stringResource(R.string.player_submenu_playback), onClick = { subMenu = "playback" }, modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth())
-                        }
-                        FocusButton(label = stringResource(R.string.player_submenu_picture), onClick = { subMenu = "picture" }, modifier = if (!state.isLive) Modifier.focusRequester(sheetFocus).fillMaxWidth() else Modifier.fillMaxWidth())
-                        FocusButton(label = stringResource(R.string.player_submenu_tools), onClick = { subMenu = "tools" }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        val isAudio = subMenu == "audio"
-                        val isVideo = subMenu == "video"
-                        val isSleep = subMenu == "sleep"
-                        val isPlayback = subMenu == "playback"
-                        val isPicture = subMenu == "picture"
-                        val isTools = subMenu == "tools"
-                        val subMenuTitle = when {
+                    val isAudio = subMenu == "audio"
+                    val isVideo = subMenu == "video"
+                    val isSleep = subMenu == "sleep"
+                    val isPlayback = subMenu == "playback"
+                    val isPicture = subMenu == "picture"
+                    val isTools = subMenu == "tools"
+                    val isNested = isAudio || isVideo || isSleep || subMenu == "sub"
+                    val topTab = when {
+                        isNested && (isAudio || isVideo || subMenu == "sub") -> "picture"
+                        isNested && isSleep -> "tools"
+                        isPlayback -> "playback"
+                        isTools -> "tools"
+                        else -> "picture"
+                    }
+
+                    if (isNested) {
+                        val nestedTitle = when {
                             isAudio -> stringResource(R.string.overlay_audio)
                             isVideo -> stringResource(R.string.player_video_quality)
                             isSleep -> stringResource(R.string.player_sleep_timer)
-                            isPlayback -> stringResource(R.string.player_submenu_playback)
-                            isPicture -> stringResource(R.string.player_submenu_picture)
-                            isTools -> stringResource(R.string.player_submenu_tools)
                             else -> stringResource(R.string.overlay_subtitles)
                         }
-                        val goSubMenuBack: () -> Unit = {
+                        val goNestedBack: () -> Unit = {
                             subMenu = when (subMenu) {
                                 "audio", "video", "sub" -> "picture"
                                 "sleep" -> "tools"
-                                else -> null
+                                else -> if (state.isLive) "playback" else "picture"
                             }
                         }
-                        // Back arrow + title so nested options read as a stack, not a dead end.
+                        // Nested drill-in (tracks, sleep picker): back + title, then body.
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .focusRequester(sheetFocus)
-                                .dpadClickable(onClick = goSubMenuBack)
+                                .dpadClickable(onClick = goNestedBack)
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1079,14 +1091,67 @@ fun PlayerScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                subMenuTitle.uppercase(),
+                                nestedTitle.uppercase(),
                                 color = colors.muted,
                                 fontSize = 11.sp,
                                 letterSpacing = 1.6.sp,
                             )
                         }
-                        
-                        if (isPlayback) {
+                    } else {
+                        // Top-level tabs: left/right between sections (Settings-style chrome).
+                        Text(
+                            stringResource(R.string.player_options_header),
+                            color = colors.muted,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val tabs = buildList {
+                                if (state.isLive) add("playback" to R.string.player_submenu_playback)
+                                add("picture" to R.string.player_submenu_picture)
+                                add("tools" to R.string.player_submenu_tools)
+                            }
+                            tabs.forEachIndexed { index, (id, labelRes) ->
+                                key(id) {
+                                    val active = topTab == id
+                                    var focused by remember { mutableStateOf(false) }
+                                    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                                    Row(
+                                        Modifier
+                                            .then(if (index == 0) Modifier.focusRequester(sheetFocus) else Modifier)
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .focusHighlight(
+                                                focusedScale = 1.02f,
+                                                cornerRadius = 10.dp,
+                                                tint = colors.accent,
+                                                unfocusedTint = if (active) colors.accent.copy(alpha = 0.18f) else colors.surface2,
+                                                showBorder = false,
+                                            )
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .dpadClickable { subMenu = id }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            stringResource(labelRes),
+                                            color = if (focused) onTint else colors.onBackground,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isPlayback) {
                             if (state.isLive) {
                                 FocusButton(label = stringResource(R.string.overlay_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth())
                                 if (state.previousChannelId.isNotBlank()) {
@@ -1181,7 +1246,8 @@ fun PlayerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                        } else {
+                        } else if (isAudio || isVideo || subMenu == "sub") {
+                            // Tracks only on nested audio / video / subtitle — not under top-level tabs.
                             val type = when { isAudio -> C.TRACK_TYPE_AUDIO; isVideo -> C.TRACK_TYPE_VIDEO; else -> C.TRACK_TYPE_TEXT }
                             val groups = playerManager.currentTracks()?.groups ?: emptyList()
 
@@ -1301,7 +1367,6 @@ fun PlayerScreen(
                                 }
                             }
                         }
-                    }
                 }
             }
         }
