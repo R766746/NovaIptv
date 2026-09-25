@@ -47,6 +47,7 @@ import com.nova.iptv.R
 import com.nova.iptv.ui.mobile.components.MobileRatingBadge
 import com.nova.iptv.ui.mobile.vod.MobileTrailerOverlay
 import com.nova.iptv.ui.theme.MobileDimens
+import com.nova.iptv.ui.mobile.rememberMobileHaptics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -244,6 +245,7 @@ private fun MobileHomeHeroSlideCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val mobileHaptics = rememberMobileHaptics()
     val primaryLabel = when (slide.kind) {
         HomeHeroKind.RESUME -> stringResource(R.string.mobile_home_resume)
         HomeHeroKind.LIVE -> stringResource(R.string.mobile_home_watch_live)
@@ -366,7 +368,10 @@ private fun MobileHomeHeroSlideCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = onClick,
+                    onClick = {
+                        mobileHaptics.confirm()
+                        onClick()
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = Color.White
@@ -377,13 +382,19 @@ private fun MobileHomeHeroSlideCard(
                     Text(primaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (secondaryLabel != null) {
-                    TextButton(onClick = onClick) {
+                    TextButton(onClick = {
+                        mobileHaptics.tick()
+                        onClick()
+                    }) {
                         Text(secondaryLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 // Only while the opt-in is on and the slide names a catalog title.
                 if (trailerOffered) {
-                    TextButton(onClick = onTrailerClick) {
+                    TextButton(onClick = {
+                        mobileHaptics.tick()
+                        onTrailerClick()
+                    }) {
                         Text(
                             text = stringResource(R.string.mobile_home_trailer),
                             color = Color.White,

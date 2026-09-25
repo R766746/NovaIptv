@@ -89,6 +89,7 @@
     <string name="playlist_desc_single_stream">Direct video link</string>
     <string name="playlist_desc_backup">Restore from .json</string>
     <string name="playlist_desc_mobile">Phone browser setup</string>
+    <string name="playlist_desc_smart">URL, Xtream, Stalker</string>
     <string name="action_list_playlists">LIST PLAYLISTS</string>
     <string name="terms_of_service_agree">By using this application, you agree to the Terms of Services.</string>
     <string name="field_mac_address">MAC Address</string>
@@ -603,6 +604,11 @@
     <string name="parental_set_default">Set PIN 0000</string>
 
     <string name="rec_folder">Storage folder</string>
+    <string name="rec_storage_title">Storage used</string>
+    <string name="rec_storage_summary">%1$s used by %2$d recordings</string>
+    <string name="rec_storage_empty">No recordings stored yet</string>
+    <string name="rec_storage_free">%1$s free on this volume</string>
+    <string name="rec_storage_bar_cd">Recording storage used</string>
     <string name="mobile_rec_concurrent_title">Recordings at once</string>
     <string name="mobile_rec_at_once_value">%1$d</string>
     <string name="mobile_rec_running_now">%1$d recording now</string>

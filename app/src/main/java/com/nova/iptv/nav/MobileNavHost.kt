@@ -71,6 +71,7 @@ import com.nova.iptv.ui.mobile.search.MobileSearchCategoryScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchViewModel
+import com.nova.iptv.ui.mobile.rememberMobileHaptics
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
 import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
@@ -199,6 +200,7 @@ fun MobileNavHost(
     // Adaptive detection: < 600dp = Phone (Compact), >= 600dp = Tablet/Foldable (Medium/Expanded)
     val configuration = LocalConfiguration.current
     val isTablet = configuration.screenWidthDp >= 600
+    val mobileHaptics = rememberMobileHaptics()
 
     val isNavigationVisible = currentRoute in MobileTabs.map { it.route }
 
@@ -228,6 +230,7 @@ fun MobileNavHost(
                                 selected = selected,
                                 onClick = {
                                     if (currentRoute != screen.route) {
+                                        mobileHaptics.tick()
                                         navController.navigate(screen.route) {
                                             popUpTo(navController.graph.findStartDestination().id) {
                                                 saveState = true
@@ -263,6 +266,7 @@ fun MobileNavHost(
                                 selected = selected,
                                 onClick = {
                                     if (currentRoute != screen.route) {
+                                        mobileHaptics.tick()
                                         navController.navigate(screen.route) {
                                             popUpTo(navController.graph.findStartDestination().id) {
                                                 saveState = true

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -68,6 +69,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
@@ -94,11 +97,14 @@ import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.GlassPanel
+import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.ui.home.ChannelActionsDialog
 import com.nova.iptv.ui.home.ChangeChannelNumberDialog
 import com.nova.iptv.ui.home.ChannelVirtualGroupsDialog
+import com.nova.iptv.ui.theme.GlassPanelWidthContent
+import com.nova.iptv.ui.theme.GlassPanelWidthDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -989,7 +995,7 @@ fun PlayerScreen(
         }
 
         state.nextEpisodeCountdown?.let { seconds ->
-            GlassPanel(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 150.dp).width(360.dp)) {
+            GlassPanel(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 150.dp).width(GlassPanelWidthDialog)) {
                 Column(Modifier.padding(18.dp)) {
                     Text(stringResource(R.string.player_next_episode_countdown, seconds), color = colors.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(state.nextEpisodeTitle, color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
@@ -1003,7 +1009,7 @@ fun PlayerScreen(
 
         if (state.error != null) {
             Box(Modifier.align(Alignment.Center)) {
-                GlassPanel(Modifier.width(420.dp)) {
+                GlassPanel(Modifier.width(GlassPanelWidthContent)) {
                     Column(Modifier.padding(24.dp)) {
                         Text(stringResource(R.string.player_error), color = colors.onBackground, fontSize = 20.sp)
                         Text(state.error, color = colors.muted, fontSize = 13.sp)
@@ -1040,31 +1046,45 @@ fun PlayerScreen(
                         val isPlayback = subMenu == "playback"
                         val isPicture = subMenu == "picture"
                         val isTools = subMenu == "tools"
-                        Text(
-                            when {
-                                isAudio -> stringResource(R.string.overlay_audio).uppercase()
-                                isVideo -> stringResource(R.string.player_video_quality).uppercase()
-                                isSleep -> stringResource(R.string.player_sleep_timer).uppercase()
-                                isPlayback -> stringResource(R.string.player_submenu_playback).uppercase()
-                                isPicture -> stringResource(R.string.player_submenu_picture).uppercase()
-                                isTools -> stringResource(R.string.player_submenu_tools).uppercase()
-                                else -> stringResource(R.string.overlay_subtitles).uppercase()
-                            },
-                            color = colors.muted,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.6.sp,
-                        )
-                        FocusButton(
-                            label = stringResource(R.string.cd_back),
-                            onClick = { 
-                                subMenu = when (subMenu) {
-                                    "audio", "video", "sub" -> "picture"
-                                    "sleep" -> "tools"
-                                    else -> null 
-                                }
-                            },
-                            modifier = Modifier.focusRequester(sheetFocus).fillMaxWidth(),
-                        )
+                        val subMenuTitle = when {
+                            isAudio -> stringResource(R.string.overlay_audio)
+                            isVideo -> stringResource(R.string.player_video_quality)
+                            isSleep -> stringResource(R.string.player_sleep_timer)
+                            isPlayback -> stringResource(R.string.player_submenu_playback)
+                            isPicture -> stringResource(R.string.player_submenu_picture)
+                            isTools -> stringResource(R.string.player_submenu_tools)
+                            else -> stringResource(R.string.overlay_subtitles)
+                        }
+                        val goSubMenuBack: () -> Unit = {
+                            subMenu = when (subMenu) {
+                                "audio", "video", "sub" -> "picture"
+                                "sleep" -> "tools"
+                                else -> null
+                            }
+                        }
+                        // Back arrow + title so nested options read as a stack, not a dead end.
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .focusRequester(sheetFocus)
+                                .dpadClickable(onClick = goSubMenuBack)
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                subMenuTitle.uppercase(),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.6.sp,
+                            )
+                        }
                         
                         if (isPlayback) {
                             if (state.isLive) {

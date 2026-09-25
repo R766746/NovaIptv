@@ -112,6 +112,7 @@ import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.components.PosterCard
+import com.nova.iptv.ui.theme.GlassPanelWidthDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.PaneGroups
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1891,7 +1892,7 @@ fun ChannelActionsDialog(
             runCatching { firstFocus.requestFocus() }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(360.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthDialog)) {
                 Column(Modifier.padding(20.dp)) {
                     Text(channel.name, color = colors.onBackground, fontSize = 18.sp)
                     Spacer(Modifier.height(12.dp))
@@ -1930,7 +1931,7 @@ fun ChangeChannelNumberDialog(
             runCatching { focusRequester.requestFocus() }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.6f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(380.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthDialog)) {
                 Column(Modifier.padding(20.dp)) {
                     Text(
                         stringResource(R.string.channel_action_change_number),

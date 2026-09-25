@@ -1432,3 +1432,33 @@ Also noted for the record: the effort estimates in both documents assume changes
 costs a ~2,000-second build plus a device pass, so their "30-minute" items are realistically afternoons and
 their "2–3 week" vision is a month or more. And both documents should be cited by symbol rather than line
 number — `PlayerScreen.kt` grew 34 % since the assessment was written.
+
+## Round 6 — Tier A design polish (2026-09-24)
+
+Authorized after the design-doc review. Implemented the seven Tier A items with the
+conservative interpretations from the second-pass review (no bulk GlassPanel collapse,
+no flattening of intentional focus scales).
+
+Shipped:
+
+1. **GlassPanel tokens** — `GlassPanelWidthDialog` (320.dp) and `GlassPanelWidthContent`
+   (440.dp) in `Theme.kt`. Migrated near-miss dialogs only (PIN/exit/confirm, player
+   next-episode + error, home channel menus, virtual-groups). Left intentional outliers
+   (196 toolbar, 300 player drawer, 480–520 sheets, 620/760 guide, 860 live chrome).
+2. **Recordings storage bar** — TV Settings Recordings pane now shows used/free text +
+   `ProgressBar` from `RecordingSummary`; mobile Settings row gets `LinearProgressIndicator`.
+   `SettingsRoute` wires `vm.recordingSummary` through.
+3. **Player submenu back + title** — nested options header is a focusable back-arrow row
+   with the active submenu title (replaces separate uppercase label + full-width Back button).
+4. **Add-playlist polish** — `playlist_desc_smart` string; header Close → `ArrowBack` + `cd_back`.
+5. **Focus-scale token** — `NovaFocusScale = 1.05f`, `cardFocus()` helper; near-default call
+   sites (1.03/1.04/explicit 1.05) now use the default. Guide 1.02, seek 1.08/1.12, local
+   media 1.1 left alone.
+6. **Mobile micro-haptics** — `MobileHaptics` / `rememberMobileHaptics()`; tab ticks, hero
+   confirm/tick, PIN confirm/reject. Gated on `!LowRam`. TV untouched.
+7. **`docs/design-system.md`** — single source of truth for tokens and the standing "do not"s.
+
+Verification (sandbox, no JDK): brace balance 0 on all touched Kotlin files;
+`tools/static_checks.py` → 180 files / 154 warnings / 0 hard (same warning floor as before;
+no new unknown `R.string`, no brace/trailing-lambda hits on our files). Selftest 15/0.
+Local Gradle assemble + visual pass is the user's gate.

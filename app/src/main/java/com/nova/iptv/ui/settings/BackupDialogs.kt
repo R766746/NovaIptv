@@ -316,7 +316,7 @@ private fun DestinationCard(
                 color = if (selected) colors.accent else colors.muted.copy(alpha = 0.2f),
                 shape = RoundedCornerShape(10.dp),
             )
-            .scaleOnFocus(1.03f)
+            .scaleOnFocus()
             .glowBorderOnFocus(radius = 10.dp)
             .dpadClickable(onClick = onClick)
             .padding(14.dp),
@@ -703,7 +703,7 @@ private fun BackupFileCard(
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surface2)
             .border(1.dp, colors.muted.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
-            .scaleOnFocus(1.03f)
+            .scaleOnFocus()
             .glowBorderOnFocus(radius = 10.dp)
             .dpadClickable(onClick = onClick)
             .padding(14.dp),

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nova.iptv.R
+import com.nova.iptv.ui.mobile.rememberMobileHaptics
 import kotlinx.coroutines.delay
 
 /**
@@ -46,10 +47,14 @@ fun MobilePinDialog(
 ) {
     var value by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    val mobileHaptics = rememberMobileHaptics()
 
     // A rejected PIN clears the field: the prompt stays open, the user retypes.
     LaunchedEffect(error) {
-        if (error) value = ""
+        if (error) {
+            mobileHaptics.reject()
+            value = ""
+        }
     }
     LaunchedEffect(Unit) {
         delay(120) // let the dialog window exist before asking the keyboard to focus the field
@@ -91,7 +96,10 @@ fun MobilePinDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(value) },
+                onClick = {
+                    mobileHaptics.confirm()
+                    onSubmit(value)
+                },
                 enabled = value.length >= 4,
             ) {
                 Text(confirmLabel ?: stringResource(R.string.action_save))

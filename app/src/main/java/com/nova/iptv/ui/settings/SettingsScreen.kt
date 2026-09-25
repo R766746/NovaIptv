@@ -119,6 +119,7 @@ import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.glowBorderOnFocus
 import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.FocusButton
+import com.nova.iptv.ui.components.ProgressBar
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
@@ -843,12 +844,14 @@ fun SettingsRoute(
     val groupManagerPlaylistId by vm.groupManagerPlaylistId.collectAsStateWithLifecycle()
     val groupManagerGroups by vm.groupManagerGroups.collectAsStateWithLifecycle()
     val channelEditorChannels = vm.channelEditorChannels.collectAsLazyPagingItems()
+    val recordingSummary by vm.recordingSummary.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         playlists = lists,
         libraries = libraries,
         activePlaylistId = activePlaylistId,
         groups = groups,
+        recordingSummary = recordingSummary,
         epgSources = epgSources,
         epgSourceMessage = epgSourceMessage,
         epgRefresh = epgRefresh,
@@ -955,6 +958,7 @@ fun SettingsScreen(
     libraries: List<PlaylistLibrary> = emptyList(),
     activePlaylistId: String = "",
     groups: List<String>,
+    recordingSummary: RecordingSummary = RecordingSummary(),
     epgSources: List<EpgSource> = emptyList(),
     epgSourceMessage: String = "",
     epgRefresh: EpgRefreshUi = EpgRefreshUi(),
@@ -1641,6 +1645,70 @@ fun SettingsScreen(
                                 color = colors.muted,
                                 fontSize = 12.sp,
                             )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                stringResource(R.string.rec_storage_title),
+                                color = colors.onBackground,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val storedLabel = if (recordingSummary.count == 0) {
+                                stringResource(R.string.rec_storage_empty)
+                            } else {
+                                stringResource(
+                                    R.string.rec_storage_summary,
+                                    formatBytes(recordingSummary.bytes),
+                                    recordingSummary.count,
+                                )
+                            }
+                            val freeLabel = recordingSummary.freeBytes?.let { free ->
+                                stringResource(R.string.rec_storage_free, formatBytes(free))
+                            }
+                            Text(
+                                listOfNotNull(storedLabel, freeLabel).joinToString(" · "),
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                            )
+                            // Used / (used + free) when free is known; otherwise a quiet empty track.
+                            val freeBytes = recordingSummary.freeBytes
+                            val usedRatio = if (freeBytes != null && freeBytes >= 0L) {
+                                val total = recordingSummary.bytes + freeBytes
+                                if (total > 0L) {
+                                    (recordingSummary.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            } else {
+                                0f
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            ProgressBar(
+                                progress = usedRatio,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 12.dp),
+                            )
+                            if (recordingSummary.active > 0 || recordingSummary.scheduled > 0) {
+                                val activityParts = buildList {
+                                    if (recordingSummary.active > 0) {
+                                        add(stringResource(R.string.mobile_rec_running_now, recordingSummary.active))
+                                    }
+                                    if (recordingSummary.scheduled > 0) {
+                                        add(
+                                            stringResource(
+                                                R.string.mobile_rec_scheduled_count,
+                                                recordingSummary.scheduled,
+                                            ),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    activityParts.joinToString(" · "),
+                                    color = colors.muted,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             CycleRow(stringResource(R.string.rec_padding), listOf(0, 1, 3, 5, 10), settings.recPaddingMin) { onUpdate { s -> s.copy(recPaddingMin = it) } }
                             ToggleRow(stringResource(R.string.rec_delete_watched), settings.recDeleteWatched) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
                             Text(stringResource(R.string.rec_delete_watched_summary), color = colors.muted, fontSize = 12.sp)

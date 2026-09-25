@@ -41,6 +41,7 @@ import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -1058,7 +1059,29 @@ fun MobileSettingsScreen(
                         val free = recordingSummary.freeBytes?.let {
                             stringResource(R.string.mobile_rec_free_space, RecordingSettingsPolicy.formatBytes(it))
                         }
-                        Text(listOfNotNull(stored, free).joinToString(" \u00b7 "))
+                        val freeBytes = recordingSummary.freeBytes
+                        val usedRatio = if (freeBytes != null && freeBytes >= 0L) {
+                            val total = recordingSummary.bytes + freeBytes
+                            if (total > 0L) {
+                                (recordingSummary.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        } else {
+                            0f
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(listOfNotNull(stored, free).joinToString(" · "))
+                            if (freeBytes != null) {
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { usedRatio },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            }
+                        }
                     },
                     leadingContent = {
                         Icon(

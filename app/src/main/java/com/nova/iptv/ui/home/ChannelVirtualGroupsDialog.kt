@@ -40,6 +40,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
+import com.nova.iptv.ui.theme.GlassPanelWidthContent
 import com.nova.iptv.ui.theme.LocalNovaPalette
 
 @Composable
@@ -63,7 +64,7 @@ fun ChannelVirtualGroupsDialog(
             runCatching { focusRequester.requestFocus() }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.6f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(400.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthContent)) {
                 Column(Modifier.padding(20.dp)) {
                     Text(
                         stringResource(R.string.virtual_groups_title),

@@ -57,6 +57,7 @@ import com.nova.iptv.ui.theme.FocusRing
 import com.nova.iptv.ui.theme.LocalAnimMs
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFocusEasing
+import com.nova.iptv.ui.theme.NovaFocusScale
 import com.nova.iptv.core.perf.LowRam
 
 /**
@@ -75,7 +76,7 @@ fun Modifier.tvFocusable(
 }
 
 fun Modifier.scaleOnFocus(
-    focusedScale: Float = 1.05f,
+    focusedScale: Float = NovaFocusScale,
     extraY: Dp = 0.dp,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
@@ -97,6 +98,17 @@ fun Modifier.scaleOnFocus(
             if (lift != 0f) translationY = -lift * fraction * density
         }
 }
+
+/**
+ * Canonical card focus: [NovaFocusScale] plus the accent glow border.
+ * Prefer this over ad-hoc `.scaleOnFocus(1.0xf).glowBorderOnFocus(...)` chains
+ * when the control is a standard tile/button. Dense grids and seek buttons
+ * may still call [scaleOnFocus] with a bespoke factor.
+ */
+fun Modifier.cardFocus(
+    radius: Dp = 0.dp,
+    focusedScale: Float = NovaFocusScale,
+): Modifier = scaleOnFocus(focusedScale).glowBorderOnFocus(radius = radius)
 
 fun Modifier.glowBorderOnFocus(
     accent: Color? = null,

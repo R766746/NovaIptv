@@ -254,6 +254,17 @@ val FocusGlow = 6.dp
 val PosterRadius = 12.dp
 val ScreenPad = PaddingValues(horizontal = 28.dp, vertical = 18.dp)
 
+/**
+ * Canonical GlassPanel widths. Prefer these for new dialogs and content sheets.
+ * Outliers that stay bespoke on purpose: side drawers (~300), wide pickers (480+),
+ * live chrome (860), guide dialogs (620/760), and compact toolbar chips (196).
+ */
+val GlassPanelWidthDialog = 320.dp
+val GlassPanelWidthContent = 440.dp
+
+/** Default D-pad focus scale for cards and chrome. Seek/guide may override. */
+const val NovaFocusScale = 1.05f
+
 // Mobile UI Tokens
 object MobileDimens {
     val ScreenPadX = 16.dp

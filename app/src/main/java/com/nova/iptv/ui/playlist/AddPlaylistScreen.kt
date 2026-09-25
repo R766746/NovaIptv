@@ -32,9 +32,9 @@ import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cast
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
@@ -627,7 +627,7 @@ private fun ChooserGrid(
                 ) {
                     ModeTile(
                         label = stringResource(R.string.add_playlist),
-                        subtitle = "URL, Xtream, Stalker",
+                        subtitle = stringResource(R.string.playlist_desc_smart),
                         icon = Icons.Default.Dns,
                         modifier = Modifier.weight(1f),
                         onClick = onSmart,
@@ -667,7 +667,7 @@ private fun ChooserGrid(
             ) {
                 ModeTile(
                     label = stringResource(R.string.add_playlist),
-                    subtitle = "URL, Xtream, Stalker",
+                    subtitle = stringResource(R.string.playlist_desc_smart),
                     icon = Icons.Default.Dns,
                     modifier = Modifier.weight(1f),
                     onClick = onSmart,
@@ -713,7 +713,7 @@ private fun ModeTile(
         modifier
             .height(108.dp)
             .onFocusChanged { isFocused = it.isFocused }
-            .scaleOnFocus(1.04f)
+            .scaleOnFocus()
             .glowBorderOnFocus(radius = 12.dp)
             .dpadClickable(onClick = onClick),
     ) {
@@ -772,7 +772,7 @@ private fun HeaderBackButton(onClick: () -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface2)
             .border(1.dp, colors.accent.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-            .scaleOnFocus(1.05f)
+            .scaleOnFocus()
             .glowBorderOnFocus(radius = 20.dp)
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -780,13 +780,13 @@ private fun HeaderBackButton(onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.Close,
-            contentDescription = stringResource(R.string.action_cancel),
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.cd_back),
             tint = colors.muted,
             modifier = Modifier.size(16.dp),
         )
         Text(
-            stringResource(R.string.action_cancel),
+            stringResource(R.string.cd_back),
             color = colors.onBackground,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -802,7 +802,7 @@ private fun ListPlaylistsButton(onClick: () -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface2)
             .border(1.dp, colors.accent.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-            .scaleOnFocus(1.05f)
+            .scaleOnFocus()
             .glowBorderOnFocus(radius = 20.dp)
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),

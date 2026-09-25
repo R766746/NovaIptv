@@ -88,6 +88,8 @@ import com.nova.iptv.domain.model.Program
 import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
+import com.nova.iptv.ui.theme.GlassPanelWidthContent
+import com.nova.iptv.ui.theme.GlassPanelWidthDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFontFamily
 import kotlinx.coroutines.delay
@@ -588,7 +590,7 @@ fun PinDialog(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            GlassPanel(Modifier.width(320.dp).padding(8.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthDialog).padding(8.dp)) {
                 Column(
                     Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -768,7 +770,7 @@ fun ExitConfirm(onExit: () -> Unit, onStay: () -> Unit) {
             runCatching { stayFocus.requestFocus() }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(420.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthContent)) {
                 Column(Modifier.padding(28.dp)) {
                     Text(stringResource(R.string.exit_title), color = colors.onBackground, fontSize = 22.sp)
                     Spacer(Modifier.height(8.dp))
@@ -955,7 +957,7 @@ fun ConfirmDialog(
             runCatching { cancelFocus.requestFocus() }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(0.55f)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(440.dp)) {
+            GlassPanel(Modifier.width(GlassPanelWidthContent)) {
                 Column(Modifier.padding(28.dp)) {
                     Text(title, color = colors.onBackground, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
