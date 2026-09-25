@@ -16,7 +16,12 @@ showed up in the local Gradle build:
      like an assertion, but `acquire*()` says "no" whenever the decoders are already busy
      (MultiView), and that answer took the TV player down. `acquire*()` refusals are expected
      states, so wrapping one in `check`/`require`/`error`/`checkNotNull` is a bug.
-  4. **Text mangled by an encoding round trip** — a "·" (U+00B7) that went UTF-8 → CP1252 → UTF-8
+  4. **A lambda literal opened on the line after a call** — `val policy = settings.asLockSettings()`
+     followed by `{ channel -> ... }` on the next line is parsed as a *trailing lambda argument* to
+     `asLockSettings()`, which does not take one: a hard compile error that reads like two statements.
+     Rule 8 reports the shape (the fix is `val predicate: (Channel) -> Boolean = { ... }`, or moving
+     the brace up when the lambda really is an argument).
+  5. **Text mangled by an encoding round trip** — a "·" (U+00B7) that went UTF-8 → CP1252 → UTF-8
      comes back as U+00C2 followed by U+00B7. The bytes are still valid UTF-8, so no compiler and no
      reviewer sees it, but the TV renders the garbage: the multi-view picker's selected-category
      marker, "✓" prefixes in the group and recording dialogs, and the "·" separators in the Guide and
@@ -63,6 +68,60 @@ DEFAULT_TYPES = {
 }
 
 CALL_RE = re.compile(r"(?<!\.)\b([a-z_]\w*)\s*\(")
+# Rule 8: a line that starts with `{`, where the line before it ends a call or an identifier, is
+# parsed as that call's trailing lambda argument. Valid Kotlin, wrong meaning, compile error at best.
+LAMBDA_LINE_RE = re.compile(r"^\{\s*([A-Za-z_][\w,:\s<>?.()\[\]]*\s*->)?")
+PREV_CALLISH_RE = re.compile(r"[)\]>A-Za-z0-9_]\s*(?://.*)?$")
+CONTROL_FLOW_PREV_RE = re.compile(r"^(if|else|for|while|do|when|try|catch|finally)\b")
+TRIPLE_QUOTE = '"' * 3
+
+
+def trailing_lambda_findings(raw: str) -> list[str]:
+    """Rule 8, on raw lines so the reported line numbers stay true.
+
+    Line comments, block comments and raw (triple-quoted) strings are skipped, and a control-flow head
+    (`if (…)`, `catch (…)`, `else`) is exempt: a brace after one of those is a block, never an argument.
+    """
+    findings: list[str] = []
+    in_block_comment = False
+    in_raw_string = False
+    previous = ""
+    previous_no = 0
+    for no, line in enumerate(raw.splitlines(), 1):
+        stripped = line.strip()
+        if in_raw_string:
+            if TRIPLE_QUOTE in stripped:
+                in_raw_string = False
+                previous = line
+                previous_no = no
+            continue
+        if in_block_comment:
+            if "*/" in stripped:
+                in_block_comment = False
+            continue
+        if stripped.startswith("/*"):
+            in_block_comment = "*/" not in stripped
+            continue
+        if stripped.startswith(TRIPLE_QUOTE):
+            in_raw_string = stripped.count(TRIPLE_QUOTE) % 2 == 1
+            previous = line
+            previous_no = no
+            continue
+        if not stripped or stripped.startswith("//") or stripped.startswith("*"):
+            continue
+        if stripped.startswith("{") and previous and LAMBDA_LINE_RE.match(stripped):
+            head = previous.strip()
+            if PREV_CALLISH_RE.search(head) and not CONTROL_FLOW_PREV_RE.match(head):
+                findings.append(
+                    f"line {no}: this `{{` follows {head!r} on line {previous_no}, so Kotlin parses it as "
+                    f"that call's trailing lambda argument — bind it to a val with an explicit type, or "
+                    f"move the brace up when it really is an argument",
+                )
+        previous = line
+        previous_no = no
+    return findings
+
+
 # Rule 7: UTF-8 that was read as CP1252 and written back — "Â" + "·", "â€" + "”", and friends.
 # Detectable by regex, and the self-test fixture below is a live example of the damage, so this file
 # is the one place where the pattern is expected to appear.
@@ -650,6 +709,9 @@ def check_file(
             f"rewrite it as UTF-8 (see the mangled-text rule in this file)",
         )
 
+    # --- 8. a lambda literal on the line after a call ------------------------------------
+    findings.extend(trailing_lambda_findings(raw))
+
 
     return findings
 
@@ -705,6 +767,17 @@ fun demo(): Int {
         """
 package com.nova.iptv.demo
 val label = R.string.mobile_does_not_exist_zzz
+""",
+    ),
+    (
+        "lambda literal read as the previous call's trailing argument (the MobileLiveScreen regression)",
+        "trailing lambda argument",
+        """
+package com.nova.iptv.demo
+fun demo(base: Int): (Int) -> Int {
+    val offset = base + 1
+    { value: Int -> value + offset }
+}
 """,
     ),
     (
@@ -774,6 +847,15 @@ fun demo(budget: Any): Boolean {
         log("fullscreen decoder budget refused; continuing")
     }
     return true
+}
+""",
+    # The same lambda, bound to an explicitly typed val first - the fix for the regression above.
+    """
+package com.nova.iptv.demo
+fun demo(base: Int): (Int) -> Int {
+    val offset = base + 1
+    val add: (Int) -> Int = { value -> value + offset }
+    return add
 }
 """,
     # A `${...}` template followed by a string that looks like a comment opener: the comment stripper

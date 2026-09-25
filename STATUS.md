@@ -1351,3 +1351,47 @@ was swallowed as a comment and the checks silently stopped looking at it - which
 reported as having an unused `BuildConfig` import that it plainly uses. The depth now starts at 0, a
 self-test control locks the regression (verified by re-introducing the bug: the control fails), and the
 repo-wide warning count dropped by seven false "unused import" reports.
+
+## 2026-09-24 (round 4): the build machine answered, and the picker trap is now a check
+
+`a5b501a` went through `./gradlew :app:assembleDebug testDebugUnitTest` on the user's machine: one hard
+compile error, everything else sound, unit tests green. The error was mine and it is a Kotlin trap worth
+remembering — this reads like two statements:
+
+```kotlin
+val lockSettings = state.settings.asLockSettings()
+{ channel: Channel -> MobileParentalPolicy.isLocked(channel, lockSettings) }
+```
+
+but the brace on the next line makes the second line the *first* line's trailing lambda argument, and
+`asLockSettings()` does not take one. The local session fixed it (`ae0024c`) by binding the lambda to a typed
+`val` first, which is kept as written.
+
+**That class of mistake is now caught here, in seconds instead of a build round.** `tools/static_checks.py`
+gained **rule 8**, which flags a line that starts with `{` when the line before it ends a call or an
+identifier (control-flow heads such as `if (…)`/`catch (…)`/`else` are exempt). Two fixtures lock it: the
+broken shape must be reported and the fixed shape must be silent. Checked against the real thing — the
+`a5b501a` copy of `MobileLiveScreen.kt` is reported at line 123, the current file is clean — and the shape
+appears nowhere else in the repo (179 files, 0 hits). Self-test is now 15 cases, 0 failures.
+
+Also from the same session, kept and reviewed:
+
+- `345faf8` reworks the mobile-login setup block (QR, address, status) into a portrait stack and keeps the
+  side-by-side row in landscape, and adds a system file picker to the TV backup-restore dialog
+  (`BROWSE FILE`) so a backup can be restored from anywhere on the device, not just Downloads/USB. Layout and
+  picker are theirs; the staging path needed hardening, which is in the same commit series here: the cache
+  file is cleared before every copy, IO and content-resolver failures are caught instead of thrown out of the
+  coroutine, the pick is published only when a non-empty file landed (a failed copy used to leave the
+  *previous* pick in place for the confirm step to restore), and a failed pick now says so.
+- The local `@Composable` lambda in `AddPlaylistScreen.kt` now carries an explicit
+  `@Composable () -> Unit` type rather than `= @Composable { ... }` — same behaviour, one less thing that
+  depends on annotation-target subtleties.
+- Four design documents arrived at the repo root (`DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md`,
+  `DESIGN_VISION_2026.md`, `UI_COMPARATIVE_ANALYSIS.md`, `DESIGN_REPORT_CONSOLIDATED_VERIFICATION.md`).
+  Documents only — no code changed. Their sprint-1 items (back-arrow instead of Close in the add-playlist
+  header, rewritten mode-tile subtitles, a storage bar in Settings > Recordings) touch shared/TV files, so
+  they wait for the user's OK like every other TV item.
+
+Verified before committing: whole-repo static checks (**179 files, 0 hard findings, 154 warnings, all
+pre-existing unused imports**), self-test **15/15**, and a brace/paren walk over every file touched in this
+round.

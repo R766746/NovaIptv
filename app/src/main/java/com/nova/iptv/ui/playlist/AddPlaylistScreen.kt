@@ -987,7 +987,9 @@ private fun MobileLoginForm(
         if (vm.isMobileServerRunning && qr != null && url != null) {
             val isPortrait = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
 
-            val innerContent = @Composable {
+            // Declared with an explicit type rather than `= @Composable { ... }`: the type is what
+            // makes the lambda composable, and it keeps the annotation off a bare expression.
+            val innerContent: @Composable () -> Unit = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

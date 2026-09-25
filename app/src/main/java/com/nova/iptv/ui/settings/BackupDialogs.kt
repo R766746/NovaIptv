@@ -369,6 +369,7 @@ fun BackupRestoreDialog(
     var backups by remember { mutableStateOf<List<BackupFileInfo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var pendingFile by remember { mutableStateOf<BackupFileInfo?>(null) }
+    var pickerFailed by remember { mutableStateOf(false) }
 
     val requiredPermissions = remember {
         if (Build.VERSION.SDK_INT <= 32) {
@@ -419,21 +420,29 @@ fun BackupRestoreDialog(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            pickerFailed = false
             coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val tempFile = java.io.File(context.cacheDir, "imported_backup.json")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    tempFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
+                // Cleared first: the destination is one fixed path, so a copy that fails must not
+                // leave the previous pick behind for the confirm step to restore.
+                runCatching { tempFile.delete() }
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    } != null
+                }.getOrDefault(false)
+                if (copied && tempFile.length() > 0L) {
+                    pendingFile = com.nova.iptv.data.local.media.BackupFileInfo(
+                        name = tempFile.name,
+                        file = tempFile,
+                        sizeBytes = tempFile.length(),
+                        lastModified = tempFile.lastModified(),
+                        locationLabel = "Selected File"
+                    )
+                } else {
+                    runCatching { tempFile.delete() }
+                    pickerFailed = true
                 }
-                val info = com.nova.iptv.data.local.media.BackupFileInfo(
-                    name = tempFile.name,
-                    file = tempFile,
-                    sizeBytes = tempFile.length(),
-                    lastModified = tempFile.lastModified(),
-                    locationLabel = "Selected File"
-                )
-                pendingFile = info
             }
         }
     }
@@ -593,6 +602,14 @@ fun BackupRestoreDialog(
                                     )
                                 }
                             }
+                        }
+
+                        if (pickerFailed) {
+                            Text(
+                                stringResource(R.string.backup_import_pick_failed),
+                                color = colors.accent,
+                                fontSize = 12.sp,
+                            )
                         }
 
                         // Footer

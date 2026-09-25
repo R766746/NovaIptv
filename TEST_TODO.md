@@ -160,6 +160,14 @@ For each test:
   - Edit a source (change the EPG URL) and confirm it saves without deleting the source.
   - Result/notes:
 
+- [ ] 22 — Phone: mobile-login setup block and backup file picker
+  - Phone, in portrait: open Add source > Mobile login. The QR sits above the address and the status line.
+  - Rotate to landscape: QR on the left, address and status on the right, nothing clipped.
+  - Open Settings > Restore from file (mobile) and, on the TV, the same dialog: BROWSE FILE opens the system
+    picker, and a chosen .json lands in the confirm step with the right file name.
+  - Cancel out of the picker: nothing changes and no confirmation appears.
+  - Result/notes:
+
 - [ ] 20 — Launch and offline behavior
   - Test a cold launch with internet access.
   - Close and relaunch the app.
