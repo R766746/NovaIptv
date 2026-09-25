@@ -54,9 +54,36 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
       - name: Assemble app variants
-        run: ./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace
+        # Gradle output is only visible in the raw job log, which the REST API cannot read
+        # (it redirects to blob storage). Mirror the compiler errors into step annotations so
+        # a failed build is diagnosable from the PR without downloading anything.
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace > /tmp/assemble.log 2>&1
+          code=$?
+          set -e
+          echo "gradle exit code: $code"
+          grep -nE "^e: |error: |Execution failed for task|FAILURE: |What went wrong|> Task .* FAILED|Unresolved reference|Type mismatch|No parameter with name|Not enough information|Too many arguments" \
+            /tmp/assemble.log | head -n 40 > /tmp/assemble.errs || true
+          while IFS= read -r line; do
+            printf '::error ::%s\n' "$line"
+          done < /tmp/assemble.errs
+          tail -n 40 /tmp/assemble.log
+          exit $code
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --stacktrace > /tmp/unit.log 2>&1
+          code=$?
+          set -e
+          echo "gradle exit code: $code"
+          grep -nE "^e: |error: |Execution failed for task|FAILURE: |tests completed|> Task .* FAILED" \
+            /tmp/unit.log | head -n 40 > /tmp/unit.errs || true
+          while IFS= read -r line; do
+            printf '::error ::%s\n' "$line"
+          done < /tmp/unit.errs
+          tail -n 40 /tmp/unit.log
+          exit $code
       - name: Run Android lint
         # Non-blocking for merge while lint findings are triaged; assemble + unit tests are the gate.
         # Reports still upload below. Flip continue-on-error off once lint is clean on CI.
