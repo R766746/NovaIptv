@@ -122,7 +122,7 @@ class CastStreamGateway @Inject constructor(
      * Capture liveness signals **before** a load is accepted (and before [share] bumps the
      * generation). The watcher only treats post-share activity as belonging to this load.
      */
-    fun loadBaseline(): CastLivenessPolicy.LoadBaseline = CastLivenessPolicy.LoadBaseline(
+    internal fun loadBaseline(): CastLivenessPolicy.LoadBaseline = CastLivenessPolicy.LoadBaseline(
         requestCount = requestCount.get(),
         lastActivityAtMs = lastActivityAtMs.get(),
         serveGeneration = serveGeneration.get(),
