@@ -195,6 +195,25 @@ THROWING_ACQUIRE_RE = re.compile(
 )
 DOT_CALL_RE = re.compile(r"\.([a-z_]\w*)\s*\(")
 
+# Rule 10: Compose/library *modifier extensions*. Unlike the repo's own extensions (rule 2) these
+# come from AndroidX, so nothing in the repo declares them and a missing import is invisible to
+# every other check. `Modifier.focusRequester(...)` shipped this way once: it compiled nowhere and
+# only CI could see it. Every name below is an extension function that needs an explicit import.
+# NOTE: scope members (BoxScope.align, RowScope.weight, ...) are deliberately absent: they are
+# resolved through the receiver's scope, not through an import.
+LIBRARY_MODIFIER_EXTS = {
+    "focusRequester", "focusable", "onFocusChanged", "onFocusEvent", "focusTarget",
+    "verticalScroll", "horizontalScroll", "nestedScroll", "draggable", "swipeable", "pointerInput",
+    "clickable", "toggleable", "selectable", "combinedClickable",
+    "background", "border", "clip", "clipToBounds", "alpha", "shadow", "blur", "zIndex",
+    "padding", "size", "height", "width", "fillMaxWidth", "fillMaxHeight", "fillMaxSize",
+    "wrapContentWidth", "wrapContentHeight", "aspectRatio", "matchParentSize",
+    "offset", "scale", "rotate", "graphicsLayer", "drawBehind", "drawWithContent", "onGloballyPositioned",
+    "testTag", "semantics", "clearAndSetSemantics", "windowInsets", "windowInsetsPadding",
+    "safeDrawingPadding", "safeContentPadding", "systemBarsPadding", "navigationBarsPadding",
+    "statusBarsPadding", "imePadding", "consumeWindowInsets", "layout",
+}
+
 # Kotlin stdlib members/extensions are always in scope; never report them.
 STDLIB_MEMBERS = {
     "let", "run", "apply", "also", "with", "takeIf", "takeUnless", "toString", "equals",
@@ -244,6 +263,60 @@ EXT_FUN_RE = re.compile(
 MEMBER_RE = re.compile(r"\b(?:val|var|fun)\s+([a-zA-Z_]\w*)")
 ACCESS_RE = re.compile(r"\.([a-z_]\w*)\b")
 CAP_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\b")
+
+
+def in_modifier_chain(code: str, dot_index: int, modifier_named: set[str]) -> bool:
+    """True when `.<name>(` at dot_index continues a Modifier chain.
+
+    Chains are written one modifier per line, so the receiver of a later link is the closing paren
+    of the previous one. Walk back over that shape -- `)`, `.identifier(`, the literal `Modifier`,
+    or a variable declared as `Modifier` -- and bail out at the first thing that ends the
+    expression, so `view.layout(0, 0, 1, 1)` on a plain receiver is never mistaken for a chain.
+    """
+    i = dot_index
+    for _ in range(16):
+        while i > 0 and code[i - 1] in " \t\r\n":
+            i -= 1
+        if i <= 0:
+            return False
+        if code[i - 1] == ")":
+            depth = 0
+            j = i - 1
+            while j >= 0:
+                if code[j] == ")":
+                    depth += 1
+                elif code[j] == "(":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j -= 1
+            if j < 0:
+                return False
+            i = j
+            while i > 0 and code[i - 1] in " \t\r\n":
+                i -= 1
+            if i <= 0 or not (code[i - 1].isalnum() or code[i - 1] == "_"):
+                return False
+        if code[i - 1].isalnum() or code[i - 1] == "_":
+            j = i
+            while j > 0 and (code[j - 1].isalnum() or code[j - 1] == "_"):
+                j -= 1
+            word = code[j:i]
+            if word in modifier_named:
+                return True
+            if word in {"else", "return", "val", "var", "fun", "if"}:
+                return False
+            i = j
+        else:
+            return False
+        # Whatever was just consumed is one link of a call chain: step over its dot and keep going.
+        k = i
+        while k > 0 and code[k - 1] in " \t\r\n":
+            k -= 1
+        if k <= 0 or code[k - 1] != ".":
+            return False
+        i = k - 1
+    return False
 
 
 def strip_non_code(text: str) -> str:
@@ -643,6 +716,10 @@ def check_file(
     declared |= set(LAMBDA_PARAM_RE.findall(code)) | set(FOR_RE.findall(code))
     visible_packages = {pkg} | wildcards
     visible = set(imported) | declared | DEFAULT_TYPES | STDLIB_MEMBERS
+    # Names whose declared type is Modifier: they are legal receivers for a modifier chain.
+    modifier_named = {"Modifier", "modifier", "this"} | set(
+        re.findall(r"\b([a-z_]\w*)\s*:\s*(?:Modifier\??|[A-Za-z0-9_.]*Modifier)", code)
+    )
     for package in visible_packages:
         visible |= top_level.get(package, set())
 
@@ -675,6 +752,27 @@ def check_file(
             findings.append(
                 f"unresolved call '{name}()' — provided by {', '.join(sorted(packages))} (missing import?)",
             )
+
+    # --- 1b. Compose/library modifier extensions used without an import ---------------------
+    # `Modifier.focusRequester(...)` is an AndroidX extension: nothing in this repo declares it,
+    # so rule 2 cannot see it, and a missing import only shows up in CI. Report any call whose
+    # receiver is a modifier chain (`Modifier.x`, `modifier.x`, `.x(...)` after another modifier).
+    for match in DOT_CALL_RE.finditer(code):
+        name = match.group(1)
+        if name not in LIBRARY_MODIFIER_EXTS or name in imported:
+            continue
+        # `declared`/`resolved` only: `members` is a repo-wide union of every member name, and
+        # `val focusRequester = remember { FocusRequester() }` elsewhere in the app would
+        # otherwise mask a genuinely missing import here.
+        if name in declared or resolved(name):
+            continue
+        if not in_modifier_chain(code, match.start(), modifier_named):
+            continue
+        line = code[: match.start()].count("\n") + 1
+        findings.append(
+            f"line {line}: '.{name}(...)' needs an explicit import "
+            f"(androidx.compose.ui.focus.focusRequester / androidx.compose.foundation.*)",
+        )
 
     # --- 2. extension declarations used without an import ------------------------------
     # Two passes of increasing confidence:
@@ -1030,16 +1128,19 @@ def main(argv: list[str]) -> int:
         if not findings:
             continue
         total += len(findings)
-        if not any(f.startswith("warning") for f in findings):
-            errors += 1
+        # Per-finding severity: counting per *file* let one unused import mask a hard compile
+        # error in the same file.
+        errors += sum(1 for f in findings if not f.startswith("warning"))
         rel = target.relative_to(ROOT)
         print(f"\n{rel}")
         for f in findings:
             print(f"  - {f}")
 
     summary = f"\nchecked {len(targets)} file(s): {total} finding(s)"
-    if warnings_only := total - errors:
-        summary += f" ({warnings_only} warning(s) only, no missing imports)"
+    if errors:
+        summary += f" ({errors} hard finding(s))"
+    elif total:
+        summary += f" ({total} warning(s) only, no missing imports)"
     print(summary)
     return 1 if errors else 0
 
