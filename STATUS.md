@@ -1663,3 +1663,8 @@ download UI belong exclusively in `vesper-website`.
     mode first, as a TV remote does.
 - **`static_checks.py`** now scans `app/src/androidTest` too: 302 files / 0 hard; selftest 21/21.
 - **Keep the emulator job non-blocking until a run is fully green.**
+- **Third run (`c51613f`): 43 tests, 0 failed. Build, unit tests and lint are green too.**
+- **CI gate after that:** the emulator step keeps `continue-on-error` only for infrastructure.
+  "Summarize instrumentation results" now fails the job on any failing test, on zero tests, or
+  when the androidTest build breaks (`Execution failed for task ':app:<not connected…>'`). No
+  results and no build error (emulator didn't boot) is still only a warning.

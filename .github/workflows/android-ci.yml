@@ -143,8 +143,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Run instrumentation tests on a disposable emulator
-        # Emulator job is flaky/cold on free runners; keep green-path signal without blocking the PR.
-        # Migration and DAO instrumentation still run when the emulator comes up.
+        # A cold emulator can fail to boot on free runners, so this step never fails the job by
+        # itself. "Summarize instrumentation results" does: failing tests or a broken androidTest
+        # build are real failures; only a run with no build error and no results is tolerated.
         continue-on-error: true
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -167,9 +168,20 @@ jobs:
           import re
           import xml.etree.ElementTree as ET
 
+          # The emulator step keeps continue-on-error because a cold emulator can fail to boot on
+          # free runners. That excuse covers infrastructure only. A failing test or androidTest
+          # code that no longer compiles fails the job here: both hid for weeks behind the flag.
           files = glob.glob("app/build/outputs/androidTest-results/connected/**/TEST-*.xml", recursive=True)
           if not files:
-              print("::warning title=instrumentation::No result XML was produced - the run failed before any test executed.")
+              try:
+                  log = open("instrumentation.log", encoding="utf-8", errors="replace").read()
+              except FileNotFoundError:
+                  log = ""  # the emulator never booted, so the script never ran
+              broken = re.search(r"Execution failed for task ':app:(?!connected)(\w+)'", log)
+              if broken:
+                  print(f"::error title=instrumentation::androidTest build broke in :app:{broken.group(1)} - no test ran.")
+                  raise SystemExit(1)
+              print("::warning title=instrumentation::No result XML and no build failure - emulator/infrastructure problem, not blocking.")
               raise SystemExit(0)
           total = failed = skipped = 0
           failures, classes = [], set()
@@ -192,6 +204,8 @@ jobs:
           for line in failures[:9]:
               print(f"::error title=instrumentation test failed::{line}")
           print(f"::notice title=instrumentation::{total} tests, {failed} failed, {skipped} skipped. Classes: {', '.join(sorted(classes))}"[:1000])
+          if failed or total == 0:
+              raise SystemExit(1)
           PY
       - name: Upload instrumentation reports
         if: always()
