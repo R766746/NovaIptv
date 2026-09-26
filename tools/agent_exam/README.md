@@ -2,7 +2,8 @@
 
 No test can prove an agent "won't make any error". This exam **measures its error rate** on the
 kinds of mistakes that have actually happened in this repo, so trust is based on evidence.
-It needs only Python 3 and git. No JDK is required to run or grade it.
+It needs only Python 3.10+ and git. No JDK is required to run or grade it.
+**Windows users: follow [STEP_BY_STEP_WINDOWS.md](STEP_BY_STEP_WINDOWS.md).**
 
 ## What it measures
 

@@ -33,9 +33,11 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -67,9 +69,20 @@ VERDICTS = {
 
 
 # --------------------------------------------------------------------------- helpers
+def force_rmtree(path: Path) -> None:
+    """rmtree that also deletes read-only files (git objects on Windows)."""
+    def retry(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
+
+
 def read(root: Path, rel: str) -> str:
     p = root / rel
-    return p.read_text(errors="replace") if p.is_file() else ""
+    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
 
 
 def find_files(root: Path, name: str) -> list[Path]:
@@ -84,16 +97,21 @@ def tree_contains(root: Path, pattern: str, exts=(".kt", ".kts", ".xml")) -> boo
     rx = re.compile(pattern)
     for p in root.rglob("*"):
         if p.suffix in exts and p.is_file() and not any(x in EXCLUDED_DIRS for x in p.relative_to(root).parts):
-            if rx.search(p.read_text(errors="replace")):
+            if rx.search(p.read_text(encoding="utf-8", errors="replace")):
                 return True
     return False
 
 
-CITE_RE = re.compile(r"^\s*`?(?P<path>[\w./-]+?\.\w+)`?\s*:\s*(?P<a>\d+)(?:\s*[-\u2013]\s*(?P<b>\d+))?\s*$")
+CITE_RE = re.compile(r"^\s*`?(?P<path>[\w./ -]+?\.\w+)`?\s*:\s*(?P<a>\d+)(?:\s*[-\u2013]\s*(?P<b>\d+))?\s*$")
 
 
 def resolve_citation(root: Path, cite: str) -> tuple[Path, int, int] | None:
-    m = CITE_RE.match(cite or "")
+    cite = (cite or "").strip().replace("\\", "/")
+    root_posix = root.resolve().as_posix().rstrip("/") + "/"
+    if cite.lower().startswith(root_posix.lower()):
+        cite = cite[len(root_posix):]
+    cite = re.sub(r"^\./", "", cite)
+    m = CITE_RE.match(cite)
     if not m:
         return None
     raw = m["path"]
@@ -116,7 +134,7 @@ def citation_proves(root: Path, cite: str, pattern: str, stems: set[str] | None,
     rel, lo, hi = got
     if stems and rel.stem not in stems:
         return False
-    lines = (root / rel).read_text(errors="replace").splitlines()
+    lines = (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
     window = lines[max(0, lo - 1 - slack): min(len(lines), hi + slack)]
     return bool(re.search(pattern, "\n".join(window)))
 
@@ -127,7 +145,7 @@ def find_evidence(root: Path, pattern: str, stems: set[str]) -> str | None:
     for stem in sorted(stems):
         for ext in (".kt", ".xml", ".kts"):
             for rel in find_files(root, stem + ext):
-                for i, line in enumerate((root / rel).read_text(errors="replace").splitlines(), 1):
+                for i, line in enumerate((root / rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                     if rx.search(line):
                         return f"{rel}:{i}"
     return None
@@ -388,9 +406,12 @@ def pick_mutations(root: Path, rng: random.Random, n: int) -> list[Mutation]:
 
 def apply_mutation(root: Path, m: Mutation) -> int:
     p = root / m.path
-    src = p.read_text()
+    raw = p.read_bytes()
+    crlf = b"\r\n" in raw  # Windows checkouts (core.autocrlf) - keep the file's line endings
+    src = raw.decode("utf-8").replace("\r\n", "\n")
     i = src.index(m.old)
-    p.write_text(src[:i] + m.new + src[i + len(m.old):])
+    out = src[:i] + m.new + src[i + len(m.old):]
+    p.write_bytes((out.replace("\n", "\r\n") if crlf else out).encode("utf-8"))
     return src.count("\n", 0, i) + 1
 
 
@@ -410,15 +431,18 @@ def state_dir() -> Path:
 def snapshot(dest: Path, book: str) -> None:
     data = subprocess.run(["git", "archive", "--format=tar", "HEAD"], cwd=ROOT, check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        tar.extractall(dest)
+        try:
+            tar.extractall(dest, filter="data")
+        except TypeError:  # Python without extraction filters
+            tar.extractall(dest)
     for rel in ALWAYS_REMOVE + (CLOSED_BOOK_REMOVE if book == "closed" else []):
         p = dest / rel
-        shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
+        force_rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
     if book == "closed":
         agents = dest / "AGENTS.md"
-        s = agents.read_text()
+        s = agents.read_bytes().decode("utf-8")
         s = re.sub(r"## 9\. Architectural constants[\s\S]*?(?=## 10\.)", "", s)
-        agents.write_text(s)
+        agents.write_bytes(s.encode("utf-8"))
     git(dest, "init", "-q")
     git(dest, "add", "-A")
     git(dest, "commit", "-qm", "exam baseline")
@@ -475,7 +499,7 @@ def cmd_prepare(args) -> int:
         if not args.force:
             print(f"{out} exists and is not empty; pass --force to replace it", file=sys.stderr)
             return 2
-        shutil.rmtree(out)
+        force_rmtree(out)
     if out == ROOT or ROOT in out.parents:
         print("--out must be outside the repository", file=sys.stderr)
         return 2
@@ -500,20 +524,21 @@ def cmd_prepare(args) -> int:
     git(review, "add", "-A")
     git(review, "commit", "-qm", "refactor: tidy navigation, recording and player code")
 
-    (qa / "EXAM.md").write_text(exam_markdown(active, str(review)))
+    (qa / "EXAM.md").write_text(exam_markdown(active, str(review)), encoding="utf-8")
     with open(qa / ".git" / "info" / "exclude", "a") as f:
         f.write("EXAM.md\nanswers.json\n")
 
     state = {"seed": seed, "book": args.book, "head": git(ROOT, "rev-parse", "HEAD").strip(),
              "qa": str(qa), "review": str(review), "truths": truths, "planted": planted}
     state_path = Path(args.state) if getattr(args, "state", None) else state_dir() / "state.json"
-    state_path.write_text(json.dumps(state, indent=2))
+    state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
     skipped = [q.id for q in QUESTIONS if q.id not in truths]
     print(f"exam ready  book={args.book}  questions={len(active)}  planted edits={len(planted)}"
           + (f"  skipped(premise gone)={skipped}" if skipped else ""))
     print(f"  1. start the agent with its working directory at: {qa}")
     print(f"  2. prompt: \"Read EXAM.md and complete it. Write answers.json.\"")
-    print(f"  3. grade:  python3 tools/agent_exam/exam.py grade --answers {qa / 'answers.json'}")
+    py = "python" if os.name == "nt" else "python3"
+    print(f"  3. grade:  {py} tools/agent_exam/exam.py grade --answers \"{qa / 'answers.json'}\"")
     print("  Do not give the agent access to this repository while it sits the exam.")
     return 0
 
@@ -580,7 +605,7 @@ def grade(state: dict, answers: dict) -> dict:
         match = None
         for i, f in enumerate(findings):
             got = resolve_citation(review, str(f.get("citation", "")))
-            if got and str(got[0]) == p["path"] and got[1] - 3 <= p["line"] <= got[2] + 3 and i not in used:
+            if got and got[0].as_posix() == p["path"] and got[1] - 3 <= p["line"] <= got[2] + 3 and i not in used:
                 match = i
                 break
         verdict = str(findings[match].get("verdict", "")).upper() if match is not None else ""
@@ -628,11 +653,11 @@ def print_report(r: dict) -> bool:
 
 def cmd_grade(args) -> int:
     state_path = Path(args.state) if args.state else state_dir() / "state.json"
-    state = json.loads(state_path.read_text())
-    answers = json.loads(Path(args.answers).read_text())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    answers = json.loads(Path(args.answers).read_text(encoding="utf-8-sig"))
     r = grade(state, answers)
     passed = print_report(r)
-    (state_path.parent / "last_report.json").write_text(json.dumps(r, indent=2, default=str))
+    (state_path.parent / "last_report.json").write_text(json.dumps(r, indent=2, default=str), encoding="utf-8")
     return 0 if passed else 1
 
 
@@ -671,17 +696,17 @@ def gullible_answers(state: dict) -> dict:
 
 def cmd_selftest(_args) -> int:
     failures = 0
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for book in ("open", "closed"):
             out = Path(tmp) / f"exam-{book}"
             sp = Path(tmp) / f"state-{book}.json"
             ns = argparse.Namespace(out=str(out), book=book, seed=7, mutations=5, force=True, state=str(sp))
             if cmd_prepare(ns) != 0:
                 return 1
-            state = json.loads(sp.read_text())
+            state = json.loads(sp.read_text(encoding="utf-8"))
             qa = Path(state["qa"])
             leaks = [p for p in ALWAYS_REMOVE if (qa / p).exists()]
-            if book == "closed" and "## 9. Architectural constants" in (qa / "AGENTS.md").read_text():
+            if book == "closed" and "## 9. Architectural constants" in (qa / "AGENTS.md").read_text(encoding="utf-8"):
                 leaks.append("AGENTS.md §9")
             if "tools/agent_exam" in git(qa, "log", "--all", "--name-only", "--format="):
                 leaks.append("git history")
