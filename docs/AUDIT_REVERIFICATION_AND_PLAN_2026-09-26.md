@@ -1,0 +1,158 @@
+# Audit reverification + implementation plan (2026-09-26)
+
+Reverification of `COMPREHENSIVE_ARCHITECTURAL_AUDIT_2026.md` and `FINAL_AUDIT_REPORT.md`
+(local read-only multi-agent audit, dated 2026-09-19, goal `a71d3007`) against the current tree
+`arena/01a0da8f-novaiptv` @ `eb29797` (v1.0.7 + the Add Playlist / backup-restore fixes).
+
+**Headline: 31 findings reviewed — 6 already fixed, 8 were never bugs in this tree, 17 survive.**
+Four of the audit's own suggested fixes would *introduce* regressions. Do not action the reports
+blindly; use the table below.
+
+---
+
+## 1. Why so much has moved
+
+The audit predates this tree by six days and several fix rounds (its goal commit `a71d3007` is not
+even in this branch's history). Line numbers in both reports are shifted throughout, and several
+findings describe code that has since been rewritten. Every verdict below was re-derived by reading
+the current source, not by matching line numbers.
+
+---
+
+## 2. Reverification table
+
+`CONFIRMED` = real in this tree. `STALE` = already fixed. `FALSE` = never a bug here / misread.
+`REJECT` = real observation, but the proposed fix would cause harm.
+
+### P0
+
+| # | Finding | Verdict | Current evidence |
+|---|---|---|---|
+| P0-1 | `mainPlayer()` unsynchronized read/write race; `engineKind` not `@Volatile` | **CONFIRMED** | `PlayerManager.kt:54` `private var engineKind: EngineKind? = null` — while its siblings `previewUrl`, `previewHandoff`, `lastHeaders` (56/57/67) **are** `@Volatile`. `mainPlayer(kind)` (95–125) reads/writes `main` + `engineKind` with no lock. |
+| P0-2 | `hasSpace()` treats unreadable storage as sufficient | **CONFIRMED** | `RecordingRepository.kt:776-778` `val free = freeBytes() ?: return true` — fails **open**. Exact line match with the audit. |
+| P0-3 | `VodDao.syncVod` loads full entities to compute obsolete ids | **CONFIRMED** | `Daos.kt:797-803`: `byKind(…) + byKind(…)` = `SELECT *` on `vod` twice, just to diff ids. |
+| P0-4 | Missing `onDelete = CASCADE` foreign keys | **CONFIRMED (mitigated)** | `channel_group_positions` (247–254) and `episodes` (485–488) have **no** `foreignKeys`; `virtual_group_channels` (283–299) has one to `virtual_groups` but none to `channels`. Mitigation: explicit `DELETE … WHERE playlistId` / `… AND channelId` / `… seriesId IN (…)` queries already exist (Daos 448–454, 506–512, 831–837). |
+| P0-5 | `TvTextField` `isRefocusing` focus trap | **CONFIRMED (mechanism misdiagnosed)** | `TvTextField.kt:59-72`: `isRefocusing = true` → `clearFocus(force)` → `requestFocus()` → `isRefocusing = false` **synchronously**, before the async focus lands. The flag *does* cover the synchronous `clearFocus`, so the audit's "interprets focus loss and deactivates editing" is not quite it. The real gap: if `requestFocus()` fails (not yet laid out), nothing retries and the field sits unfocused while `isEditing == true`. |
+| P0-6 | `PlayerScreen` overlay focus init swallows failure | **STALE (mitigated)** | `PlayerScreen.kt:537-552` already waits **two frames**, and `controlFocusInitializing` (530/615/884) re-requests `playFocus` on OK and clears on focus-gained. Only missing: a log line when the request fails. Not a P0. |
+
+### P1
+
+| # | Finding | Verdict | Current evidence |
+|---|---|---|---|
+| P1-1 | `bind()` launches uncancelled playback coroutine | **STALE — fixed** | `PlayerViewModel.kt:274` `bindJob?.cancel()` before `bindJob = viewModelScope.launch` (295). |
+| P1-2 | `onCleared()` leaks decoder budget | **REJECT as written** | `PlayerManager` is a `@Singleton`; `releaseMain()` (671) is deliberately not called from anywhere, and the **preview** is released by `MainActivity:100` + `NovaApplication:117-126`. Releasing in `onCleared()` would break fast resume and PiP across ViewModel lifecycles. If a leak exists it belongs in `MainActivity.onStop`/`onDestroy`, gated on `!isInPictureInPictureMode`. |
+| P1-3 | `PasswordVault` silently writes plaintext on keystore failure | **FALSE** | `PasswordVault.kt:37-40` sets `prefs = null` in fallback; `putSecret` (67) returns **false** instead of writing. The only plaintext write is `preserveLegacyPasswordForMigration` (50-61), explicitly commented as a v6→v7 startup-loop guard and gated on `usingFallback`. |
+| P1-4 | M3U import stores plaintext credentials in Room | **CONFIRMED (low)** | `importRemoteM3u` (203–236) persists `parsed.toDomainChannels()` verbatim; provider URLs that embed `user/pass` land in `ChannelEntity.streamUrl`. Residual risk is small: app-private DB, `android:allowBackup="false"`, and `buildBackupPayload` exports **no** channel streamUrls and deliberately nulls playlist passwords (156-158). |
+| P1-5 | `BackupManager` accepts unvalidated `File` paths | **REJECT the proposed fix** | `BackupManager.kt:123-146` does take raw `File`s, but restricting to `filesDir`/`cacheDir` would **break the in-app TV backup browser** built this round (Downloads / Documents / USB are the whole point). Read is already bounded by `readUtf8Limited(MAX_BACKUP_BYTES)`. There is no external input surface for a `File` parameter. |
+| P1-6 | Stalker portal defaults to `http://` | **CONFIRMED** | `StalkerPortalClient.kt:113-117`. Defaulting to `https://` would break most real portals — fix is a **warning**, not enforcement. |
+| P1-7 | Recording concurrent limit not mutex-protected | **STALE / unreachable** | `sessions` is a `ConcurrentHashMap` and insertion uses `putIfAbsent` (141–149); the limit check and the put are adjacent, non-suspending, and `onStartCommand` is main-thread serialized. No TOCTOU window. |
+| P1-7b | `onDestroy()` does not await `record()` finally blocks | **CONFIRMED (narrow)** | `RecordingService.kt:188-197` cancels calls then `scope.cancel()` without waiting; `providerCoordinator.release()` in the finally may not complete. |
+| P1-7c | `record()` finally can swallow the original failure | **CONFIRMED (real)** | `RecordingService.kt:210-217`: `session.lease?.let { providerCoordinator.release(it) }` is the **first** statement in `finally`. If it throws, `sessions.remove`, `markInactive`, `endRequests.remove` and `refreshForegroundOrStop` are all skipped → a permanently "active" session that blocks future recordings. |
+| P1-8 | Missing composite indexes | **CONFIRMED (partial)** | `channels` (117–125) has `["playlistId","streamUrl","name"]`; `programs` (327–334) lacks `["channelId","startMs"]` (the guide query shape); `recordings` (520–522) lacks `["status","startMs"]`; `episodes` has `Index("seriesId")` only. Needs a schema migration. |
+| P1-9 | Un-escaped SQL `LIKE` wildcards | **CONFIRMED (partial)** | `Daos.kt:388-389` already has `ESCAPE '\'` (fixed earlier, with an explanatory comment at 375–382). Still unescaped: `Daos.kt:1148` (`xmltv_channels WHERE displayName LIKE '%' \|\| :q \|\| '%'` — user input) and `Daos.kt:978` (`recordings … LIKE :programPrefix \|\| '%'` — internal id, lower risk). |
+| P1-10 | Archive mode does not cancel/restart `quickListJob` | **REJECT** | `openChannelArchive` (931) / `closeChannelArchive` (960) deliberately leave the channel collector running — the quick list stays populated **behind** the archive panel. Cancelling on enter and restarting on exit (the audit's fix) would blank the list and add a reload flicker on every close. |
+| P1-8b | `persistWatchProgress` unbounded concurrent DB writes | **CONFIRMED (low)** | `PlayerViewModel.kt:1549-1570` launches a fresh coroutine per call with no cancellation of the previous one. Room serialises writes, so this is redundant I/O, not corruption. |
+| P1-9b | `castStreamUrl` / `castHeaders` unsynchronized | **CONFIRMED (trivial)** | `PlayerViewModel.kt:1281-1282` plain `var`s. `@Volatile` closes it. |
+
+### P2
+
+| # | Finding | Verdict | Current evidence |
+|---|---|---|---|
+| P2-1 / P2-13 | `prepareForPictureInPicture()` is a stub | **FALSE** | The ViewModel method only clears overlay state (1241–1250) — correct layering. Real PiP is implemented in `MainActivity.enterPlayerPictureInPicture()` (116) with `PictureInPictureParams.Builder()`, plus `onPictureInPictureModeChanged` (105) and PiP-aware `onActivityStop` (98). |
+| P2-2 | Legacy unencrypted prefs retained | **STALE — fixed** | `PasswordVault.migrateLegacySecrets()` (74-87) moves each secret and removes it from `legacyFallback` only after a successful secure write; `deleteSecret` clears both. |
+| P2-3 | Backup restore has no transaction | **CONFIRMED** | `BackupManager.applyBackupPayload` (250–403) runs upserts + `importer.refresh()` + favourites/watchlist/hidden/locked reconciliation sequentially with no `withTransaction`. **Caveat the audit missed:** `importer.refresh()` does network I/O, so a naive wrapper would hold the DB lock across the network. Needs a two-phase shape. |
+| P2-4 | M3U regex backtracking / no cancellation | **PARTLY FALSE** | `M3uParser.kt:58` `attrRegex` is linear (no nested quantifiers) — no backtracking blowup on `#EXTINF`. The **real** half: the parse loop (69–113) has no `ensureActive()`/`yield()`, so a 50 MB import cannot be cancelled mid-parse. |
+| P2-5 | D-pad up/down breaks multi-line editing | **FALSE** | `minLines` (40) is never passed > 1 anywhere in the app — there are no multi-line fields. |
+| P2-14 | `setSideloadedSubtitle` swap can fail silently | **CONFIRMED (low)** | Guarded by `runCatching` with no log. |
+| P2-16 | `onLeavePlayer()` releases asynchronously only | **REJECT** | `providerCoordinator.release()` is `suspend`; releasing in `viewModelScope.launch` (1506–1510) is the only option. All jobs *are* cancelled synchronously. |
+| P2-17 | `startForeground()` never paired with `stopForeground()` | **CONFIRMED** | `RecordingService.kt:874/880` start; no `stopForeground` call anywhere in the file. |
+| P2-18 | `deleteOutput()` swallows failures | **CONFIRMED (low)** | Partial files accumulate silently. |
+| P2-19 | Recovery notice cancelled in `finally` | **CONFIRMED (debatable)** | `RecordingService.kt:213` — cancelling on session end is defensible when the recording completes; it is wrong when the session is torn down before the user ever saw the notice. |
+| P2-20 | `onLost()` does not filter `shouldStop()` | **CONFIRMED (low)** | `RecordingService.kt:75-78` marks recovery for every session. One-line fix. |
+
+### P3 / gaps
+
+| # | Finding | Verdict |
+|---|---|---|
+| P3-1 | EPG multi-source cancellation / failure tests | **CONFIRMED** — `EpgRepository`'s multi-map (`idMap: HashMap<String, MutableList<String>>`, 117–163) has no dedicated unit test; `app/src/test/.../epg/` only covers parser/time/string helpers. |
+| P3-2 | Missing migration tests 1→4, 9→10, 10→11 | **STALE — all present.** `Migration1To4Test`, `Migration9To10Test`, `Migration10To11Test` … `Migration16To17Test` all exist (14 files, DB v17, schemas 1–17 exported). Only a **chained 1→17** test is genuinely missing. |
+| P3-3 | `StreamResolver` concurrency / LruCache stress tests | **CONFIRMED** — no test file for it. |
+| — | Missing audit coverage (Room, Playlist, Security, MobileNav, UI/a11y, MiniEPG) | **Still open** — the audit's own agents failed/never finished. |
+
+---
+
+## 3. Implementation plan
+
+Ordered by value-per-risk. Every item is verifiable with `python3 tools/static_checks.py` plus the
+existing CI `verify` job; nothing here needs a device except the two items flagged.
+
+### Batch A — cheap, no schema change, no behaviour risk (do first)
+
+| # | Fix | File | Notes |
+|---|---|---|---|
+| A1 | **`hasSpace()` fails closed** | `RecordingRepository.kt:776` | Return `false` when `freeBytes() == null` and surface a distinct `storage_unavailable` failure so the UI can say "storage unavailable" instead of "no space". Keep the `no_space` path for the genuine full-disk case. |
+| A2 | **`engineKind` → `@Volatile`** + guard `mainPlayer(kind)` with a `mainLock` | `PlayerManager.kt:54, 95` | Match the file's own convention for `previewUrl`/`lastHeaders`. Keep the lock scope to the field access; never hold it across `buildPlayer`. |
+| A3 | **ID-only projection for `syncVod`** | `Daos.kt:797` | Add `@Query("SELECT id FROM vod WHERE playlistId = :playlistId") suspend fun idsByPlaylist(...)`; no schema change, no migration. |
+| A4 | **Escape `LIKE` in `XmltvChannelDao.search`** | `Daos.kt:1148` | Add `ESCAPE '\'` and escape `%`/`_`/`\` in the bound value (mirror `PlaylistRepository:818-822`). Same for `:978` if the prefix is ever user-derived. |
+| A5 | **`record()` finally cannot skip cleanup** | `RecordingService.kt:210` | `runCatching { providerCoordinator.release(it) }.onFailure { Timber.e(…) }` as the first statement; then `sessions.remove` / `markInactive` / `refreshForegroundOrStop` always run. Fixes A5b (`onDestroy`) at the same time. |
+| A6 | **`@Volatile` on cast fields** | `PlayerViewModel.kt:1281` | Two annotations. |
+| A7 | **`stopForeground(STOP_FOREGROUND_REMOVE)`** | `RecordingService.onDestroy` | Pair with `startForeground`; keep the `NotificationManager.cancel` for the idempotent case. |
+| A8 | **Log `deleteOutput` failures** | `RecordingService.kt:705` | `Timber.w` instead of a bare `runCatching`. |
+| A9 | **Log the failed overlay focus request** | `PlayerScreen.kt:552` | Closes P0-6 honestly. |
+
+### Batch B — small behaviour fixes worth a device pass
+
+| # | Fix | Notes |
+|---|---|---|
+| B1 | **`TvTextField` focus retry** | Keep `isRefocusing = true` until focus is *observed* (clear it in the `onFocusChanged { isFocused }` branch, with a timeout fallback) instead of clearing it synchronously. **Device-check** the Add Playlist name field and the mobile-login fields. |
+| B2 | **Stalker cleartext warning** | Warn in the UI when the resolved endpoint is `http://`; keep the default for compatibility. |
+| B3 | **`onLost()` filters `shouldStop()`** | One line; verify no regression in the recovery notice tests. |
+| B4 | **Recovery notice lifecycle** | Cancel only when the notice was actually shown and the session is not being torn down mid-recovery. |
+
+### Batch C — one migration, several wins (bundle into v17 → v18)
+
+Room schema changes are the only expensive class here, so do them once:
+
+| # | Fix | Notes |
+|---|---|---|
+| C1 | `programs` index `["channelId", "startMs"]` | Matches `programsFor(channelId, …) ORDER BY startMs`. |
+| C2 | `recordings` index `["status", "startMs"]` | Matches the status-filtered ordered queries. |
+| C3 | **Foreign keys — optional, decide explicitly** | `channel_group_positions → channels`, `episodes → vod`. **Risk:** Room does not order bulk inserts to satisfy FKs, so the chunked import path (`syncVod`, `replacePlaylistVod`) can trip FK violations mid-transaction. Recommendation: **skip the FKs** and instead add a unit test asserting every channel-delete path also clears positions/groups, plus a periodic orphan sweep query. Lower risk, same user-visible outcome. |
+| C4 | Chained migration test `Migration1To17Test` | Closes the only real P3-2 gap. |
+
+### Batch D — larger, schedule separately
+
+| # | Fix | Notes |
+|---|---|---|
+| D1 | **Backup restore atomicity** | Two-phase: (1) network refresh of playlists outside any transaction, (2) one `db.withTransaction { … }` for all local reconciliation (favourites, watchlist, overrides, states, positions, groups, settings). Keeps the DB lock off the network. |
+| D2 | **M3U parse cancellation** | Thread a cancellation check into `M3uParser.parse` (e.g. an `isActive: () -> Boolean` param checked every N lines) so the import cancel button works on huge playlists. Touches `core-import` + its tests. |
+| D3 | **`persistWatchProgress` serialisation** | Hold a `Job?` and cancel/replace, or funnel through a `Mutex`. |
+| D4 | **Tests for the real gaps** | `EpgRepository` multi-map fan-out + cancellation; `StreamResolver` concurrency under `ProviderConnectionCoordinator`. |
+| D5 | **Close the audit's own coverage gaps** | Room, Playlist import, Security/backup, MobileNav, UI/a11y, MiniEPG were never audited (their agents died). Re-run before treating the audit as complete. |
+
+---
+
+## 4. Do **not** do
+
+These come straight from the reports and would regress the app:
+
+1. **Restrict `BackupManager` to `filesDir`/`cacheDir`** (P1-5) — kills the in-app TV backup browser that reads Downloads/Documents/USB.
+2. **Cancel `quickListJob` on entering archive mode** (P1-10) — blanks the channel list behind the archive panel and adds a reload flicker on every close.
+3. **Release `main`/`preview` in `PlayerViewModel.onCleared()`** (P1-2) — breaks fast resume and PiP; the singleton is released by `MainActivity`/`NovaApplication` lifecycle instead.
+4. **Default Stalker to `https://`** (P1-6) — most portals are HTTP-only; warn instead.
+5. **Change `TvTextField` D-pad semantics** (P2-5) — there are no multi-line fields to protect.
+
+---
+
+## 5. Verification path
+
+No JDK / Android SDK in this sandbox, so:
+
+* `python3 tools/static_checks.py` — 268 files, currently 148 unused-import warnings / **0 hard findings**.
+  It now also scans test sources and catches missing Compose modifier-extension imports and
+  `$name` string templates (both bit the last two CI cycles).
+* Push `arena/01a0da8f-novaiptv`; the `verify` CI job runs `assembleDebug` + `assembleBenchmark` +
+  `assembleRelease` (R8) + `testDebugUnitTest`, and `instrumentation` runs the migration/DAO suite on
+  a disposable emulator. Both were green on `a5a34d6`.
+* Batch C needs the schema JSON regenerated and committed alongside the migration.
+* B1 is the only item that needs the physical TV before it can be called done.
