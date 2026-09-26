@@ -134,6 +134,9 @@ android {
         buildConfigField("String", "REVENUECAT_GOOGLE_API_KEY", "\"$revenueCatGoogleApiKey\"")
         buildConfigField("boolean", "MONETIZATION_ENFORCEMENT_ENABLED", monetizationEnforcementEnabled.toString())
         buildConfigField("String", "PREMIUM_ENTITLEMENT_ID", "\"premium\"")
+        
+        resValue("string", "search_authority", "studio.vesper.player.search")
+        resValue("string", "search_intent_data", "content://studio.vesper.player.search/play")
     }
 
     signingConfigs {
@@ -161,6 +164,8 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            resValue("string", "search_authority", "studio.vesper.player.debug.search")
+            resValue("string", "search_intent_data", "content://studio.vesper.player.debug.search/play")
         }
         release {
             isMinifyEnabled = true
@@ -181,6 +186,8 @@ android {
             versionNameSuffix = "-smoke"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
+            resValue("string", "search_authority", "studio.vesper.player.smoke.search")
+            resValue("string", "search_intent_data", "content://studio.vesper.player.smoke.search/play")
         }
         create("benchmark") {
             initWith(getByName("release"))
@@ -189,6 +196,8 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             matchingFallbacks += listOf("release")
+            resValue("string", "search_authority", "studio.vesper.player.benchmark.search")
+            resValue("string", "search_intent_data", "content://studio.vesper.player.benchmark.search/play")
         }
     }
 

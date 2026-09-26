@@ -110,7 +110,7 @@
 
         <provider
             android:name="com.nova.iptv.data.search.TvSearchProvider"
-            android:authorities="studio.vesper.player.search"
+            android:authorities="${applicationId}.search"
             android:exported="true"
             android:grantUriPermissions="true"
             tools:ignore="ExportedContentProvider" />
