@@ -1602,3 +1602,10 @@ reverted that site and fixed download logic in `assets/site.js` for v1.0.7.
 **Guardrail:** `docs/index.html` is now a **docs-mirror warning page**, not a product
 homepage. Privacy/terms under `docs/` remain legal mirrors only. Version bumps and
 download UI belong exclusively in `vesper-website`.
+
+## Agent accuracy review (2026-09-26)
+
+- Reviewed the local harness proposal (`agent_validator.js`, best-practices doc — not pushed, reviewed as described): `docs/AGENT_ACCURACY_REVIEW_2026-09-26.md`.
+- `AGENTS.md`: corrected stale facts (Room 17, v1.0.7, 4 modules, hotspot sizes, `M3uParser.kt` now in `core-import`); added §9 cited architectural constants and §10 audit protocol.
+- New `tools/verify_citations.py` (citation grounding check, `--selftest` passes). `AGENTS.md` citations: 12 OK / 1 UNCHECKED.
+- No app code changed; audit Batch A–D still unimplemented.

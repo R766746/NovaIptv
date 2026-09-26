@@ -22,13 +22,13 @@ stale; its own header says so. Reading it "for context" costs ~21K tokens and re
 | Fact | Value | Source |
 |---|---|---|
 | App identity | `studio.vesper.player` | `STATUS.md` |
-| Current candidate | `1.0.6` (versionCode 6) | `app/build.gradle.kts:126-127` |
+| Current candidate | `1.0.7` (versionCode 7) | `app/build.gradle.kts:126-127` |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 | `app/build.gradle.kts` |
-| Room schema | 14 (schemas 1–14 committed) | `STATUS.md`, `app/schemas/` |
-| Modules | `:app`, `:baselineprofile` | `settings.gradle.kts` |
+| Room schema | 17 (schemas 1–17 committed) | `STATUS.md`, `app/schemas/` |
+| Modules | `:app`, `:baselineprofile`, `:core-import`, `:core-domain` | `settings.gradle.kts` |
 | UI toolkit | Jetpack Compose only — **zero** XML layout files | `app/src/main/res/` has no `layout/` dir |
-| Kotlin in `app/src/main` | ~30,200 lines / ~1.29 MB (~350K tokens) | measured 2026-09-11 |
-| JVM tests | 80 test files | `app/src/test/` |
+| Kotlin in `app/src/main` | ~52,300 lines | measured 2026-09-26 |
+| JVM tests | 84 test files in `app/src/test/`, 3 in `core-*` | measured 2026-09-26 |
 
 ## 3. Hotspot map — go straight here, do not explore
 
@@ -36,17 +36,17 @@ Read the specific file; never glob the tree to "understand the project".
 
 | Concern | File | Size |
 |---|---|---|
-| ExoPlayer/Media3 lifecycle, decoder ownership, audio focus | `app/src/main/java/com/nova/iptv/data/player/PlayerManager.kt` | 1,033 L |
-| Playback state machine, PiP, sleep timer, fullscreen options | `app/src/main/java/com/nova/iptv/ui/player/PlayerViewModel.kt` | 1,140 L |
-| Player chrome/controls UI | `app/src/main/java/com/nova/iptv/ui/player/PlayerScreen.kt` | 1,094 L |
-| Scheduled + manual recording, foreground service, retention | `app/src/main/java/com/nova/iptv/data/recordings/RecordingService.kt`, `RecordingRepository.kt` | 943 / 1,079 L |
-| M3U parsing (attributes, tvg-*, group-title) | `app/src/main/java/com/nova/iptv/data/playlist/M3uParser.kt` | 9.4 KB |
-| Import/merge, refresh-preserved fields, schema-v9 overrides | `app/src/main/java/com/nova/iptv/data/playlist/PlaylistImporter.kt`, `PlaylistRepository.kt` | 600 / 1,047 L |
+| ExoPlayer/Media3 lifecycle, decoder ownership, audio focus | `app/src/main/java/com/nova/iptv/data/player/PlayerManager.kt` | 1,090 L |
+| Playback state machine, PiP, sleep timer, fullscreen options | `app/src/main/java/com/nova/iptv/ui/player/PlayerViewModel.kt` | 1,928 L |
+| Player chrome/controls UI | `app/src/main/java/com/nova/iptv/ui/player/PlayerScreen.kt` | 1,554 L |
+| Scheduled + manual recording, foreground service, retention | `app/src/main/java/com/nova/iptv/data/recordings/RecordingService.kt`, `RecordingRepository.kt` | 972 / 1,117 L |
+| M3U parsing (attributes, tvg-*, group-title) | `core-import/src/main/kotlin/com/nova/iptv/core/imports/M3uParser.kt` | 11.3 KB |
+| Import/merge, refresh-preserved fields, schema-v9 overrides | `app/src/main/java/com/nova/iptv/data/playlist/PlaylistImporter.kt`, `PlaylistRepository.kt` | 811 / 1,741 L |
 | Xtream Codes endpoints + credential handling | `app/src/main/java/com/nova/iptv/data/playlist/XtreamUrls.kt` | 8.6 KB |
-| Home / channels / groups UI | `app/src/main/java/com/nova/iptv/ui/home/HomeScreen.kt` | 1,916 L (90 KB) |
-| Settings UI (largest screen) | `app/src/main/java/com/nova/iptv/ui/settings/SettingsScreen.kt` | 1,480 L (78 KB) |
-| Room entities / DAOs | `app/src/main/java/com/nova/iptv/data/local/entity/Entities.kt`, `dao/Daos.kt` | 657 / 897 L |
-| User-facing strings | `app/src/main/res/values/strings.xml` | 765 L (53 KB) |
+| Home / channels / groups UI | `app/src/main/java/com/nova/iptv/ui/home/HomeScreen.kt` | 2,046 L (94 KB) |
+| Settings UI (largest screen) | `app/src/main/java/com/nova/iptv/ui/settings/SettingsScreen.kt` | 1,936 L (100 KB) |
+| Room entities / DAOs | `app/src/main/java/com/nova/iptv/data/local/entity/Entities.kt`, `dao/Daos.kt` | 783 / 1,171 L |
+| User-facing strings | `app/src/main/res/values/strings.xml` | 1,178 L |
 
 ## 4. Verification — run these, do not claim success without them
 
@@ -70,6 +70,10 @@ Rules:
   test or task that executed the changed path.
 - Never report a clean exit code as a pass without reading the counts it printed.
 - Never add a Room migration without a committed schema JSON in `app/schemas/`.
+- `assembleDebug` does **not** compile `src/test`. A change that touches a test file needs
+  `testDebugUnitTest` (or at least `:app:compileDebugUnitTestKotlin`) before it is "done".
+- No JDK/SDK in your sandbox? Then say "unverified — CI pending", run
+  `python3 tools/static_checks.py` as a pre-filter only, and read the CI result before claiming a pass.
 - Source-only work stays source-only: do not publish APKs or touch release assets unless asked.
 
 ## 5. Never read these (token-waste and stale-output traps)
@@ -115,3 +119,37 @@ That removes `.gradle/` and `**/build/` physically instead of relying on ignore 
 | dsh automatic context compaction (summarization) | `deepseek-v4-flash-0731` |
 
 Full rationale, prices, and `settings.yaml` in `docs/AI_WORKFLOW_BLUEPRINT_2026-09-11.md`.
+
+## 9. Architectural constants — product intent that overrides generic Android advice
+
+Each line cites the code that proves it. If the cited code has changed, re-derive the rule;
+do not follow it blindly. Check citations with `python3 tools/verify_citations.py AGENTS.md`.
+
+- **Decoder ownership.** `PlayerManager` is an app-wide `@Singleton` (`PlayerManager.kt:46`).
+  The main decoder is released by the player screens' `DisposableEffect` unless a preview player
+  is attached (`PlayerScreen.kt:155-162`, `MobilePlayerScreen.kt:188-196`). `MainActivity.onStop`
+  only pauses the main player and releases preview/multi-view (`MainActivity.kt:94-101`).
+  `PlayerViewModel.onCleared()` releases only the provider lease (`PlayerViewModel.kt:1906-1915`) —
+  do **not** add decoder release there; it breaks fast resume and PiP.
+- **PiP** is entered by `MainActivity.enterPlayerPictureInPicture()` (`MainActivity.kt:116-130`).
+  `PlayerViewModel.prepareForPictureInPicture()` (`PlayerViewModel.kt:1241`) only hides chrome, by design.
+- **Cleartext HTTP is intentional.** `cleartextTrafficPermitted="true"` in the base config
+  (`network_security_config.xml:4`); a Stalker portal URL that fails the `startsWith("http://")` check gets `http://` prepended
+  (`StalkerPortalClient.kt:115-116`). Never default to `https://` or block cleartext.
+- **Android TV has no real document picker.** `ACTION_OPEN_DOCUMENT`/`CREATE_DOCUMENT` resolve to a
+  framework stub that toasts and finishes, so `resolveActivity()` and try/catch prove nothing. Use
+  `DocumentPickerAvailability` (`DocumentPickerAvailability.kt:28-64`) and the in-app backup browser.
+  Do not restrict `BackupManager` to `filesDir`/`cacheDir`.
+- **Back from Add Playlist returns to the main screen**, never to the exit dialog
+  (`backDecision()` in `NovaNavHost.kt:80`, unit-tested in `BackDecisionTest`).
+- **Recording sessions** are claimed atomically with `putIfAbsent` on a `ConcurrentHashMap`
+  (`RecordingService.kt:143`). Do not report a race or add a `Mutex` without a concrete interleaving.
+
+## 10. Audit / bug-report protocol
+
+1. Cite every finding as `path:line` **and** backtick the symbol at that line; state the commit audited.
+2. Before reporting, look for counter-evidence: callers, the enclosing function, and §9. A finding
+   whose fix already exists a few lines away, or in a caller, is not a finding.
+3. Run `python3 tools/verify_citations.py <report>.md --quiet` and fix every `PATH`/`RANGE`/`DRIFT`/`ABSENT`.
+4. If sub-agents failed or timed out, the report is a **draft**: title it so and list the gaps.
+5. A second agent (or model) re-verifies each finding against HEAD before any fix is planned.
