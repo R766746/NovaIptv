@@ -1609,3 +1609,9 @@ download UI belong exclusively in `vesper-website`.
 - `AGENTS.md`: corrected stale facts (Room 17, v1.0.7, 4 modules, hotspot sizes, `M3uParser.kt` now in `core-import`); added §9 cited architectural constants and §10 audit protocol.
 - New `tools/verify_citations.py` (citation grounding check, `--selftest` passes). `AGENTS.md` citations: 12 OK / 1 UNCHECKED.
 - No app code changed; audit Batch A–D still unimplemented.
+
+## Agent exam kit (2026-09-26)
+
+- New `tools/agent_exam/` (`exam.py` + README): 24 questions (facts / locate / audit traps / hallucination probes) plus a hidden random code-review of planted harmful and harmless edits, graded mechanically with confidence tracking.
+- The answer key is computed from source at `prepare` time and stored in `.git/agent-exam/`. Exam copies get a fresh git history without the kit or the audit docs.
+- `exam.py selftest`: ideal 24/24 + 5/5, gullible 2/24, no leaks (open and closed book).
