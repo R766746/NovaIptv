@@ -164,6 +164,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob
+          import re
           import xml.etree.ElementTree as ET
 
           files = glob.glob("app/build/outputs/androidTest-results/connected/**/TEST-*.xml", recursive=True)
@@ -184,7 +185,10 @@ jobs:
                   if bad is not None:
                       failed += 1
                       text = (bad.get("message") or bad.text or "").strip().splitlines()[:3]
-                      failures.append(f"{case.get('classname')}.{case.get('name')}: {' | '.join(text)}"[:600])
+                      # The failing line in the test itself, e.g. (HomeAndNavTest.kt:86).
+                      frame = re.search(r"\((\w+Test\.kt:\d+)\)", bad.text or "")
+                      where = f" @ {frame.group(1)}" if frame else ""
+                      failures.append(f"{case.get('classname')}.{case.get('name')}{where}: {' | '.join(text)}"[:700])
           for line in failures[:9]:
               print(f"::error title=instrumentation test failed::{line}")
           print(f"::notice title=instrumentation::{total} tests, {failed} failed, {skipped} skipped. Classes: {', '.join(sorted(classes))}"[:1000])

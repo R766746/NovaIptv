@@ -1638,3 +1638,25 @@ download UI belong exclusively in `vesper-website`.
 - **Tests:** `SqlLikeTest` and `RecordingCleanupTest` (JVM; the latter includes a control that reproduces the old cleanup skip); `XmltvChannelSearchDaoTest` (CI emulator).
 - `static_checks.py`: fixed two false "hard" findings (package-qualified calls; `kotlin.AssertionError`), with a new control. 272 files / 0 hard; selftest 20/20.
 - **Needs:** CI green. There is no device-visible change except the EPG search now matching `_`/`%` literally.
+
+## Emulator (instrumentation) suite actually running again (2026-09-26)
+
+- **Background.** `compileDebugAndroidTestKotlin` had failed since at least 2026-09-25, hidden by
+  the job's `continue-on-error`.
+  - `c69584c` surfaced the error. `7797ae7` (local agent) fixed `EpgMultiMapTest` so it compiles.
+- **First real run: 43 tests, 36 passed, 7 failed.** `XmltvChannelSearchDaoTest` passed.
+- **Fixed in this round:**
+  - `Migration16To17Test` inserted columns that never existed (`customName`, ...). It now uses
+    the real v16 columns from `schemas/16.json`.
+  - `EpgMultiMapTest` hard-coded a 2026-09-01 programme, and `ingestUrl()` prunes past
+    programmes older than `epgPastDays` (2), so it could never pass. It now uses times relative
+    to now and checks `ingestUrl()`'s result.
+  - Five TV UI tests ran on the CI portrait phone emulator (about 411 dp wide): Home third pane
+    off-screen, Guide "All Channels" chip never composed in its lazy row, and Settings labels
+    off-screen. The TV screens are now rendered at 960x540 dp via `TvViewport`
+    (`DeviceConfigurationOverride.ForcedSize`).
+- **Still open:**
+  - The `ExitConfirm` focus test uses its own dialog window, so it isn't covered by
+    `TvViewport`. Its failing line appears in CI annotations as `Test.kt:N`.
+- **`static_checks.py`** now scans `app/src/androidTest` too: 302 files / 0 hard; selftest 21/21.
+- **Keep the emulator job non-blocking until a run is fully green.**

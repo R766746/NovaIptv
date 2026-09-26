@@ -48,34 +48,36 @@ class HomeAndNavTest {
         )
         rule.setContent {
             val liveItems = flowOf(PagingData.from(listOf(ch))).collectAsLazyPagingItems()
-            NovaTheme(AppSettings(firstRunDone = true)) {
-                HomeScreen(
-                    state = HomeUiState(
-                        settings = AppSettings(firstRunDone = true),
-                        category = HomeCategory.LIVE,
-                        groups = listOf(GroupItem("all", "All Channels", 1), GroupItem("g:News", "News", 1)),
-                    ),
-                    liveItems = liveItems,
-                    onCategory = {},
-                    onGroup = {},
-                    onChannelFocus = {},
-                    onChannelVisible = {},
-                    onPreviewChannel = {},
-                    onWatch = {},
-                    onCatchup = { _, _ -> },
-                    onRecordProgram = { _, _ -> },
-                    onStopRecording = { _, _ -> },
-                    onRemindProgram = { _, _ -> },
-                    onVod = {},
-                    onToggleFav = {},
-                    onHide = {},
-                    onAssignEpg = { _, _ -> },
-                    onSearchEpg = { _, cb -> cb(emptyList()) },
-                    onAddPlaylist = {},
-                    playerManager = FakePlayerManager(),
-                    verifyPin = { true },
-                    syncProgress = null,
-                )
+            TvViewport {
+                NovaTheme(AppSettings(firstRunDone = true)) {
+                    HomeScreen(
+                        state = HomeUiState(
+                            settings = AppSettings(firstRunDone = true),
+                            category = HomeCategory.LIVE,
+                            groups = listOf(GroupItem("all", "All Channels", 1), GroupItem("g:News", "News", 1)),
+                        ),
+                        liveItems = liveItems,
+                        onCategory = {},
+                        onGroup = {},
+                        onChannelFocus = {},
+                        onChannelVisible = {},
+                        onPreviewChannel = {},
+                        onWatch = {},
+                        onCatchup = { _, _ -> },
+                        onRecordProgram = { _, _ -> },
+                        onStopRecording = { _, _ -> },
+                        onRemindProgram = { _, _ -> },
+                        onVod = {},
+                        onToggleFav = {},
+                        onHide = {},
+                        onAssignEpg = { _, _ -> },
+                        onSearchEpg = { _, cb -> cb(emptyList()) },
+                        onAddPlaylist = {},
+                        playerManager = FakePlayerManager(),
+                        verifyPin = { true },
+                        syncProgress = null,
+                    )
+                }
             }
         }
         rule.onNodeWithTag("home_category_live").assertIsDisplayed()

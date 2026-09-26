@@ -5,7 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nova.iptv.data.local.NovaDatabase
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,22 +24,27 @@ class Migration16To17Test {
             database.execSQL(
                 """
                 INSERT INTO channel_overrides (
-                    channelId, customName, customLogoUrl, customGroup
+                    channelId, playlistId, displayName, customGroupName, updatedAtMs
                 ) VALUES (
-                    'chan-1', 'Custom BBC', 'https://example.com/logo.png', 'Favorites'
+                    'chan-1', 'p1', 'Custom BBC', 'Favorites', 1234
                 )
                 """.trimIndent(),
             )
         }
 
         helper.runMigrationsAndValidate(DB_NAME, 17, true, NovaDatabase.MIGRATION_16_17).use { database ->
-            database.query("SELECT channelId, customName, customLogoUrl, customGroup, customNumber FROM channel_overrides WHERE channelId = 'chan-1'").use { cursor ->
-                cursor.moveToFirst()
+            // Columns as they exist in schemas/16.json -> 17.json (17 only adds customNumber).
+            database.query(
+                "SELECT channelId, playlistId, displayName, customGroupName, updatedAtMs, customNumber " +
+                    "FROM channel_overrides WHERE channelId = 'chan-1'",
+            ).use { cursor ->
+                assertTrue("override row must survive the migration", cursor.moveToFirst())
                 assertEquals("chan-1", cursor.getString(0))
-                assertEquals("Custom BBC", cursor.getString(1))
-                assertEquals("https://example.com/logo.png", cursor.getString(2))
+                assertEquals("p1", cursor.getString(1))
+                assertEquals("Custom BBC", cursor.getString(2))
                 assertEquals("Favorites", cursor.getString(3))
-                assertNull(cursor.getString(4))
+                assertEquals(1234L, cursor.getLong(4))
+                assertTrue("customNumber starts NULL", cursor.isNull(5))
             }
 
             database.query("SELECT COUNT(*) FROM channel_group_positions").use { cursor ->

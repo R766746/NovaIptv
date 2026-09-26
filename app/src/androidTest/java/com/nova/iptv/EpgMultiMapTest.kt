@@ -103,6 +103,15 @@ class EpgMultiMapTest {
         )
         db.channels().upsertAll(listOf(ch1, ch2))
 
+        // Programme times are relative to now: ingestUrl() prunes anything older than
+        // epgPastDays (default 2), so a hard-coded date turns into a silent 0-row failure.
+        val xmltvTime = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val startMs = (System.currentTimeMillis() / 3_600_000L + 1) * 3_600_000L
+        val start = xmltvTime.format(java.util.Date(startMs))
+        val stop = xmltvTime.format(java.util.Date(startMs + 3_600_000L))
+
         // Write dummy XMLTV to temp file
         val xml = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -110,7 +119,7 @@ class EpgMultiMapTest {
               <channel id="bbc1.uk">
                 <display-name>BBC One</display-name>
               </channel>
-              <programme start="20260901000000 +0000" stop="20260901010000 +0000" channel="bbc1.uk">
+              <programme start="$start" stop="$stop" channel="bbc1.uk">
                 <title>Test News</title>
               </programme>
             </tv>
@@ -119,7 +128,9 @@ class EpgMultiMapTest {
         tempFile.writeText(xml)
         
         try {
-            epgRepository.ingestUrl("p1", "file://${tempFile.absolutePath}", 0, "test")
+            val ingested = epgRepository.ingestUrl("p1", "file://${tempFile.absolutePath}", 0, "test")
+                .getOrThrow()
+            assertEquals("one programme fanned out to two channels", 2, ingested)
             
             // Validate that BOTH channels received the programme!
             val p1 = epgRepository.programsFor("ch1", 0L, Long.MAX_VALUE)

@@ -60,6 +60,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCAN_DIRS = [
     "app/src/main/java",
     "app/src/test/java",
+    "app/src/androidTest/java",
     "core-domain/src/main/kotlin",
     "core-import/src/main/kotlin",
     "core-import/src/test/kotlin",
@@ -77,7 +78,7 @@ DEFAULT_TYPES = {
     "JvmField", "JvmOverloads", "Volatile", "Synchronized", "Transient", "Strictfp",
     "R", "T", "K", "V", "E",
     # kotlin.* typealiases of java.lang/java.util types (auto-imported in Kotlin)
-    "Error", "NumberFormatException", "NullPointerException", "AssertionError", "ArithmeticException", "ConcurrentModificationException", "Comparator",
+    "Error", "ClassLoader", "NumberFormatException", "NullPointerException", "AssertionError", "ArithmeticException", "ConcurrentModificationException", "Comparator",
     # java.util / java.lang / kotlin types that never need an import
     "ArrayList", "HashMap", "LinkedHashMap", "HashSet", "LinkedHashSet", "TreeMap", "TreeSet",
     "ByteArray", "CharArray", "IntArray", "FloatArray", "BooleanArray", "Result", "Runtime",
@@ -208,6 +209,9 @@ THROWING_ACQUIRE_RE = re.compile(
     r"\b(?:check|require|checkNotNull|error)\s*\((?:(?!\n|\)\s*\{)[^()])*?\b(acquire[A-Za-z0-9_]*)\s*\(", 
 )
 DOT_CALL_RE = re.compile(r"\.([a-z_]\w*)\s*\(")
+# Build-time generated companions of a visible type: Hilt_Foo, Foo_Application (Hilt
+# @CustomTestApplication), Foo_Impl (Room), Foo_Factory / Foo_MembersInjector (Dagger).
+GENERATED_RE = re.compile(r"^(?:Hilt_(\w+)|(\w+?)_(?:Application|Impl|Factory|MembersInjector|HiltModules))$")
 QUALIFIED_CALL_RE = re.compile(r"\b([a-z_]\w*(?:\.[a-z_]\w*)+)\.([a-z_]\w*)\s*\(")
 
 # Rule 10: Compose/library *modifier extensions*. Unlike the repo's own extensions (rule 2) these
@@ -840,6 +844,9 @@ def check_file(
         name = match.group(1)
         if name.isupper() or resolved(name):
             continue
+        generated = GENERATED_RE.match(name)
+        if generated and resolved(generated.group(1) or generated.group(2)):
+            continue  # emitted by Hilt/Room/Dagger at build time for a type that is in scope
         before = code[: match.start()].rstrip()
         if before.endswith((".", "@", "::")):
             continue  # enum/companion/annotation member or callable reference
@@ -1217,6 +1224,12 @@ suspend fun demo(): Nothing {
     if (System.nanoTime() < 0) throw AssertionError("clock went backwards")
     kotlinx.coroutines.awaitCancellation()
 }
+""",
+    # Hilt generates `Foo_Application` for `@CustomTestApplication interface Foo` (NovaTestRunner).
+    """
+package com.nova.iptv.demo
+interface DemoHiltTestApplication
+fun appClass(loader: ClassLoader): String = loader.toString() + DemoHiltTestApplication_Application::class.java.name
 """,
 ]
 

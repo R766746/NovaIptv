@@ -23,24 +23,26 @@ class SettingsDpadTest {
     @Test
     fun everySectionLabelIsReachable() {
         rule.setContent {
-            NovaTheme(AppSettings(firstRunDone = true)) {
-                SettingsScreen(
-                    settings = AppSettings(firstRunDone = true),
-                    playlists = listOf(Playlist("playlist-1", "My playlist", PlaylistType.M3U)),
-                    groups = emptyList(),
-                    onUpdate = {},
-                    onAdd = {},
-                    onRefresh = {},
-                    onDelete = {},
-                    onPin = {},
-                    verifyPin = { true },
-                    onExport = {},
-                    onRestore = {},
-                    onEpgNow = {},
-                    onClearCaches = {},
-                    onDiagnostics = {},
-                    onReset = {},
-                )
+            TvViewport {
+                NovaTheme(AppSettings(firstRunDone = true)) {
+                    SettingsScreen(
+                        settings = AppSettings(firstRunDone = true),
+                        playlists = listOf(Playlist("playlist-1", "My playlist", PlaylistType.M3U)),
+                        groups = emptyList(),
+                        onUpdate = {},
+                        onAdd = {},
+                        onRefresh = {},
+                        onDelete = {},
+                        onPin = {},
+                        verifyPin = { true },
+                        onExport = {},
+                        onRestore = {},
+                        onEpgNow = {},
+                        onClearCaches = {},
+                        onDiagnostics = {},
+                        onReset = {},
+                    )
+                }
             }
         }
         listOf(

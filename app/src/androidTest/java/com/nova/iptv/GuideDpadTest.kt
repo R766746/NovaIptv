@@ -60,33 +60,35 @@ class GuideDpadTest {
                 )
             }
             val playerManager = androidx.compose.runtime.remember { FakePlayerManager() }
-            NovaTheme(state.settings) {
-                GuideScreen(
-                    state = state,
-                    playerManager = playerManager,
-                    onSelect = { selectedChannel, selectedProgramme ->
-                        state = state.copy(selectedChannel = selectedChannel, selected = selectedProgramme)
-                    },
-                    onDismiss = { state = state.copy(selectedChannel = null, selected = null) },
-                    onFocusChannel = {},
-                    onFocusProgram = { _, _ -> },
-                    onWatchLive = {},
-                    onCatchup = { _, _ -> },
-                    onRecord = {},
-                    onRecordSeries = {},
-                    onRemind = { _, _ -> },
-                    onFavorite = {},
-                    onShift = {},
-                    onShiftDay = {},
-                    onNow = {},
-                    onGroup = {},
-                    onRefresh = {},
-                    onSearchEpg = { _, callback -> callback(emptyList()) },
-                    onAssignEpg = { _, _ -> },
-                    onSearchPrograms = { _, callback -> callback(emptyList()) },
-                    onProgramResult = {},
-                    onBack = {},
-                )
+            TvViewport {
+                NovaTheme(state.settings) {
+                    GuideScreen(
+                        state = state,
+                        playerManager = playerManager,
+                        onSelect = { selectedChannel, selectedProgramme ->
+                            state = state.copy(selectedChannel = selectedChannel, selected = selectedProgramme)
+                        },
+                        onDismiss = { state = state.copy(selectedChannel = null, selected = null) },
+                        onFocusChannel = {},
+                        onFocusProgram = { _, _ -> },
+                        onWatchLive = {},
+                        onCatchup = { _, _ -> },
+                        onRecord = {},
+                        onRecordSeries = {},
+                        onRemind = { _, _ -> },
+                        onFavorite = {},
+                        onShift = {},
+                        onShiftDay = {},
+                        onNow = {},
+                        onGroup = {},
+                        onRefresh = {},
+                        onSearchEpg = { _, callback -> callback(emptyList()) },
+                        onAssignEpg = { _, _ -> },
+                        onSearchPrograms = { _, callback -> callback(emptyList()) },
+                        onProgramResult = {},
+                        onBack = {},
+                    )
+                }
             }
         }
 
@@ -124,49 +126,51 @@ class GuideDpadTest {
 
         rule.setContent {
             val playerManager = androidx.compose.runtime.remember { FakePlayerManager() }
-            NovaTheme(state.settings) {
-                if (showGuide) {
-                    GuideScreen(
-                        state = state,
-                        playerManager = playerManager,
-                        onSelect = { selectedChannel, selectedProgramme ->
-                            state = state.copy(
-                                selectedChannel = selectedChannel,
-                                selected = selectedProgramme,
-                                focusedChannel = selectedChannel,
-                                focusedProgramId = selectedProgramme?.id,
-                            )
-                        },
-                        onDismiss = { state = state.copy(selectedChannel = null, selected = null) },
-                        onFocusChannel = { channel ->
-                            state = state.copy(focusedChannel = channel, focusedProgramId = null)
-                        },
-                        onFocusProgram = { channel, focusedProgramme ->
-                            state = state.copy(
-                                focusedChannel = channel,
-                                focusedProgramId = focusedProgramme.id,
-                            )
-                        },
-                        onWatchLive = {
-                            state = state.copy(selectedChannel = null, selected = null)
-                            showGuide = false
-                        },
-                        onCatchup = { _, _ -> },
-                        onRecord = {},
-                        onRecordSeries = {},
-                        onRemind = { _, _ -> },
-                        onFavorite = {},
-                        onShift = {},
-                        onShiftDay = {},
-                        onNow = {},
-                        onGroup = {},
-                        onRefresh = {},
-                        onSearchEpg = { _, callback -> callback(emptyList()) },
-                        onAssignEpg = { _, _ -> },
-                        onSearchPrograms = { _, callback -> callback(emptyList()) },
-                        onProgramResult = {},
-                        onBack = {},
-                    )
+            TvViewport {
+                NovaTheme(state.settings) {
+                    if (showGuide) {
+                        GuideScreen(
+                            state = state,
+                            playerManager = playerManager,
+                            onSelect = { selectedChannel, selectedProgramme ->
+                                state = state.copy(
+                                    selectedChannel = selectedChannel,
+                                    selected = selectedProgramme,
+                                    focusedChannel = selectedChannel,
+                                    focusedProgramId = selectedProgramme?.id,
+                                )
+                            },
+                            onDismiss = { state = state.copy(selectedChannel = null, selected = null) },
+                            onFocusChannel = { channel ->
+                                state = state.copy(focusedChannel = channel, focusedProgramId = null)
+                            },
+                            onFocusProgram = { channel, focusedProgramme ->
+                                state = state.copy(
+                                    focusedChannel = channel,
+                                    focusedProgramId = focusedProgramme.id,
+                                )
+                            },
+                            onWatchLive = {
+                                state = state.copy(selectedChannel = null, selected = null)
+                                showGuide = false
+                            },
+                            onCatchup = { _, _ -> },
+                            onRecord = {},
+                            onRecordSeries = {},
+                            onRemind = { _, _ -> },
+                            onFavorite = {},
+                            onShift = {},
+                            onShiftDay = {},
+                            onNow = {},
+                            onGroup = {},
+                            onRefresh = {},
+                            onSearchEpg = { _, callback -> callback(emptyList()) },
+                            onAssignEpg = { _, _ -> },
+                            onSearchPrograms = { _, callback -> callback(emptyList()) },
+                            onProgramResult = {},
+                            onBack = {},
+                        )
+                    }
                 }
             }
         }
