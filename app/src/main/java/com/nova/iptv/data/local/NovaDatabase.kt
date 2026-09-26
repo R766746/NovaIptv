@@ -92,6 +92,32 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun diagnostics(): DiagnosticsDao
 
     companion object {
+        /**
+         * Every migration, in order, exactly as the app registers them (`DatabaseModule`).
+         * `Migration1To17Test` runs this same list from schema 1, so a step added to the chain
+         * but forgotten here, or the reverse, fails a test instead of a user's upgrade.
+         */
+        fun migrations(
+            storeLegacyPassword: (playlistId: String, password: String) -> Unit,
+        ): Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            migration6To7(storeLegacyPassword),
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12,
+            MIGRATION_12_13,
+            MIGRATION_13_14,
+            MIGRATION_14_15,
+            MIGRATION_15_16,
+            MIGRATION_16_17,
+        )
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE programs ADD COLUMN sourceId TEXT NOT NULL DEFAULT ''")

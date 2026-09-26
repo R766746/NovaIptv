@@ -49,26 +49,11 @@ object DatabaseModule {
     ): NovaDatabase =
         Room.databaseBuilder(context, NovaDatabase::class.java, "nova.db")
             .addMigrations(
-                NovaDatabase.MIGRATION_1_2,
-                NovaDatabase.MIGRATION_2_3,
-                NovaDatabase.MIGRATION_3_4,
-                NovaDatabase.MIGRATION_4_5,
-                NovaDatabase.MIGRATION_5_6,
-                NovaDatabase.migration6To7 { playlistId, password ->
+                *NovaDatabase.migrations { playlistId, password ->
                     check(
                         passwordVault.preserveLegacyPasswordForMigration(playlistId, password),
                     ) { "Credential migration storage is unavailable" }
                 },
-                NovaDatabase.MIGRATION_7_8,
-                NovaDatabase.MIGRATION_8_9,
-                NovaDatabase.MIGRATION_9_10,
-                NovaDatabase.MIGRATION_10_11,
-                NovaDatabase.MIGRATION_11_12,
-                NovaDatabase.MIGRATION_12_13,
-                NovaDatabase.MIGRATION_13_14,
-                NovaDatabase.MIGRATION_14_15,
-                NovaDatabase.MIGRATION_15_16,
-                NovaDatabase.MIGRATION_16_17,
             )
             .build()
 }
