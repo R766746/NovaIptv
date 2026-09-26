@@ -31,11 +31,14 @@ class EpgMultiMapTest {
         db = Room.inMemoryDatabaseBuilder(context, NovaDatabase::class.java).build()
         
         // Mock deps
-        val settings = SettingsRepository(context)
+        val vault = com.nova.iptv.data.local.PasswordVault(context)
+        val settings = SettingsRepository(context, vault)
         val client = OkHttpClient.Builder().build()
-        val recordingRepository = RecordingRepository(context, db, settings)
+        val sessionRegistry = com.nova.iptv.data.recordings.RecordingSessionRegistry()
+        val recordingRepository = RecordingRepository(db, settings, sessionRegistry, context)
         
-        epgRepository = EpgRepositoryImpl(context, db, client, settings, recordingRepository)
+        val matcher = com.nova.iptv.data.epg.EpgMatcher()
+        epgRepository = EpgRepositoryImpl(context, db, client, matcher, settings, recordingRepository)
     }
 
     @After
@@ -72,7 +75,14 @@ class EpgMultiMapTest {
             epgId = "bbc1.uk",
             streamUrl = "http://a",
             groupName = "UK",
-            logoUrl = ""
+            logoUrl = "",
+            logoText = "",
+            logoColor = 0,
+            catchup = false,
+            favorite = false,
+            hidden = false,
+            locked = false,
+            userOrder = 0
         )
         val ch2 = ChannelEntity(
             id = "ch2",
@@ -82,7 +92,14 @@ class EpgMultiMapTest {
             epgId = "bbc1.uk",
             streamUrl = "http://b",
             groupName = "UK",
-            logoUrl = ""
+            logoUrl = "",
+            logoText = "",
+            logoColor = 0,
+            catchup = false,
+            favorite = false,
+            hidden = false,
+            locked = false,
+            userOrder = 0
         )
         db.channels().upsertAll(listOf(ch1, ch2))
 
@@ -102,11 +119,11 @@ class EpgMultiMapTest {
         tempFile.writeText(xml)
         
         try {
-            epgRepository.performSync("p1", "file://${tempFile.absolutePath}") { }
+            epgRepository.ingestUrl("p1", "file://${tempFile.absolutePath}", 0, "test")
             
             // Validate that BOTH channels received the programme!
-            val p1 = db.programs().getForChannel("ch1", 0)
-            val p2 = db.programs().getForChannel("ch2", 0)
+            val p1 = epgRepository.programsFor("ch1", 0L, Long.MAX_VALUE)
+            val p2 = epgRepository.programsFor("ch2", 0L, Long.MAX_VALUE)
             
             assertEquals(1, p1.size)
             assertEquals(1, p2.size)
