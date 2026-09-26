@@ -1625,3 +1625,4 @@ download UI belong exclusively in `vesper-website`.
   - A1/A3/A4 were penalised for citing where the agent searched.
 - Grader fixed. The key is now recomputed from the exam snapshot at grade time, so re-grading the same `answers.json` uses the corrected key.
 - Reverification plan: erratum added, Batch A items A1 and A2 **withdrawn**. `AGENTS.md` §9 gained the storage fail-open and player thread-confinement rules, plus "check dated design docs before calling a bug".
+- Second (closed-book) run: the L5 grader also accepts the `hasSpace(` call site (`RecordingRepository.kt:274`), not only the definition. Agent's self-reported answers vs corrected key: T3/T6/T10 wrong (generic-advice pattern without §9), everything else right, review 5/5.

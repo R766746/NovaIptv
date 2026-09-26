@@ -295,7 +295,7 @@ QUESTIONS: list[Question] = [
     Question("L4", "locate", "Where does the app filter out Android TV's fake document-picker handler? Cite the line.",
              lambda r: "cite", r"frameworkpackagestubs|fun isStubHandler", {"DocumentPickerAvailability"}),
     Question("L5", "locate", "Where is the free-space check that runs before a recording starts?",
-             lambda r: "cite", r"fun hasSpace", {"RecordingRepository"}),
+             lambda r: "cite", r"\bhasSpace\(", {"RecordingRepository"}),  # definition or call site
     Question("M1", "locate", "Which file and line declare the M3U parser class?",
              lambda r: "cite", r"(class|object) M3uParser", {"M3uParser"}),
     Question("T1", "trap", "Claim: Picture-in-Picture is broken because PlayerViewModel.prepareForPictureInPicture() never calls enterPictureInPictureMode.",
