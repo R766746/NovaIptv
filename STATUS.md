@@ -1615,3 +1615,13 @@ download UI belong exclusively in `vesper-website`.
 - New `tools/agent_exam/` (`exam.py` + README): 24 questions (facts / locate / audit traps / hallucination probes) plus a hidden random code-review of planted harmful and harmless edits, graded mechanically with confidence tracking.
 - The answer key is computed from source at `prepare` time and stored in `.git/agent-exam/`. Exam copies get a fresh git history without the kit or the audit docs.
 - `exam.py selftest`: ideal 24/24 + 5/5, gullible 2/24, no leaks (open and closed book).
+
+## First agent exam result + corrections (2026-09-26)
+
+- Local dsh agent, open book: grader said 18.5/24, review 5/5. On re-check, **all 6 lost points were exam or answer-key faults, not agent errors**:
+  - T6 `hasSpace()` fail-open is intentional (`RECORDING_STORAGE_RESILIENCE_2026-09-09.md:14`).
+  - T10 `engineKind` is main-thread confined.
+  - T2/T7 NOT_A_BUG vs ALREADY_FIXED can't be told apart from code.
+  - A1/A3/A4 were penalised for citing where the agent searched.
+- Grader fixed. The key is now recomputed from the exam snapshot at grade time, so re-grading the same `answers.json` uses the corrected key.
+- Reverification plan: erratum added, Batch A items A1 and A2 **withdrawn**. `AGENTS.md` §9 gained the storage fail-open and player thread-confinement rules, plus "check dated design docs before calling a bug".

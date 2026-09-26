@@ -142,6 +142,14 @@ do not follow it blindly. Check citations with `python3 tools/verify_citations.p
   Do not restrict `BackupManager` to `filesDir`/`cacheDir`.
 - **Back from Add Playlist returns to the main screen**, never to the exit dialog
   (`backDecision()` in `NovaNavHost.kt:80`, unit-tested in `BackDecisionTest`).
+- **Unknown free space does not block a recording.** `hasSpace()` returning `true` when
+  `freeBytes()` is null is deliberate (`RECORDING_STORAGE_RESILIENCE_2026-09-09.md:14`, `RecordingStorage.kt:25`).
+  Write failures are the authority. Do not make it fail closed.
+- **`PlayerManager` player state is main-thread confined.** `engineKind` lives next to `main`
+  (`PlayerManager.kt:53-54`); ExoPlayer is only used on its application thread. `@Volatile` marks
+  the fields that are read off-thread. Don't add locks/`@Volatile` without a concrete off-thread access.
+- **Before calling something a bug, check the dated design docs** (`RECORDING_*`, `PROVIDER_*`,
+  `SECURITY_*` in the repo root) for a recorded decision.
 - **Recording sessions** are claimed atomically with `putIfAbsent` on a `ConcurrentHashMap`
   (`RecordingService.kt:143`). Do not report a race or add a `Mutex` without a concrete interleaving.
 

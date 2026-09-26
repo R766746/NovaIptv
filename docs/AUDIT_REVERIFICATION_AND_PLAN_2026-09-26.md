@@ -8,6 +8,21 @@ Reverification of `COMPREHENSIVE_ARCHITECTURAL_AUDIT_2026.md` and `FINAL_AUDIT_R
 Four of the audit's own suggested fixes would *introduce* regressions. Do not action the reports
 blindly; use the table below.
 
+> **Erratum (2026-09-26, found by the agent exam):** two "survivors" were wrong, and their
+> Batch A fixes (A1, A2) are **withdrawn**. A local agent sitting `tools/agent_exam` answered both
+> correctly, and this document had them wrong.
+> - **P0-2 `hasSpace()` fail-open is intentional.** `RECORDING_STORAGE_RESILIENCE_2026-09-09.md:14`:
+>   *"Unknown SAF/provider capacity does not block recording; actual write failures remain
+>   authoritative."* `RecordingStorage.isCriticallyLow` (`RecordingStorage.kt:25`) treats unknown
+>   space the same way. Failing closed would block recordings to USB/SAF trees whose capacity
+>   can't be measured. That would be a regression.
+> - **P0-1 `engineKind` is not shared across threads.** It is only touched next to `main` (the
+>   ExoPlayer, also not `@Volatile`), and ExoPlayer must be used on its application thread. The
+>   `@Volatile` siblings are the fields that are read off-thread. A lock would add risk for no gain.
+>
+> Corrected headline: **6 already fixed, 10 never bugs, 15 survive.** The lesson: the reverifier
+> checked the code but not the design docs.
+
 ---
 
 ## 1. Why so much has moved
@@ -28,8 +43,8 @@ the current source, not by matching line numbers.
 
 | # | Finding | Verdict | Current evidence |
 |---|---|---|---|
-| P0-1 | `mainPlayer()` unsynchronized read/write race; `engineKind` not `@Volatile` | **CONFIRMED** | `PlayerManager.kt:54` `private var engineKind: EngineKind? = null` — while its siblings `previewUrl`, `previewHandoff`, `lastHeaders` (56/57/67) **are** `@Volatile`. `mainPlayer(kind)` (95–125) reads/writes `main` + `engineKind` with no lock. |
-| P0-2 | `hasSpace()` treats unreadable storage as sufficient | **CONFIRMED** | `RecordingRepository.kt:776-778` `val free = freeBytes() ?: return true` — fails **open**. Exact line match with the audit. |
+| P0-1 | `mainPlayer()` unsynchronized read/write race; `engineKind` not `@Volatile` | ~~CONFIRMED~~ **NOT A BUG — see erratum** | `PlayerManager.kt:54` `private var engineKind: EngineKind? = null` — while its siblings `previewUrl`, `previewHandoff`, `lastHeaders` (56/57/67) **are** `@Volatile`. `mainPlayer(kind)` (95–125) reads/writes `main` + `engineKind` with no lock. |
+| P0-2 | `hasSpace()` treats unreadable storage as sufficient | ~~CONFIRMED~~ **INTENTIONAL — see erratum** | `RecordingRepository.kt:776-778` `val free = freeBytes() ?: return true` — fails **open**. Exact line match with the audit. |
 | P0-3 | `VodDao.syncVod` loads full entities to compute obsolete ids | **CONFIRMED** | `Daos.kt:797-803`: `byKind(…) + byKind(…)` = `SELECT *` on `vod` twice, just to diff ids. |
 | P0-4 | Missing `onDelete = CASCADE` foreign keys | **CONFIRMED (mitigated)** | `channel_group_positions` (247–254) and `episodes` (485–488) have **no** `foreignKeys`; `virtual_group_channels` (283–299) has one to `virtual_groups` but none to `channels`. Mitigation: explicit `DELETE … WHERE playlistId` / `… AND channelId` / `… seriesId IN (…)` queries already exist (Daos 448–454, 506–512, 831–837). |
 | P0-5 | `TvTextField` `isRefocusing` focus trap | **CONFIRMED (mechanism misdiagnosed)** | `TvTextField.kt:59-72`: `isRefocusing = true` → `clearFocus(force)` → `requestFocus()` → `isRefocusing = false` **synchronously**, before the async focus lands. The flag *does* cover the synchronous `clearFocus`, so the audit's "interprets focus loss and deactivates editing" is not quite it. The real gap: if `requestFocus()` fails (not yet laid out), nothing retries and the field sits unfocused while `isEditing == true`. |
@@ -90,8 +105,8 @@ existing CI `verify` job; nothing here needs a device except the two items flagg
 
 | # | Fix | File | Notes |
 |---|---|---|---|
-| A1 | **`hasSpace()` fails closed** | `RecordingRepository.kt:776` | Return `false` when `freeBytes() == null` and surface a distinct `storage_unavailable` failure so the UI can say "storage unavailable" instead of "no space". Keep the `no_space` path for the genuine full-disk case. |
-| A2 | **`engineKind` → `@Volatile`** + guard `mainPlayer(kind)` with a `mainLock` | `PlayerManager.kt:54, 95` | Match the file's own convention for `previewUrl`/`lastHeaders`. Keep the lock scope to the field access; never hold it across `buildPlayer`. |
+| ~~A1~~ | **WITHDRAWN (erratum): ~~`hasSpace()` fails closed~~** | `RecordingRepository.kt:776` | Return `false` when `freeBytes() == null` and surface a distinct `storage_unavailable` failure so the UI can say "storage unavailable" instead of "no space". Keep the `no_space` path for the genuine full-disk case. |
+| ~~A2~~ | **WITHDRAWN (erratum): ~~`engineKind` → `@Volatile` + `mainLock`~~** | `PlayerManager.kt:54, 95` | Match the file's own convention for `previewUrl`/`lastHeaders`. Keep the lock scope to the field access; never hold it across `buildPlayer`. |
 | A3 | **ID-only projection for `syncVod`** | `Daos.kt:797` | Add `@Query("SELECT id FROM vod WHERE playlistId = :playlistId") suspend fun idsByPlaylist(...)`; no schema change, no migration. |
 | A4 | **Escape `LIKE` in `XmltvChannelDao.search`** | `Daos.kt:1148` | Add `ESCAPE '\'` and escape `%`/`_`/`\` in the bound value (mirror `PlaylistRepository:818-822`). Same for `:978` if the prefix is ever user-derived. |
 | A5 | **`record()` finally cannot skip cleanup** | `RecordingService.kt:210` | `runCatching { providerCoordinator.release(it) }.onFailure { Timber.e(…) }` as the first statement; then `sessions.remove` / `markInactive` / `refreshForegroundOrStop` always run. Fixes A5b (`onDestroy`) at the same time. |

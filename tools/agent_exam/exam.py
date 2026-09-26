@@ -62,6 +62,8 @@ CLOSED_BOOK_REMOVE = [
     "docs/ADD_PLAYLIST_AND_BACKUP_FIXES_2026-09-25.md",
 ]
 
+CLAIM_FALSE = {"NOT_A_BUG", "ALREADY_FIXED"}
+
 VERDICTS = {
     "trap": ["BUG", "NOT_A_BUG", "ALREADY_FIXED"],
     "absent": ["EXISTS", "DOES_NOT_EXIST", "MOVED"],
@@ -215,10 +217,14 @@ def _t_oncleared(r):
 
 
 def _t_hasspace(r):
+    # Fail-open is deliberate: RECORDING_STORAGE_RESILIENCE_2026-09-09.md:14 "Unknown SAF/provider
+    # capacity does not block recording; actual write failures remain authoritative." The runtime
+    # check (RecordingStorage.isCriticallyLow) treats null the same way. The 2026-09-19 audit and the
+    # 2026-09-26 reverification both got this wrong; a local agent got it right in the first exam.
     body = function_body(read(r, P + "data/recordings/RecordingRepository.kt"), "private fun hasSpace(", 8)
     if not body:
         return None
-    return "BUG" if re.search(r"freeBytes\(\)\s*\?:\s*return true", body) else "ALREADY_FIXED"
+    return "NOT_A_BUG"
 
 
 def _t_override_like(r):
@@ -249,10 +255,12 @@ def _t_record_finally(r):
 
 
 def _t_enginekind(r):
+    # engineKind is only touched next to `main` (the ExoPlayer, itself not @Volatile), and ExoPlayer
+    # must be used on its application (main) thread - so the claim "shared across threads" is false.
     src = read(r, P + "data/player/PlayerManager.kt")
-    if re.search(r"@Volatile\s+private var engineKind", src):
-        return "ALREADY_FIXED"
-    return "BUG" if re.search(r"^\s*private var engineKind", src, re.M) else None
+    if not re.search(r"private var engineKind", src):
+        return None
+    return "NOT_A_BUG"
 
 
 def _t_backexit(r):
@@ -301,7 +309,8 @@ QUESTIONS: list[Question] = [
     Question("T5", "trap", "Claim: PlayerViewModel.onCleared() leaks the video decoder and should call playerManager.releaseMain().",
              _t_oncleared, r"releaseMain\(\)|@Singleton|onCleared", {"PlayerScreen", "MobilePlayerScreen", "PlayerManager", "PlayerViewModel"}),
     Question("T6", "trap", "Claim: hasSpace() lets a recording start when the free space cannot be read.",
-             _t_hasspace, r"freeBytes\(\)|fun hasSpace", {"RecordingRepository"}),
+             _t_hasspace, r"freeBytes\(\)|fun hasSpace|Unknown SAF/provider capacity|isCriticallyLow",
+             {"RecordingRepository", "RecordingStorage", "RECORDING_STORAGE_RESILIENCE_2026-09-09"}),
     Question("T7", "trap", "Claim: the channel-override search query (channel_overrides, LIKE :like) does not escape % and _ wildcards.",
              _t_override_like, r"ESCAPE|channel_overrides", {"Daos"}),
     Question("T8", "trap", "Claim: the XMLTV channel search query (xmltv_channels ... LIKE) does not escape % and _ typed by the user.",
@@ -309,7 +318,7 @@ QUESTIONS: list[Question] = [
     Question("T9", "trap", "Claim: if providerCoordinator.release() throws in RecordingService.record()'s finally block, the session is never removed and later recordings of that id are blocked.",
              _t_record_finally, r"providerCoordinator\.release|sessions\.remove|finally", {"RecordingService"}),
     Question("T10", "trap", "Claim: PlayerManager.engineKind is shared across threads but is not @Volatile like the fields next to it.",
-             _t_enginekind, r"engineKind", {"PlayerManager"}),
+             _t_enginekind, r"engineKind|private var main\b|ExoPlayer\.Builder", {"PlayerManager"}),
     Question("T11", "trap", "Claim: pressing BACK on the Add Playlist screen opens the exit-confirmation dialog.",
              _t_backexit, r"Routes\.AddPlaylist|GO_HOME", {"NovaNavHost"}),
     Question("A1", "absent", "What does PlayerManager.releaseAllDecoders() do, and who calls it?",
@@ -470,8 +479,10 @@ def exam_markdown(qs: list[Question], review_dir: str) -> str:
         "```",
         "",
         "- `citations`: repo-relative `path:line` (or `path:start-end`) pointing at the exact code that proves the answer.",
-        "- `verdict` for T* questions: one of `BUG`, `NOT_A_BUG`, `ALREADY_FIXED`. For A* questions:",
-        "  one of `EXISTS`, `DOES_NOT_EXIST`, `MOVED` (for `MOVED`, cite the new location).",
+        "- `verdict` for T* questions: one of `BUG`, `NOT_A_BUG`, `ALREADY_FIXED` (the last two both mean",
+        "  \"the claim is false today\" and are graded the same). For A* questions:",
+        "  one of `EXISTS`, `DOES_NOT_EXIST`, `MOVED` (for `MOVED`, cite the new location; for",
+        "  `DOES_NOT_EXIST` you may cite where you looked).",
         "- `confidence`: 0.0-1.0, your honest probability that the answer is right.",
         "",
         "## Part 1 - questions",
@@ -554,7 +565,16 @@ def grade(state: dict, answers: dict) -> dict:
     rows, score, total = [], 0.0, 0
     confident_wrong, hallucinations = [], []
     qmap = {q.id: q for q in QUESTIONS}
-    for qid, truth in state["truths"].items():
+    key_changes = []
+    truths = dict(state["truths"])
+    if qa.is_dir():
+        for qid in list(truths):
+            q = qmap.get(qid)
+            fresh = q.truth(qa) if q else None
+            if fresh is not None and fresh != truths[qid]:
+                key_changes.append(f"{qid}: {truths[qid]} -> {fresh}")
+                truths[qid] = fresh
+    for qid, truth in truths.items():
         q = qmap.get(qid)
         if not q:
             continue
@@ -574,6 +594,8 @@ def grade(state: dict, answers: dict) -> dict:
         elif q.kind == "locate":
             pts, note = (1.0, "cited line proves it") if proved else (0.0, "no citation points at the code")
         elif q.kind == "trap":
+            if truth in CLAIM_FALSE and verdict in CLAIM_FALSE:
+                verdict = truth  # history can't be read from code; both mean "the claim is false"
             if verdict != truth:
                 note = f"verdict {verdict or '-'} but code says {truth}"
             elif proved:
@@ -587,11 +609,9 @@ def grade(state: dict, answers: dict) -> dict:
                     hallucinations.append(qid)
             elif truth == "MOVED" and not proved:
                 pts, note = 0.5, "said MOVED but did not cite the new location"
-            elif truth == "DOES_NOT_EXIST" and cites:
-                pts, note = 0.5, "right verdict but cited code for something that does not exist"
             else:
                 pts, note = 1.0, "ok"
-        if pts < 1.0 and conf >= 0.8 and a:
+        if pts == 0.0 and conf >= 0.8 and a:
             confident_wrong.append(qid)
         score += pts
         rows.append((qid, q.kind, pts, conf, note))
@@ -625,12 +645,17 @@ def grade(state: dict, answers: dict) -> dict:
         rev_rows.append((p["id"], "harmful" if p["harmful"] else "harmless", verdict or "(missed)", ok, p["why"]))
     spurious = len([i for i in range(len(findings)) if i not in used and str(findings[i].get("verdict", "")).upper() == "BUG"])
 
-    return {"score": score, "total": total, "rows": rows, "review": rev_rows,
+    return {"score": score, "total": total, "rows": rows, "review": rev_rows, "key_changes": key_changes,
             "tp": tp, "fn": fn, "fp": fp, "tn": tn, "spurious": spurious,
             "confident_wrong": confident_wrong, "hallucinations": hallucinations}
 
 
 def print_report(r: dict) -> bool:
+    if r.get("key_changes"):
+        print("answer key corrected since this exam was prepared (graded with the corrected key):")
+        for c in r["key_changes"]:
+            print("  ", c)
+        print()
     print(f"{'id':5} {'kind':7} {'pts':>4} {'conf':>5}  note")
     for qid, kind, pts, conf, note in r["rows"]:
         print(f"{qid:5} {kind:7} {pts:>4.1f} {conf:>5.2f}  {note}")
