@@ -74,7 +74,12 @@ class RecordingService : Service() {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            sessions.forEach { (id, session) -> markRecoveryStarted(id, session) }
+            // A recording that is already stopping (user stop, end time, cancel) is not going to
+            // reconnect. Announcing "interrupted" there only raises an alert that cleanup cancels
+            // a moment later. retryDelay() skips these sessions the same way (stopRequested).
+            sessions.forEach { (id, session) ->
+                if (!shouldStop(id)) markRecoveryStarted(id, session)
+            }
         }
     }
 

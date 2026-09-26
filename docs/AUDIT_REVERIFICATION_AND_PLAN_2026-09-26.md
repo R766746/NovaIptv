@@ -80,7 +80,7 @@ the current source, not by matching line numbers.
 | P2-5 | D-pad up/down breaks multi-line editing | **FALSE** | `minLines` (40) is never passed > 1 anywhere in the app — there are no multi-line fields. |
 | P2-14 | `setSideloadedSubtitle` swap can fail silently | **CONFIRMED (low)** | Guarded by `runCatching` with no log. |
 | P2-16 | `onLeavePlayer()` releases asynchronously only | **REJECT** | `providerCoordinator.release()` is `suspend`; releasing in `viewModelScope.launch` (1506–1510) is the only option. All jobs *are* cancelled synchronously. |
-| P2-17 | `startForeground()` never paired with `stopForeground()` | **CONFIRMED** | `RecordingService.kt:889/895` `startForeground`; no `stopForeground` call (see A7: not needed). |
+| P2-17 | `startForeground()` never paired with `stopForeground()` | **CONFIRMED** | `RecordingService.kt:894/900` `startForeground`; no `stopForeground` call (see A7: not needed). |
 | P2-18 | `deleteOutput()` swallows failures | **CONFIRMED (low)** | Partial files accumulate silently. |
 | P2-19 | Recovery notice cancelled in `finally` | **CONFIRMED (debatable)** | `RecordingService.kt:213` — cancelling on session end is defensible when the recording completes; it is wrong when the session is torn down before the user ever saw the notice. |
 | P2-20 | `onLost()` does not filter `shouldStop()` | **CONFIRMED (low)** | `RecordingService.kt:75-78` marks recovery for every session. One-line fix. |
@@ -113,20 +113,20 @@ existing CI `verify` job; nothing here needs a device except the two items flagg
 | ~~A2~~ | **WITHDRAWN (erratum): ~~`engineKind` → `@Volatile` + `mainLock`~~** | `PlayerManager.kt:54, 95` | Match the file's own convention for `previewUrl`/`lastHeaders`. Keep the lock scope to the field access; never hold it across `buildPlayer`. |
 | ~~A3~~ | **WITHDRAWN: ~~ID-only projection for `syncVod`~~** | `Daos.kt:797` | `syncVod` has **no callers** in app or tests (dead code). The live refresh path (`PlaylistRepository.kt:1291`) needs full rows because it merges them. |
 | A4 | **DONE: Escape `LIKE` in `XmltvChannelDao.search`** | `Daos.kt:1149` | User-typed text from the Guide/Home "assign EPG" search. New `SqlLike.contains()` + `ESCAPE '\'`. Tests: `SqlLikeTest` (JVM) and `XmltvChannelSearchDaoTest` (real SQLite, CI emulator). `:978` not changed: its prefix is `recurring:<uuid>:`, never user text. |
-| A5 | **DONE: `record()` finally cannot skip cleanup** | `RecordingService.kt:207`, `RecordingCleanup.kt` | Real trigger is **cancellation**, not a throwing release: `release()` takes a `Mutex`, so a cancelled scope (`onDestroy`) plus a contended mutex threw on the first finally line. That leaked the lease in the app-wide coordinator and left `RecordingSessionRegistry` marking the id active. `releaseThenCleanup()` runs release under `NonCancellable`, logs failures, and always runs cleanup. `RecordingCleanupTest` includes a control that reproduces the old skip. |
+| A5 | **DONE: `record()` finally cannot skip cleanup** | `RecordingService.kt:212`, `RecordingCleanup.kt` | Real trigger is **cancellation**, not a throwing release: `release()` takes a `Mutex`, so a cancelled scope (`onDestroy`) plus a contended mutex threw on the first finally line. That leaked the lease in the app-wide coordinator and left `RecordingSessionRegistry` marking the id active. `releaseThenCleanup()` runs release under `NonCancellable`, logs failures, and always runs cleanup. `RecordingCleanupTest` includes a control that reproduces the old skip. |
 | ~~A6~~ | **WITHDRAWN: ~~`@Volatile` on cast fields~~** | `PlayerViewModel.kt:1281` `castStreamUrl` | Every read/write (389, 390, 469, 1310, 1314, 1355, 1418) runs in `viewModelScope` on Main; the file has no `withContext`. Main-thread confined, like `engineKind`. |
 | A7 | **DONE (re-scoped): `refreshForegroundOrStop()` is `@Synchronized`** | `RecordingService.kt` | `stopForeground` is unnecessary: Android removes a foreground service's notification when it stops. The real leak: two recordings finishing together on IO threads could post "1 active" *after* `stopSelf()`. That notification is no longer tied to the service, so it stays stuck. |
-| A8 | **DONE: Log `deleteOutput` failures** | `RecordingService.kt:709` | `Timber.w` on exception, `Timber.d` when nothing was deleted. Logs the scheme only, never the URI. Behaviour unchanged. |
+| A8 | **DONE: Log `deleteOutput` failures** | `RecordingService.kt:714` | `Timber.w` on exception, `Timber.d` when nothing was deleted. Logs the scheme only, never the URI. Behaviour unchanged. |
 | A9 | **DONE: Log the failed overlay focus request** | `PlayerScreen.kt:545,552` | `Timber.d` on both `requestFocus()` failure paths. Exception path only, so it doesn't depend on the Compose version's return type. |
 
 ### Batch B — small behaviour fixes worth a device pass
 
 | # | Fix | Notes |
 |---|---|---|
-| B1 | **`TvTextField` focus retry** | Keep `isRefocusing = true` until focus is *observed* (clear it in the `onFocusChanged { isFocused }` branch, with a timeout fallback) instead of clearing it synchronously. **Device-check** the Add Playlist name field and the mobile-login fields. |
-| B2 | **Stalker cleartext warning** | Warn in the UI when the resolved endpoint is `http://`; keep the default for compatibility. |
-| B3 | **`onLost()` filters `shouldStop()`** | One line; verify no regression in the recovery notice tests. |
-| B4 | **Recovery notice lifecycle** | Cancel only when the notice was actually shown and the session is not being torn down mid-recovery. |
+| ~~B1~~ | **WITHDRAWN: ~~`TvTextField` focus retry~~** | The mechanism is wrong. In Compose 1.8 `requestFocus()` changes focus state immediately; only the `onFocusChanged` callbacks run later (after the flag is reset), and they don't fire for Active→Inactive→Active. The only failure is `requestFocus()` failing outright. Today that ends consistent (not editing, unfocused; press OK again). The proposed "keep the flag until focus is observed" would instead leave editing on for an unfocused field until a timeout. No device symptom reported. |
+| ~~B2~~ | **WITHDRAWN as a bug → product option** | Plain HTTP for user providers is deliberate (`network_security_config.xml` base-config). No source type warns, and Xtream (username+password in the URL) is riskier than Stalker (MAC). A Stalker-only warning would be inconsistent and nag about what only the provider controls. Option if wanted: an "unencrypted" badge for every `http://` source. |
+| B3 | **DONE: `onLost()` skips stopping sessions** | `RecordingService.onLost` posted the alerting "interrupted" notice for recordings already stopping, and cleanup cancelled it moments later. It now matches `retryDelay()`, which already skips them via `stopRequested`. |
+| ~~B4~~ | **WITHDRAWN** | Cancelling a notice that was never shown is a no-op. When a session dies mid-recovery (including `onDestroy`), the failure branch runs under `NonCancellable`, calls `failIfActive`, and posts a separate failure/partial-saved notification. Cancelling the transient "reconnecting" notice there is correct; keeping it would contradict the failure notice. |
 
 ### Batch C — one migration, several wins (bundle into v17 → v18)
 
@@ -137,7 +137,7 @@ Room schema changes are the only expensive class here, so do them once:
 | C1 | `programs` index `["channelId", "startMs"]` | Matches `programsFor(channelId, …) ORDER BY startMs`. |
 | C2 | `recordings` index `["status", "startMs"]` | Matches the status-filtered ordered queries. |
 | C3 | **Foreign keys — optional, decide explicitly** | `channel_group_positions → channels`, `episodes → vod`. **Risk:** Room does not order bulk inserts to satisfy FKs, so the chunked import path (`syncVod`, `replacePlaylistVod`) can trip FK violations mid-transaction. Recommendation: **skip the FKs** and instead add a unit test asserting every channel-delete path also clears positions/groups, plus a periodic orphan sweep query. Lower risk, same user-visible outcome. |
-| C4 | Chained migration test `Migration1To17Test` | Closes the only real P3-2 gap. |
+| C4 | **DONE: `Migration1To17Test`** | v1 data through all 16 steps via `NovaDatabase.migrations()` (now also used by `DatabaseModule`), validated against `17.json`, then opened by Room (identity-hash check). Asserts the 4→5, 6→7, 11→12, 12→13 (FTS rebuild) and 14→15 transforms. Green on the CI emulator. |
 
 ### Batch D — larger, schedule separately
 

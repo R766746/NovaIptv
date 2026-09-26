@@ -1668,3 +1668,18 @@ download UI belong exclusively in `vesper-website`.
   "Summarize instrumentation results" now fails the job on any failing test, on zero tests, or
   when the androidTest build breaks (`Execution failed for task ':app:<not connected…>'`). No
   results and no build error (emulator didn't boot) is still only a warning.
+
+## C4 + Batch B (2026-09-26)
+
+- **C4 done.**
+  - `Migration1To17Test` takes version-1 user data through the production migration list
+    (`NovaDatabase.migrations()`, now shared with `DatabaseModule`) and validates it against
+    `17.json`.
+  - It checks every data-transforming step, then reopens the database with Room.
+  - CI emulator: 45 tests, 0 failed.
+- **Batch B:**
+  - **B3 done:** `onLost()` no longer alerts "interrupted" for recordings that are stopping.
+  - **B1, B4 withdrawn:** not bugs; reasons in `docs/AUDIT_REVERIFICATION_AND_PLAN_2026-09-26.md`.
+  - **B2 withdrawn as a bug:** plain HTTP is a deliberate provider choice. A badge for all
+    `http://` sources is available as a product option.
+- **Device check:** none required for B3 (notification suppression only).
