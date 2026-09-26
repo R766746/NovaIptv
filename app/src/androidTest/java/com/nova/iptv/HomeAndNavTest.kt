@@ -107,8 +107,10 @@ class HomeAndNavTest {
             var visible by androidx.compose.runtime.remember {
                 androidx.compose.runtime.mutableStateOf(true)
             }
-            NovaTheme(AppSettings()) {
-                if (visible) ExitConfirm(onExit = {}, onStay = { visible = false })
+            DpadMode {
+                NovaTheme(AppSettings()) {
+                    if (visible) ExitConfirm(onExit = {}, onStay = { visible = false })
+                }
             }
         }
 

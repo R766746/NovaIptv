@@ -1655,8 +1655,11 @@ download UI belong exclusively in `vesper-website`.
     off-screen, Guide "All Channels" chip never composed in its lazy row, and Settings labels
     off-screen. The TV screens are now rendered at 960x540 dp via `TvViewport`
     (`DeviceConfigurationOverride.ForcedSize`).
-- **Still open:**
-  - The `ExitConfirm` focus test uses its own dialog window, so it isn't covered by
-    `TvViewport`. Its failing line appears in CI annotations as `Test.kt:N`.
+- **Second run: 43 tests, 4 failed.** Fixed in the next commit:
+  - `SettingsDpadTest` expected ten sections. Since `a995e96` there are seven; EPG, Subscription
+    and About are headings inside TV Guide and General. The test now follows the current design.
+  - Three focus tests (`ExitConfirm`, Guide initial focus, Guide focus restore) ran in touch
+    mode, where Compose's `clickable` refuses focus. `DpadMode` (in `TvViewport.kt`) leaves touch
+    mode first, as a TV remote does.
 - **`static_checks.py`** now scans `app/src/androidTest` too: 302 files / 0 hard; selftest 21/21.
 - **Keep the emulator job non-blocking until a run is fully green.**

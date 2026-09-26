@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Playlist
@@ -45,19 +46,30 @@ class SettingsDpadTest {
                 }
             }
         }
+        // Rail sections as defined by SettingsSection (SettingsScreen.kt). EPG, Subscription
+        // and About stopped being sections in a995e96: they are headings inside TV Guide/General.
         listOf(
-            "Playlists", "EPG", "Appearance", "TV Guide", "Player",
-            "Parental", "Recordings", "General", "Subscription", "About",
+            "Playlists", "Appearance", "TV Guide", "Player", "Parental", "Recordings", "General",
         ).forEach { label ->
-            // The active section can repeat its label as the pane heading.
-            rule.onAllNodesWithText(label).onFirst().assertIsDisplayed()
+            // The active section repeats its label as the pane heading; the rail entry comes first.
+            rule.onAllNodesWithText(label).onFirst().performScrollTo().assertIsDisplayed()
         }
-        rule.onAllNodesWithText("EPG").onFirst().performClick()
-        rule.onNodeWithText("Add and download").assertIsDisplayed()
-        rule.onNodeWithText("Choose XML file").assertIsDisplayed()
-        rule.onNodeWithText("No custom sources. The playlist provider source is used when available.").assertIsDisplayed()
-        rule.onNodeWithText("Press OK to type").performClick()
+
+        // EPG sources live in the TV Guide pane, below the grid options (the pane scrolls).
+        rule.onAllNodesWithText("TV Guide").onFirst().performClick()
+        rule.onNodeWithText("EPG").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Add and download").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Choose XML file").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No custom sources. The playlist provider source is used when available.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        rule.onNodeWithText("Press OK to type").performScrollTo().performClick()
         rule.onNode(hasSetTextAction()).performTextInput("https://example.com/guide.xml")
         rule.onNodeWithText("https://example.com/guide.xml").assertIsDisplayed()
+
+        // Subscription and About are headings (upper-cased) at the end of General.
+        rule.onAllNodesWithText("General").onFirst().performClick()
+        rule.onNodeWithText("SUBSCRIPTION").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("ABOUT").performScrollTo().assertIsDisplayed()
     }
 }

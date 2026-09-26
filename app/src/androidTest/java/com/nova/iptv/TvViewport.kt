@@ -1,6 +1,12 @@
 package com.nova.iptv
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ForcedSize
@@ -20,12 +26,37 @@ val TV_VIEWPORT = DpSize(960.dp, 540.dp)
  * and lazy toolbar items such as the Guide's "All Channels" chip are never composed. `ForcedSize`
  * scales density down when the forced size exceeds the window, so the TV layout renders whole.
  *
- * Dialogs open their own window and are not affected; test those without this wrapper.
+ * Dialogs open their own window and are not resized; wrap those tests in [DpadMode] only.
+ * The content also runs in [DpadMode], as it would on a TV.
  */
 @OptIn(ExperimentalTestApi::class)
 @Composable
 fun TvViewport(content: @Composable () -> Unit) {
     DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(TV_VIEWPORT)) {
-        content()
+        DpadMode(content)
     }
+}
+
+/**
+ * Leaves touch mode before [content] is composed, the way a TV remote keeps the device.
+ *
+ * Instrumentation puts the device in touch mode, and in touch mode Compose's `clickable` refuses
+ * focus. `dpadClickable` (FocusKit.kt) is `clickable` + `focusable`, and a caller's
+ * `focusRequester` reaches the `clickable` target first, so every `requestFocus()` on a
+ * FocusButton or Guide cell silently failed in CI while it works with a remote.
+ * `View.requestFocusFromTouch()` leaves touch mode for the window and tells the window manager,
+ * so dialogs opened afterwards (ExitConfirm) start out of touch mode too. The content is gated
+ * behind the switch so each screen's own initial-focus request runs in D-pad mode.
+ */
+@Composable
+fun DpadMode(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    var ready by remember { mutableStateOf(!view.isInTouchMode) }
+    LaunchedEffect(Unit) {
+        if (!ready) {
+            view.requestFocusFromTouch()
+            ready = true
+        }
+    }
+    if (ready) content()
 }
