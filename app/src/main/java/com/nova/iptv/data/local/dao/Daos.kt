@@ -1145,8 +1145,9 @@ interface XmltvChannelDao {
     @Query("SELECT * FROM xmltv_channels")
     suspend fun listAll(): List<XmltvChannelEntity>
 
-    @Query("SELECT * FROM xmltv_channels WHERE displayName LIKE '%' || :q || '%' LIMIT 40")
-    suspend fun search(q: String): List<XmltvChannelEntity>
+    /** [like] is a `%escaped%` pattern from `SqlLike.contains`; user `%`/`_` never widen the match. */
+    @Query("SELECT * FROM xmltv_channels WHERE displayName LIKE :like ESCAPE '\\' LIMIT 40")
+    suspend fun search(like: String): List<XmltvChannelEntity>
 
     @Query("SELECT * FROM xmltv_channels WHERE xmltvId = :id LIMIT 1")
     suspend fun byXmltvId(id: String): XmltvChannelEntity?

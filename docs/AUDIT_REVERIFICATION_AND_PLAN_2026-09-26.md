@@ -55,7 +55,7 @@ the current source, not by matching line numbers.
 | # | Finding | Verdict | Current evidence |
 |---|---|---|---|
 | P1-1 | `bind()` launches uncancelled playback coroutine | **STALE — fixed** | `PlayerViewModel.kt:274` `bindJob?.cancel()` before `bindJob = viewModelScope.launch` (295). |
-| P1-2 | `onCleared()` leaks decoder budget | **REJECT as written** | `PlayerManager` is a `@Singleton`; `releaseMain()` (671) is deliberately not called from anywhere, and the **preview** is released by `MainActivity:100` + `NovaApplication:117-126`. Releasing in `onCleared()` would break fast resume and PiP across ViewModel lifecycles. If a leak exists it belongs in `MainActivity.onStop`/`onDestroy`, gated on `!isInPictureInPictureMode`. |
+| P1-2 | `onCleared()` leaks decoder budget | **REJECT as written** | `PlayerManager` is a `@Singleton`; `releaseMain()` (671) is called by the player screens' `DisposableEffect` (`PlayerScreen.kt:159`, `MobilePlayerScreen.kt:196`) — *corrected: an earlier version of this row said it was never called* — and the **preview** is released by `MainActivity:100` + `NovaApplication:117-126`. Releasing in `onCleared()` would break fast resume and PiP across ViewModel lifecycles. If a leak exists it belongs in `MainActivity.onStop`/`onDestroy`, gated on `!isInPictureInPictureMode`. |
 | P1-3 | `PasswordVault` silently writes plaintext on keystore failure | **FALSE** | `PasswordVault.kt:37-40` sets `prefs = null` in fallback; `putSecret` (67) returns **false** instead of writing. The only plaintext write is `preserveLegacyPasswordForMigration` (50-61), explicitly commented as a v6→v7 startup-loop guard and gated on `usingFallback`. |
 | P1-4 | M3U import stores plaintext credentials in Room | **CONFIRMED (low)** | `importRemoteM3u` (203–236) persists `parsed.toDomainChannels()` verbatim; provider URLs that embed `user/pass` land in `ChannelEntity.streamUrl`. Residual risk is small: app-private DB, `android:allowBackup="false"`, and `buildBackupPayload` exports **no** channel streamUrls and deliberately nulls playlist passwords (156-158). |
 | P1-5 | `BackupManager` accepts unvalidated `File` paths | **REJECT the proposed fix** | `BackupManager.kt:123-146` does take raw `File`s, but restricting to `filesDir`/`cacheDir` would **break the in-app TV backup browser** built this round (Downloads / Documents / USB are the whole point). Read is already bounded by `readUtf8Limited(MAX_BACKUP_BYTES)`. There is no external input surface for a `File` parameter. |
@@ -80,7 +80,7 @@ the current source, not by matching line numbers.
 | P2-5 | D-pad up/down breaks multi-line editing | **FALSE** | `minLines` (40) is never passed > 1 anywhere in the app — there are no multi-line fields. |
 | P2-14 | `setSideloadedSubtitle` swap can fail silently | **CONFIRMED (low)** | Guarded by `runCatching` with no log. |
 | P2-16 | `onLeavePlayer()` releases asynchronously only | **REJECT** | `providerCoordinator.release()` is `suspend`; releasing in `viewModelScope.launch` (1506–1510) is the only option. All jobs *are* cancelled synchronously. |
-| P2-17 | `startForeground()` never paired with `stopForeground()` | **CONFIRMED** | `RecordingService.kt:874/880` start; no `stopForeground` call anywhere in the file. |
+| P2-17 | `startForeground()` never paired with `stopForeground()` | **CONFIRMED** | `RecordingService.kt:889/895` `startForeground`; no `stopForeground` call (see A7: not needed). |
 | P2-18 | `deleteOutput()` swallows failures | **CONFIRMED (low)** | Partial files accumulate silently. |
 | P2-19 | Recovery notice cancelled in `finally` | **CONFIRMED (debatable)** | `RecordingService.kt:213` — cancelling on session end is defensible when the recording completes; it is wrong when the session is torn down before the user ever saw the notice. |
 | P2-20 | `onLost()` does not filter `shouldStop()` | **CONFIRMED (low)** | `RecordingService.kt:75-78` marks recovery for every session. One-line fix. |
@@ -103,17 +103,21 @@ existing CI `verify` job; nothing here needs a device except the two items flagg
 
 ### Batch A — cheap, no schema change, no behaviour risk (do first)
 
+> **Status 2026-09-26: done.** Each item was re-checked against code and design docs before any
+> edit. Result: A4, A5, A8, A9 implemented; A7 replaced by the race it was hiding; A3 and A6
+> withdrawn. Details in the table's last column.
+
 | # | Fix | File | Notes |
 |---|---|---|---|
 | ~~A1~~ | **WITHDRAWN (erratum): ~~`hasSpace()` fails closed~~** | `RecordingRepository.kt:776` | Return `false` when `freeBytes() == null` and surface a distinct `storage_unavailable` failure so the UI can say "storage unavailable" instead of "no space". Keep the `no_space` path for the genuine full-disk case. |
 | ~~A2~~ | **WITHDRAWN (erratum): ~~`engineKind` → `@Volatile` + `mainLock`~~** | `PlayerManager.kt:54, 95` | Match the file's own convention for `previewUrl`/`lastHeaders`. Keep the lock scope to the field access; never hold it across `buildPlayer`. |
-| A3 | **ID-only projection for `syncVod`** | `Daos.kt:797` | Add `@Query("SELECT id FROM vod WHERE playlistId = :playlistId") suspend fun idsByPlaylist(...)`; no schema change, no migration. |
-| A4 | **Escape `LIKE` in `XmltvChannelDao.search`** | `Daos.kt:1148` | Add `ESCAPE '\'` and escape `%`/`_`/`\` in the bound value (mirror `PlaylistRepository:818-822`). Same for `:978` if the prefix is ever user-derived. |
-| A5 | **`record()` finally cannot skip cleanup** | `RecordingService.kt:210` | `runCatching { providerCoordinator.release(it) }.onFailure { Timber.e(…) }` as the first statement; then `sessions.remove` / `markInactive` / `refreshForegroundOrStop` always run. Fixes A5b (`onDestroy`) at the same time. |
-| A6 | **`@Volatile` on cast fields** | `PlayerViewModel.kt:1281` | Two annotations. |
-| A7 | **`stopForeground(STOP_FOREGROUND_REMOVE)`** | `RecordingService.onDestroy` | Pair with `startForeground`; keep the `NotificationManager.cancel` for the idempotent case. |
-| A8 | **Log `deleteOutput` failures** | `RecordingService.kt:705` | `Timber.w` instead of a bare `runCatching`. |
-| A9 | **Log the failed overlay focus request** | `PlayerScreen.kt:552` | Closes P0-6 honestly. |
+| ~~A3~~ | **WITHDRAWN: ~~ID-only projection for `syncVod`~~** | `Daos.kt:797` | `syncVod` has **no callers** in app or tests (dead code). The live refresh path (`PlaylistRepository.kt:1291`) needs full rows because it merges them. |
+| A4 | **DONE: Escape `LIKE` in `XmltvChannelDao.search`** | `Daos.kt:1149` | User-typed text from the Guide/Home "assign EPG" search. New `SqlLike.contains()` + `ESCAPE '\'`. Tests: `SqlLikeTest` (JVM) and `XmltvChannelSearchDaoTest` (real SQLite, CI emulator). `:978` not changed: its prefix is `recurring:<uuid>:`, never user text. |
+| A5 | **DONE: `record()` finally cannot skip cleanup** | `RecordingService.kt:207`, `RecordingCleanup.kt` | Real trigger is **cancellation**, not a throwing release: `release()` takes a `Mutex`, so a cancelled scope (`onDestroy`) plus a contended mutex threw on the first finally line. That leaked the lease in the app-wide coordinator and left `RecordingSessionRegistry` marking the id active. `releaseThenCleanup()` runs release under `NonCancellable`, logs failures, and always runs cleanup. `RecordingCleanupTest` includes a control that reproduces the old skip. |
+| ~~A6~~ | **WITHDRAWN: ~~`@Volatile` on cast fields~~** | `PlayerViewModel.kt:1281` `castStreamUrl` | Every read/write (389, 390, 469, 1310, 1314, 1355, 1418) runs in `viewModelScope` on Main; the file has no `withContext`. Main-thread confined, like `engineKind`. |
+| A7 | **DONE (re-scoped): `refreshForegroundOrStop()` is `@Synchronized`** | `RecordingService.kt` | `stopForeground` is unnecessary: Android removes a foreground service's notification when it stops. The real leak: two recordings finishing together on IO threads could post "1 active" *after* `stopSelf()`. That notification is no longer tied to the service, so it stays stuck. |
+| A8 | **DONE: Log `deleteOutput` failures** | `RecordingService.kt:709` | `Timber.w` on exception, `Timber.d` when nothing was deleted. Logs the scheme only, never the URI. Behaviour unchanged. |
+| A9 | **DONE: Log the failed overlay focus request** | `PlayerScreen.kt:545,552` | `Timber.d` on both `requestFocus()` failure paths. Exception path only, so it doesn't depend on the Compose version's return type. |
 
 ### Batch B — small behaviour fixes worth a device pass
 

@@ -208,12 +208,16 @@ class RecordingService : Service() {
         try {
             recordSession(id, session)
         } finally {
-            session.lease?.let { providerCoordinator.release(it) }
-            sessions.remove(id, session)
-            clearRecoveryNotification(id, session)
-            sessionRegistry.markInactive(id)
-            endRequests.remove(id)
-            refreshForegroundOrStop()
+            releaseThenCleanup(
+                release = { session.lease?.let { providerCoordinator.release(it) } },
+                onReleaseFailure = { Timber.w(it, "Recording lease release failed") },
+            ) {
+                sessions.remove(id, session)
+                clearRecoveryNotification(id, session)
+                sessionRegistry.markInactive(id)
+                endRequests.remove(id)
+                refreshForegroundOrStop()
+            }
         }
     }
 
@@ -705,11 +709,15 @@ class RecordingService : Service() {
     private fun deleteOutput(uri: Uri) {
         runCatching {
             if (uri.scheme == "file") {
-                uri.path?.let { java.io.File(it).delete() }
+                uri.path?.let { java.io.File(it).delete() } ?: false
             } else {
                 DocumentFile.fromSingleUri(this, uri)?.delete()
-                    ?: contentResolver.delete(uri, null, null)
+                    ?: (contentResolver.delete(uri, null, null) > 0)
             }
+        }.onFailure {
+            Timber.w(it, "Recording output delete failed scheme=%s", uri.scheme)
+        }.onSuccess { deleted ->
+            if (!deleted) Timber.d("Recording output not deleted (already gone?) scheme=%s", uri.scheme)
         }
     }
 
@@ -726,6 +734,13 @@ class RecordingService : Service() {
         }
     }
 
+    /**
+     * Synchronized because recordings finish on IO threads. Two recordings ending together (programmes
+     * end on the hour) could otherwise interleave: A counts 1 session, B counts 0 and calls stopSelf(),
+     * then A posts "1 active". A notification posted after the service stops is no longer tied to it,
+     * so it would stay on screen as a stuck ongoing notification.
+     */
+    @Synchronized
     private fun refreshForegroundOrStop() {
         val count = sessions.size
         if (count == 0) {

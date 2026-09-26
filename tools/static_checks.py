@@ -76,6 +76,8 @@ DEFAULT_TYPES = {
     "System", "Math", "Integer", "Long", "Objects", "Deprecated", "Suppress", "JvmStatic",
     "JvmField", "JvmOverloads", "Volatile", "Synchronized", "Transient", "Strictfp",
     "R", "T", "K", "V", "E",
+    # kotlin.* typealiases of java.lang/java.util types (auto-imported in Kotlin)
+    "Error", "NumberFormatException", "NullPointerException", "AssertionError", "ArithmeticException", "ConcurrentModificationException", "Comparator",
     # java.util / java.lang / kotlin types that never need an import
     "ArrayList", "HashMap", "LinkedHashMap", "HashSet", "LinkedHashSet", "TreeMap", "TreeSet",
     "ByteArray", "CharArray", "IntArray", "FloatArray", "BooleanArray", "Result", "Runtime",
@@ -206,6 +208,7 @@ THROWING_ACQUIRE_RE = re.compile(
     r"\b(?:check|require|checkNotNull|error)\s*\((?:(?!\n|\)\s*\{)[^()])*?\b(acquire[A-Za-z0-9_]*)\s*\(", 
 )
 DOT_CALL_RE = re.compile(r"\.([a-z_]\w*)\s*\(")
+QUALIFIED_CALL_RE = re.compile(r"\b([a-z_]\w*(?:\.[a-z_]\w*)+)\.([a-z_]\w*)\s*\(")
 
 # Rule 10: Compose/library *modifier extensions*. Unlike the repo's own extensions (rule 2) these
 # come from AndroidX, so nothing in the repo declares them and a missing import is invisible to
@@ -844,9 +847,15 @@ def check_file(
             reported.add(name)
             findings.append(f"unresolved symbol '{name}' — missing import?")
 
+    # `kotlinx.coroutines.awaitCancellation()`: a call qualified by its own package is resolved.
+    package_qualified = {
+        m.group(2)
+        for m in QUALIFIED_CALL_RE.finditer(code)
+        if m.group(1) in exported.get(m.group(2), set())
+    }
     for regex in (DOT_CALL_RE, CALL_RE):
         for name in sorted(set(regex.findall(code))):
-            if name in reported or resolved(name) or name in members:
+            if name in reported or resolved(name) or name in members or name in package_qualified:
                 continue
             packages = exported.get(name)
             if not packages or packages & visible_packages:
@@ -1198,6 +1207,15 @@ fun Demo() {
     LazyColumn {
         searchRail(title = titleLive)
     }
+}
+""",
+    # A call qualified by its own package needs no import, and kotlin.AssertionError is a default
+    # typealias. Both once produced false "hard" findings (PlaylistRepository.kt, RecordingCleanupTest).
+    """
+package com.nova.iptv.demo
+suspend fun demo(): Nothing {
+    if (System.nanoTime() < 0) throw AssertionError("clock went backwards")
+    kotlinx.coroutines.awaitCancellation()
 }
 """,
 ]

@@ -2,6 +2,7 @@ package com.nova.iptv.data.epg
 
 import android.content.Context
 import android.net.Uri
+import com.nova.iptv.core.util.SqlLike
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
@@ -268,7 +269,7 @@ class EpgRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchXmltvNames(query: String): List<Pair<String, String>> =
-        db.xmltvChannels().search(query)
+        db.xmltvChannels().search(SqlLike.contains(query))
             .map { it.xmltvId to it.displayName }
             .distinct()
 

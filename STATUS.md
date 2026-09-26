@@ -1626,3 +1626,15 @@ download UI belong exclusively in `vesper-website`.
 - Grader fixed. The key is now recomputed from the exam snapshot at grade time, so re-grading the same `answers.json` uses the corrected key.
 - Reverification plan: erratum added, Batch A items A1 and A2 **withdrawn**. `AGENTS.md` §9 gained the storage fail-open and player thread-confinement rules, plus "check dated design docs before calling a bug".
 - Second (closed-book) run: the L5 grader also accepts the `hasSpace(` call site (`RecordingRepository.kt:274`), not only the definition. Agent's self-reported answers vs corrected key: T3/T6/T10 wrong (generic-advice pattern without §9), everything else right, review 5/5.
+
+## Batch A implemented (2026-09-26)
+
+- Every item re-checked against code and design docs first. **Done:**
+  - A4: XMLTV "assign EPG" search escapes `%`/`_`/`\` (`SqlLike`, `Daos.kt:1149`).
+  - A5: recording cleanup survives cancellation (`releaseThenCleanup`, `NonCancellable`).
+  - A7 (re-scoped): `refreshForegroundOrStop()` is `@Synchronized`, closing a stuck-notification race.
+  - A8/A9: logging only.
+- **Withdrawn:** A3 (`syncVod` is dead code), A6 (cast fields are main-thread confined).
+- **Tests:** `SqlLikeTest` and `RecordingCleanupTest` (JVM; the latter includes a control that reproduces the old cleanup skip); `XmltvChannelSearchDaoTest` (CI emulator).
+- `static_checks.py`: fixed two false "hard" findings (package-qualified calls; `kotlin.AssertionError`), with a new control. 272 files / 0 hard; selftest 20/20.
+- **Needs:** CI green. There is no device-visible change except the EPG search now matching `_`/`%` literally.

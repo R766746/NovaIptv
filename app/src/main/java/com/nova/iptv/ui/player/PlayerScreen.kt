@@ -114,6 +114,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 @Composable
 fun PlayerRoute(
@@ -542,12 +543,14 @@ fun PlayerScreen(
             withFrameNanos { }
             withFrameNanos { }
             runCatching { playFocus.requestFocus() }
+                .onFailure { Timber.d(it, "Player overlay: control focus request failed; OK retries it") }
         } else if (!state.overlay && !state.sheet && !state.quickList.visible) {
             controlFocusInitializing = false
             // The focused control is removed when the overlay hides. Move focus
             // back to the permanent player surface so OK can reopen controls.
             kotlinx.coroutines.delay(30)
             runCatching { playerSurfaceFocus.requestFocus() }
+                .onFailure { Timber.d(it, "Player overlay: surface focus request failed") }
         }
     }
 
