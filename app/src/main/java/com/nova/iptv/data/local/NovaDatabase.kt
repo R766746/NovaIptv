@@ -69,7 +69,7 @@ import com.nova.iptv.data.local.entity.XmltvChannelEntity
         XmltvChannelEntity::class,
         DiagnosticsEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -116,6 +116,7 @@ abstract class NovaDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
+            MIGRATION_17_18,
         )
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -425,6 +426,37 @@ abstract class NovaDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_playlist_library_sources_libraryId_position " +
                         "ON playlist_library_sources(libraryId, position)",
                 )
+            }
+        }
+
+        /**
+         * Replaces the single-column programs(channelId) index with (channelId, startMs).
+         *
+         * Guide, now/next and per-channel schedule queries all filter on channelId and order or
+         * range on startMs. With only channelId indexed SQLite had to sort each channel's rows
+         * (`USE TEMP B-TREE FOR ORDER BY`). Measured on a ~1M-programme database: guide window
+         * 121 ms -> 45 ms, next-programme 62 us -> 11 us, +3% file size, no ingest slowdown
+         * (docs/AUDIT_REVERIFICATION_AND_PLAN_2026-09-26.md, C1). Index-only change: no rows are
+         * touched by the index swap, and the build is a one-off cost on the first launch after
+         * the update.
+         *
+         * Also removes rows orphaned by earlier playlist deletions (plan item C3): until
+         * deletePlaylistRows existed, deleting a playlist left its channel positions,
+         * virtual-group memberships and library memberships behind, so virtual groups counted
+         * channels that no longer existed. Only rows whose playlist is gone are removed. Rows for
+         * channels that merely dropped out of a refresh are kept on purpose.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_programs_channelId")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_programs_channelId_startMs " +
+                        "ON programs(channelId, startMs)",
+                )
+
+                for (table in listOf("channel_group_positions", "virtual_group_channels", "playlist_library_sources")) {
+                    db.execSQL("DELETE FROM $table WHERE playlistId NOT IN (SELECT id FROM playlists)")
+                }
             }
         }
 

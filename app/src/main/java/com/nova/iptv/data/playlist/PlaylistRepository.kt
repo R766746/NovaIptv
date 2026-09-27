@@ -6,6 +6,7 @@ import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.perf.MultiViewQualityMatcher
 import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
+import com.nova.iptv.data.local.deletePlaylistRows
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.recordings.RecordingRepository
@@ -1187,29 +1188,7 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun deletePlaylist(id: String) {
         val scheduledRecordings = db.recordings().byPlaylist(id)
-        val recurringRules = db.recordingRules().byPlaylist(id)
-        val seriesRules = db.seriesRecordingRules().byPlaylist(id)
-        val sources = db.epgSources().byPlaylist(id)
-        val playlist = db.playlists().byId(id)
-        db.withTransaction {
-            db.programs().deleteByPlaylist(id)
-            db.history().deleteByPlaylist(id)
-            db.episodes().deleteByPlaylist(id)
-            db.recordings().deleteByPlaylist(id)
-            recurringRules.forEach { rule -> db.recordingRules().delete(rule.id) }
-            seriesRules.forEach { rule -> db.seriesRecordingRules().delete(rule.id) }
-            sources.forEach { src ->
-                db.xmltvChannels().deleteBySource("$id\u0000${src.url}".hashCode().toString())
-            }
-            playlist?.epgUrl?.takeIf { it.isNotBlank() }?.let { epgUrl ->
-                db.xmltvChannels().deleteBySource("$id\u0000$epgUrl".hashCode().toString())
-            }
-            db.epgSources().deleteByPlaylist(id)
-            db.channelOverrides().deleteByPlaylist(id)
-            db.channels().deleteByPlaylist(id)
-            db.vod().deleteByPlaylist(id)
-            db.playlists().delete(id)
-        }
+        db.deletePlaylistRows(id)
         vault.deletePassword(id)
         settings.clearProviderConnectionLimits(id)
         scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }

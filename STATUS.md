@@ -13,7 +13,7 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 - Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
 - Play identity: `studio.vesper.player`.
 - Current candidate: `1.0.6 (6)`.
-- Room schema: 17, with schemas 1–17 committed.
+- Room schema: 18, with schemas 1–18 committed (18.json hash computed by `tools/room_schema_hash.py`; confirmed by `Migration1To17Test` on CI).
 - Monetization foundation exists; enforcement remains disabled.
 - Baseline and startup profiles are committed and packaged.
 
@@ -1683,3 +1683,25 @@ download UI belong exclusively in `vesper-website`.
   - **B2 withdrawn as a bug:** plain HTTP is a deliberate provider choice. A badge for all
     `http://` sources is available as a product option.
 - **Device check:** none required for B3 (notification suppression only).
+
+## Batch C (2026-09-27): schema 18
+
+- **C1 done:** `programs(channelId, startMs)` replaces `programs(channelId)`. Measured on about 1M programmes:
+  - guide window 121→45 ms;
+  - next-programme lookup 62→11 µs;
+  - file +3%.
+  - `MIGRATION_17_18` builds it once on first launch after the update (0.5 s on a desktop; expect a few seconds on a TV box).
+- **C2 withdrawn:** the recordings table is too small for the index to matter.
+- **C3 done without foreign keys.** Deleting a playlist left behind four kinds of rows:
+  - channel positions;
+  - virtual-group memberships (inflated group counts);
+  - library memberships;
+  - reminders (still fired for deleted channels).
+  - Fix: `NovaDatabase.deletePlaylistRows()` (`data/local/PlaylistDeletion.kt`) now clears every table in one transaction, and the migration removes rows already orphaned.
+  - Refresh still keeps customisations for channels that drop out temporarily; this is deliberate.
+- **Tests:**
+  - `Migration17To18Test` (index, query plans, orphan sweep);
+  - `PlaylistDeletionTest` (schema-driven; new tables are covered automatically);
+  - `Migration1To17Test` now runs v1→v18 and reopens with Room, which is the check that `18.json`'s identity hash is right.
+- **`tools/room_schema_hash.py`:** recomputes Room's identityHash from schema JSON (Room 2.7 algorithm). Run it whenever a schema JSON is written without a Gradle build.
+- **Device check:** open the guide on the TV after updating. The first launch builds the index once; confirm it does not hang.

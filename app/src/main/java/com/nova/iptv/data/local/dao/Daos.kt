@@ -895,6 +895,9 @@ interface PlaylistLibraryDao {
     @Query("DELETE FROM playlist_library_sources WHERE libraryId = :libraryId")
     suspend fun deleteSources(libraryId: String)
 
+    @Query("DELETE FROM playlist_library_sources WHERE playlistId = :playlistId")
+    suspend fun deleteMembershipsOfPlaylist(playlistId: String)
+
     @Insert
     suspend fun insertSources(entities: List<PlaylistLibrarySourceEntity>)
 
@@ -1061,6 +1064,10 @@ interface ProgramReminderDao {
 
     @Query("DELETE FROM program_reminders WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** Must run before the playlist's channels are deleted: it finds them through `channels`. */
+    @Query("DELETE FROM program_reminders WHERE channelId IN (SELECT id FROM channels WHERE playlistId = :playlistId)")
+    suspend fun deleteByPlaylist(playlistId: String)
 }
 
 @Dao

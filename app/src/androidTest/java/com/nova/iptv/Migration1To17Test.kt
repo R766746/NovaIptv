@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
  * The upgrade a user on the very first release actually takes: schema 1 straight to the current
  * schema, through the same migration list the app registers ([NovaDatabase.migrations]).
  *
- * The per-step tests (Migration1To4Test ... Migration16To17Test) each start from a fresh database
+ * The per-step tests (Migration1To4Test ... Migration17To18Test) each start from a fresh database
  * at their own version. Only a chained run proves that data written at version 1 survives every
  * later step, including the ones that rebuild tables (6->7 playlists, 12->13 search indexes).
  */

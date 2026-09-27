@@ -5,7 +5,7 @@ Baseline: `consolidated-project-audit` at `3a24e277f2fd1129973caf0cc37ba38a7ed8f
 
 ## Current architecture
 
-One Android application module (`:app`) plus `:baselineprofile`. Compose UI, Hilt, Room schema 17, DataStore, Retrofit/OkHttp/Moshi, Media3, WorkManager, recordings, EPG, playlist/import/provider logic all live in `:app`, separated by packages but not Gradle boundaries. The current TV experience is the protected reference implementation.
+One Android application module (`:app`) plus `:baselineprofile`. Compose UI, Hilt, Room schema 18, DataStore, Retrofit/OkHttp/Moshi, Media3, WorkManager, recordings, EPG, playlist/import/provider logic all live in `:app`, separated by packages but not Gradle boundaries. The current TV experience is the protected reference implementation.
 
 ## Target shape
 

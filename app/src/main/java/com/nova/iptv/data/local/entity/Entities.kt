@@ -328,7 +328,10 @@ data class ChannelFts(
     tableName = "programs",
     indices = [
         Index(value = ["id"], unique = true),
-        Index("channelId"),
+        // (channelId, startMs) rather than channelId alone: every per-channel guide query
+        // filters by channel and orders or ranges by start time. The leftmost column still
+        // serves channelId-only lookups and deletes. Schema 18; see MIGRATION_17_18.
+        Index(value = ["channelId", "startMs"]),
         Index(value = ["startMs", "endMs"]),
         Index("title"),
         Index(value = ["sourceId", "syncToken"]),
