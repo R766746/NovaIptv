@@ -10,10 +10,11 @@ import androidx.room.withTransaction
  * Non-database side effects (password vault, scheduled recording triggers, settings) remain the
  * repository's job.
  *
- * The schema has no foreign keys (plan item C3 chose not to add them: Room does not order chunked
- * bulk imports to satisfy them). Any table that stores a playlistId, or a channelId belonging to
- * one, therefore has to be cleared explicitly below. Order matters: queries that find the
- * playlist's channels through `channels` must run before `channels().deleteByPlaylist`.
+ * Only playlist_library_sources has a cascading foreign key to playlists (plan item C3 chose not
+ * to add more: Room does not order chunked bulk imports to satisfy them). Every other table that
+ * stores a playlistId, or a channelId belonging to one, is cleared explicitly below. Order
+ * matters: queries that find the playlist's channels through `channels` must run before
+ * `channels().deleteByPlaylist`.
  *
  * Playlist *refresh* deliberately does not come through here. It keeps overrides, positions and
  * virtual-group memberships for channels that drop out temporarily, and moves them when a
@@ -45,10 +46,9 @@ suspend fun NovaDatabase.deletePlaylistRows(playlistId: String) {
         channelOverrides().deleteByPlaylist(playlistId)
         channelGroupPositions().deleteByPlaylist(playlistId)
         virtualGroups().deleteByPlaylist(playlistId)
-        playlistLibraries().deleteMembershipsOfPlaylist(playlistId)
         episodes().deleteByPlaylist(playlistId) // finds episodes through `vod`: before vod goes
         channels().deleteByPlaylist(playlistId)
         vod().deleteByPlaylist(playlistId)
-        playlists().delete(playlistId)
+        playlists().delete(playlistId) // cascades to playlist_library_sources
     }
 }

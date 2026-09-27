@@ -15,13 +15,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Deleting a playlist must leave nothing of it behind (plan item C3: the schema has no foreign
- * keys, so every table is cleared by hand in [deletePlaylistRows]).
+ * Deleting a playlist must leave nothing of it behind (plan item C3). Only
+ * playlist_library_sources has a cascading foreign key to playlists; every other table is
+ * cleared by hand in [deletePlaylistRows].
  *
  * The seed is generated from the live schema: one row per table for playlist A and one for B,
- * with every playlistId / channelId column pointing at that playlist or its channel. A table
- * added later with either column is therefore seeded and checked automatically; if
- * deletePlaylistRows forgets it, this test fails.
+ * with every playlistId / channelId / foreign-key column pointing at that playlist's rows. A
+ * table added later with either column is therefore seeded and checked automatically; if
+ * deletePlaylistRows forgets it (and no cascade covers it), this test fails.
  */
 @RunWith(AndroidJUnit4::class)
 class PlaylistDeletionTest {
@@ -45,8 +46,16 @@ class PlaylistDeletionTest {
     fun deletingAPlaylistClearsEveryRowThatBelongsToIt() {
         val tables = userTables()
         assertTrue("schema discovery found too few tables: $tables", tables.size >= 10)
-        seed(tables, owner = "A", n = 1)
-        seed(tables, owner = "B", n = 2)
+        // Room enables foreign keys; defer the checks to commit so table order does not matter.
+        sql.beginTransaction()
+        try {
+            sql.execSQL("PRAGMA defer_foreign_keys = ON")
+            seed(tables, owner = "A", n = 1)
+            seed(tables, owner = "B", n = 2)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
 
         runBlocking { database.deletePlaylistRows("A") }
 
@@ -74,7 +83,8 @@ class PlaylistDeletionTest {
         assertEquals("XMLTV channel list of the deleted EPG", 0, count("xmltv_channels", "sourceId", xmltvSource("A")))
         assertEquals(1, count("xmltv_channels", "sourceId", xmltvSource("B")))
 
-        // The tables this change was about; guards against schema discovery silently skipping them.
+        // The tables the C3 review looked at (library sources via cascade); guards against schema
+        // discovery silently skipping them.
         for (expected in listOf(
             "channel_group_positions.playlistId",
             "virtual_group_channels.playlistId",
@@ -114,27 +124,50 @@ class PlaylistDeletionTest {
             }
         }
 
+    /** Child column -> parent table, from the schema's declared foreign keys. */
+    private fun foreignKeysOf(table: String): Map<String, String> =
+        sql.query("PRAGMA foreign_key_list(`$table`)").use { c ->
+            val from = c.getColumnIndexOrThrow("from")
+            val parent = c.getColumnIndexOrThrow("table")
+            buildMap { while (c.moveToNext()) put(c.getString(from), c.getString(parent)) }
+        }
+
     private fun seed(tables: List<String>, owner: String, n: Int) {
         for (table in tables) {
             val columns = columnsOf(table).filterNot { it.isRowIdPk }
-            val values: Array<Any?> = columns.map { valueFor(table, it, owner, n) }.toTypedArray()
+            val foreignKeys = foreignKeysOf(table)
+            val values: Array<Any?> = columns.map { valueFor(table, it, owner, n, foreignKeys) }.toTypedArray()
             val names = columns.joinToString(", ") { "`${it.name}`" }
             val marks = columns.joinToString(", ") { "?" }
             sql.execSQL("INSERT INTO `$table` ($names) VALUES ($marks)", values)
         }
     }
 
-    private fun valueFor(table: String, column: Column, owner: String, n: Int): Any = when {
-        table == "playlists" && column.name == "id" -> owner
-        table == "channels" && column.name == "id" -> "ch-$owner"
-        table == "vod" && column.name == "id" -> "vod-$owner"
-        column.name == "playlistId" -> owner
-        column.name == "channelId" -> "ch-$owner"
-        column.name == "seriesId" -> "vod-$owner"
-        table == "watch_history" && column.name == "refId" -> "ch-$owner"
-        table == "xmltv_channels" && column.name == "sourceId" -> xmltvSource(owner)
+    /** The text `id` of [owner]'s row in [table]; foreign keys and the special columns use it too. */
+    private fun idFor(table: String, owner: String): String = when (table) {
+        "playlists" -> owner
+        "channels" -> "ch-$owner"
+        "vod" -> "vod-$owner"
+        else -> "$table-$owner"
+    }
+
+    private fun valueFor(
+        table: String,
+        column: Column,
+        owner: String,
+        n: Int,
+        foreignKeys: Map<String, String>,
+    ): Any = when {
+        // Numeric first: e.g. diagnostics.id is an INTEGER primary key.
         column.type.startsWith("INT") -> n
         column.type == "REAL" -> n.toDouble()
+        column.name in foreignKeys -> idFor(foreignKeys.getValue(column.name), owner)
+        column.name == "id" -> idFor(table, owner)
+        column.name == "playlistId" -> idFor("playlists", owner)
+        column.name == "channelId" -> idFor("channels", owner)
+        column.name == "seriesId" -> idFor("vod", owner)
+        table == "watch_history" && column.name == "refId" -> idFor("channels", owner)
+        table == "xmltv_channels" && column.name == "sourceId" -> xmltvSource(owner)
         else -> "$owner-$table-${column.name}"
     }
 

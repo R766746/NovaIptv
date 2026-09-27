@@ -1692,11 +1692,11 @@ download UI belong exclusively in `vesper-website`.
   - file +3%.
   - `MIGRATION_17_18` builds it once on first launch after the update (0.5 s on a desktop; expect a few seconds on a TV box).
 - **C2 withdrawn:** the recordings table is too small for the index to matter.
-- **C3 done without foreign keys.** Deleting a playlist left behind four kinds of rows:
+- **C3 done, with no new foreign keys.** Deleting a playlist left behind three kinds of rows:
   - channel positions;
   - virtual-group memberships (inflated group counts);
-  - library memberships;
   - reminders (still fired for deleted channels).
+  - Library memberships were already removed by their existing `ON DELETE CASCADE` foreign key.
   - Fix: `NovaDatabase.deletePlaylistRows()` (`data/local/PlaylistDeletion.kt`) now clears every table in one transaction, and the migration removes rows already orphaned.
   - Refresh still keeps customisations for channels that drop out temporarily; this is deliberate.
 - **Tests:**

@@ -90,10 +90,6 @@ class Migration17To18Test {
                     "INSERT INTO virtual_group_channels (groupId, channelId, playlistId, position, addedAtMs) " +
                         "VALUES ('vg', 'ch-$playlist', '$playlist', 1, 0)",
                 )
-                db.execSQL(
-                    "INSERT INTO playlist_library_sources (libraryId, playlistId, position) " +
-                        "VALUES ('lib-$playlist', '$playlist', 0)",
-                )
             }
             // A kept channel whose row is currently absent (dropped out of a refresh): kept.
             db.execSQL(
@@ -109,7 +105,6 @@ class Migration17To18Test {
                 }
             assertEquals(listOf("live"), playlistsIn("channel_group_positions"))
             assertEquals(listOf("live", "live"), playlistsIn("virtual_group_channels"))
-            assertEquals(listOf("live"), playlistsIn("playlist_library_sources"))
         }
     }
 

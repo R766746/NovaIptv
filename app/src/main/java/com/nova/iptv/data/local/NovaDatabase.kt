@@ -441,9 +441,9 @@ abstract class NovaDatabase : RoomDatabase() {
          * the update.
          *
          * Also removes rows orphaned by earlier playlist deletions (plan item C3): until
-         * deletePlaylistRows existed, deleting a playlist left its channel positions,
-         * virtual-group memberships and library memberships behind, so virtual groups counted
-         * channels that no longer existed. Only rows whose playlist is gone are removed. Rows for
+         * deletePlaylistRows existed, deleting a playlist left its channel positions and
+         * virtual-group memberships behind (neither has a foreign key to playlists), so virtual
+         * groups counted channels that no longer existed. Only rows whose playlist is gone are removed. Rows for
          * channels that merely dropped out of a refresh are kept on purpose.
          */
         val MIGRATION_17_18 = object : Migration(17, 18) {
@@ -454,7 +454,7 @@ abstract class NovaDatabase : RoomDatabase() {
                         "ON programs(channelId, startMs)",
                 )
 
-                for (table in listOf("channel_group_positions", "virtual_group_channels", "playlist_library_sources")) {
+                for (table in listOf("channel_group_positions", "virtual_group_channels")) {
                     db.execSQL("DELETE FROM $table WHERE playlistId NOT IN (SELECT id FROM playlists)")
                 }
             }

@@ -895,9 +895,6 @@ interface PlaylistLibraryDao {
     @Query("DELETE FROM playlist_library_sources WHERE libraryId = :libraryId")
     suspend fun deleteSources(libraryId: String)
 
-    @Query("DELETE FROM playlist_library_sources WHERE playlistId = :playlistId")
-    suspend fun deleteMembershipsOfPlaylist(playlistId: String)
-
     @Insert
     suspend fun insertSources(entities: List<PlaylistLibrarySourceEntity>)
 
