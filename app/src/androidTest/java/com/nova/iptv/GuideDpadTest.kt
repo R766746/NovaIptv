@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -93,7 +96,7 @@ class GuideDpadTest {
         }
 
         rule.waitForIdle()
-        rule.onNodeWithText("All Channels").assertIsFocused()
+        rule.awaitFocused("All Channels")
         rule.onNodeWithText("No programme information").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Evening News").performScrollTo().performClick()
         rule.onNodeWithText("S01E02", substring = true).assertIsDisplayed()
@@ -180,7 +183,7 @@ class GuideDpadTest {
         rule.runOnIdle { showGuide = true }
         rule.waitForIdle()
 
-        rule.onNodeWithText("Return Focus News").assertIsFocused()
+        rule.awaitFocused("Return Focus News")
     }
 
     private fun channel(id: String, number: Int, name: String) = Channel(
@@ -191,4 +194,17 @@ class GuideDpadTest {
         groupName = "TV",
         streamUrl = "https://example.test/$id",
     )
+
+    /**
+     * GuideScreen requests its initial / return focus one frame after composition
+     * (`withFrameNanos { }` then `requestFocus()`), and on a slow CI emulator window focus can land
+     * after `waitForIdle()`. Wait for it (bounded), then assert, so a real failure still reports the
+     * node's semantics. Flaked once on run 36328370951 with no guide code change.
+     */
+    private fun ComposeContentTestRule.awaitFocused(text: String, timeoutMs: Long = 5_000) {
+        runCatching {
+            waitUntil(timeoutMs) { onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        onNodeWithText(text).assertIsFocused()
+    }
 }
