@@ -220,6 +220,7 @@ class PlayerViewModel @Inject constructor(
     private var pendingSeekDirection: Int = 0
     private var scrubTicks: Int = 0
     private var sleepTimerJob: Job? = null
+    private var persistJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -1556,7 +1557,8 @@ class PlayerViewModel @Inject constructor(
         }.getOrNull() ?: return
         val position = runCatching { player.currentPosition.coerceIn(0L, duration) }.getOrNull() ?: return
         if (duration <= 0L || position <= 0L) return
-        viewModelScope.launch {
+        persistJob?.cancel()
+        persistJob = viewModelScope.launch {
             val episode = if (play.kind.equals("SERIES", true)) playlists.getEpisode(play.id) else null
             val vod = when {
                 play.kind.equals("MOVIE", true) -> playlists.getVod(play.id)
