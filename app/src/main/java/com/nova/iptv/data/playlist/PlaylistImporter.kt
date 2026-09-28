@@ -35,6 +35,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -214,10 +216,10 @@ class PlaylistImporter @Inject constructor(
                 var downloaded = 0
                 val parsed = body.source().use { src ->
                     onProgress(ImportProgress(ImportProgress.Stage.DOWNLOADING, downloadedKb = 0))
-                    M3uParser.parse(src, id) { n ->
+                    M3uParser.parse(src, id, { n ->
                         downloaded = n
                         onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n, total = 0))
-                    }
+                    }, { isActive })
                 }
                 persist(
                     Playlist(
@@ -263,9 +265,9 @@ class PlaylistImporter @Inject constructor(
             context.contentResolver.openInputStream(parsedUri)?.source()?.buffer().use { src ->
                 if (src == null) error("Could not open file")
                 onProgress(ImportProgress(ImportProgress.Stage.PARSING))
-                val parsed = M3uParser.parse(src, id) { n ->
+                val parsed = M3uParser.parse(src, id, { n ->
                     onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n))
-                }
+                }, { isActive })
                 persist(
                     Playlist(
                         id = id,
@@ -533,7 +535,7 @@ class PlaylistImporter @Inject constructor(
         }
     }
 
-    private suspend fun importM3uPlus(
+    private suspend fun kotlinx.coroutines.CoroutineScope.importM3uPlus(
         id: String,
         name: String,
         base: String,
@@ -544,14 +546,14 @@ class PlaylistImporter @Inject constructor(
     ): Playlist {
         val url = "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
         val req = Request.Builder().url(url).build()
-        client.newCall(req).execute().use { resp ->
+        return client.newCall(req).execute().use { resp ->
             if (resp.code == 401) error("401")
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             val body = resp.body ?: error("empty response")
-            val parsed = M3uParser.parse(body.source(), id) { n ->
+            val parsed = M3uParser.parse(body.source(), id, { n ->
                 onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n))
-            }
-            return persist(
+                }, { isActive })
+            persist(
                 Playlist(id = id, name = name, type = type, url = base, username = user),
                 parsed.toDomainChannels(),
                 parsed.toDomainVod(),

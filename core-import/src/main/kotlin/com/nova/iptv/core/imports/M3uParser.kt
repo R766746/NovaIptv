@@ -57,16 +57,18 @@ data class ExtInf(val duration: Double, val attrs: Map<String, String>, val name
 object M3uParser {
     private val attrRegex = Regex("""([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))""")
 
-    fun parse(input: InputStream, playlistId: String, onProgress: (parsed: Int) -> Unit = {}): ParsedM3u =
-        input.source().buffer().use { parse(it, playlistId, onProgress) }
+    fun parse(input: InputStream, playlistId: String, onProgress: (parsed: Int) -> Unit = {}, isActive: () -> Boolean = { true }): ParsedM3u =
+        input.source().buffer().use { parse(it, playlistId, onProgress, isActive) }
 
-    fun parse(source: BufferedSource, playlistId: String, onProgress: (parsed: Int) -> Unit = {}): ParsedM3u {
+    fun parse(source: BufferedSource, playlistId: String, onProgress: (parsed: Int) -> Unit = {}, isActive: () -> Boolean = { true }): ParsedM3u {
         val channels = ArrayList<ParsedChannel>(256)
         val vod = ArrayList<ParsedVod>(64)
         var headerUa = ""; var headerEpg = ""; var headerRef = ""
         var pending: ExtInf? = null; var pendingUa = ""; var pendingRef = ""; var pendingGroup = ""
         var count = 0; var nextNumber = 1
+        var lines = 0
         while (!source.exhausted()) {
+            if (++lines % 500 == 0 && !isActive()) break
             val line = (source.readUtf8Line() ?: break).trim()
             if (line.isEmpty()) continue
             when {
