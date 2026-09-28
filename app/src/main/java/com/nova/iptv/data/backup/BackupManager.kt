@@ -1,6 +1,8 @@
 package com.nova.iptv.data.backup
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.nova.iptv.data.local.NovaDatabase
 import android.net.Uri
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.SettingsRepository
@@ -107,6 +109,7 @@ class BackupManager @Inject constructor(
     private val settings: SettingsRepository,
     private val vault: PasswordVault,
     private val importer: PlaylistImporter,
+    private val db: NovaDatabase,
     moshi: Moshi,
 ) {
     private val adapter = moshi.adapter(BackupPayload::class.java)
@@ -271,8 +274,9 @@ class BackupManager @Inject constructor(
                 sortOrder = bp.sortOrder,
             )
             playlists.upsertPlaylist(pl)
-            importer.refresh(pl).getOrThrow()
+            runCatching { importer.refresh(pl).getOrThrow() }.onFailure { Timber.e(it, "Failed to refresh restored playlist ${pl.id}") }
         }
+        db.withTransaction {
         payload.libraries.forEach { library ->
             playlists.saveLibrary(library.id, library.name, library.playlistIds)
         }
@@ -399,6 +403,7 @@ class BackupManager @Inject constructor(
                     runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
                 } ?: current.remoteBlueAction,
             )
+        }
         }
     }
 
