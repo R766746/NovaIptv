@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -54,9 +55,32 @@ fun DpadMode(content: @Composable () -> Unit) {
     var ready by remember { mutableStateOf(!view.isInTouchMode) }
     LaunchedEffect(Unit) {
         if (!ready) {
-            view.requestFocusFromTouch()
+            // Order matters. When the window gains focus, ViewRootImpl re-applies the touch mode
+            // the window was added with (touch, under instrumentation). Leaving touch mode before
+            // that happens can be silently undone, and then every clickable refuses focus. This
+            // happened on CI (GuideDpadTest failed 3 runs in a row, no guide code change), so
+            // wait for window focus first, then leave touch mode and confirm it stuck.
+            var frames = 0
+            while (!view.hasWindowFocus() && frames < WINDOW_FOCUS_FRAMES) {
+                withFrameNanos { }
+                frames++
+            }
+            var attempts = 0
+            while (view.isInTouchMode && attempts < LEAVE_TOUCH_ATTEMPTS) {
+                view.requestFocusFromTouch()
+                withFrameNanos { }
+                attempts++
+            }
+            check(!view.isInTouchMode) {
+                "DpadMode: device still in touch mode after $attempts attempts " +
+                    "(hasWindowFocus=${view.hasWindowFocus()} after $frames frames); " +
+                    "D-pad focus assertions cannot pass in touch mode"
+            }
             ready = true
         }
     }
     if (ready) content()
 }
+
+private const val WINDOW_FOCUS_FRAMES = 300 // ~5 s at 60 fps
+private const val LEAVE_TOUCH_ATTEMPTS = 10

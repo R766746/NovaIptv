@@ -217,7 +217,8 @@ fun GuideScreen(
         onFocusChannel(state.rows[target].channel)
         scope.launch {
             listState.animateScrollToItem(target)
-            rowFocusRequesters[state.rows[target].channel.id]?.robustRequestFocus()
+            withFrameNanos { }
+            runCatching { rowFocusRequesters[state.rows[target].channel.id]?.requestFocus() }
         }
     }
 
@@ -228,7 +229,8 @@ fun GuideScreen(
             onFocusChannel(state.rows[targetIndex].channel)
             scope.launch {
                 listState.animateScrollToItem(targetIndex)
-                rowFocusRequesters[state.rows[targetIndex].channel.id]?.robustRequestFocus()
+                withFrameNanos { }
+                runCatching { rowFocusRequesters[state.rows[targetIndex].channel.id]?.requestFocus() }
             }
         }
     }
@@ -242,9 +244,12 @@ fun GuideScreen(
         } ?: -1
         if (rowIndex >= 0) {
             listState.scrollToItem(rowIndex)
-            programReturnFocus.robustRequestFocus()
+            withFrameNanos { }
+            runCatching { programReturnFocus.requestFocus() }
+                .onFailure { runCatching { initialFocus.requestFocus() } }
         } else {
-            initialFocus.robustRequestFocus()
+            withFrameNanos { }
+            runCatching { initialFocus.requestFocus() }
         }
     }
 
@@ -837,7 +842,16 @@ private fun ProgramInfoDialog(
     val expiresAt = channel?.let { catchupExpiresAt(it, program) }
     val isPastProgram = program.endMs <= now
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LaunchedEffect(Unit) { if (isPastProgram && catchupAvailable) catchupFocus.robustRequestFocus() else watchFocus.robustRequestFocus() }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching {
+                if (isPastProgram && catchupAvailable) {
+                    catchupFocus.requestFocus()
+                } else {
+                    watchFocus.requestFocus()
+                }
+            }
+        }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(760.dp).height(430.dp)) {
                 Column(Modifier.padding(24.dp)) {
@@ -934,7 +948,7 @@ private fun GuideSearchDialog(
         onSearch(query) { results = it }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LaunchedEffect(Unit) { fieldFocus.robustRequestFocus() }
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { fieldFocus.requestFocus() } }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(620.dp).height(440.dp)) {
                 Column(Modifier.padding(20.dp)) {
@@ -979,12 +993,3 @@ private fun formatDay(epochMs: Long): String = SimpleDateFormat("EEE, MMM d", Lo
 
 private fun formatDateTime(epochMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))
 
-
-private suspend fun androidx.compose.ui.focus.FocusRequester.robustRequestFocus() {
-    var attempts = 0
-    while (attempts < 10) {
-        androidx.compose.runtime.withFrameNanos { }
-        if (runCatching { requestFocus() }.isSuccess) break
-        attempts++
-    }
-}

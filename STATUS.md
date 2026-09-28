@@ -1705,3 +1705,13 @@ download UI belong exclusively in `vesper-website`.
   - `Migration1To17Test` now runs v1→v18 and reopens with Room, which is the check that `18.json`'s identity hash is right.
 - **`tools/room_schema_hash.py`:** recomputes Room's identityHash from schema JSON (Room 2.7 algorithm). Run it whenever a schema JSON is written without a Gradle build.
 - **Device check:** open the guide on the TV after updating. The first launch builds the index once; confirm it does not hang.
+
+## GuideDpadTest failure (2026-09-27)
+
+- **Failure:** `GuideDpadTest` failed on runs `779fc85`, `da0ae9d` and `5248cae` with the same error: "All Channels" never focused. The guide code was unchanged.
+  - A 5 s wait did not help (`da0ae9d`), and neither did a 10-frame retry in `GuideScreen` (`5248cae`, a local-AI commit).
+  - So it is not a timing flake in the screen itself.
+- **Hypothesis:** `DpadMode` left touch mode before the test window had focus. Gaining focus re-applies the add-time touch mode, and Compose clickables refuse focus in touch mode.
+  - `DpadMode` now waits for window focus, retries leaving touch mode, and fails with an explicit "still in touch mode" message if it cannot.
+- **Reverted:** the `5248cae` change to `GuideScreen.kt`. It fixed nothing on CI, and it dropped the fallback to the default focus when the returning programme cell cannot take focus.
+- **Reminder:** `connectedDebugAndroidTest` must run only on a disposable emulator. The Gradle task uninstalls the tested debug app when it finishes, which wipes that app's playlists and settings on the device.
