@@ -204,16 +204,7 @@ fun MobileNavHost(
 
     val isNavigationVisible = currentRoute in MobileTabs.map { it.route }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Color(0xFF101216),
-            surface = Color(0xFF161920),
-            primary = Color(0xFFC9A36A),
-            onPrimary = Color.Black,
-            onBackground = Color.White,
-            onSurface = Color.White,
-        ),
-    ) {
+    com.nova.iptv.ui.theme.NovaMobileTheme(settings = vm.settings.settings.collectAsStateWithLifecycle().value) {
         Scaffold(
             bottomBar = {
                 // Render NavigationBar on Phone when on a primary tab

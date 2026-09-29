@@ -304,3 +304,162 @@ fun rowHeight(settings: AppSettings): Dp = when (settings.epgRowHeight) {
     com.nova.iptv.domain.model.EpgRowHeight.NORMAL -> 72.dp
     com.nova.iptv.domain.model.EpgRowHeight.TALL -> 92.dp
 }
+
+@Composable
+fun NovaMobileTheme(
+    settings: AppSettings,
+    lowRam: Boolean = LowRam.isLowRam,
+    content: @Composable () -> Unit,
+) {
+    val palette = paletteFor(settings, lowRam)
+    val anim = when (settings.animSpeed) {
+        AnimSpeed.OFF -> 0
+        AnimSpeed.NORMAL -> 220
+        AnimSpeed.FAST -> 140
+    }
+    val scheme = if (palette.isLight) {
+        androidx.compose.material3.lightColorScheme(
+            primary = palette.accent,
+            onPrimary = Color.White,
+            secondary = palette.accent,
+            background = palette.background,
+            onBackground = palette.onBackground,
+            surface = palette.surface,
+            onSurface = palette.onBackground,
+            surfaceVariant = palette.surface2,
+            outline = palette.accent.copy(alpha = 0.4f),
+        )
+    } else {
+        androidx.compose.material3.darkColorScheme(
+            primary = palette.accent,
+            onPrimary = Color.White,
+            secondary = palette.accent,
+            background = palette.background,
+            onBackground = palette.onBackground,
+            surface = palette.surface,
+            onSurface = palette.onBackground,
+            surfaceVariant = palette.surface2,
+            outline = palette.accent.copy(alpha = 0.45f),
+        )
+    }
+    CompositionLocalProvider(
+        LocalNovaPalette provides palette,
+        LocalAnimMs provides anim,
+        LocalFontScale provides settings.fontScale,
+    ) {
+        // We use Compose's MaterialTheme instead of TV's MaterialTheme
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = scheme,
+            typography = novaMobileTypography(settings.fontScale),
+            content = content,
+        )
+    }
+}
+
+fun novaMobileTypography(scale: Float) = androidx.compose.material3.Typography(
+    displayLarge = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Light,
+        fontSize = (57 * scale).sp,
+        lineHeight = (64 * scale).sp,
+        letterSpacing = (-0.4 * scale).sp,
+    ),
+    displayMedium = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (45 * scale).sp,
+        lineHeight = (52 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (36 * scale).sp,
+        lineHeight = (44 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = (32 * scale).sp,
+        lineHeight = (40 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = (28 * scale).sp,
+        lineHeight = (36 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = (24 * scale).sp,
+        lineHeight = (32 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (22 * scale).sp,
+        lineHeight = (28 * scale).sp,
+        letterSpacing = 0.sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (16 * scale).sp,
+        lineHeight = (24 * scale).sp,
+        letterSpacing = (0.15 * scale).sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (14 * scale).sp,
+        lineHeight = (20 * scale).sp,
+        letterSpacing = (0.1 * scale).sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (16 * scale).sp,
+        lineHeight = (24 * scale).sp,
+        letterSpacing = (0.5 * scale).sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (14 * scale).sp,
+        lineHeight = (20 * scale).sp,
+        letterSpacing = (0.25 * scale).sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = (12 * scale).sp,
+        lineHeight = (16 * scale).sp,
+        letterSpacing = (0.4 * scale).sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (14 * scale).sp,
+        lineHeight = (20 * scale).sp,
+        letterSpacing = (0.1 * scale).sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (12 * scale).sp,
+        lineHeight = (16 * scale).sp,
+        letterSpacing = (0.5 * scale).sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = NovaFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (11 * scale).sp,
+        lineHeight = (16 * scale).sp,
+        letterSpacing = (0.5 * scale).sp,
+    )
+)
