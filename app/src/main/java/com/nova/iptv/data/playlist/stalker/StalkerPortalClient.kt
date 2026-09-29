@@ -79,7 +79,7 @@ data class StalkerAuthSession(
 )
 
 @Singleton
-class StalkerPortalClient @Inject constructor(
+open class StalkerPortalClient @Inject constructor(
     private val client: OkHttpClient,
 ) {
     private val moshi: Moshi = Moshi.Builder()
@@ -167,7 +167,7 @@ class StalkerPortalClient @Inject constructor(
         return builder
     }
 
-    suspend fun authenticate(portalUrl: String, macAddress: String): Result<StalkerAuthSession> =
+    open suspend fun authenticate(portalUrl: String, macAddress: String): Result<StalkerAuthSession> =
         withContext(Dispatchers.IO) {
             val endpoint = resolvePortalEndpoint(portalUrl)
             val mac = normalizeMac(macAddress)
@@ -290,7 +290,7 @@ class StalkerPortalClient @Inject constructor(
             }
         }
 
-    suspend fun resolveStreamUrl(session: StalkerAuthSession, cmd: String): String =
+    open suspend fun resolveStreamUrl(session: StalkerAuthSession, cmd: String): String =
         withContext(Dispatchers.IO) {
             val cleaned = extractStreamUrlFromCmd(cmd)
             val encodedCmd = URLEncoder.encode(cleaned, "UTF-8")

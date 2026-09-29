@@ -17,6 +17,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.Program
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -193,6 +194,7 @@ class EpgRepositoryImpl @Inject constructor(
                                 timeShiftHours = timeShiftHours,
                                 urlHint = url,
                                 collectProgrammes = false,
+                                onYield = { if (!isActive) throw kotlinx.coroutines.CancellationException() },
                                 onChannelsReady = { xml -> batches.trySendBlocking(IngestBatch.Channels(xml)).getOrThrow() },
                                 onProgrammeBatch = { batch -> batches.trySendBlocking(IngestBatch.Programmes(batch)).getOrThrow() },
                             )
