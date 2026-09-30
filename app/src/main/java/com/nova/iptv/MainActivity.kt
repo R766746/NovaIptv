@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.WindowManager
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Rect
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         watchNextLaunch.value = intent.toWatchNextTarget()
         searchLaunch.value = intent.toSearchTarget()
         enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
         lifecycleScope.launch {
             playerManager.preferredDisplayModeId.collect { modeId ->

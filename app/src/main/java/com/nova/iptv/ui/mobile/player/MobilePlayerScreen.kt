@@ -516,7 +516,6 @@ private fun PlayerSurface(
             }
         },
         update = { view ->
-            view.keepScreenOn = playing || buffering
             view.resizeMode = when (aspect) {
                 AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH

@@ -204,14 +204,12 @@ private fun MultiViewTilePlayer(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
-                        keepScreenOn = player.playWhenReady
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         this.player = player
                     }
                 },
                 update = {
                     it.player = player
-                    it.keepScreenOn = player.playWhenReady && state != TilePlaybackState.ERROR
                 },
                 modifier = Modifier.fillMaxSize(),
             )

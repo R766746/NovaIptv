@@ -171,7 +171,6 @@ fun PlayerRoute(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
-                        keepScreenOn = state.isPlaying || state.isBuffering
                         resizeMode = when (state.aspect) {
                             AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
@@ -186,7 +185,6 @@ fun PlayerRoute(
                     // Android TV enters Ambient Mode after inactivity unless the
                     // foreground video surface explicitly keeps the screen on.
                     // Clear this automatically whenever playback is paused.
-                    view.keepScreenOn = state.isPlaying || state.isBuffering
                     view.resizeMode = when (state.aspect) {
                         AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
