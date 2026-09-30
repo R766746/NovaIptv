@@ -24,7 +24,7 @@ stale; its own header says so. Reading it "for context" costs ~21K tokens and re
 | App identity | `studio.vesper.player` | `STATUS.md` |
 | Current candidate | `1.0.7` (versionCode 7) | `app/build.gradle.kts:126-127` |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 | `app/build.gradle.kts` |
-| Room schema | 17 (schemas 1–17 committed) | `STATUS.md`, `app/schemas/` |
+| Room schema | 18 (schemas 1-18 committed) | `STATUS.md`, `app/schemas/` |
 | Modules | `:app`, `:baselineprofile`, `:core-import`, `:core-domain` | `settings.gradle.kts` |
 | UI toolkit | Jetpack Compose only — **zero** XML layout files | `app/src/main/res/` has no `layout/` dir |
 | Kotlin in `app/src/main` | ~52,300 lines | measured 2026-09-26 |
