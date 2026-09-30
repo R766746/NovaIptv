@@ -314,7 +314,7 @@ private fun DetailHeader(
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(stringResource(R.string.play), fontWeight = FontWeight.Bold, maxLines = 1)
                 }
@@ -530,8 +530,7 @@ private fun MobileEpisodeRow(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = stringResource(R.string.play), modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(

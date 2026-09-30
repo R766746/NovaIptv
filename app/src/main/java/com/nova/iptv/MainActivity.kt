@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -67,9 +68,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val reminder by reminderLaunch.collectAsState()
-            val watchNext by watchNextLaunch.collectAsState()
-            val search by searchLaunch.collectAsState()
+            val reminder by reminderLaunch.collectAsStateWithLifecycle()
+            val watchNext by watchNextLaunch.collectAsStateWithLifecycle()
+            val search by searchLaunch.collectAsStateWithLifecycle()
             NovaApp(
                 reminderLaunch = reminder,
                 onReminderConsumed = { reminderLaunch.value = null },

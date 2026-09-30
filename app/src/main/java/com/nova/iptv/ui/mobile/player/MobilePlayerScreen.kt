@@ -1068,7 +1068,7 @@ private fun PlayerErrorCard(
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onRetry) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.player_retry), tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.player_retry), color = MaterialTheme.colorScheme.primary)
                 }
@@ -1169,7 +1169,7 @@ private fun PlayerCastSheet(
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.mobile_cast_stop)) },
                     leadingContent = {
-                        Icon(Icons.Default.Cast, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.mobile_cast_stop), tint = MaterialTheme.colorScheme.error)
                     },
                     modifier = Modifier.clickable {
                         vm.stopCasting()
@@ -1189,7 +1189,7 @@ private fun PlayerCastSheet(
                     ListItem(
                         headlineContent = { Text(device.name) },
                         leadingContent = {
-                            Icon(Icons.Default.Cast, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.mobile_cast_title), tint = MaterialTheme.colorScheme.primary)
                         },
                         modifier = Modifier.clickable {
                             vm.castTo(device)

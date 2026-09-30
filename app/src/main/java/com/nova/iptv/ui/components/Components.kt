@@ -194,7 +194,7 @@ fun GlassPanel(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(colors.glass)
-            .border(1.dp, colors.onBackground.copy(alpha = 0.07f), RoundedCornerShape(14.dp)),
+            .border(1.dp, colors.onBackground.copy(alpha = (colors.panelOpacity * 0.1f).coerceAtMost(0.15f)), RoundedCornerShape(14.dp)),
     ) { content() }
 }
 

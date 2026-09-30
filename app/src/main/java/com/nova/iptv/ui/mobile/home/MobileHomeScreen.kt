@@ -490,7 +490,7 @@ fun MobileUpNextCard(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.mobile_home_play))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(stringResource(R.string.mobile_home_play))
                 }

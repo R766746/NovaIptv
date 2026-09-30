@@ -205,12 +205,42 @@ fun MobileNavHost(
     val isNavigationVisible = currentRoute in MobileTabs.map { it.route }
 
     com.nova.iptv.ui.theme.NovaMobileTheme(settings = vm.settings.settings.collectAsStateWithLifecycle().value) {
+
+        LaunchedEffect(reminderLaunch, watchNextLaunch, loadedSettings, playlists, currentRoute) {
+            if (watchNextLaunch != null) return@LaunchedEffect
+            val reminder = reminderLaunch ?: return@LaunchedEffect
+            if (loadedSettings == null || playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
+            val targetRoute = MobileScreen.player(PlayTarget.live(reminder.channelId))
+            navController.navigate(targetRoute) { launchSingleTop = true }
+            onReminderConsumed()
+        }
+
+        LaunchedEffect(watchNextLaunch, loadedSettings, playlists, currentRoute) {
+            val target = watchNextLaunch ?: return@LaunchedEffect
+            val readySettings = loadedSettings
+            if (readySettings == null) return@LaunchedEffect
+            if (playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
+            if (readySettings.parentalEnabled) {
+                onWatchNextConsumed()
+                return@LaunchedEffect
+            }
+            navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            onWatchNextConsumed()
+        }
+
+        LaunchedEffect(searchLaunch, loadedSettings, playlists, currentRoute) {
+            val target = searchLaunch ?: return@LaunchedEffect
+            if (playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
+            navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            onSearchConsumed()
+        }
+
         Scaffold(
             bottomBar = {
                 // Render NavigationBar on Phone when on a primary tab
                 if (!isTablet && isNavigationVisible) {
                     NavigationBar(
-                        containerColor = Color(0xFF161920),
+                        containerColor = com.nova.iptv.ui.theme.novaColors().surface,
                         contentColor = Color.White,
                     ) {
                         MobileTabs.forEach { screen ->
@@ -245,7 +275,7 @@ fun MobileNavHost(
                 // Render NavigationRail on Tablet when on a primary tab
                 if (isTablet && isNavigationVisible) {
                     NavigationRail(
-                        containerColor = Color(0xFF161920),
+                        containerColor = com.nova.iptv.ui.theme.novaColors().surface,
                         contentColor = Color.White,
                         modifier = Modifier.fillMaxHeight(),
                     ) {
@@ -269,9 +299,9 @@ fun MobileNavHost(
                                 },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = Color.Black,
-                                    indicatorColor = Color(0xFFC9A36A),
+                                    indicatorColor = com.nova.iptv.ui.theme.novaColors().accent,
                                     unselectedIconColor = Color.White,
-                                    selectedTextColor = Color(0xFFC9A36A),
+                                    selectedTextColor = com.nova.iptv.ui.theme.novaColors().accent,
                                     unselectedTextColor = Color.Gray,
                                 ),
                             )
