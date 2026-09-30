@@ -1715,3 +1715,13 @@ download UI belong exclusively in `vesper-website`.
   - `DpadMode` now waits for window focus, retries leaving touch mode, and fails with an explicit "still in touch mode" message if it cannot.
 - **Reverted:** the `5248cae` change to `GuideScreen.kt`. It fixed nothing on CI, and it dropped the fallback to the default focus when the returning programme cell cannot take focus.
 - **Reminder:** `connectedDebugAndroidTest` must run only on a disposable emulator. The Gradle task uninstalls the tested debug app when it finishes, which wipes that app's playlists and settings on the device.
+
+## Batch D & Mobile UI Theme (2026-09-29)
+
+- **D1 done:** BackupManager.kt now applies local database payload reconciliation securely within NovaDatabase.withTransaction, resolving atomicity risks.
+- **D2 done:** Added explicit cooperative cancellation (via isActive) to M3uParser loops, fixing unresponsive M3U import cancellations.
+- **D3 done:** Added strict persistJob cancellation to PlayerViewModel.persistWatchProgress, preventing redundant overlapping writes.
+- **D4 done:** Opened StalkerPortalClient for test mocking, added isActive cancellation checks in EpgRepository.ingestUrl, and added StreamResolverTest.kt to verify concurrency stripe-locking.
+- **Mobile Theme Fix:** Replaced a hardcoded darkColorScheme MaterialTheme wrapper in MobileNavHost.kt with NovaMobileTheme in Theme.kt. Mobile screens now properly reflect the user-selected palette, font scale, and typography tokens.
+- **Verification:** Ran ./gradlew :app:testDebugUnitTest --tests "com.nova.iptv.data.player.StreamResolverTest" and ./gradlew :app:assembleRelease. Release APK was deployed to both connected devices.
+- **Remaining (D5):** An autonomous subagent completed a read-only architecture audit for missed areas, identifying 4 silent structural bugs (e.g., deep-link intents never triggering on mobile). The report is complete and verified, awaiting execution of fixes.
