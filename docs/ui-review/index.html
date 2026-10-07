@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vesper — TV UI/UX Design Review · 2026-10-07</title>
+<style>
+  :root{
+    --bg:#08070C; --surface:#110F18; --surface2:#1C1826; --line:rgba(244,240,232,.09);
+    --ink:#F4F0E8; --muted:#9A9286; --accent:#C9A36A; --accent-dim:rgba(201,163,106,.16);
+    --p0:#FF4D4D; --p1:#FFB020; --p2:#29B6F6; --ok:#00D2A0;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:"Outfit",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;
+    background-image:radial-gradient(900px 500px at 12% -8%,rgba(201,163,106,.10),transparent 60%),
+                     radial-gradient(700px 400px at 92% 4%,rgba(41,182,246,.06),transparent 60%);
+    background-repeat:no-repeat;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:0 28px 120px}
+
+  header{padding:64px 0 8px;border-bottom:1px solid var(--line);margin-bottom:40px}
+  .brandmark{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+  .star{width:34px;height:34px;flex:none;color:var(--accent)}
+  .wordmark{font-weight:600;letter-spacing:.34em;font-size:17px;color:var(--accent)}
+  h1{font-size:44px;line-height:1.1;font-weight:600;letter-spacing:-.02em;margin:0 0 14px}
+  .sub{color:var(--muted);font-size:15px;max-width:70ch;margin:0}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 0}
+  .chip{font-size:12px;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);
+        border-radius:999px;padding:5px 12px;color:var(--muted);background:rgba(255,255,255,.02)}
+  .chip.gold{border-color:rgba(201,163,106,.4);color:var(--accent)}
+
+  h2{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);
+     margin:56px 0 18px;font-weight:600}
+  h2 .n{color:var(--muted);margin-right:10px;font-family:var(--mono)}
+  h3{font-size:20px;font-weight:600;margin:0 0 8px;letter-spacing:-.01em}
+
+  .note{border-left:2px solid var(--accent);background:var(--accent-dim);border-radius:0 10px 10px 0;
+        padding:16px 20px;font-size:14.5px;color:#E9E2D4;margin:0 0 8px}
+  .note b{color:var(--accent)}
+
+  .verdict{display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:8px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px 26px}
+  .card p{margin:0 0 12px}
+  .card p:last-child{margin-bottom:0}
+  .lede{font-size:19px;line-height:1.5}
+  .lede b{color:var(--accent);font-weight:600}
+
+  .grid{display:grid;gap:16px}
+  @media(min-width:820px){.grid.two{grid-template-columns:1fr 1fr}}
+
+  .finding{background:var(--surface);border:1px solid var(--line);border-radius:14px;
+           padding:22px 24px;margin-bottom:14px;position:relative;overflow:hidden}
+  .finding::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--muted)}
+  .finding.p0::before{background:var(--p0)} .finding.p1::before{background:var(--p1)}
+  .finding.p2::before{background:var(--p2)}
+  .fhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:10px}
+  .fid{font-family:var(--mono);font-size:12.5px;color:var(--muted);letter-spacing:.04em}
+  .sev{font-size:10.5px;font-weight:700;letter-spacing:.14em;padding:3px 9px;border-radius:999px;
+       text-transform:uppercase}
+  .sev.p0{background:rgba(255,77,77,.14);color:#FF8A8A;border:1px solid rgba(255,77,77,.35)}
+  .sev.p1{background:rgba(255,176,32,.14);color:#FFC96B;border:1px solid rgba(255,176,32,.35)}
+  .sev.p2{background:rgba(41,182,246,.13);color:#7FD3F7;border:1px solid rgba(41,182,246,.32)}
+  .finding h3{margin:0}
+  .finding p{font-size:14.5px;margin:0 0 12px;color:#DBD5CA}
+  code{font-family:var(--mono);font-size:12.5px;background:rgba(255,255,255,.05);
+       border:1px solid var(--line);border-radius:5px;padding:1.5px 6px;color:#E4DCC9;white-space:nowrap}
+  .fix{background:rgba(0,210,160,.06);border:1px solid rgba(0,210,160,.22);border-radius:10px;
+       padding:13px 16px;font-size:14px;color:#CFEAE1}
+  .fix b{color:var(--ok);letter-spacing:.06em;font-size:11.5px;text-transform:uppercase;
+         display:block;margin-bottom:5px}
+  pre{font-family:var(--mono);font-size:12.5px;background:#0C0A12;border:1px solid var(--line);
+      border-radius:8px;padding:12px 14px;overflow-x:auto;color:#CFC7B6;margin:10px 0 0}
+  pre .c{color:#6E7A6E} pre .k{color:#E0B96A} pre .f{color:#8FD3F4}
+
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 14px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+  th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  td.num{font-family:var(--mono);text-align:right;white-space:nowrap}
+  .fail{color:#FF8A8A;font-weight:600} .pass{color:var(--ok)}
+  .swatch{display:inline-block;width:13px;height:13px;border-radius:4px;margin-right:9px;
+          vertical-align:-2px;border:1px solid rgba(255,255,255,.22)}
+
+  .bar{position:relative;height:9px;border-radius:5px;background:rgba(255,255,255,.06);overflow:hidden;min-width:90px}
+  .bar span{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+  .bar i{position:absolute;top:-3px;bottom:-3px;width:2px;background:rgba(255,255,255,.55)}
+
+  figure{margin:0 0 22px;background:var(--surface);border:1px solid var(--line);
+         border-radius:14px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:16px 20px;font-size:13.5px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink);display:block;margin-bottom:4px;font-size:14.5px;font-weight:600}
+
+  ul.clean{list-style:none;padding:0;margin:0}
+  ul.clean li{padding:11px 0 11px 26px;border-bottom:1px solid var(--line);position:relative;font-size:14.5px}
+  ul.clean li:last-child{border-bottom:0}
+  ul.clean li::before{content:"";position:absolute;left:0;top:20px;width:9px;height:2px;
+                      background:var(--accent);border-radius:2px}
+  ol.q{padding-left:22px;margin:0}
+  ol.q li{padding:7px 0;font-size:15px}
+
+  table.score td:first-child{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+  table.score td:nth-child(2){white-space:nowrap;font-weight:600}
+  .st-open{color:#FF8A8A} .st-part{color:#FFC96B} .st-fixed{color:var(--ok)}
+  .shots{display:grid;grid-template-columns:1fr;gap:16px}
+  @media(min-width:820px){.shots{grid-template-columns:1fr 1fr}}
+  .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:14px;margin:6px 0 4px}
+  .kpi div{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .kpi b{display:block;font-size:30px;font-weight:600;color:var(--accent);letter-spacing:-.02em;line-height:1.1}
+  .kpi small{color:var(--muted);font-size:12.5px;display:block;margin-top:5px;line-height:1.35}
+
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+  .plain{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:18px 20px;
+         font-size:14.5px;color:#DBD5CA}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brandmark">
+    <svg class="star" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">
+      <path d="M24 2c-2.6 12.6-9.4 19.4-22 22 12.6 2.6 19.4 9.4 22 22 2.6-12.6 9.4-19.4 22-22C33.4 21.4 26.6 14.6 24 2z"/>
+    </svg>
+    <span class="wordmark">VESPER</span>
+  </div>
+  <h1>TV UI/UX Design Review</h1>
+  <p class="sub">A senior-design-architect pass over the Vesper Android TV player — 10-foot legibility,
+     focus behaviour, design-system integrity and interaction design. Grounded in the actual Compose
+     source, not assumptions.</p>
+  <div class="meta">
+    <span class="chip gold">2026-10-07</span>
+    <span class="chip">studio.vesper.player</span>
+    <span class="chip">Android TV · 10-foot</span>
+    <span class="chip">102 Kotlin files · 16.1k UI lines</span>
+    <span class="chip gold">re-checked vs main fc05d87</span>
+  </div>
+</header>
+
+<div class="note">
+  <b>Re-checked 2026-10-07 against <code>origin/main</code> @ <code>fc05d87</code>.</b>
+  <code>main</code> was force-pushed — rewritten as a single root commit dated 2026-09-29 — and the tree
+  grew from 102 to <b>310</b> Kotlin files with a new <b>mobile</b> surface (8,376 lines) alongside TV
+  (23,282). <b>12 of the 13 findings still need work</b> — 7 reproduce exactly unchanged, one got
+  measurably worse (token leakage), and four were only partially addressed. Typography adoption did
+  improve and the empty-state action API now exists, but the contrast, enum-label, token and interaction
+  items are all still open, and the store screenshots are now inconsistent with themselves.
+  <br><br>
+  <b>On the recordings:</b> I still cannot reach <code>drive.google.com</code> from this sandbox, so this
+  review is grounded in the shipping code plus the captures now committed under <code>/store</code>.
+</div>
+
+<h2><span class="n">01</span>Verdict</h2>
+<div class="card">
+  <p class="lede">This is not a redesign situation — it is a <b>finishing</b> situation. The
+     three-pane Home with progressive chrome collapse is a genuine information-architecture idea, focus
+     feedback is fast and correct in spirit, and the copy is more specific than 90% of TV apps manage.</p>
+  <p>The gap is that <b>the design system exists on paper but is not wired to the screen.</b> There is a
+     nine-style type ramp nothing reads, 74 human-written labels the UI never displays, an accent palette
+     whose focused state is unreadable in 8 of 9 cases, and 30 hard-coded colours / 13 corner radii doing
+     the work instead. Vesper is held back by plumbing, not by taste.</p>
+  <p>Fix the four P0s and the app will feel two years newer. They are all small.</p>
+  <div class="kpi">
+    <div><b>74</b><small>human-written labels never shown to users</small></div>
+    <div><b>8/9</b><small>accents fail contrast in the focused state</small></div>
+    <div><b>309</b><small>hard-coded text sizes, 0 use of the type ramp</small></div>
+    <div><b>5</b><small>different reds for one semantic family</small></div>
+  </div>
+</div>
+
+<h2><span class="n">02</span>P0 — fix before the next release</h2>
+
+<div class="finding p0">
+  <div class="fhead"><span class="fid">F-01</span><span class="sev p0">P0</span>
+    <h3>Focused controls render white-on-gold</h3></div>
+  <p>When an item takes focus, <code>focusHighlight</code> paints a <b>full-opacity accent fill</b> and the
+     label switches to <code>Color.White</code>. Champagne Gold <code>#C9A36A</code> against white is
+     <b>2.35:1</b>. That is the focused state — the pixel the user is looking at while deciding what to
+     press, three metres from the screen.</p>
+  <p>The ink colour is chosen by <em>background</em> luminance but the fill is the <em>accent</em>. On the
+     light theme it happens to be right; on every dark theme it is wrong.</p>
+  <table>
+    <thead><tr><th>Accent swatch</th><th class="num">White text on fill</th><th class="num">Accent as text on&nbsp;#08070C</th></tr></thead>
+    <tbody>
+      <tr><td><span class="swatch" style="background:#3D8BFD"></span>3D8BFD</td><td class="num fail">3.33:1 ✗</td><td class="num pass">6.03:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#6C5CE7"></span>6C5CE7</td><td class="num pass">4.86:1 ✓</td><td class="num fail">4.13:1 ✗</td></tr>
+      <tr><td><span class="swatch" style="background:#FF6B6B"></span>FF6B6B</td><td class="num fail">2.78:1 ✗</td><td class="num pass">7.23:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#00D2A0"></span>00D2A0</td><td class="num fail">1.96:1 ✗</td><td class="num pass">10.25:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#FFB020"></span>FFB020</td><td class="num fail">1.83:1 ✗</td><td class="num pass">10.98:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#FF4D8D"></span>FF4D8D</td><td class="num fail">3.14:1 ✗</td><td class="num pass">6.40:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#29B6F6"></span>29B6F6</td><td class="num fail">2.30:1 ✗</td><td class="num pass">8.72:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#E0E6F0"></span>E0E6F0</td><td class="num fail">1.25:1 ✗✗</td><td class="num pass">16.01:1 ✓</td></tr>
+      <tr><td><span class="swatch" style="background:#C9A36A"></span>C9A36A <em>(default — not in the picker)</em></td><td class="num fail">2.35:1 ✗</td><td class="num pass">8.54:1 ✓</td></tr>
+    </tbody>
+  </table>
+  <p><code>#E0E6F0</code> is the catastrophic case: a focused button becomes a near-white box with white
+     text on it. Literally invisible — and it ships as a selectable accent.</p>
+  <div class="fix"><b>Fix</b>
+    Ink on an accent fill is a property of the <em>accent</em>, not the background:
+    <pre><span class="c">// one rule, applied once, fixes the whole app</span>
+<span class="k">fun</span> <span class="f">inkOn</span>(accent: Color) =
+    <span class="k">if</span> (accent.luminance() &gt; 0.35f) Color(0xFF14110C) <span class="k">else</span> Color.White</pre>
+    Apply to the FocusButton label, the settings-rail label when focused, and the PlayerControlIcon glyph.
+    Your own store screenshot already shows dark-on-gold — the mockup is right, the code is wrong.
+  </div>
+</div>
+
+<div class="finding p0">
+  <div class="fhead"><span class="fid">F-02</span><span class="sev p0">P0</span>
+    <h3>Settings shows raw Kotlin enum constants</h3></div>
+  <p><code>CycleRow</code>'s default formatter is <code>{ it.toString() }</code> and no domain enum
+     overrides <code>toString()</code>. So the UI prints developer identifiers:</p>
+  <table>
+    <thead><tr><th>Screen</th><th>Ships today</th><th>Should say</th></tr></thead>
+    <tbody>
+      <tr><td>Appearance → Theme</td><td class="fail">MIDNIGHT · DARK · CINEMA · LIGHT</td><td>Midnight · Dark · Cinema · Light</td></tr>
+      <tr><td>Player → Aspect</td><td class="fail">RATIO_16_9 · RATIO_4_3</td><td>16:9 · 4:3</td></tr>
+      <tr><td>Guide → Row height</td><td class="fail">COMPACT · NORMAL · TALL</td><td>Compact · Normal · Tall</td></tr>
+      <tr><td>General → Startup</td><td class="fail">HOME · LAST_CHANNEL</td><td>Home · Last channel</td></tr>
+      <tr><td>Appearance → Font size</td><td class="fail">1.0</td><td>Normal</td></tr>
+    </tbody>
+  </table>
+  <p><code>RATIO_16_9</code> on a 55-inch television is what makes a user distrust the entire app.</p>
+  <div class="fix"><b>Fix</b>
+    The correct strings are already written and unused — <code>theme_midnight</code>,
+    <code>aspect_16_9</code>, <code>row_compact</code>, <code>anim_fast</code>, <code>startup_last</code>
+    and ~70 more. Pass an explicit <code>display</code> lambda at the ~15 enum call sites and wire them up.
+  </div>
+</div>
+
+<div class="finding p0">
+  <div class="fhead"><span class="fid">F-03</span><span class="sev p0">P0</span>
+    <h3>The Series tab says “No movies in this collection.”</h3></div>
+  <p>Movies and Series share the same pane, which hard-codes <code>empty_movies</code>.
+     <code>empty_series</code> exists and is never referenced. The second line of every one of these
+     empty states is also the Live-TV hint: <em>“Add a playlist or pick another group with the D-pad.”</em></p>
+  <div class="fix"><b>Fix</b>
+    Pass title + hint per category, and write purpose-built hints — e.g. Movies:
+    <em>“This provider returned no movies. Try another playlist, or refresh it in Settings → Playlists.”</em>
+  </div>
+</div>
+
+<div class="finding p0">
+  <div class="fhead"><span class="fid">F-04</span><span class="sev p0">P0</span>
+    <h3>Store screenshots do not match the shipping build</h3></div>
+  <p>Whether these are mockups or captures of an older build I cannot tell from here — this checkout has
+     a single squashed commit, so there is no history to check. Either way they show a circular first tile
+     (the code renders rounded rectangles), themes named
+     <em>Obsidian</em> and <em>Twilight</em> (which exist nowhere in the repo), rows that do not exist
+     (“Menu Transparency”, “Show Date”), six muted swatches (the code ships eight vivid ones), and a
+     centred icon empty state (the code renders left-aligned text with an accent dash).</p>
+  <p><b>Two consequences:</b> screenshots that depict absent UI are a listing-review hazard; and in two
+     places you are shipping the <em>weaker</em> version of your own design.</p>
+  <div class="fix"><b>Fix</b> Re-shoot from a release candidate at 1920×1080 after F-01/F-02, and treat
+     <code>/store/*.png</code> as a build artefact, not a design file.</div>
+</div>
+
+<h2><span class="n">03</span>P1 — design-system debt</h2>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-05</span><span class="sev p1">P1</span>
+    <h3>The accent picker cannot return to brand gold</h3></div>
+  <p>The default accent is Champagne Gold <code>#C9A36A</code> — but gold is <b>not in the swatch list</b>.
+     Change it once and the brand default is gone forever, with no reset. The eight vivid hues also fight
+     the restrained dusk-and-champagne identity your mockups depicted.</p>
+  <div class="fix"><b>Fix</b> Include the default (labelled “Vesper Gold”), add a reset, re-pick the set as
+     tonal variants, and add a test asserting every swatch clears 4.5:1.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-06</span><span class="sev p1">P1</span>
+    <h3>The type ramp exists but nothing uses it</h3></div>
+  <p>Nine styles are defined with the brand font and a scale factor. <b>Zero</b> call sites read
+     <code>MaterialTheme.typography</code>. Instead <b>309</b> call sites hard-code <code>fontSize</code>
+     across <b>~30 distinct sizes</b>, and only 12 places pass a font family.</p>
+  <p>Consequence: <b>the Font Size accessibility setting changes almost nothing</b>, because a pinned size
+     beats the scaled style. A user with poor eyesight — a large share of TV audiences — gets no help from
+     the control you built for them. There are also 13 instances of 10&nbsp;sp and 2 of 9&nbsp;sp, and
+     default body copy is 13&nbsp;sp across 67 call sites.</p>
+  <div class="fix"><b>Fix</b> Adopt the proposed ramp on the highest-traffic surfaces first, set a hard
+     floor of 11&nbsp;sp for any user-facing text (list titles 16–20&nbsp;sp), then make Font Size honest —
+     or relabel it “Text size” with a live preview line.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-07</span><span class="sev p1">P1</span>
+    <h3>Token leakage: 5 reds, 13 radii, ~72 dp values</h3></div>
+  <p>Recording badge <code>#FF4D4D</code>, live dot <code>#FF3B30</code>, a third red
+     <code>#D63232</code>, plus <code>NovaDanger #FF5C7A</code> and <code>NovaLive #E24B5A</code>.
+     Thirteen corner radii (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14 + 0) — of which 5, 6 and 7&nbsp;dp are
+     optically identical anyway. Thirty hard-coded colour literals bypassing the palette.</p>
+  <div class="fix"><b>Fix</b> Three semantic reds (live / recording / danger), five radii, an eight-step
+     spacing scale. Mechanical, and the cheapest “premium feel” upgrade available.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-08</span><span class="sev p1">P1</span>
+    <h3>Likely a second clock under the Android TV system clock</h3></div>
+  <p><code>NovaTopBar</code> draws its own time at the far right of the top bar. Android TV draws the
+     system time, Wi-Fi and profile in exactly that corner, over your window. Your Settings screenshot
+     appears to show the system cluster sitting beside the app's own bar.</p>
+  <div class="fix"><b>Fix</b> Verify on device. If doubled, drop the in-app clock by default and keep
+     nothing interactive inside the top-right ~240×56&nbsp;dp overlay zone — the guide button and sync
+     status currently live there.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-09</span><span class="sev p1">P1</span>
+    <h3>Setting rows ignore Left/Right — you can only press OK repeatedly</h3></div>
+  <p>On TV, <b>Left/Right is the universal gesture for adjusting a value.</b> Here <code>CycleRow</code>
+     binds a single click that advances to the next option. Changing Font Size from Normal to Extra Large
+     costs four OK presses that cycle forward through every value, with no way back except more presses.
+     Toggles inherit this, which is why the UI shows an iOS-style switch on a D-pad device.</p>
+  <div class="fix"><b>Fix</b> Add Left/Right (Left = previous, Right = next) and render choices as a
+     segmented pill — <code>Off · Normal · Fast</code> with the active segment filled — so the range and
+     current position are visible instead of hidden behind a cycle.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-10</span><span class="sev p1">P1</span>
+    <h3>Live OSD draws a programme-progress bar as a seek bar</h3></div>
+  <p>For a live channel the bar is filled from the current programme's progress but rendered with the same
+     track, accent fill and geometry as the VOD playhead — so it reads as “you can scrub this”, which for
+     live you cannot.</p>
+  <p>The transport row is VOD-shaped: prev / rewind / play / forward / next / audio / subtitles / more.
+     On live, rewind and forward are disabled — two of eight controls are permanently grey — and
+     prev/next silently mean “channel −/+” on live but “episode −/+” on VOD, with no label to
+     disambiguate. <em>An icon that changes meaning is worse than no icon.</em></p>
+  <div class="fix"><b>Fix</b> A live-specific OSD (<code>[CH −] [⏸] [CH +] [Record] [Guide] [Options]</code>)
+     with channel number and logo leading the info block, and live progress drawn as a programme timeline
+     with start/end clock labels — no handle, no accent fill.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-11</span><span class="sev p1">P1</span>
+    <h3>Two competing surfaces for the same moment</h3></div>
+  <p>Digits typed on the remote render as a 48&nbsp;sp centred number <em>while</em> the quick-zap card
+     renders bottom-left with logo, number, name, now and next. Same action, two answers, two corners.</p>
+  <div class="fix"><b>Fix</b> Keep the card — it is the best-designed surface in the app — and fold the
+     digits into it as the leading element.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-12</span><span class="sev p1">P1</span>
+    <h3>Empty states are dead ends with nowhere to focus</h3></div>
+  <p>“No channels in this group yet. Add a playlist…” tells the user what to do but gives them no way to
+     do it. Nothing inside the pane is focusable, and there are no loading skeletons anywhere in the app —
+     a cold poster grid is a lone spinner in a large void.</p>
+  <div class="fix"><b>Fix</b> Give <code>EmptyState</code> an optional primary action and put initial
+     focus on it. The pattern already exists in <code>FirstRunCard</code>; it just is not generalised.</div>
+</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">F-13</span><span class="sev p1">P1</span>
+    <h3>Home chrome collapse is an unanimated layout jump</h3></div>
+  <p>The category rail snaps between 156&nbsp;dp and 72&nbsp;dp and the group pane is removed outright —
+     with no <code>animateDpAsState</code> or <code>AnimatedVisibility</code> anywhere in the file. At the
+     same instant the clock and brand vanish. Peripheral context changes mid-navigation with no
+     explanation of where the panes went.</p>
+  <div class="fix"><b>Fix</b> Animate the width over 200–250&nbsp;ms and cross-fade the group pane. Keep a
+     persistent accent marker or the collapsed icon rail visible in <code>content</code> chrome so the user
+     retains a “you are in Live TV” anchor. This is the difference between focus-driven and disorienting.</div>
+</div>
+
+<h2><span class="n">04</span>P2 — flow, language and craft</h2>
+<div class="card">
+  <ul class="clean">
+    <li><b>“Long-press” is phone vocabulary.</b> On a remote it is “press and hold OK”. Standardise remote verbs across the whole deck — Press OK / press and hold OK / Press Back.</li>
+    <li><b>Onboarding under-explains the one thing that matters.</b> “M3U URL / Xtream Codes / Local file” with no subtext, and no “where do I find this?” escape hatch — the highest-risk moment for uninstall. The card also uses about a third of a 1920&nbsp;px frame.</li>
+    <li><b>“Welcome. Configure your stream.”</b> “Configure” is a developer verb and “stream” is jargon. Try “Add your IPTV provider to get started.”</li>
+    <li><b>Settings is a flat 10-section rail</b>, 1 480 lines deep, with provider keys and diagnostics in the same list as Appearance. Group into Content / Playback / System or add “Search settings”.</li>
+    <li><b>Multi-view long-press is wired to an empty lambda</b> — a control that accepts input and does nothing.</li>
+    <li><b>Accessibility:</b> credits where due — posters announce their title, swatches announce role, state and hex. Extend that rigour to guide-grid cells and settings rows, and the 11&nbsp;sp floor.</li>
+  </ul>
+</div>
+
+<h2><span class="n">05</span>Re-check vs <code>main</code> @ <code>fc05d87</code></h2>
+<div class="card">
+  <p><code>main</code> was force-pushed: the previous review was written against <code>1867a7d</code>,
+     and the current head is a <b>root commit with no parents</b> — the histories are unrelated. The tree
+     is now much larger (310 Kotlin files, 52,607 lines) and includes a second product surface.</p>
+  <div class="kpi">
+    <div><b>12/13</b><small>findings still need work</small></div>
+    <div><b>7</b><small>reproduce exactly unchanged</small></div>
+    <div><b>117</b><small>orphaned strings, up from 74</small></div>
+    <div><b>449</b><small>hard-coded text sizes, up from 309</small></div>
+  </div>
+</div>
+
+<table class="score">
+  <thead><tr><th>ID</th><th>Status</th><th>What the current tree shows</th></tr></thead>
+  <tbody>
+    <tr><td>F-01</td><td class="st-open">Unchanged</td><td>9 <code>onTint</code> sites still switch to white on an accent fill; 37 <code>tint = colors.accent</code> sites; no <code>inkOn()</code> exists anywhere</td></tr>
+    <tr><td>F-02</td><td class="st-part">Half-fixed</td><td><b>Mobile</b> gained the only <code>themeLabel()</code> mapper in the tree; <b>TV</b> still renders <code>RATIO_16_9</code>, <code>COMPACT</code>, <code>1.0</code> through <code>{ it.toString() }</code></td></tr>
+    <tr><td>F-03</td><td class="st-open">Unchanged</td><td>Movies/Series pane still passes <code>empty_movies</code> for both; <code>empty_series</code> still never referenced</td></tr>
+    <tr><td>F-04</td><td class="st-part">Partly addressed</td><td>4 new captures added — but 3 old ones remain marked “Ready” and are byte-identical to the stale set (see below)</td></tr>
+    <tr><td>F-05</td><td class="st-open">Unchanged</td><td><code>AccentSwatches</code> identical; default <code>#C9A36A</code> still absent, so gold remains unreachable</td></tr>
+    <tr><td>F-06</td><td class="st-part">Improved</td><td>Type-ramp call sites <b>0 → 116</b>; but hard-coded sizes <b>309 → 449</b> across ~33 distinct values, incl. 8&nbsp;sp / 9&nbsp;sp</td></tr>
+    <tr><td>F-07</td><td class="st-open">Worse</td><td>Distinct literal colours <b>30 → 39</b>; distinct corner radii <b>13 → 16</b></td></tr>
+    <tr><td>F-08</td><td class="st-fixed">Not reproduced</td><td>Still draws its own clock; the new captures show only one clock, so re-verify on the actual Mi TV</td></tr>
+    <tr><td>F-09</td><td class="st-open">Unchanged</td><td><code>CycleRow</code> still binds only <code>dpadClickable { next }</code> — no Left/Right</td></tr>
+    <tr><td>F-10</td><td class="st-open">Unchanged</td><td>Player capture still shows Prev/Rew/Play/Fwd/Next on a live channel, Rew &amp; Fwd greyed</td></tr>
+    <tr><td>F-11</td><td class="st-open">Unchanged</td><td>Centred <code># 918</code> card (now with channel name) <b>and</b> the bottom-left quick-zap card both still live</td></tr>
+    <tr><td>F-12</td><td class="st-part">Capability added</td><td><code>EmptyState</code> now accepts <code>actionLabel</code>/<code>onAction</code> — <b>no caller passes them yet</b></td></tr>
+    <tr><td>F-13</td><td class="st-open">Unchanged</td><td>Zero <code>animateDpAsState</code>/<code>AnimatedVisibility</code> in <code>HomeScreen.kt</code></td></tr>
+  </tbody>
+</table>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">N-2</span><span class="sev p1">New</span>
+    <h3>The new store captures contain visible image-editing artifacts</h3></div>
+  <p>The new screenshots are better <em>content</em> — but they were retouched to redact real provider
+     names, and the retouching is visibly poor. On <code>screenshot_03_live_tv.png</code> the focused group
+     row renders as <code>SPORTS ____[smudge] 600</code>: a grey blob over the name while the row beneath
+     it (<code>EUROPE | DENMARK</code>) is sharp. Channel names in the middle pane are smeared and leave
+     <b>halos around the logo tiles</b> — there is a red glow bleeding off the <code>918</code> tile into
+     the background.</p>
+  <p>It reads as rendering corruption, not as a deliberate privacy mask — and this is the first shot a
+     prospective user sees.</p>
+  <div class="fix"><b>Fix</b> Redact with solid rounded bars in the app's own surface colour
+     (<code>#110F18</code>), or generate from a demo playlist so nothing needs masking. The README already
+     says the player shot uses a generic “Live stream” — apply that to the browser shot too.</div>
+</div>
+
+<div class="finding p0">
+  <div class="fhead"><span class="fid">N-3</span><span class="sev p0">P0</span>
+    <h3>Three stale store screenshots are still marked “Ready”</h3></div>
+  <p><code>store/README.md</code> lists <code>screenshot_02_empty_home</code>,
+     <code>screenshot_03_settings</code> and <code>screenshot_04_player</code> as Ready — but all three are
+     <b>byte-identical</b> to the previous review's copies and still disagree with the code (themes
+     “Obsidian”/“Twilight”, a “Selected: Champagne Gold” caption that does not exist, a centred icon empty
+     state the code cannot render).</p>
+  <p>The asset set is now <b>inconsistent with itself</b>: four new captures in the app's real
+     blue/rose language sit beside three older ones in a gold/navy mockup language. A user comparing
+     screenshots 3 and 5 in the same listing sees two different apps.</p>
+  <div class="fix"><b>Fix</b> Replace or delete the three stale files and strike them from the README table.</div>
+</div>
+
+<h2><span class="n">06</span>What improved</h2>
+<div class="card">
+  <ul class="clean">
+    <li><b>Add Playlist is the biggest UX win between the two commits.</b> Three unlabelled tiles became eight documented source types with one-line descriptions, a Terms line, and a <code>LIST PLAYLISTS →</code> shortcut. This directly answers F-16.</li>
+    <li><b>The player OSD got better.</b> A logo tile, channel name, helper copy (“No programme information / Open TV Guide to refresh or assign EPG.”) and a full eight-control transport row — <b>with a label under every icon</b>. Labelled controls are a real 10-foot improvement; keep them.</li>
+    <li><b>Empty states gained an action API</b> — <code>actionLabel</code>/<code>onAction</code> now exist, so F-12 is one wiring pass from done.</li>
+    <li><b>Typography adoption started</b> (0 → 116 call sites), which also means the Font Size setting now partially works.</li>
+    <li><b><code>docs/design-system.md</code></b> is a genuine token document with a “code wins” rule and explicit intentional focus-scale overrides. The right instinct — it just needs enforcing in code.</li>
+  </ul>
+</div>
+
+<div class="note">
+  <b>New: blue is the de-facto brand colour, gold is the declared one.</b> In the new captures the
+  dominant accent is blue/cyan (selected group row, logo tiles, settings value chips, the
+  <code>LIST PLAYLISTS</code> button) while <code>NovaAccent</code> is still champagne gold — and the
+  add-playlist shot leans rose/pink. Three accent families across three screens. Pick one primary and make
+  the others purely semantic (live / recording / danger). This is F-07's root cause showing up visually.
+</div>
+
+<h2><span class="n">07</span>Current captures from <code>main</code></h2>
+<div class="shots">
+  <figure>
+    <img src="main-2026-09-29/screenshot_01_add_playlist.jpg" alt="New add playlist screen">
+    <figcaption><b>Add playlist — biggest improvement</b>
+      Eight source types with descriptions, a Terms line and a list shortcut. Contrast with the old
+      three-tile version below.</figcaption>
+  </figure>
+  <figure>
+    <img src="main-2026-09-29/screenshot_03_live_tv.jpg" alt="Live TV three pane browser">
+    <figcaption><b>Live TV — N-2 redaction artifacts</b>
+      Look at the focused group row: a grey smudge over the name, with visible halos around the middle-pane
+      logo tiles.</figcaption>
+  </figure>
+  <figure>
+    <img src="main-2026-09-29/screenshot_06_player.jpg" alt="Player OSD with labelled controls">
+    <figcaption><b>Player — improved, F-10/F-11 open</b>
+      Every control is now labelled. But this is a <em>live</em> channel showing Rewind/Forward, and the
+      OSD omits the channel number — F-10/F-11 still stand.</figcaption>
+  </figure>
+  <figure>
+    <img src="main-2026-09-29/screenshot_05_settings.jpg" alt="Appearance settings with accent chips">
+    <figcaption><b>Appearance — F-01/F-02/F-05</b>
+      The circular swatch pattern is good and worth promoting to other multi-choice rows. But note the
+      value chips still read <code>MIDNIGHT</code>, <code>NORMAL</code>, <code>LIST</code>, and the chips
+      are blue while the declared accent is gold.</figcaption>
+  </figure>
+</div>
+
+<h2><span class="n">08</span>Stale captures still on the store list</h2>
+<div class="grid two">
+  <figure>
+    <img src="../../store/screenshot_01_add_playlist.png" alt="Add playlist first-run screen">
+    <figcaption><b>First run — F-16/F-17</b>
+      The circle-vs-rectangle mix reads as two different control types in one row, and there is no
+      explanation of what each option is. This is the conversion screen; it deserves the most design
+      attention in the app.</figcaption>
+  </figure>
+  <figure>
+    <img src="../../store/screenshot_02_empty_home.png" alt="Empty home with three panes">
+    <figcaption><b>Home — F-12/F-13</b>
+      The three-pane structure reads clearly and the collapsed-rail idea is genuinely good. But the empty
+      state is a dead end with nothing focusable, and this centred icon layout does not exist in the code —
+      the shipped version is left-aligned with an accent dash.</figcaption>
+  </figure>
+  <figure>
+    <img src="../../store/screenshot_03_settings.png" alt="Appearance settings">
+    <figcaption><b>Appearance — F-01/F-02/F-05/F-09</b>
+      Note the selected rail row: <em>dark</em> text on gold. The code renders white on gold (2.35:1) —
+      your mockup is better than the build. Themes “Obsidian”/“Twilight” and the “Selected:” caption exist
+      nowhere in the repo.</figcaption>
+  </figure>
+  <figure>
+    <img src="../../store/screenshot_04_player.png" alt="Player OSD">
+    <figcaption><b>Player — F-10/F-11</b>
+      One informative row and a lot of empty space. The progress bar is unmistakably a seek bar, but on
+      live it is a programme-progress read-out. The channel number — the thing a viewer actually uses to
+      know where they are — is absent.</figcaption>
+  </figure>
+</div>
+
+<h2><span class="n">09</span>What only the recordings can answer</h2>
+<div class="plain">
+  <ol class="q">
+    <li>Does the rail → groups → content focus path feel deliberate, or does the collapse surprise you?</li>
+    <li>Holding Down through a long channel list: does the <b>preview pane change channel on every move</b>? (Both preview flags default on.) This is the most likely “why did my channel change?” complaint.</li>
+    <li>On your device, <b>is the clock doubled?</b></li>
+    <li>Is the 5-second OSD long enough to read the now/next information?</li>
+    <li>When a pane is empty, where does focus land — and is it obvious?</li>
+    <li>With TalkBack on, can you reach and understand the guide grid and the settings rows?</li>
+  </ol>
+</div>
+
+<footer>
+  Vesper · UI/UX design review · 2026-10-07 · every finding reproducible from this commit —
+  full detail and <code>file:line</code> evidence in <code>UI_UX_DESIGN_REVIEW_2026-10-07.md</code>.
+</footer>
+
+</div>
+</body>
+</html>
