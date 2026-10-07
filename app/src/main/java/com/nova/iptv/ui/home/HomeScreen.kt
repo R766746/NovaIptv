@@ -642,6 +642,7 @@ fun HomeScreen(
                                 if (showPreview) {
                                     // TiviMate-style: list left, large 16:9 preview right.
                                     Row(Modifier.fillMaxSize()) {
+                                        val previewChannel = state.previewChannel
                                         HomeLiveChannels(
                                             channels = liveItems,
                                             state = state,
@@ -673,18 +674,22 @@ fun HomeScreen(
                                                 restoreGroupRequest++
                                             },
                                             onAddPlaylist = onAddPlaylist,
-                                            modifier = Modifier.weight(0.44f).fillMaxHeight(),
-                                        )
-                                        PreviewPane(
-                                            channel = state.previewChannel,
-                                            nowNext = state.previewChannel?.let { state.nowNext[it.id] },
-                                            playerManager = playerManager,
-                                            clock24h = state.settings.clock24h,
                                             modifier = Modifier
-                                                .weight(0.56f)
-                                                .fillMaxHeight()
-                                                .padding(start = 8.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
+                                                .weight(if (previewChannel != null) 0.44f else 1f)
+                                                .fillMaxHeight(),
                                         )
+                                        if (previewChannel != null) {
+                                            PreviewPane(
+                                                channel = previewChannel,
+                                                nowNext = state.nowNext[previewChannel.id],
+                                                playerManager = playerManager,
+                                                clock24h = state.settings.clock24h,
+                                                modifier = Modifier
+                                                    .weight(0.56f)
+                                                    .fillMaxHeight()
+                                                    .padding(start = 8.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
+                                            )
+                                        }
                                     }
                                 } else {
                                     Column(Modifier.fillMaxSize()) {
