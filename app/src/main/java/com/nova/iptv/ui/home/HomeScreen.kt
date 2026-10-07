@@ -561,6 +561,7 @@ fun HomeScreen(
                         isLoading = state.isLoading,
                         restoreRequest = restoreGroupRequest,
                         listState = groupListState,
+                        onAddPlaylist = onAddPlaylist,
                         modifier = Modifier
                             .width(PaneGroups)
                             .fillMaxHeight()
@@ -608,6 +609,7 @@ fun HomeScreen(
                                             emptyTitle = stringResource(
                                                 if (state.category == HomeCategory.MOVIES) R.string.empty_movies else R.string.empty_series
                                             ),
+                                            onAddPlaylist = onAddPlaylist,
                                             listKey = contentListKey,
                                             restoreFocusId = returnVodId.takeIf { returnVodListKey == contentListKey },
                                             restoreFocusIndex = if (returnVodListKey == contentListKey) returnVodIndex else -1,
@@ -661,6 +663,7 @@ fun HomeScreen(
                                                 chrome = "folders"
                                                 restoreGroupRequest++
                                             },
+                                            onAddPlaylist = onAddPlaylist,
                                             modifier = Modifier.weight(0.44f).fillMaxHeight(),
                                         )
                                         PreviewPane(
@@ -709,6 +712,7 @@ fun HomeScreen(
                                                 chrome = "folders"
                                                 restoreGroupRequest++
                                             },
+                                            onAddPlaylist = onAddPlaylist,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -837,6 +841,7 @@ private fun GroupPane(
     isLoading: Boolean,
     restoreRequest: Int,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    onAddPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -879,7 +884,13 @@ private fun GroupPane(
         }
     }
     if (groups.isEmpty() && !isLoading) {
-        EmptyState(stringResource(R.string.empty_channels), stringResource(R.string.empty_channels_hint), modifier)
+        EmptyState(
+            stringResource(R.string.empty_channels),
+            stringResource(R.string.empty_channels_hint),
+            modifier,
+            actionLabel = stringResource(R.string.add_playlist),
+            onAction = onAddPlaylist,
+        )
         return
     }
     Column(modifier.padding(end = 8.dp)) {
@@ -1048,6 +1059,7 @@ private fun HomeLiveChannels(
     onFocus: (String?, Int) -> Unit,
     onVisible: (String) -> Unit,
     onExitLeft: () -> Unit,
+    onAddPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     key(listKey) {
@@ -1066,6 +1078,7 @@ private fun HomeLiveChannels(
             onFocus = onFocus,
             onVisible = onVisible,
             onExitLeft = onExitLeft,
+            onAddPlaylist = onAddPlaylist,
             modifier = modifier,
         )
     }
@@ -1087,6 +1100,7 @@ private fun PagedChannelPane(
     onFocus: (String?, Int) -> Unit,
     onVisible: (String) -> Unit,
     onExitLeft: () -> Unit,
+    onAddPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (channels == null || (channels.loadState.refresh is LoadState.NotLoading && channels.itemCount == 0)) {
@@ -1095,7 +1109,13 @@ private fun PagedChannelPane(
             "recent" -> stringResource(R.string.empty_history)
             else -> stringResource(R.string.empty_channels)
         }
-        EmptyState(title, stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
+        EmptyState(
+            title,
+            stringResource(R.string.empty_channels_hint),
+            modifier.fillMaxSize(),
+            actionLabel = stringResource(R.string.add_playlist),
+            onAction = onAddPlaylist,
+        )
         return
     }
     if (channels.loadState.refresh is LoadState.Loading && channels.itemCount == 0) {
@@ -1644,6 +1664,7 @@ private fun PagedVodPane(
     history: List<com.nova.iptv.domain.model.WatchHistory>,
     posterSize: PosterSize,
     emptyTitle: String,
+    onAddPlaylist: () -> Unit,
     listKey: String = "",
     restoreFocusId: String?,
     restoreFocusIndex: Int,
@@ -1667,7 +1688,13 @@ private fun PagedVodPane(
         return
     }
     if (items.loadState.refresh is LoadState.NotLoading && items.itemCount == 0) {
-        EmptyState(emptyTitle, stringResource(R.string.empty_vod_hint), modifier.fillMaxSize())
+        EmptyState(
+            emptyTitle,
+            stringResource(R.string.empty_vod_hint),
+            modifier.fillMaxSize(),
+            actionLabel = stringResource(R.string.add_playlist),
+            onAction = onAddPlaylist,
+        )
         return
     }
     val progress = remember(history) { history.associate { it.targetId to it.fraction } }

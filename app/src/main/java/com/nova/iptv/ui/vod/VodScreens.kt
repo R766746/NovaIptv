@@ -455,7 +455,12 @@ fun VodGridScreen(
             NovaTopBar(clock24h)
             Text(title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
             if (items.isEmpty()) {
-                EmptyState(emptyMessage, stringResource(R.string.empty_vod_hint))
+                EmptyState(
+                    emptyMessage,
+                    stringResource(R.string.empty_vod_hint),
+                    actionLabel = stringResource(R.string.cd_back),
+                    onAction = onBack,
+                )
             } else {
                 TvLazyVerticalGrid(
                     columns = GridCells.Adaptive(posterWidth),

@@ -32,7 +32,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 - [x] **F-09** `CycleRow` handles D-pad Left/Right via `onPreviewKeyEvent` (`SettingsComponents.kt`);
       `ToggleRow` inherits it (Left/Right toggles).
-- [ ] **F-12** wire `EmptyState.actionLabel`/`onAction`: GroupPane (:878) + PagedChannelPane (:1094)
+- [x] **F-12** wire `EmptyState.actionLabel`/`onAction`: GroupPane (:878) + PagedChannelPane (:1094)
       + PagedVodPane (:1665) get "Add playlist" (`onAddPlaylist` threaded from HomeScreen through
       HomeLiveChannels); `VodGridScreen` (VodScreens.kt:456) gets "Back" (`onBack`).
 - [x] **F-05** brand gold `0xFFC9A36A` back in `AccentSwatches` (`SettingsModels.kt:130`) — makes the
@@ -87,3 +87,4 @@ next commit)
 - ef3b4f6 fix(ui): F-02 human labels for settings enums instead of raw constants
 - ad55072 fix(ui): F-03 Series tab no longer says "No movies"
 - 14bcf66 fix(ui): F-05 accent picker can return to brand gold
+- 00945ad fix(ui): F-09 settings rows respond to D-pad Left/Right
