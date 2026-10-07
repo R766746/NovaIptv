@@ -42,7 +42,10 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -196,6 +199,26 @@ fun Modifier.cardFocus(
     focusedScale: Float = NovaFocusScale,
 ): Modifier = scaleOnFocus(focusedScale).glowBorderOnFocus(radius = radius)
 
+/**
+ * Draws a round-rect stroke fully INSIDE this scope's bounds (inset by half the
+ * stroke width). A centred stroke straddles the node edge, so any parent clip
+ * (LazyColumn bounds, pane clips) cuts off the outer half of the focus glow.
+ */
+private fun DrawScope.drawInsetRoundRectStroke(
+    color: Color,
+    strokeWidth: Float,
+    cornerRadius: CornerRadius,
+) {
+    val inset = strokeWidth / 2f
+    drawRoundRect(
+        color,
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - 2 * inset, size.height - 2 * inset),
+        cornerRadius = CornerRadius(maxOf(0f, cornerRadius.x - inset)),
+        style = Stroke(strokeWidth),
+    )
+}
+
 fun Modifier.glowBorderOnFocus(
     accent: Color? = null,
     radius: Dp = 0.dp,
@@ -217,17 +240,9 @@ fun Modifier.glowBorderOnFocus(
             if (fraction > 0.005f) {
                 val corner = CornerRadius(radius.toPx(), radius.toPx())
                 if (!LowRam.isLowRam && glow > 0.dp) {
-                    drawRoundRect(
-                        color.copy(alpha = 0.22f * fraction),
-                        cornerRadius = corner,
-                        style = Stroke(glow.toPx()),
-                    )
+                    drawInsetRoundRectStroke(color.copy(alpha = 0.22f * fraction), glow.toPx(), corner)
                 }
-                drawRoundRect(
-                    color.copy(alpha = fraction),
-                    cornerRadius = corner,
-                    style = Stroke(width.toPx()),
-                )
+                drawInsetRoundRectStroke(color.copy(alpha = fraction), width.toPx(), corner)
             }
         }
 }
@@ -269,17 +284,9 @@ fun Modifier.focusHighlight(
             drawContent()
             if (showBorder && fraction > 0.005f) {
                 if (!LowRam.isLowRam) {
-                    drawRoundRect(
-                        palette.accent.copy(alpha = 0.18f * fraction),
-                        cornerRadius = corner,
-                        style = Stroke(6.dp.toPx()),
-                    )
+                    drawInsetRoundRectStroke(palette.accent.copy(alpha = 0.18f * fraction), 6.dp.toPx(), corner)
                 }
-                drawRoundRect(
-                    palette.accent.copy(alpha = fraction),
-                    cornerRadius = corner,
-                    style = Stroke(FocusRing.toPx()),
-                )
+                drawInsetRoundRectStroke(palette.accent.copy(alpha = fraction), FocusRing.toPx(), corner)
             }
         }
 }
@@ -293,17 +300,9 @@ fun Modifier.drawFocusRing(
         .drawWithContent {
             drawContent()
             if (focused) {
-                val stroke = FocusRing.toPx()
-                drawRoundRect(
-                    color = palette.accent.copy(alpha = 0.28f),
-                    cornerRadius = CornerRadius(radius.toPx(), radius.toPx()),
-                    style = Stroke(width = FocusGlow.toPx()),
-                )
-                drawRoundRect(
-                    color = palette.accent,
-                    cornerRadius = CornerRadius(radius.toPx(), radius.toPx()),
-                    style = Stroke(width = stroke),
-                )
+                val corner = CornerRadius(radius.toPx(), radius.toPx())
+                drawInsetRoundRectStroke(palette.accent.copy(alpha = 0.28f), FocusGlow.toPx(), corner)
+                drawInsetRoundRectStroke(palette.accent, FocusRing.toPx(), corner)
             }
         }
 }

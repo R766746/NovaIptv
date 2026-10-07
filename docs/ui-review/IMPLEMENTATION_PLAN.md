@@ -44,7 +44,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 ## Wave 3 — visual system
 
-- [ ] **M-3** inset focus-glow strokes in `FocusKit.kt` (`focusHighlight`, `glowBorderOnFocus`,
+- [x] **M-3** inset focus-glow strokes in `FocusKit.kt` (`focusHighlight`, `glowBorderOnFocus`,
       `drawFocusRing`) by half the stroke width via one `DrawScope` helper — the ring then sits fully
       inside the node and parent/LazyColumn clipping can no longer cut it.
 - [ ] **F-07** consolidate the 5-reds: `Color(0xFFFF4D4D)` (Components.kt:332, 897),
@@ -90,3 +90,4 @@ next commit)
 - 00945ad fix(ui): F-09 settings rows respond to D-pad Left/Right
 - 709e7e2 fix(ui): F-12 empty states are no longer dead ends
 - 4c6dd6a fix(ui): F-13 animate the category-rail collapse
+- 6e64542 fix(ui): M-1 stop button labels wrapping onto two lines
