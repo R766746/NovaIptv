@@ -57,6 +57,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -1087,6 +1089,8 @@ fun PlayerScreen(
                                 .fillMaxWidth()
                                 .focusRequester(sheetFocus)
                                 .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surface2.copy(alpha = 0.6f))
+                                .semantics { heading() }
                                 .focusHighlight(
                                     focusedScale = 1f,
                                     cornerRadius = 8.dp,

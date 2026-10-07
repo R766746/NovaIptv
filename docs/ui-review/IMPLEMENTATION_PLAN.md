@@ -56,7 +56,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 - [x] **F-10** live OSD: hide Rew/Fwd when `!state.seekable`; Prev/Next labels switch to
       "Previous/Next channel" on live (new strings); channel number prepended to the centre OSD title.
-- [ ] **M-4** player sheet nested back-row: distinct background + `semantics { heading() }`
+- [x] **M-4** player sheet nested back-row: distinct background + `semantics { heading() }`
       (PlayerScreen.kt:1082).
 
 ## Wave 5 — hygiene
@@ -94,3 +94,4 @@ next commit)
 - 0e59cd7 fix(ui): M-3 focus glow ring no longer clipped at pane edges
 - 2fedec4 fix(ui): F-07 consolidate the five reds onto the live token
 - 76966ff fix(ui): M-2 channel list expands when there is nothing to preview
+- 707c741 fix(ui): F-10 live OSD stops presenting a VOD transport row
