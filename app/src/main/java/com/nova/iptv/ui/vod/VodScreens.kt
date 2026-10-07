@@ -419,19 +419,20 @@ class DetailViewModel @Inject constructor(
 fun MoviesRoute(onDetail: (String) -> Unit, onBack: () -> Unit, vm: VodGridViewModel = hiltViewModel()) {
     val items by vm.movies.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
-    VodGridScreen(stringResource(R.string.cat_movies), items, settings.clock24h, settings.posterSize, onDetail, onBack)
+    VodGridScreen(stringResource(R.string.cat_movies), stringResource(R.string.empty_movies), items, settings.clock24h, settings.posterSize, onDetail, onBack)
 }
 
 @Composable
 fun SeriesRoute(onDetail: (String) -> Unit, onBack: () -> Unit, vm: VodGridViewModel = hiltViewModel()) {
     val items by vm.series.collectAsStateWithLifecycle()
     val settings by vm.clock24h.collectAsStateWithLifecycle()
-    VodGridScreen(stringResource(R.string.cat_series), items, settings.clock24h, settings.posterSize, onDetail, onBack)
+    VodGridScreen(stringResource(R.string.cat_series), stringResource(R.string.empty_series), items, settings.clock24h, settings.posterSize, onDetail, onBack)
 }
 
 @Composable
 fun VodGridScreen(
     title: String,
+    emptyMessage: String,
     items: List<VodItem>,
     clock24h: Boolean,
     posterSize: PosterSize,
@@ -454,7 +455,7 @@ fun VodGridScreen(
             NovaTopBar(clock24h)
             Text(title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
             if (items.isEmpty()) {
-                EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_channels_hint))
+                EmptyState(emptyMessage, stringResource(R.string.empty_vod_hint))
             } else {
                 TvLazyVerticalGrid(
                     columns = GridCells.Adaptive(posterWidth),

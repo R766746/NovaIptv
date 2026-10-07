@@ -23,7 +23,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 - [x] **F-02** label mappers: new `ui/settings/SettingsLabels.kt` + wire `display =` at the 7 enum
       `CycleRow`s (SettingsScreen.kt:1153, 1182, 1183, 1186, 1236, 1346, 1685) **+ 2 BufferSize rows
       the verifier missed (1524, 1555)** + percent display for fontScale (1187). Adds `poster_*` strings.
-- [ ] **F-03** Series shows "No movies": `emptyTitle` param on `PagedVodPane` (HomeScreen.kt:1638,
+- [x] **F-03** Series shows "No movies": `emptyTitle` param on `PagedVodPane` (HomeScreen.kt:1638,
       caller :603) + `emptyMessage` param on `VodGridScreen` (VodScreens.kt:432; MoviesRoute/SeriesRoute
       pass movies/series string) + new `empty_vod_hint` string. Note: `VodPane` (:1413) and
       `ChannelPane` (:1302) are **dead code** (no callers) — left untouched, deletion is a separate cleanup.
@@ -84,3 +84,4 @@ next commit)
 
 - c19e8f3 docs(ui-review): add fix implementation plan and tracker
 - 1f374dd fix(ui): F-01 readable ink on accent fills at all 9 onTint sites
+- ef3b4f6 fix(ui): F-02 human labels for settings enums instead of raw constants

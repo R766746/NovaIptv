@@ -26,6 +26,7 @@
     <string name="empty_channels_hint">Add a playlist or pick another group with the D-pad.</string>
     <string name="empty_movies">No movies in this collection.</string>
     <string name="empty_series">No series in this collection.</string>
+    <string name="empty_vod_hint">Add a playlist with movies or series, or pick another group with the D-pad.</string>
     <string name="empty_favorites">No favorites yet. Long-press a channel and choose Favorite.</string>
     <string name="empty_history">Nothing watched yet. Press OK on a channel to start.</string>
     <string name="empty_search">Type to search channels, programmes, movies and series.</string>

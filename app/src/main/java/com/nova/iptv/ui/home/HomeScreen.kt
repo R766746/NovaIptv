@@ -605,6 +605,9 @@ fun HomeScreen(
                                             items = pagedItems,
                                             history = state.history,
                                             posterSize = state.settings.posterSize,
+                                            emptyTitle = stringResource(
+                                                if (state.category == HomeCategory.MOVIES) R.string.empty_movies else R.string.empty_series
+                                            ),
                                             listKey = contentListKey,
                                             restoreFocusId = returnVodId.takeIf { returnVodListKey == contentListKey },
                                             restoreFocusIndex = if (returnVodListKey == contentListKey) returnVodIndex else -1,
@@ -1423,7 +1426,7 @@ private fun VodPane(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
-        EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
+        EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_vod_hint), modifier.fillMaxSize())
         return
     }
     val progress = history.associate { it.targetId to it.fraction }
@@ -1640,6 +1643,7 @@ private fun PagedVodPane(
     items: LazyPagingItems<VodItem>,
     history: List<com.nova.iptv.domain.model.WatchHistory>,
     posterSize: PosterSize,
+    emptyTitle: String,
     listKey: String = "",
     restoreFocusId: String?,
     restoreFocusIndex: Int,
@@ -1663,7 +1667,7 @@ private fun PagedVodPane(
         return
     }
     if (items.loadState.refresh is LoadState.NotLoading && items.itemCount == 0) {
-        EmptyState(stringResource(R.string.empty_movies), stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
+        EmptyState(emptyTitle, stringResource(R.string.empty_vod_hint), modifier.fillMaxSize())
         return
     }
     val progress = remember(history) { history.associate { it.targetId to it.fraction } }
