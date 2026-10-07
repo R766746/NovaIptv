@@ -1116,6 +1116,9 @@
     <string name="row_compact">Compact</string>
     <string name="row_normal">Normal</string>
     <string name="row_tall">Tall</string>
+    <string name="poster_small">Small</string>
+    <string name="poster_medium">Medium</string>
+    <string name="poster_large">Large</string>
 
     <string name="assign_epg_title">Assign EPG</string>
     <string name="assign_epg_hint">Search XMLTV display names</string>

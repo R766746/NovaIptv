@@ -1155,6 +1155,7 @@ fun SettingsScreen(
                                 stringResource(R.string.appearance_theme),
                                 ThemeName.entries.toList(),
                                 settings.theme,
+                                display = { themeLabel(it) },
                                 onChange = onThemeChange,
                             )
                             Text(stringResource(R.string.accent_color), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
@@ -1180,12 +1181,12 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                            CycleRow(stringResource(R.string.list_style), ListStyle.entries.toList(), settings.listStyle) { onUpdate { s -> s.copy(listStyle = it) } }
-                            CycleRow(stringResource(R.string.poster_size), PosterSize.entries.toList(), settings.posterSize) { onUpdate { s -> s.copy(posterSize = it) } }
+                            CycleRow(stringResource(R.string.list_style), ListStyle.entries.toList(), settings.listStyle, display = { listStyleLabel(it) }) { onUpdate { s -> s.copy(listStyle = it) } }
+                            CycleRow(stringResource(R.string.poster_size), PosterSize.entries.toList(), settings.posterSize, display = { posterSizeLabel(it) }) { onUpdate { s -> s.copy(posterSize = it) } }
                             ToggleRow(stringResource(R.string.show_numbers), settings.showNumbers) { onUpdate { s -> s.copy(showNumbers = it) } }
                             ToggleRow(stringResource(R.string.clock_24h), settings.clock24h) { onUpdate { s -> s.copy(clock24h = it) } }
-                            CycleRow(stringResource(R.string.anim_speed), AnimSpeed.entries.toList(), settings.animSpeed) { onUpdate { s -> s.copy(animSpeed = it) } }
-                            CycleRow(stringResource(R.string.font_scale), listOf(0.9f, 1.0f, 1.1f, 1.25f), settings.fontScale) { onUpdate { s -> s.copy(fontScale = it) } }
+                            CycleRow(stringResource(R.string.anim_speed), AnimSpeed.entries.toList(), settings.animSpeed, display = { animSpeedLabel(it) }) { onUpdate { s -> s.copy(animSpeed = it) } }
+                            CycleRow(stringResource(R.string.font_scale), listOf(0.9f, 1.0f, 1.1f, 1.25f), settings.fontScale, display = { "${(it * 100).toInt()}%" }) { onUpdate { s -> s.copy(fontScale = it) } }
                             Spacer(Modifier.height(16.dp))
                             KeyRow(
                                 label = stringResource(R.string.tmdb_key),
@@ -1234,7 +1235,7 @@ fun SettingsScreen(
                         }
                         SettingsSection.GUIDE -> {
                             CycleRow(stringResource(R.string.guide_hours), listOf(2, 4, 6, 12), settings.epgHours) { onUpdate { s -> s.copy(epgHours = it) } }
-                            CycleRow(stringResource(R.string.guide_row_height), EpgRowHeight.entries.toList(), settings.epgRowHeight) { onUpdate { s -> s.copy(epgRowHeight = it) } }
+                            CycleRow(stringResource(R.string.guide_row_height), EpgRowHeight.entries.toList(), settings.epgRowHeight, display = { epgRowHeightLabel(it) }) { onUpdate { s -> s.copy(epgRowHeight = it) } }
                             ToggleRow(stringResource(R.string.guide_grid_lines), settings.epgGridLines) { onUpdate { s -> s.copy(epgGridLines = it) } }
                             ToggleRow(stringResource(R.string.guide_preview), settings.preview) { onUpdate { s -> s.copy(preview = it) } }
                             ToggleRow(stringResource(R.string.guide_autoplay), settings.autoplayPreview) { onUpdate { s -> s.copy(autoplayPreview = it) } }
@@ -1344,7 +1345,7 @@ fun SettingsScreen(
                             )
                             CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
                             CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
-                            CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect) { onUpdate { s -> s.copy(aspect = it) } }
+                            CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect, display = { aspectLabel(it) }) { onUpdate { s -> s.copy(aspect = it) } }
                             CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
                             ToggleRow(stringResource(R.string.player_auto_next_episode), settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
                             ToggleRow(stringResource(R.string.tv_home_continue_watching), settings.tvHomeContinueWatching) {
@@ -1524,6 +1525,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_live_buffer),
                                 listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
                                 settings.liveBufferSize,
+                                display = { bufferSizeLabel(it) },
                             ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
                             ToggleRow(stringResource(R.string.player_live_afr), settings.liveAfr) { onUpdate { s -> s.copy(liveAfr = it) } }
                             ToggleRow(stringResource(R.string.player_live_tunnel), settings.liveTunneling) { onUpdate { s -> s.copy(liveTunneling = it) } }
@@ -1555,6 +1557,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_vod_buffer),
                                 listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
                                 settings.bufferSize,
+                                display = { bufferSizeLabel(it) },
                             ) { onUpdate { s -> s.copy(bufferSize = it) } }
                             ToggleRow(stringResource(R.string.player_vod_afr), settings.afr) { onUpdate { s -> s.copy(afr = it) } }
                             ToggleRow(stringResource(R.string.player_vod_tunnel), settings.vodTunneling) { onUpdate { s -> s.copy(vodTunneling = it) } }
@@ -1683,7 +1686,7 @@ fun SettingsScreen(
                             Text(stringResource(R.string.rec_concurrent_note), color = colors.muted, fontSize = 13.sp)
                         }
                         SettingsSection.GENERAL -> {
-                            CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode) { onUpdate { s -> s.copy(startupMode = it) } }
+                            CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode, display = { startupLabel(it) }) { onUpdate { s -> s.copy(startupMode = it) } }
                             FocusButton(
                                 label = stringResource(R.string.backup_export),
                                 onClick = {

@@ -20,7 +20,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
       (Components.kt:647,733 · HomeLiveChrome.kt:94 · HomeScreen.kt:895 · HomeVodToolbar.kt:292,325 ·
       PlayerScreen.kt:1131 · SettingsScreen.kt:1063 · VodScreens.kt:798). Threshold 0.19 = luminance
       crossover where white stops beating `#14110C` → all 9 accents reach ≥ 4.5:1.
-- [ ] **F-02** label mappers: new `ui/settings/SettingsLabels.kt` + wire `display =` at the 7 enum
+- [x] **F-02** label mappers: new `ui/settings/SettingsLabels.kt` + wire `display =` at the 7 enum
       `CycleRow`s (SettingsScreen.kt:1153, 1182, 1183, 1186, 1236, 1346, 1685) **+ 2 BufferSize rows
       the verifier missed (1524, 1555)** + percent display for fontScale (1187). Adds `poster_*` strings.
 - [ ] **F-03** Series shows "No movies": `emptyTitle` param on `PagedVodPane` (HomeScreen.kt:1638,
@@ -79,4 +79,8 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 ## Commit log
 
-(rebuilt from `git log --oneline`; one line per fix commit, newest last)
+(`git log --oneline` is authoritative; this list lags one commit — each entry is written by the
+next commit)
+
+- c19e8f3 docs(ui-review): add fix implementation plan and tracker
+- 1f374dd fix(ui): F-01 readable ink on accent fills at all 9 onTint sites
