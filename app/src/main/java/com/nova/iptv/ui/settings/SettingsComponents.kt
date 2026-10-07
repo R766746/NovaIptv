@@ -44,8 +44,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.Icon
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -767,7 +766,7 @@ internal fun <T> CycleRow(
     label: String,
     options: List<T>,
     value: T,
-    display: (T) -> String = { it.toString() },
+    display: @Composable (T) -> String = { it.toString() },
     onChange: (T) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
