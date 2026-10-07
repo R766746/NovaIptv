@@ -47,7 +47,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 - [x] **M-3** inset focus-glow strokes in `FocusKit.kt` (`focusHighlight`, `glowBorderOnFocus`,
       `drawFocusRing`) by half the stroke width via one `DrawScope` helper — the ring then sits fully
       inside the node and parent/LazyColumn clipping can no longer cut it.
-- [ ] **F-07** consolidate the 5-reds: `Color(0xFFFF4D4D)` (Components.kt:332, 897),
+- [x] **F-07** consolidate the 5-reds: `Color(0xFFFF4D4D)` (Components.kt:332, 897),
       `Color(0xFFFF3B30)` (HomeLiveChrome.kt:144), `Color(0xFFD63232)` (PlayerScreen.kt:758) → `colors.live`.
 - [ ] **M-2** when `state.previewChannel == null`, skip `PreviewPane` and give the channel list
       `weight(1f)` instead of 0.44 (HomeScreen.kt:~663) — no more empty right half / cramped names.
@@ -91,3 +91,4 @@ next commit)
 - 709e7e2 fix(ui): F-12 empty states are no longer dead ends
 - 4c6dd6a fix(ui): F-13 animate the category-rail collapse
 - 6e64542 fix(ui): M-1 stop button labels wrapping onto two lines
+- 0e59cd7 fix(ui): M-3 focus glow ring no longer clipped at pane edges

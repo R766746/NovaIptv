@@ -756,7 +756,7 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFFD63232))
+                                .background(colors.live)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         ) {
                             Text(stringResource(R.string.player_recording_badge), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)

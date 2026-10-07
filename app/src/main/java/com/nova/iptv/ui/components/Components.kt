@@ -330,7 +330,7 @@ fun ChannelRow(
             }
         }
         if (recording) {
-            Text(stringResource(R.string.player_recording_badge), color = Color(0xFFFF4D4D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.player_recording_badge), color = colors.live, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
         }
         if (now != null && style == ListStyle.LIST && !simpleRow) {
@@ -898,7 +898,7 @@ private fun LiveGuideChannelRow(
                     modifier = if (focused && selectedCell == 0) Modifier.basicMarquee() else Modifier,
                 )
                 if (recording) {
-                    Text(stringResource(R.string.player_recording_badge), color = Color(0xFFFF4D4D), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.player_recording_badge), color = colors.live, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

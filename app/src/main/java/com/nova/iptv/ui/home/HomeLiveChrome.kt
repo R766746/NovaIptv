@@ -142,7 +142,7 @@ internal fun CategoryPane(
                     Box(
                         Modifier
                             .size(8.dp)
-                            .background(Color(0xFFFF3B30), CircleShape),
+                            .background(colors.live, CircleShape),
                     )
                 }
             }
