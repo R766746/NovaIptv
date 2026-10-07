@@ -37,7 +37,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
       HomeLiveChannels); `VodGridScreen` (VodScreens.kt:456) gets "Back" (`onBack`).
 - [x] **F-05** brand gold `0xFFC9A36A` back in `AccentSwatches` (`SettingsModels.kt:130`) — makes the
       default reachable again from the picker.
-- [ ] **F-13** animate the category-rail collapse: `animateDpAsState` on the 72/156 dp width switch
+- [x] **F-13** animate the category-rail collapse: `animateDpAsState` on the 72/156 dp width switch
       (HomeScreen.kt:444, :550).
 - [ ] **M-1** `maxLines = 1, softWrap = false` (+Ellipsis) on `FocusButton` label (Components.kt:750)
       and the sync-offset centre text (PlayerScreen.kt:1352) — fixes "-100m / s" wrap.
@@ -88,3 +88,4 @@ next commit)
 - ad55072 fix(ui): F-03 Series tab no longer says "No movies"
 - 14bcf66 fix(ui): F-05 accent picker can return to brand gold
 - 00945ad fix(ui): F-09 settings rows respond to D-pad Left/Right
+- 709e7e2 fix(ui): F-12 empty states are no longer dead ends

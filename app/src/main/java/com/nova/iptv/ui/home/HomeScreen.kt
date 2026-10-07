@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
@@ -112,9 +114,11 @@ import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.components.PosterCard
+import com.nova.iptv.ui.theme.FocusAnimMs
 import com.nova.iptv.ui.theme.GlassPanelWidthDialog
 import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
+import com.nova.iptv.ui.theme.NovaEmphasized
 import com.nova.iptv.ui.theme.PaneGroups
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -443,6 +447,11 @@ fun HomeScreen(
         }
     }
     val catCollapsed = chrome != "main"
+    val catPaneWidth by animateDpAsState(
+        targetValue = if (catCollapsed) 72.dp else 156.dp,
+        animationSpec = tween(FocusAnimMs, easing = NovaEmphasized),
+        label = "catPaneWidth",
+    )
     val showNav = chrome != "content"
     var contentPaneHasFocus by remember { mutableStateOf(false) }
     val syncActive = syncProgress?.active == true
@@ -548,7 +557,7 @@ fun HomeScreen(
                         recordingActive = state.recordingInProgress,
                         onSelect = onCategory,
                         modifier = Modifier
-                            .width(if (catCollapsed) 72.dp else 156.dp)
+                            .width(catPaneWidth)
                             .fillMaxHeight()
                             .onFocusChanged { if (it.hasFocus) chrome = "main" }
                             .focusProperties { right = groupFocus },
