@@ -399,7 +399,7 @@
     <tr><td>F-03</td><td class="st-open">Unchanged</td><td>Movies/Series pane still passes <code>empty_movies</code> for both; <code>empty_series</code> still never referenced</td></tr>
     <tr><td>F-04</td><td class="st-part">Partly addressed</td><td>4 new captures added — but 3 old ones remain marked “Ready” and are byte-identical to the stale set (see below)</td></tr>
     <tr><td>F-05</td><td class="st-open">Unchanged</td><td><code>AccentSwatches</code> identical; default <code>#C9A36A</code> still absent, so gold remains unreachable</td></tr>
-    <tr><td>F-06</td><td class="st-part">Improved</td><td>Type-ramp call sites <b>0 → 116</b>; but hard-coded sizes <b>309 → 449</b> across ~33 distinct values, incl. 8&nbsp;sp / 9&nbsp;sp</td></tr>
+    <tr><td>F-06</td><td class="st-part">Improved</td><td>Type-ramp call sites <b>0 → 116</b>; but hard-coded sizes <b>309 → 449</b> across 32 distinct values, incl. 8&nbsp;sp / 9&nbsp;sp</td></tr>
     <tr><td>F-07</td><td class="st-open">Worse</td><td>Distinct literal colours <b>30 → 39</b>; distinct corner radii <b>13 → 16</b></td></tr>
     <tr><td>F-08</td><td class="st-fixed">Not reproduced</td><td>Still draws its own clock; the new captures show only one clock, so re-verify on the actual Mi TV</td></tr>
     <tr><td>F-09</td><td class="st-open">Unchanged</td><td><code>CycleRow</code> still binds only <code>dpadClickable { next }</code> — no Left/Right</td></tr>
@@ -532,9 +532,106 @@
   </ol>
 </div>
 
+<h2><span class="n">10</span>Verification — local Gemini + device frames, 2026-10-07</h2>
+<div class="card">
+  <p>The findings were independently verified against <code>fc05d87</code> by your Gemini, which also
+     extracted ffmpeg frames from both recordings on the TCL 4K Android TV. Every verdict was re-checked
+     in source before being recorded here. Full report:
+     <code>UI_UX_REVIEW_VERIFICATION_2026-10-07.md</code>.</p>
+  <div class="kpi">
+    <div><b>14/16</b><small>items confirmed (11 findings + N-1..N-3)</small></div>
+    <div><b>1</b><small>withdrawn — F-11 refuted</small></div>
+    <div><b>1</b><small>closed on device — F-08</small></div>
+    <div><b>4</b><small>new defects found by the verifier (M-1..M-4)</small></div>
+  </div>
+</div>
+
+<table class="score">
+  <thead><tr><th>ID</th><th>Verifier verdict</th><th>Device-frame evidence</th></tr></thead>
+  <tbody>
+    <tr><td>F-01</td><td class="st-open">Confirmed</td><td><code>frame_120s</code>: channel name washes out white-on-gold (2.35:1)</td></tr>
+    <tr><td>F-02</td><td class="st-open">Confirmed</td><td><code>frame_180s/240s</code>: raw <code>MIDNIGHT</code>, <code>LIST</code>, <code>MEDIUM</code>, <code>NORMAL</code>, <code>FIT</code></td></tr>
+    <tr><td>F-03</td><td class="st-open">Confirmed</td><td>source: <code>empty_movies</code> on the Series pane, <code>empty_series</code> never referenced</td></tr>
+    <tr><td>F-04</td><td class="st-open">Confirmed</td><td>store screenshots inspected: fictional themes, mock OSD</td></tr>
+    <tr><td>F-05</td><td class="st-open">Confirmed</td><td><code>frame_180s</code>: gold unreachable after changing accent</td></tr>
+    <tr><td>F-06</td><td class="st-open">Confirmed</td><td>counts: 116 type-ramp calls, 449 hard-coded sizes, 32 distinct sp</td></tr>
+    <tr><td>F-07</td><td class="st-open">Confirmed</td><td>source: 5 reds for one family, 39 literal colours, 16 radii</td></tr>
+    <tr><td>F-08</td><td class="st-fixed">Closed on device</td><td><code>frame_10s</code>: immersive mode, <b>no</b> system clock — non-issue on the TCL Google TV</td></tr>
+    <tr><td>F-09</td><td class="st-open">Confirmed</td><td>source: no <code>KEYCODE_DPAD_LEFT/RIGHT</code> in settings</td></tr>
+    <tr><td>F-10</td><td class="st-open">Confirmed</td><td><code>frame_6228_30s</code>: channel number absent from the centre OSD</td></tr>
+    <tr><td>F-11</td><td class="st-fixed">Refuted</td><td>code: digits 0-9 → <code>digit()</code>, channel up/down → <code>zap()</code> — different inputs, two features</td></tr>
+    <tr><td>F-12</td><td class="st-open">Confirmed</td><td>source: <code>actionLabel</code> defined, zero callers</td></tr>
+    <tr><td>F-13</td><td class="st-open">Confirmed</td><td>source: 0 animation calls in <code>HomeScreen.kt</code></td></tr>
+    <tr><td>N-1</td><td class="st-open">Confirmed</td><td>counts: 113 orphaned strings, 21 enum-label orphans</td></tr>
+    <tr><td>N-2</td><td class="st-open">Confirmed</td><td><code>screenshot_03_live_tv.png</code>: smudge redaction, halos, red glow bleed</td></tr>
+    <tr><td>N-3</td><td class="st-open">Confirmed</td><td>3 stale screenshots still marked “Ready”</td></tr>
+  </tbody>
+</table>
+
+<div class="note"><b>Corrections applied:</b> orphaned strings 117 → <b>113</b> · enum-label orphans
+23 → <b>21</b> · distinct sp values ~33 → <b>32</b> · F-07 line numbers fixed · F-02 narrowed to the
+7 enum-typed <code>CycleRow</code>s. <b>Severity disputes recorded</b> (report §5): the verifier rated
+8 items one notch lower — the defects are confirmed either way; fix order unchanged.</div>
+
+<div class="finding p1">
+  <div class="fhead"><span class="fid">M-1</span><span class="sev p1">New · P1</span>
+    <h3>Audio-sync buttons wrap “-100ms” onto two lines</h3></div>
+  <p><code>PlayerScreen.kt:1344-1358</code>: two <code>weight(1f)</code> <code>FocusButton</code>s plus a
+     centred offset text in one row; <code>FocusButton</code>'s label <code>Text</code> has no
+     <code>maxLines</code>/<code>softWrap = false</code> (<code>Components.kt:730-758</code>), button padding
+     is 20&nbsp;dp horizontal. Seen on device (<code>frame_6228_30s</code>): renders as
+     <code>-100m</code> / <code>s</code>.</p>
+  <div class="fix"><b>Fix</b> <code>maxLines = 1, softWrap = false</code> on both texts; drop button
+     horizontal padding to 12&nbsp;dp in this row if still tight.</div>
+</div>
+
+<div class="finding p2">
+  <div class="fhead"><span class="fid">M-2</span><span class="sev p2">New · P2</span>
+    <h3>Channel names truncate at ~12-14 characters while the right third of the screen is empty</h3></div>
+  <p>Seen on device (<code>frame_10s</code>): <code>BIGG BOSS 24X7…</code> in the middle pane, right half
+     of the 1080p screen empty when nothing is playing. Source: <code>ChannelRow</code>
+     (<code>Components.kt:244</code>) inside fixed-width panes (<code>Theme.kt:249-251</code>:
+     210/220/300&nbsp;dp; width applied at <code>HomeScreen.kt:564</code>), names render
+     <code>maxLines = 1</code>. <em>(Verifier's “PaneChannels = 232.dp” citation does not exist —
+     corrected.)</em></p>
+  <div class="fix"><b>Fix</b> Let the channel pane flex (<code>weight</code>) when the preview pane is
+     empty; never truncate below ~24 characters.</div>
+</div>
+
+<div class="finding p2">
+  <div class="fhead"><span class="fid">M-3</span><span class="sev p2">New · P2</span>
+    <h3>Focus glow ring is clipped by its own <code>.clip()</code></h3></div>
+  <p><code>focusHighlight</code> draws a 6&nbsp;dp glow stroke centred on the node edge
+     (<code>FocusKit.kt:275, 281</code>) — the outer 3&nbsp;dp falls outside the node. Where the chain
+     continues with <code>.clip(...)</code> <em>after</em> <code>focusHighlight</code>
+     (<code>Components.kt:744</code> FocusButton, <code>:289-291</code> ChannelRow,
+     <code>HomeScreen.kt:957</code>, <code>HomeLiveChrome.kt:109</code>, <code>HomeVodToolbar.kt:337</code>),
+     the outer half of the glow is cut.</p>
+  <div class="fix"><b>Fix</b> Reorder to <code>.clip(...)</code> <b>before</b>
+     <code>.focusHighlight(...)</code> at those 5 sites, or add 3&nbsp;dp outward margin.</div>
+</div>
+
+<div class="finding p2">
+  <div class="fhead"><span class="fid">M-4</span><span class="sev p2">New · P2</span>
+    <h3>Player side-sheet nested header has no navigation semantics</h3></div>
+  <p>The back affordance in nested menus is a plain focusable <code>Row</code> styled like a list row
+     (<code>PlayerScreen.kt:1082-1108</code>): same visual language as the content rows, not sticky,
+     competes as the first focusable item. <em>(Verifier called it “the same FocusButton” — it is a
+     custom Row; the substance holds.)</em></p>
+  <div class="fix"><b>Fix</b> Pin a header (title + back arrow) above the scrollable list with a
+     distinct, non-list treatment.</div>
+</div>
+
 <footer>
   Vesper · UI/UX design review · 2026-10-07 · every finding reproducible from this commit —
-  full detail and <code>file:line</code> evidence in <code>UI_UX_DESIGN_REVIEW_2026-10-07.md</code>.
+  full detail and <code>file:line</code> evidence in <code>UI_UX_DESIGN_REVIEW_2026-10-07.md</code> ·
+  verification results in <code>UI_UX_REVIEW_VERIFICATION_2026-10-07.md</code>.
+</footer>
+
+</div>
+</body>
+</html>
+026-10-07.md</code>.
 </footer>
 
 </div>

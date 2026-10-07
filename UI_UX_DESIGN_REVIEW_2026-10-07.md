@@ -431,6 +431,26 @@ F-16/F-17 onboarding copy and layout.
 Then re-record the walkthrough videos — the "before/after" of a single month will be the best product
 marketing you have.
 
+## 12. Verification outcome (2026-10-07)
+
+The findings were independently verified by your Gemini against `fc05d87`, which also extracted
+ffmpeg frames from both recordings on your TCL 4K Android TV. Full report:
+`UI_UX_REVIEW_VERIFICATION_2026-10-07.md`.
+
+- **14 of 16 items confirmed** (11 findings + N-1/N-2/N-3), several now with on-device frame evidence.
+- **F-11 withdrawn** — refuted: the two zap surfaces are driven by different inputs
+  (numeric keys vs channel up/down).
+- **F-08 closed on device** — the TCL Google TV recording shows no system-clock collision.
+- **4 new defects found by the verifier** — M-1 audio-sync label wrap · M-2 channel-name
+  truncation · M-3 clipped focus glow · M-4 side-sheet header semantics — re-verified in source.
+- **Counts corrected:** 113 orphaned strings (not 117) · 21 enum-label orphans (not 23) ·
+  32 distinct sp values (not ~33).
+- **Severity disputes recorded** (verification report §5) — the verifier rated 8 items one notch
+  lower; the defects are confirmed either way.
+
+**Open items: 18** — P0: F-01..F-04 · P1: F-05, F-06, F-07, F-09, F-10, F-12, F-13, N-2, N-3, M-1 ·
+P2: N-1, M-2, M-3, M-4.
+
 ---
 
 *Every finding above is reproducible from this commit. Line references are to

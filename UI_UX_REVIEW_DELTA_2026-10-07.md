@@ -45,7 +45,7 @@ I extracted the tree read-only (`git archive`) so my branch is untouched; nothin
 | — | Orphaned UI strings | 🟡 **Improved but still open** | 74 → **117** orphaned of 1,113 total; **23** are still the UI labels for enums (see §2) |
 | — | Design system documented | ✅ **New** | `docs/design-system.md` — single source of truth for tokens. *Good addition; it has not yet changed the code* |
 
-**Net: 12 of the 13 findings still need work** — **7 reproduce unchanged** (F-01, F-03, F-05, F-09, F-10, F-11, F-13), **one got measurably worse** (F-07), **four were partially addressed** (F-02, F-04, F-06, F-12), and **only F-08 did not reproduce**. The work between the two commits was real and large
+**Net: 11 of the 13 findings confirmed open** — **6 reproduce unchanged** (F-01, F-03, F-05, F-09, F-10, F-13), **one got measurably worse** (F-07), **four were partially addressed** (F-02, F-04, F-06, F-12). **F-11 was withdrawn** (refuted by verification) and **F-08 was closed on device**. Verification added 4 new defects (M-1..M-4) — see `UI_UX_REVIEW_VERIFICATION_2026-10-07.md`. The work between the two commits was real and large
 (mobile app, `core-domain` extraction, a new playlist panel, features like Quick List and Stalker
 Portal), but the **design-system items were not part of it**.
 
