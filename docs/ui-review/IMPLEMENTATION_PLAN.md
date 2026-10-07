@@ -97,3 +97,17 @@ next commit)
 - 707c741 fix(ui): F-10 live OSD stops presenting a VOD transport row
 - cbf0a90 fix(ui): M-4 give the player sheet's nested back-row header treatment
 - ba23bb4 chore(ui): N-1 remove 91 orphaned strings.xml entries
+- d87572a docs(store): F-04/N-2/N-3 correct screenshot statuses in store README
+
+## Result (2026-10-07)
+
+**15 fix commits, all pushed, one per finding.** Waves 1-5 complete: F-01, F-02, F-03, F-05, F-09,
+F-12, F-13, M-1, M-2, M-3, M-4, F-07 (5-reds), F-10 (live OSD), N-1 (91 strings), F-04/N-2/N-3 (README).
+
+Still open (see out-of-scope above): F-06 full type-ramp migration · F-07 remaining literal colours/
+radii · F-10 full OSD redesign · M-4 sticky-header restructure · store asset re-shoots (need a device)
+· dead-code `VodPane`/`ChannelPane` deletion.
+
+**Not compiler-verified** (no JDK/SDK in this sandbox) — please build locally. The branch is rebased
+onto `main` @ `fc05d87`, so a PR `arena/35b7944d-novaiptv` → `main` now shows exactly these 15 fix
+commits plus the review docs (the old unrelated-histories blocker is gone).
