@@ -1736,3 +1736,11 @@ download UI belong exclusively in `vesper-website`.
   - Empty States & OSD: Wired recovery action buttons to empty states; live OSD hides irrelevant VOD seek buttons and displays channel numbers.
   - Hygiene: Restored brand gold to accent picker; fixed audio sync button text wrapping; deleted 91 orphaned strings.
 - **Verification:** Fixed compiler issues locally (display: @Composable (T) -> String and event.key imports). Verified with ./gradlew :app:compileDebugKotlin (clean), ./gradlew testDebugUnitTest (306 passed, 0 failed), and ./gradlew assembleRelease (minified release build succeeded).
+
+## TV Settings 3-Pane Inspector Redesign & Navigation Polish (2026-10-07)
+
+- **3-Pane Inspector Architecture:** Rebuilt TV settings from a flat 50% dead space layout into a responsive 3-pane structure (Sidebar -> Settings List -> Inspector Pane). Stripped inline walls of text in favor of dynamic `SettingsInspectorPane` rendering high-contrast titles, category tags, explanations, and actionable recommendations on focus.
+- **Remote Remapping Decomposed:** Extracted 13 remote button mapping rows from `PLAYER` into dedicated `SettingsSection.REMOTE`, cutting Player list height by >60% and eliminating scrolling friction.
+- **General Settings Grouping:** Replaced ragged staggered pill buttons in `GENERAL` with structured full-width action tiles (`SettingsActionTile`) grouped into clear containers (`SettingsCard`: Backup & Restore, Storage & Maintenance, Danger Zone).
+- **Spatial TV Navigation & Back Handling:** Sidebar categories update middle and inspector panes immediately on D-pad focus without requiring manual OK selection. D-pad Left and remote Back button from any setting row smoothly return focus to the sidebar; Back on the sidebar exits to Home.
+- **Verification:** Built and verified on branch `feature/tv-settings-redesign` via `./gradlew :app:compileDebugKotlin` (clean), `./gradlew testDebugUnitTest` (35 tasks passed), and `./gradlew assembleRelease` (minified release APK). Installed release APK on physical Android TV (`GUSA2329011748`) via ADB and verified live on-device with screencaps.
