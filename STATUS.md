@@ -1726,3 +1726,13 @@ download UI belong exclusively in `vesper-website`.
 - **Verification:** Ran ./gradlew :app:testDebugUnitTest --tests "com.nova.iptv.data.player.StreamResolverTest" and ./gradlew :app:assembleRelease. Release APK was deployed to both connected devices.
 - **Remaining (D5):** An autonomous subagent completed a read-only architecture audit for missed areas, identifying 4 silent structural bugs (e.g., deep-link intents never triggering on mobile). The report is complete and verified, awaiting execution of fixes.
 - **Screen Timeout Fix:** Added window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) globally in MainActivity to prevent device sleep while the app is foregrounded, removing conflicted conditional keepScreenOn rules from internal views.
+
+## UI/UX Verification and 15 Quality Fixes (2026-10-07)
+
+- **Audit Verification & Fixes Landed on main:** 15 UI/UX improvements merged into main at 5c8604.
+  - Contrast: inkOn(accent) implemented across all 9 onTint sites, lifting focus text contrast to >= 4.5:1 (gold is 7.9:1).
+  - TV Settings: SettingsLabels.kt bridges human-readable strings to all enum rows; Font Size displays as percentage; CycleRow supports D-pad Left/Right.
+  - TV Navigation & Layout: Animated category rail collapse (130ms easing); channel list expands when preview is idle; focus ring clipping fixed.
+  - Empty States & OSD: Wired recovery action buttons to empty states; live OSD hides irrelevant VOD seek buttons and displays channel numbers.
+  - Hygiene: Restored brand gold to accent picker; fixed audio sync button text wrapping; deleted 91 orphaned strings.
+- **Verification:** Fixed compiler issues locally (display: @Composable (T) -> String and event.key imports). Verified with ./gradlew :app:compileDebugKotlin (clean), ./gradlew testDebugUnitTest (306 passed, 0 failed), and ./gradlew assembleRelease (minified release build succeeded).
