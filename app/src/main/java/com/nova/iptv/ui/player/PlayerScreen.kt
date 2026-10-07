@@ -1352,6 +1352,8 @@ fun PlayerScreen(
                                         text = stringResource(R.string.player_sync_offset_ms, if (currentOffset > 0L) "+" else "", currentOffset),
                                         color = colors.onBackground,
                                         fontSize = 14.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     )
                                     FocusButton(label = stringResource(R.string.player_sync_offset_plus), onClick = { 

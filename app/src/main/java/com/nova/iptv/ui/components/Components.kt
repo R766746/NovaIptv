@@ -753,6 +753,9 @@ fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
             color = if (focused) onTint else colors.onBackground,
             fontSize = 14.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
