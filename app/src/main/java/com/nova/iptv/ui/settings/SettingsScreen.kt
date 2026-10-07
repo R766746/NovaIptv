@@ -123,6 +123,7 @@ import com.nova.iptv.ui.components.ProgressBar
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -1060,7 +1061,7 @@ fun SettingsScreen(
                     val label = sectionLabel(sec)
                     var focused by remember { mutableStateOf(false) }
                     val active = section == sec
-                    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                    val onTint = inkOn(colors.accent)
                     Row(
                         Modifier
                             .fillMaxWidth()

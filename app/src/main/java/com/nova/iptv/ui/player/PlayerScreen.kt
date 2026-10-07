@@ -108,6 +108,7 @@ import com.nova.iptv.ui.home.ChangeChannelNumberDialog
 import com.nova.iptv.ui.home.ChannelVirtualGroupsDialog
 import com.nova.iptv.ui.theme.GlassPanelWidthContent
 import com.nova.iptv.ui.theme.GlassPanelWidthDialog
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1128,7 +1129,7 @@ fun PlayerScreen(
                                 key(id) {
                                     val active = topTab == id
                                     var focused by remember { mutableStateOf(false) }
-                                    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                                    val onTint = inkOn(colors.accent)
                                     Row(
                                         Modifier
                                             .then(if (index == 0) Modifier.focusRequester(sheetFocus) else Modifier)

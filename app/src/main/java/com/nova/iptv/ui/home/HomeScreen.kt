@@ -113,6 +113,7 @@ import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.components.PosterCard
 import com.nova.iptv.ui.theme.GlassPanelWidthDialog
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.PaneGroups
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -892,7 +893,7 @@ private fun GroupPane(
             items(displayed, key = { it.id }, contentType = { "group" }) { g ->
                 var focused by remember { mutableStateOf(false) }
                 val groupRowFocus = remember { FocusRequester() }
-                val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+                val onTint = inkOn(colors.accent)
                 val moving = reordering && g.id == movingId
                 val fixed = GroupOrder.isPinned(g.id)
                 Row(

@@ -75,6 +75,15 @@ val LocalNovaPalette = staticCompositionLocalOf {
 val LocalAnimMs = staticCompositionLocalOf { 220 }
 val LocalFontScale = staticCompositionLocalOf { 1f }
 
+/**
+ * Ink colour for content drawn on top of an accent fill (focused buttons, tabs, chips).
+ * Picks whichever of near-black / white has the higher contrast against [accent].
+ * Threshold 0.19 is the luminance crossover where white stops beating #14110C;
+ * with it every accent in AccentSwatches reaches at least 4.5:1 (WCAG AA).
+ */
+fun inkOn(accent: Color): Color =
+    if (accent.luminance() > 0.19f) Color(0xFF14110C) else Color.White
+
 val NovaEmphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
 /**

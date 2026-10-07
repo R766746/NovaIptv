@@ -81,6 +81,7 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PosterCard
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -795,7 +796,7 @@ private fun SeriesEpisodeBrowser(
 private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    val onTint = inkOn(colors.accent)
     Row(
         modifier
             .focusHighlight(

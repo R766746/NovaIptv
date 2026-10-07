@@ -58,6 +58,7 @@ import com.nova.iptv.R
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.components.GlassPanel
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.delay
 
@@ -289,7 +290,7 @@ internal fun ToolbarIconButton(
 ) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    val onTint = inkOn(colors.accent)
     Box(
         modifier
             .size(42.dp)
@@ -322,7 +323,7 @@ internal fun ToolbarIconButton(
 internal fun SortMenuItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    val onTint = inkOn(colors.accent)
     Row(
         modifier
             .fillMaxWidth()

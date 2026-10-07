@@ -53,6 +53,7 @@ import com.nova.iptv.ui.components.ConfirmDialog
 import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.categoryLabel
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import kotlinx.coroutines.delay
 
@@ -91,7 +92,7 @@ internal fun CategoryPane(
                     runCatching { selectedFocusRequester.requestFocus() }
                 }
             }
-            val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+            val onTint = inkOn(colors.accent)
             Row(
                 Modifier
                     .fillMaxWidth()

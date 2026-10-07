@@ -16,7 +16,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 ## Wave 1 — P0 wiring (user-visible defects)
 
-- [ ] **F-01** `inkOn(accent)` helper in `Theme.kt` + replace the 9 `onTint` sites
+- [x] **F-01** `inkOn(accent)` helper in `Theme.kt` + replace the 9 `onTint` sites
       (Components.kt:647,733 · HomeLiveChrome.kt:94 · HomeScreen.kt:895 · HomeVodToolbar.kt:292,325 ·
       PlayerScreen.kt:1131 · SettingsScreen.kt:1063 · VodScreens.kt:798). Threshold 0.19 = luminance
       crossover where white stops beating `#14110C` → all 9 accents reach ≥ 4.5:1.

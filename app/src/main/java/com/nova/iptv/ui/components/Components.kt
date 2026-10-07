@@ -91,6 +91,7 @@ import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.ui.theme.GlassPanelWidthContent
 import com.nova.iptv.ui.theme.GlassPanelWidthDialog
+import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFontFamily
 import kotlinx.coroutines.delay
@@ -644,7 +645,7 @@ fun PinDialog(
 private fun PinKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    val onTint = inkOn(colors.accent)
     Box(
         modifier
             .size(64.dp)
@@ -730,7 +731,7 @@ fun CenteredProgressIndicator(modifier: Modifier = Modifier) {
 fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = if (colors.isLight) Color(0xFF0B0E16) else Color.White
+    val onTint = inkOn(colors.accent)
     Row(
         modifier
             .onFocusChanged { focused = it.isFocused }
