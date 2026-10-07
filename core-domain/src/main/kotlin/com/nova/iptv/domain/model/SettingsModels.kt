@@ -128,6 +128,7 @@ data class AppSettings(
 }
 
 val AccentSwatches: List<Long> = listOf(
+    0xFFC9A36A, // brand gold = default accent, kept first so it is always reachable
     0xFF3D8BFD,
     0xFF6C5CE7,
     0xFFFF6B6B,

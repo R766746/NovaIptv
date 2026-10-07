@@ -35,7 +35,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 - [ ] **F-12** wire `EmptyState.actionLabel`/`onAction`: GroupPane (:878) + PagedChannelPane (:1094)
       + PagedVodPane (:1665) get "Add playlist" (`onAddPlaylist` threaded from HomeScreen through
       HomeLiveChannels); `VodGridScreen` (VodScreens.kt:456) gets "Back" (`onBack`).
-- [ ] **F-05** brand gold `0xFFC9A36A` back in `AccentSwatches` (`SettingsModels.kt:130`) — makes the
+- [x] **F-05** brand gold `0xFFC9A36A` back in `AccentSwatches` (`SettingsModels.kt:130`) — makes the
       default reachable again from the picker.
 - [ ] **F-13** animate the category-rail collapse: `animateDpAsState` on the 72/156 dp width switch
       (HomeScreen.kt:444, :550).
@@ -85,3 +85,4 @@ next commit)
 - c19e8f3 docs(ui-review): add fix implementation plan and tracker
 - 1f374dd fix(ui): F-01 readable ink on accent fills at all 9 onTint sites
 - ef3b4f6 fix(ui): F-02 human labels for settings enums instead of raw constants
+- ad55072 fix(ui): F-03 Series tab no longer says "No movies"
