@@ -38,6 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.Icon
 import androidx.compose.ui.graphics.SolidColor
@@ -779,6 +782,21 @@ internal fun <T> CycleRow(
                 unfocusedTint = colors.surface2.copy(alpha = 0.30f),
             )
             .clip(RoundedCornerShape(0.dp))
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val i = options.indexOf(value).let { if (it < 0) 0 else it }
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        onChange(options[(i - 1 + options.size) % options.size])
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        onChange(options[(i + 1) % options.size])
+                        true
+                    }
+                    else -> false
+                }
+            }
             .dpadClickable {
                 val i = options.indexOf(value).let { if (it < 0) 0 else it }
                 onChange(options[(i + 1) % options.size])
