@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -38,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.type
@@ -143,7 +146,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
 
-enum class SettingsSection { PLAYLISTS, APPEARANCE, GUIDE, PLAYER, PARENTAL, RECORDINGS, GENERAL }
+enum class SettingsSection { PLAYLISTS, APPEARANCE, GUIDE, PLAYER, REMOTE, PARENTAL, RECORDINGS, GENERAL }
 
 data class EpgRefreshUi(val message: String = "", val active: Boolean = false)
 
@@ -947,9 +950,61 @@ private fun sectionLabel(sec: SettingsSection): String = when (sec) {
     SettingsSection.APPEARANCE -> stringResource(R.string.sec_appearance)
     SettingsSection.GUIDE -> stringResource(R.string.sec_tv_guide)
     SettingsSection.PLAYER -> stringResource(R.string.sec_player)
+    SettingsSection.REMOTE -> stringResource(R.string.sec_remote)
     SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
     SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
     SettingsSection.GENERAL -> stringResource(R.string.sec_general)
+}
+
+private fun defaultSectionHelp(sec: SettingsSection): SettingHelp = when (sec) {
+    SettingsSection.PLAYLISTS -> SettingHelp(
+        title = "Playlists & Sources",
+        category = "Sources",
+        description = "Manage M3U, Xtream Codes, and Stalker IPTV connections. Create custom channel libraries and manage provider connection limits.",
+        recommendation = "Enable Auto-Update on high-speed connections to keep channel lineups up to date.",
+    )
+    SettingsSection.APPEARANCE -> SettingHelp(
+        title = "Appearance & Theme",
+        category = "Interface",
+        description = "Customize color themes, accent colors, poster sizes, and UI font scale. Configure TMDB / OMDB metadata keys for rich artwork.",
+        recommendation = "OLED Black provides optimal contrast and lowest power consumption on OLED televisions.",
+    )
+    SettingsSection.GUIDE -> SettingHelp(
+        title = "TV Guide (EPG)",
+        category = "Electronic Program Guide",
+        description = "Configure timeline view hours, row height, background video preview, and XMLTV source URLs.",
+        recommendation = "Enable Channel Preview to watch current broadcasts while scrolling through upcoming schedule listings.",
+    )
+    SettingsSection.PLAYER -> SettingHelp(
+        title = "Video & Audio Playback",
+        category = "ExoPlayer Engine",
+        description = "Configure live and VOD buffer sizes, hardware direct-to-display tunneling, frame rate matching (AFR), and subtitles.",
+        recommendation = "Match TV refresh rate to video (AFR) for smooth judder-free playback. Use Tunneled Playback if 4K streams drop frames.",
+    )
+    SettingsSection.REMOTE -> SettingHelp(
+        title = "Remote Control Mapping",
+        category = "Navigation & Hardware",
+        description = "Remap TV remote buttons for live playback and VOD. Customize actions for OK, D-pad, Menu, and Color keys.",
+        recommendation = "Set OK Short Press to Show Controls and Long Press to Quick Channel List for fastest navigation.",
+    )
+    SettingsSection.PARENTAL -> SettingHelp(
+        title = "Parental Controls",
+        category = "Security & PIN",
+        description = "Protect sensitive channels and adult groups behind a 4-digit PIN lock.",
+        recommendation = "Keep parental controls enabled and set a memorable 4-digit PIN.",
+    )
+    SettingsSection.RECORDINGS -> SettingHelp(
+        title = "DVR & Scheduled Recordings",
+        category = "Storage & DVR",
+        description = "Configure recording storage destination, start/end padding minutes, and automatic retention policies.",
+        recommendation = "Add 3 to 5 minutes of padding to avoid missing overtime in live sports or delayed broadcasts.",
+    )
+    SettingsSection.GENERAL -> SettingHelp(
+        title = "System & Maintenance",
+        category = "Maintenance",
+        description = "Configure startup mode, export/restore configuration backups, clear cached data, or view diagnostics.",
+        recommendation = "Regularly export a backup file to safeguard your playlists and custom channel configurations.",
+    )
 }
 
 @Composable
@@ -1005,6 +1060,14 @@ fun SettingsScreen(
     val ctx = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
+    var currentHelp by remember(section) { mutableStateOf(defaultSectionHelp(section)) }
+    val sidebarFocusRequester = remember { FocusRequester() }
+    var contentFocused by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = contentFocused) {
+        sidebarFocusRequester.requestFocus()
+    }
+
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
@@ -1056,7 +1119,12 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         NovaTopBar(settings.clock24h)
         Row(Modifier.weight(1f)) {
-            TvLazyColumn(Modifier.width(240.dp).fillMaxHeight().padding(12.dp)) {
+            TvLazyColumn(
+                Modifier
+                    .width(220.dp)
+                    .fillMaxHeight()
+                    .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)
+            ) {
                 items(SettingsSection.entries, key = { it.name }, contentType = { "settings-section" }) { sec ->
                     val label = sectionLabel(sec)
                     var focused by remember { mutableStateOf(false) }
@@ -1066,7 +1134,16 @@ fun SettingsScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
-                            .onFocusChanged { focused = it.isFocused }
+                            .then(if (active) Modifier.focusRequester(sidebarFocusRequester) else Modifier)
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                if (it.isFocused) {
+                                    if (sec != SettingsSection.PARENTAL || !ParentalSettingsPolicy.requiresPin(settings)) {
+                                        section = sec
+                                    }
+                                    currentHelp = defaultSectionHelp(sec)
+                                }
+                            }
                             .focusHighlight(
                                 focusedScale = 1.02f,
                                 cornerRadius = 11.dp,
@@ -1081,7 +1158,10 @@ fun SettingsScreen(
                                 // and editing locked groups all live behind this gate.
                                 if (sec == SettingsSection.PARENTAL && ParentalSettingsPolicy.requiresPin(settings)) {
                                     pinGate = true
-                                } else section = sec
+                                } else {
+                                    section = sec
+                                    currentHelp = defaultSectionHelp(sec)
+                                }
                             }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1103,14 +1183,20 @@ fun SettingsScreen(
                     }
                 }
             }
-            GlassPanel(Modifier.weight(1f).fillMaxHeight().padding(12.dp)) {
+            GlassPanel(
+                Modifier
+                    .weight(1.35f)
+                    .fillMaxHeight()
+                    .padding(horizontal = 6.dp, vertical = 12.dp)
+                    .onFocusChanged { contentFocused = it.hasFocus }
+            ) {
                 // Long sections (Appearance, Player, Parental groups) overflow
                 // the pane; focused rows now bring themselves into view.
                 Column(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(24.dp),
+                        .padding(20.dp),
                 ) {
                     Text(
                         sectionLabel(section),
@@ -1156,6 +1242,14 @@ fun SettingsScreen(
                                 ThemeName.entries.toList(),
                                 settings.theme,
                                 display = { themeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Appearance Theme",
+                                        category = "Interface",
+                                        description = "Select your preferred visual style and background contrast.",
+                                        recommendation = "OLED Black gives deepest contrast and is easiest on the eyes in dark viewing rooms.",
+                                    )
+                                },
                                 onChange = onThemeChange,
                             )
                             Text(stringResource(R.string.accent_color), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
@@ -1176,42 +1270,147 @@ fun SettingsScreen(
                                                 role = Role.RadioButton
                                                 selected = settings.accentArgb == argb
                                             }
+                                            .onFocusChanged {
+                                                if (it.isFocused) {
+                                                    currentHelp = SettingHelp(
+                                                        title = "Accent Color",
+                                                        category = "Interface",
+                                                        description = "Sets the primary highlight color for focused controls, badges, and progress bars.",
+                                                        recommendation = "Brand Gold (#C9A36A) provides 7.9:1 WCAG contrast against dark backgrounds.",
+                                                    )
+                                                }
+                                            }
                                             .glowBorderOnFocus(radius = 14.dp)
                                             .dpadClickable { onUpdate { s -> s.copy(accentArgb = argb) } },
                                     )
                                 }
                             }
-                            CycleRow(stringResource(R.string.list_style), ListStyle.entries.toList(), settings.listStyle, display = { listStyleLabel(it) }) { onUpdate { s -> s.copy(listStyle = it) } }
-                            CycleRow(stringResource(R.string.poster_size), PosterSize.entries.toList(), settings.posterSize, display = { posterSizeLabel(it) }) { onUpdate { s -> s.copy(posterSize = it) } }
-                            ToggleRow(stringResource(R.string.show_numbers), settings.showNumbers) { onUpdate { s -> s.copy(showNumbers = it) } }
-                            ToggleRow(stringResource(R.string.clock_24h), settings.clock24h) { onUpdate { s -> s.copy(clock24h = it) } }
-                            CycleRow(stringResource(R.string.anim_speed), AnimSpeed.entries.toList(), settings.animSpeed, display = { animSpeedLabel(it) }) { onUpdate { s -> s.copy(animSpeed = it) } }
-                            CycleRow(stringResource(R.string.font_scale), listOf(0.9f, 1.0f, 1.1f, 1.25f), settings.fontScale, display = { "${(it * 100).toInt()}%" }) { onUpdate { s -> s.copy(fontScale = it) } }
+                            CycleRow(
+                                stringResource(R.string.list_style),
+                                ListStyle.entries.toList(),
+                                settings.listStyle,
+                                display = { listStyleLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Channel List Style",
+                                        category = "Interface",
+                                        description = "Choose between standard item layout or compact rows with higher information density.",
+                                        recommendation = "Compact is great for large provider lineups with hundreds of channels.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(listStyle = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.poster_size),
+                                PosterSize.entries.toList(),
+                                settings.posterSize,
+                                display = { posterSizeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Poster Card Size",
+                                        category = "Interface",
+                                        description = "Controls the dimensions of movie and series posters in VOD catalogues.",
+                                        recommendation = "Medium provides an ideal balance of visual fidelity and visible grid rows.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(posterSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.show_numbers),
+                                settings.showNumbers,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Channel Numbers",
+                                        category = "Interface",
+                                        description = "Display sequential stream numbers alongside channel titles in channel lists.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(showNumbers = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.clock_24h),
+                                settings.clock24h,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "24-Hour Clock",
+                                        category = "Interface",
+                                        description = "Show the top-bar clock in 24-hour military format instead of 12-hour AM/PM.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(clock24h = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.anim_speed),
+                                AnimSpeed.entries.toList(),
+                                settings.animSpeed,
+                                display = { animSpeedLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Animation Speed",
+                                        category = "Interface",
+                                        description = "Control the speed of screen transitions, drawer slides, and focus scaling animations.",
+                                        recommendation = "Normal provides smooth easing. Off gives instantaneous navigation on low-power TV sticks.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(animSpeed = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.font_scale),
+                                listOf(0.9f, 1.0f, 1.1f, 1.25f),
+                                settings.fontScale,
+                                display = { "${(it * 100).toInt()}%" },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "UI Font Scale",
+                                        category = "Interface",
+                                        description = "Scale interface typography up or down for optimal viewing distance from your screen.",
+                                        recommendation = "Increase to 110% or 125% if sitting far from your television.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(fontScale = it) } }
+
                             Spacer(Modifier.height(16.dp))
                             KeyRow(
                                 label = stringResource(R.string.tmdb_key),
                                 value = settings.tmdbKey,
                                 onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "TMDB API Key",
+                                        category = "Metadata",
+                                        description = "Personal v3 API key from themoviedb.org used to fetch high-resolution backdrops, plot summaries, and cast lists.",
+                                        recommendation = "Get a free API key at themoviedb.org/settings/api to unlock rich movie artwork.",
+                                    )
+                                },
                             )
-                            Text(stringResource(R.string.tmdb_key_hint), color = colors.muted, fontSize = 11.sp)
                             Spacer(Modifier.height(8.dp))
                             KeyRow(
                                 label = stringResource(R.string.omdb_key),
                                 value = settings.omdbKey,
                                 onChange = { v -> onUpdate { s -> s.copy(omdbKey = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OMDb API Key",
+                                        category = "Metadata",
+                                        description = "Optional API key from omdbapi.com used for IMDb ratings, Rotten Tomatoes scores, and awards information.",
+                                        recommendation = "Free keys are available at omdbapi.com.",
+                                    )
+                                },
                             )
-                            Text(stringResource(R.string.omdb_key_hint), color = colors.muted, fontSize = 11.sp)
                             Spacer(Modifier.height(8.dp))
-                            FocusButton(
-                                label = stringResource(R.string.tmdb_fill),
+                            SettingsActionTile(
+                                title = stringResource(R.string.tmdb_fill),
+                                subtitle = "Enrich movie and series catalogues with TMDB posters",
+                                badge = if (enrich.running) "Running" else "Fetch",
                                 onClick = onFillArtwork,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                stringResource(R.string.tmdb_fill_idle_hint),
-                                color = colors.muted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.fillMaxWidth(),
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Enrich Missing Artwork",
+                                        category = "Metadata",
+                                        description = "Scans all imported movies and series in the background and downloads posters and descriptions from TMDB.",
+                                        recommendation = "Run once after adding a large VOD playlist to fill missing poster art.",
+                                    )
+                                },
                             )
                             if (enrich.message.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
@@ -1234,11 +1433,71 @@ fun SettingsScreen(
                             }
                         }
                         SettingsSection.GUIDE -> {
-                            CycleRow(stringResource(R.string.guide_hours), listOf(2, 4, 6, 12), settings.epgHours) { onUpdate { s -> s.copy(epgHours = it) } }
-                            CycleRow(stringResource(R.string.guide_row_height), EpgRowHeight.entries.toList(), settings.epgRowHeight, display = { epgRowHeightLabel(it) }) { onUpdate { s -> s.copy(epgRowHeight = it) } }
-                            ToggleRow(stringResource(R.string.guide_grid_lines), settings.epgGridLines) { onUpdate { s -> s.copy(epgGridLines = it) } }
-                            ToggleRow(stringResource(R.string.guide_preview), settings.preview) { onUpdate { s -> s.copy(preview = it) } }
-                            ToggleRow(stringResource(R.string.guide_autoplay), settings.autoplayPreview) { onUpdate { s -> s.copy(autoplayPreview = it) } }
+                            CycleRow(
+                                stringResource(R.string.guide_hours),
+                                listOf(2, 4, 6, 12),
+                                settings.epgHours,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Timeline Window",
+                                        category = "TV Guide",
+                                        description = "Number of broadcast hours displayed horizontally across the TV Guide timeline grid.",
+                                        recommendation = "4 hours is recommended for standard TV viewing.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(epgHours = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.guide_row_height),
+                                EpgRowHeight.entries.toList(),
+                                settings.epgRowHeight,
+                                display = { epgRowHeightLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Channel Row Height",
+                                        category = "TV Guide",
+                                        description = "Vertical height of channel rows in the electronic program guide.",
+                                        recommendation = "Compact fits more channels per screen; Comfortable gives larger program titles.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(epgRowHeight = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.guide_grid_lines),
+                                settings.epgGridLines,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Time Grid Lines",
+                                        category = "TV Guide",
+                                        description = "Display vertical divider lines between half-hour blocks on the guide schedule timeline.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(epgGridLines = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.guide_preview),
+                                settings.preview,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Channel Preview",
+                                        category = "TV Guide",
+                                        description = "Displays the currently highlighted channel's live broadcast in the background while browsing the guide.",
+                                        recommendation = "Recommended On for seamless TV channel browsing.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(preview = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.guide_autoplay),
+                                settings.autoplayPreview,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Autoplay Preview",
+                                        category = "TV Guide",
+                                        description = "Automatically tunes and plays audio/video when lingering on a channel in the TV Guide.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(autoplayPreview = it) } }
                             
                             Spacer(Modifier.height(24.dp))
                             Text(stringResource(R.string.sec_epg).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
@@ -1255,12 +1514,19 @@ fun SettingsScreen(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             )
-                            Text(stringResource(R.string.epg_source_hint), color = colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(10.dp))
                             KeyRow(
                                 label = stringResource(R.string.epg_source_url),
                                 value = epgUrl,
                                 onChange = { epgUrl = it },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "XMLTV EPG Source URL",
+                                        category = "EPG Sources",
+                                        description = "Custom XMLTV EPG URL (.xml or .xml.gz) or local file path to supplement channel schedules.",
+                                        recommendation = "Add multiple sources if your IPTV provider has incomplete guide data.",
+                                    )
+                                },
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 FocusButton(
@@ -1305,25 +1571,401 @@ fun SettingsScreen(
                                 }
                             }
                             Spacer(Modifier.height(14.dp))
-                            ToggleRow(stringResource(R.string.epg_update_start), settings.updateEpgOnStart) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
-                            ToggleRow(stringResource(R.string.epg_update_playlist), settings.updateEpgOnPlaylistChange) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
-                            CycleRow(stringResource(R.string.epg_past_days), listOf(1, 2, 3, 7), settings.epgPastDays) { onUpdate { s -> s.copy(epgPastDays = it) } }
-                            CycleRow(stringResource(R.string.epg_timeshift), listOf(-6, -3, 0, 1, 3, 6), settings.epgTimeShiftHours) { onUpdate { s -> s.copy(epgTimeShiftHours = it) } }
-                            FocusButton(label = stringResource(R.string.epg_refresh_now), onClick = { onEpgNow(ctx) })
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (epgRefresh.active) {
-                                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(28.dp))
-                                    Spacer(Modifier.width(10.dp))
+                            ToggleRow(
+                                stringResource(R.string.epg_update_start),
+                                settings.updateEpgOnStart,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Update EPG On Start",
+                                        category = "EPG Sync",
+                                        description = "Silently check and download fresh EPG schedules every time the app launches.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.epg_update_playlist),
+                                settings.updateEpgOnPlaylistChange,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Update on Playlist Switch",
+                                        category = "EPG Sync",
+                                        description = "Automatically fetch the corresponding EPG source whenever switching to another active playlist.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.epg_past_days),
+                                listOf(1, 2, 3, 7),
+                                settings.epgPastDays,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "EPG Past History Days",
+                                        category = "EPG Retention",
+                                        description = "How many days of past TV schedule to retain for catchup and reverse timeline browsing.",
+                                        recommendation = "Set to 3 or 7 days if your provider supports catchup / replay.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(epgPastDays = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.epg_timeshift),
+                                listOf(-6, -3, 0, 1, 3, 6),
+                                settings.epgTimeShiftHours,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "EPG Time Offset",
+                                        category = "EPG Sync",
+                                        description = "Shift schedule timings forward or backward by hours if your provider streams from a different timezone.",
+                                        recommendation = "Use 0 if your provider streams in your local timezone.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(epgTimeShiftHours = it) } }
+
+                            SettingsActionTile(
+                                title = stringResource(R.string.epg_refresh_now),
+                                subtitle = "Download latest program schedules",
+                                badge = if (epgRefresh.active) "Syncing" else "Sync",
+                                onClick = { onEpgNow(ctx) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Refresh TV Guide",
+                                        category = "EPG Sync",
+                                        description = "Manually download and re-index the latest program guide schedules from all active sources.",
+                                    )
+                                },
+                            )
+                            if (epgRefresh.active || epgRefresh.message.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (epgRefresh.active) {
+                                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(28.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(
+                                        epgRefresh.message,
+                                        color = if (epgRefresh.active) colors.accent else colors.muted,
+                                        fontSize = 13.sp,
+                                    )
                                 }
-                                Text(
-                                    epgRefresh.message,
-                                    color = if (epgRefresh.active) colors.accent else colors.muted,
-                                    fontSize = 13.sp,
-                                )
                             }
                         }
                         SettingsSection.PLAYER -> {
+                            CycleRow(
+                                stringResource(R.string.player_overlay_timeout),
+                                listOf(3, 5, 8, 12),
+                                settings.overlayTimeoutSec,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Overlay Timeout",
+                                        category = "Player Controls",
+                                        description = "Duration in seconds before playback controls, channel banner, and progress bar fade off-screen during playback.",
+                                        recommendation = "5 seconds is recommended for comfortable reading.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.player_seek),
+                                listOf(5, 10, 15, 30),
+                                settings.seekStepSec,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Seek Step",
+                                        category = "Playback",
+                                        description = "Seconds to jump forward or backward when pressing Left / Right arrows during on-demand video.",
+                                        recommendation = "10 or 15 seconds allows quick navigation past intros.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(seekStepSec = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.player_aspect),
+                                AspectMode.entries.toList(),
+                                settings.aspect,
+                                display = { aspectLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Aspect Ratio",
+                                        category = "Display",
+                                        description = "Scaling mode applied to video output: Fit (maintain aspect ratio), Zoom (crop to screen), or Stretch (fill entire display).",
+                                        recommendation = "Fit is recommended to preserve intended aspect ratio without distortion.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(aspect = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.player_sub_size),
+                                listOf(14, 18, 22, 28),
+                                settings.subtitleSize,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Subtitle Size",
+                                        category = "Subtitles",
+                                        description = "Text font size for embedded and downloaded subtitles.",
+                                        recommendation = "18sp or 22sp is easily readable from 10 feet away on a large screen.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(subtitleSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_auto_next_episode),
+                                settings.autoPlayNextEpisode,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Auto-play Next Episode",
+                                        category = "Series",
+                                        description = "Automatically loads and plays the subsequent episode when the current TV show episode finishes.",
+                                        recommendation = "Recommended On for continuous series binge-watching.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.tv_home_continue_watching),
+                                settings.tvHomeContinueWatching,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Continue Watching Row",
+                                        category = "Home Screen",
+                                        description = "Shows resume tiles for recently viewed movies and episodes directly on your TV home screen.",
+                                        recommendation = "When parental controls are active, adult and PIN-locked titles are automatically excluded.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(tvHomeContinueWatching = it) } }
+
+                            CycleRow(
+                                stringResource(R.string.subs_language),
+                                com.nova.iptv.data.player.SubtitleLangs.codes,
+                                settings.subtitleLanguage.ifBlank { "en" },
+                                display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Preferred Subtitles",
+                                        category = "Subtitles",
+                                        description = "Default language track selected when multiple subtitle options exist.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.subs_auto),
+                                settings.openSubtitlesAuto,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OpenSubtitles Auto-Download",
+                                        category = "Subtitles",
+                                        description = "Automatically searches and downloads subtitles from OpenSubtitles.com if the video lacks embedded tracks.",
+                                        recommendation = if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) "Built-in API key active." else "Requires custom API key below.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(openSubtitlesAuto = it) } }
+
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_key),
+                                value = settings.openSubtitlesKey,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OpenSubtitles API Key",
+                                        category = "Subtitles API",
+                                        description = "Personal Consumer API key from opensubtitles.com. Leave empty to use the application's built-in key.",
+                                        recommendation = "Free API keys can be requested at opensubtitles.com/api.",
+                                    )
+                                },
+                            )
+
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_user),
+                                value = settings.openSubtitlesUser,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesUser = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OpenSubtitles Account",
+                                        category = "Subtitles Account",
+                                        description = "Log in with your OpenSubtitles account for higher daily download limits and VIP ad-free subtitle access.",
+                                    )
+                                },
+                            )
+
+                            KeyRow(
+                                label = stringResource(R.string.opensubtitles_password),
+                                value = settings.openSubtitlesPassword,
+                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
+                                secret = true,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OpenSubtitles Password",
+                                        category = "Subtitles Account",
+                                        description = "Your OpenSubtitles account password. Stored securely on device.",
+                                    )
+                                },
+                            )
+
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.player_live_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            CycleRow(
+                                stringResource(R.string.player_live_buffer),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
+                                settings.liveBufferSize,
+                                display = { bufferSizeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live TV Buffer Size",
+                                        category = "Live Streaming",
+                                        description = "Pre-buffered stream cache size. Larger buffers prevent playback stutter on fluctuating internet connections at the expense of a slight live broadcast delay.",
+                                        recommendation = "Medium (5s) is recommended for most home Wi-Fi networks.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_live_afr),
+                                settings.liveAfr,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Auto Frame Rate (AFR)",
+                                        category = "Live Display",
+                                        description = "Dynamically switches your TV's HDMI display refresh rate (50Hz / 59.94Hz / 60Hz) to match the broadcast feed.",
+                                        recommendation = "Recommended On for smooth, judder-free motion in live sports.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveAfr = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_live_tunnel),
+                                settings.liveTunneling,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Tunneled Playback",
+                                        category = "Hardware Acceleration",
+                                        description = "Hardware direct-to-display tunneling. Decodes video directly to the display processor to reduce CPU overhead and audio drift.",
+                                        recommendation = "Recommended on supported TV chipsets. Turn off if you experience a black screen.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveTunneling = it) } }
+
+                            val liveDelayAuto = stringResource(R.string.live_delay_auto)
+                            CycleRow(
+                                stringResource(R.string.player_live_delay),
+                                listOf(0, 1500, 3000, 5000),
+                                settings.liveTargetOffsetMs,
+                                display = {
+                                    when (it) {
+                                        0 -> liveDelayAuto
+                                        1500 -> "1.5s"
+                                        3000 -> "3s"
+                                        5000 -> "5s"
+                                        else -> "${it}ms"
+                                    }
+                                },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Target Delay",
+                                        category = "Live Edge",
+                                        description = "Target latency behind the real-time live edge. Auto optimizes latency dynamically based on network jitter.",
+                                        recommendation = "Auto or 1.5s gives the closest real-time experience.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
+
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                stringResource(R.string.player_vod_section),
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            CycleRow(
+                                stringResource(R.string.player_vod_buffer),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
+                                settings.bufferSize,
+                                display = { bufferSizeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Buffer Size",
+                                        category = "On-Demand Playback",
+                                        description = "Pre-buffer duration for Movies and TV Series on demand.",
+                                        recommendation = "Medium or Large is recommended for high-bitrate 4K HDR streams.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(bufferSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_vod_afr),
+                                settings.afr,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Auto Frame Rate (AFR)",
+                                        category = "Cinema Display",
+                                        description = "Switches your TV to 24p mode (23.976 / 24Hz) to match standard theatrical film frame rates.",
+                                        recommendation = "Recommended On to eliminate 3:2 pulldown judder during movie playback.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(afr = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_vod_tunnel),
+                                settings.vodTunneling,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Tunneled Playback",
+                                        category = "Hardware Acceleration",
+                                        description = "Direct hardware video tunneling for on-demand playback.",
+                                        recommendation = "Turn off if you experience audio sync issues or black screens.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(vodTunneling = it) } }
+
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                "EXTERNAL PLAYER",
+                                color = colors.muted,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            ToggleRow(
+                                stringResource(R.string.player_external_vod_only),
+                                settings.externalPlayerVodOnly,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "External Player VOD Only",
+                                        category = "External Player",
+                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(externalPlayerVodOnly = it) } }
+
+                            KeyRow(
+                                label = stringResource(R.string.player_external_pkg),
+                                value = settings.externalPlayerPackage,
+                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "External Player Package",
+                                        category = "External Player",
+                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad.",
+                                        recommendation = "Leave empty to use the built-in ExoPlayer engine.",
+                                    )
+                                },
+                            )
+                        }
+                        SettingsSection.REMOTE -> {
                             val remoteActionLabels = mapOf(
                                 RemoteButtonAction.NONE to stringResource(R.string.remote_action_none),
                                 RemoteButtonAction.SHOW_CONTROLS to stringResource(R.string.remote_action_show_controls),
@@ -1343,253 +1985,281 @@ fun SettingsScreen(
                                 RemoteButtonAction.PICTURE_IN_PICTURE to stringResource(R.string.remote_action_picture_in_picture),
                                 RemoteButtonAction.CONTEXT_MENU to stringResource(R.string.remote_action_context_menu),
                             )
-                            CycleRow(stringResource(R.string.player_overlay_timeout), listOf(3, 5, 8, 12), settings.overlayTimeoutSec) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
-                            CycleRow(stringResource(R.string.player_seek), listOf(5, 10, 15, 30), settings.seekStepSec) { onUpdate { s -> s.copy(seekStepSec = it) } }
-                            CycleRow(stringResource(R.string.player_aspect), AspectMode.entries.toList(), settings.aspect, display = { aspectLabel(it) }) { onUpdate { s -> s.copy(aspect = it) } }
-                            CycleRow(stringResource(R.string.player_sub_size), listOf(14, 18, 22, 28), settings.subtitleSize) { onUpdate { s -> s.copy(subtitleSize = it) } }
-                            ToggleRow(stringResource(R.string.player_auto_next_episode), settings.autoPlayNextEpisode) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
-                            ToggleRow(stringResource(R.string.tv_home_continue_watching), settings.tvHomeContinueWatching) {
-                                onUpdate { s -> s.copy(tvHomeContinueWatching = it) }
-                            }
-                            Text(
-                                stringResource(
-                                    if (settings.parentalEnabled) R.string.tv_home_continue_watching_parental_hint
-                                    else R.string.tv_home_continue_watching_hint,
-                                ),
-                                color = colors.muted,
-                                fontSize = 12.sp,
-                            )
-                            CycleRow(
-                                stringResource(R.string.subs_language),
-                                com.nova.iptv.data.player.SubtitleLangs.codes,
-                                settings.subtitleLanguage.ifBlank { "en" },
-                                display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
-                            ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }
-                            ToggleRow(stringResource(R.string.subs_auto), settings.openSubtitlesAuto) {
-                                onUpdate { s -> s.copy(openSubtitlesAuto = it) }
-                            }
-                            Text(
-                                stringResource(
-                                    if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) {
-                                        R.string.opensubtitles_build_key_yes
-                                    } else {
-                                        R.string.opensubtitles_build_key_no
-                                    },
-                                ),
-                                color = if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) colors.muted else colors.accent,
-                                fontSize = 12.sp,
-                            )
-                            KeyRow(
-                                label = stringResource(R.string.opensubtitles_key),
-                                value = settings.openSubtitlesKey,
-                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
-                            )
-                            Text(stringResource(R.string.opensubtitles_key_hint), color = colors.muted, fontSize = 12.sp)
-                            KeyRow(
-                                label = stringResource(R.string.opensubtitles_user),
-                                value = settings.openSubtitlesUser,
-                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesUser = v.trim()) } },
-                            )
-                            KeyRow(
-                                label = stringResource(R.string.opensubtitles_password),
-                                value = settings.openSubtitlesPassword,
-                                onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
-                                secret = true,
-                            )
-                            Text(stringResource(R.string.opensubtitles_account_hint), color = colors.muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.remote_buttons_section),
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(stringResource(R.string.remote_buttons_hint), color = colors.muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(8.dp))
+
                             Text(
                                 stringResource(R.string.remote_header_selection),
                                 color = colors.accent,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
                             )
+                            Spacer(Modifier.height(6.dp))
                             CycleRow(
                                 stringResource(R.string.remote_button_ok_short),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteOkShortAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OK / Center (Short Press)",
+                                        category = "Selection Key",
+                                        description = "Action triggered when clicking the center OK or Select button during playback.",
+                                        recommendation = "Show Playback Controls is standard TV behavior.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteOkShortAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_ok_long),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteOkLongAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "OK / Center (Long Press)",
+                                        category = "Selection Key",
+                                        description = "Action triggered when pressing and holding the OK button for 0.5 seconds.",
+                                        recommendation = "Quick Channel List enables instant zap browsing.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteOkLongAction = it) } }
-                            Spacer(Modifier.height(8.dp))
+
+                            Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.remote_header_dpad_live),
                                 color = colors.accent,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
                             )
+                            Spacer(Modifier.height(6.dp))
+
                             CycleRow(
                                 stringResource(R.string.remote_button_up),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteUpAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Up Arrow (Live TV)",
+                                        category = "D-Pad Live",
+                                        description = "Action triggered when pressing Up on your remote during live broadcast playback.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteUpAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_down),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteDownAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Down Arrow (Live TV)",
+                                        category = "D-Pad Live",
+                                        description = "Action triggered when pressing Down on your remote during live broadcast playback.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteDownAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_left_live),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteLeftLiveAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Left Arrow (Live TV)",
+                                        category = "D-Pad Live",
+                                        description = "Action triggered when pressing Left on your remote during live broadcast playback.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteLeftLiveAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_right_live),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteRightLiveAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Right Arrow (Live TV)",
+                                        category = "D-Pad Live",
+                                        description = "Action triggered when pressing Right on your remote during live broadcast playback.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteRightLiveAction = it) } }
-                            Spacer(Modifier.height(8.dp))
+
+                            Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.remote_header_dpad_vod),
                                 color = colors.accent,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
                             )
+                            Spacer(Modifier.height(6.dp))
+
                             CycleRow(
                                 stringResource(R.string.remote_button_left_vod),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteLeftVodAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Left Arrow (VOD)",
+                                        category = "D-Pad Movies & Series",
+                                        description = "Action triggered when pressing Left during on-demand video playback.",
+                                        recommendation = "Seek Backward is recommended.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteLeftVodAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_right_vod),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteRightVodAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Right Arrow (VOD)",
+                                        category = "D-Pad Movies & Series",
+                                        description = "Action triggered when pressing Right during on-demand video playback.",
+                                        recommendation = "Seek Forward is recommended.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteRightVodAction = it) } }
-                            Spacer(Modifier.height(8.dp))
+
+                            Spacer(Modifier.height(18.dp))
                             Text(
                                 stringResource(R.string.remote_header_menu_color),
                                 color = colors.accent,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
                             )
+                            Spacer(Modifier.height(6.dp))
+
                             CycleRow(
                                 stringResource(R.string.remote_button_menu),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteMenuAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Menu / Info Key",
+                                        category = "Special Buttons",
+                                        description = "Action triggered when pressing Menu, Guide, or Info on your TV remote.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteMenuAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_red),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteRedAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Red Button",
+                                        category = "Color Shortcuts",
+                                        description = "Shortcut assigned to the Red button on traditional European and IPTV remotes.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteRedAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_green),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteGreenAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Green Button",
+                                        category = "Color Shortcuts",
+                                        description = "Shortcut assigned to the Green button on your TV remote.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteGreenAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_yellow),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteYellowAction,
                                 display = { remoteActionLabels.getValue(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Yellow Button",
+                                        category = "Color Shortcuts",
+                                        description = "Shortcut assigned to the Yellow button on your TV remote.",
+                                    )
+                                },
                             ) { onUpdate { s -> s.copy(remoteYellowAction = it) } }
+
                             CycleRow(
                                 stringResource(R.string.remote_button_blue),
                                 RemoteButtonAction.entries.toList(),
                                 settings.remoteBlueAction,
                                 display = { remoteActionLabels.getValue(it) },
-                            ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.player_live_section),
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            CycleRow(
-                                stringResource(R.string.player_live_buffer),
-                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
-                                settings.liveBufferSize,
-                                display = { bufferSizeLabel(it) },
-                            ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
-                            ToggleRow(stringResource(R.string.player_live_afr), settings.liveAfr) { onUpdate { s -> s.copy(liveAfr = it) } }
-                            ToggleRow(stringResource(R.string.player_live_tunnel), settings.liveTunneling) { onUpdate { s -> s.copy(liveTunneling = it) } }
-                            val liveDelayAuto = stringResource(R.string.live_delay_auto)
-                            CycleRow(
-                                stringResource(R.string.player_live_delay),
-                                listOf(0, 1500, 3000, 5000),
-                                settings.liveTargetOffsetMs,
-                                display = {
-                                    when (it) {
-                                        0 -> liveDelayAuto
-                                        1500 -> "1.5s"
-                                        3000 -> "3s"
-                                        5000 -> "5s"
-                                        else -> "${it}ms"
-                                    }
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Blue Button",
+                                        category = "Color Shortcuts",
+                                        description = "Shortcut assigned to the Blue button on your TV remote.",
+                                    )
                                 },
-                            ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.player_vod_section),
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            CycleRow(
-                                stringResource(R.string.player_vod_buffer),
-                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
-                                settings.bufferSize,
-                                display = { bufferSizeLabel(it) },
-                            ) { onUpdate { s -> s.copy(bufferSize = it) } }
-                            ToggleRow(stringResource(R.string.player_vod_afr), settings.afr) { onUpdate { s -> s.copy(afr = it) } }
-                            ToggleRow(stringResource(R.string.player_vod_tunnel), settings.vodTunneling) { onUpdate { s -> s.copy(vodTunneling = it) } }
-                            Text(stringResource(R.string.player_tunnel_hint), color = colors.muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(18.dp))
-                            ToggleRow(stringResource(R.string.player_external_vod_only), settings.externalPlayerVodOnly) {
-                                onUpdate { s -> s.copy(externalPlayerVodOnly = it) }
-                            }
-                            KeyRow(
-                                label = stringResource(R.string.player_external_pkg),
-                                value = settings.externalPlayerPackage,
-                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
-                            )
-                            Text(stringResource(R.string.player_external_pkg_hint), color = colors.muted, fontSize = 12.sp)
+                            ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                         }
                         SettingsSection.PARENTAL -> {
-                            ToggleRow(stringResource(R.string.parental_enable), settings.parentalEnabled) { enabled ->
+                            ToggleRow(
+                                stringResource(R.string.parental_enable),
+                                settings.parentalEnabled,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Enable Parental Controls",
+                                        category = "Parental Controls",
+                                        description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
+                                        recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
+                                    )
+                                },
+                            ) { enabled ->
                                 if (enabled && settings.parentalPinHash.isBlank()) {
                                     setPinOpen = true
                                 } else {
                                     onUpdate { s -> s.copy(parentalEnabled = enabled) }
                                 }
                             }
-                            FocusButton(
-                                label = stringResource(
+                            SettingsActionTile(
+                                title = stringResource(
                                     if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
                                 ),
+                                subtitle = "Configure your 4-digit security PIN code",
+                                badge = if (settings.parentalPinHash.isBlank()) "Setup" else "Change",
                                 onClick = { setPinOpen = true },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Parental Security PIN",
+                                        category = "Security",
+                                        description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
+                                        recommendation = "Choose a memorable 4-digit numeric code.",
+                                    )
+                                },
                             )
-                            Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(14.dp))
+                            Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            Spacer(Modifier.height(4.dp))
                             groups.forEach { group ->
-                                ToggleRow(group, group in settings.lockedGroups) { locked ->
+                                ToggleRow(
+                                    group,
+                                    group in settings.lockedGroups,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Lock Group: $group",
+                                            category = "Locked Categories",
+                                            description = "When locked, opening channels in this category requires entering your parental PIN.",
+                                        )
+                                    },
+                                ) { locked ->
                                     onUpdate { s ->
                                         s.copy(lockedGroups = if (locked) s.lockedGroups + group else s.lockedGroups - group)
                                     }
@@ -1597,23 +2267,28 @@ fun SettingsScreen(
                             }
                         }
                         SettingsSection.RECORDINGS -> {
-                            FocusButton(
-                                label = stringResource(if (hasFolderPicker) R.string.rec_pick_folder else R.string.rec_use_app_folder),
-                                onClick = {
-                                    if (hasFolderPicker) tree.launch(null)
-                                    else onUpdate { s -> s.copy(recTreeUri = "") }
-                                },
-                            )
-                            Text(
-                                stringResource(
+                            SettingsActionTile(
+                                title = stringResource(if (hasFolderPicker) R.string.rec_pick_folder else R.string.rec_use_app_folder),
+                                subtitle = stringResource(
                                     when {
                                         settings.recTreeUri.isNotBlank() -> R.string.rec_external_folder_selected
                                         hasFolderPicker -> R.string.rec_app_folder_selected
                                         else -> R.string.rec_folder_picker_unavailable
                                     },
                                 ),
-                                color = colors.muted,
-                                fontSize = 12.sp,
+                                badge = "Browse",
+                                onClick = {
+                                    if (hasFolderPicker) tree.launch(null)
+                                    else onUpdate { s -> s.copy(recTreeUri = "") }
+                                },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Recording Storage Location",
+                                        category = "DVR Storage",
+                                        description = "Folder on internal storage or attached USB drive where scheduled and live stream recordings will be saved.",
+                                        recommendation = "External USB storage formatted as FAT32 or exFAT is recommended for extended recording capacity.",
+                                    )
+                                },
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -1679,101 +2354,254 @@ fun SettingsScreen(
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
-                            CycleRow(stringResource(R.string.rec_padding), listOf(0, 1, 3, 5, 10), settings.recPaddingMin) { onUpdate { s -> s.copy(recPaddingMin = it) } }
-                            ToggleRow(stringResource(R.string.rec_delete_watched), settings.recDeleteWatched) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
-                            Text(stringResource(R.string.rec_delete_watched_summary), color = colors.muted, fontSize = 12.sp)
-                            Text(stringResource(R.string.rec_quality_note), color = colors.muted, fontSize = 13.sp)
-                            Text(stringResource(R.string.rec_concurrent_note), color = colors.muted, fontSize = 13.sp)
+                            CycleRow(
+                                stringResource(R.string.rec_padding),
+                                listOf(0, 1, 3, 5, 10),
+                                settings.recPaddingMin,
+                                display = { "${it} min" },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Recording Padding Minutes",
+                                        category = "DVR Schedule",
+                                        description = "Additional buffer minutes added before start time and after end time of scheduled recordings.",
+                                        recommendation = "3 or 5 minutes prevents missed endings during live sports or broadcast overruns.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(recPaddingMin = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.rec_delete_watched),
+                                settings.recDeleteWatched,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Auto-Delete Watched",
+                                        category = "DVR Retention",
+                                        description = "Automatically deletes recorded programs once watched in full to reclaim storage space.",
+                                        recommendation = "Turn on if recording to limited internal TV flash storage.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
                         }
                         SettingsSection.GENERAL -> {
-                            CycleRow(stringResource(R.string.startup_mode), StartupMode.entries.toList(), settings.startupMode, display = { startupLabel(it) }) { onUpdate { s -> s.copy(startupMode = it) } }
-                            FocusButton(
-                                label = stringResource(R.string.backup_export),
-                                onClick = {
-                                    if (onBackupExportRequest()) {
-                                        if (hasDocPicker) {
-                                            try {
-                                                createDoc.launch("nova-backup.json")
-                                            } catch (_: Exception) {
+                            CycleRow(
+                                stringResource(R.string.startup_mode),
+                                StartupMode.entries.toList(),
+                                settings.startupMode,
+                                display = { startupLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Startup Screen",
+                                        category = "System",
+                                        description = "Screen presented when the application launches: Last Played Channel, TV Guide, or Home Dashboard.",
+                                        recommendation = "Last Channel gives an instant cable TV feel upon turning on.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(startupMode = it) } }
+
+                            SettingsCard(title = stringResource(R.string.sec_backup_restore)) {
+                                SettingsActionTile(
+                                    title = stringResource(R.string.backup_export),
+                                    subtitle = stringResource(R.string.backup_export_sub),
+                                    badge = "Export",
+                                    onClick = {
+                                        if (onBackupExportRequest()) {
+                                            if (hasDocPicker) {
+                                                try {
+                                                    createDoc.launch("nova-backup.json")
+                                                } catch (_: Exception) {
+                                                    showBackupExportDialog = true
+                                                }
+                                            } else {
                                                 showBackupExportDialog = true
                                             }
-                                        } else {
-                                            showBackupExportDialog = true
                                         }
-                                    }
-                                },
-                            )
-                            FocusButton(
-                                label = stringResource(R.string.backup_import),
-                                onClick = {
-                                    if (hasDocPicker) {
-                                        try {
-                                            openDoc.launch(arrayOf("application/json", "*/*"))
-                                        } catch (_: Exception) {
+                                    },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Export Backup",
+                                            category = "Backup & Data",
+                                            description = "Exports all playlists, custom channels, locked groups, and settings into a JSON backup file.",
+                                            recommendation = "Save backup files to external USB storage or network share for safekeeping.",
+                                        )
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.backup_import),
+                                    subtitle = stringResource(R.string.backup_import_sub),
+                                    badge = "Restore",
+                                    onClick = {
+                                        if (hasDocPicker) {
+                                            try {
+                                                openDoc.launch(arrayOf("application/json", "*/*"))
+                                            } catch (_: Exception) {
+                                                showBackupRestoreDialog = true
+                                            }
+                                        } else {
                                             showBackupRestoreDialog = true
                                         }
-                                    } else {
-                                        showBackupRestoreDialog = true
-                                    }
-                                },
-                            )
-                            FocusButton(label = stringResource(R.string.clear_cache), onClick = onClearCaches)
-                            FocusButton(label = stringResource(R.string.clear_favorites), onClick = { confirmClearFavorites = true })
-                            FocusButton(label = stringResource(R.string.clear_history), onClick = { confirmClearHistory = true })
-                            FocusButton(label = stringResource(R.string.reset_settings), onClick = onReset)
-                            
-                            Spacer(Modifier.height(24.dp))
-                            Text(stringResource(R.string.sec_subscription).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
-                            Spacer(Modifier.height(8.dp))
-                            
-                            Text(
-                                stringResource(R.string.subscription_settings_description),
-                                color = colors.muted,
-                                fontSize = 14.sp,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            FocusButton(
-                                label = stringResource(R.string.subscription_open),
-                                onClick = onSubscription,
-                            )
-                            
-                            Spacer(Modifier.height(24.dp))
-                            Text(stringResource(R.string.sec_about).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
-                            Spacer(Modifier.height(8.dp))
-                            
-                            Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = colors.onBackground, fontSize = 16.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.about_player_only), color = colors.muted, fontSize = 14.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.about_tmdb), color = colors.muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(8.dp))
-                            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                            val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-                            Text(stringResource(R.string.about_memory_status, formatBytes(mi.totalMem), LowRam.isLowRam), color = colors.muted, fontSize = 13.sp)
-                            Spacer(Modifier.height(12.dp))
-                            FocusButton(label = stringResource(R.string.about_privacy), onClick = {
-                                runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.privacy_url))))
-                                }
-                            })
-                            Spacer(Modifier.height(8.dp))
-                            FocusButton(label = stringResource(R.string.about_terms), onClick = {
-                                runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.terms_url))))
-                                }
-                            })
-                            Spacer(Modifier.height(8.dp))
-                            FocusButton(label = stringResource(R.string.about_feedback), onClick = {
-                                runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.feedback_url))))
-                                }
-                            })
-                            Spacer(Modifier.height(8.dp))
-                            FocusButton(label = stringResource(R.string.about_diagnostics), onClick = onDiagnostics)
+                                    },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Restore Backup",
+                                            category = "Backup & Data",
+                                            description = "Restores all configurations and saved playlists from a previously exported JSON backup file.",
+                                        )
+                                    },
+                                )
+                            }
+
+                            SettingsCard(title = stringResource(R.string.sec_maintenance)) {
+                                SettingsActionTile(
+                                    title = stringResource(R.string.clear_cache),
+                                    subtitle = stringResource(R.string.clear_cache_sub),
+                                    badge = "Clear",
+                                    onClick = onClearCaches,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Clear Storage Cache",
+                                            category = "Maintenance",
+                                            description = "Frees up local TV flash storage by clearing cached channel logos, poster thumbnails, and temporary network data.",
+                                        )
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.clear_favorites),
+                                    subtitle = stringResource(R.string.clear_fav_sub),
+                                    badge = "Reset",
+                                    onClick = { confirmClearFavorites = true },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Clear Favorites",
+                                            category = "Maintenance",
+                                            description = "Removes all channels from your saved favorites list.",
+                                        )
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.clear_history),
+                                    subtitle = stringResource(R.string.clear_hist_sub),
+                                    badge = "Reset",
+                                    onClick = { confirmClearHistory = true },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Clear Watch History",
+                                            category = "Maintenance",
+                                            description = "Clears resume points and playback progress for all movies and TV shows.",
+                                        )
+                                    },
+                                )
+                            }
+
+                            SettingsCard(title = stringResource(R.string.sec_danger_zone)) {
+                                SettingsActionTile(
+                                    title = stringResource(R.string.reset_settings),
+                                    subtitle = stringResource(R.string.reset_settings_sub),
+                                    badge = "Reset",
+                                    isDanger = true,
+                                    onClick = onReset,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Reset All Settings",
+                                            category = "Danger Zone",
+                                            description = "Restores all player, guide, and appearance settings back to their factory default values. Your playlists and favorites will NOT be deleted.",
+                                            recommendation = "Use this if you experience unexpected playback issues or wish to start fresh.",
+                                        )
+                                    },
+                                )
+                            }
+
+                            SettingsCard(title = stringResource(R.string.sec_subscription)) {
+                                SettingsActionTile(
+                                    title = stringResource(R.string.subscription_open),
+                                    subtitle = stringResource(R.string.subscription_settings_description),
+                                    badge = "Manage",
+                                    onClick = onSubscription,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Subscription & Pro Features",
+                                            category = "Licensing",
+                                            description = "Check your Vesper / Nova subscription status, unlock premium features, and manage active licenses.",
+                                        )
+                                    },
+                                )
+                            }
+
+                            SettingsCard(title = stringResource(R.string.sec_about)) {
+                                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                                val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+
+                                Text(
+                                    stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                                    color = colors.onBackground,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                                Text(
+                                    stringResource(R.string.about_memory_status, formatBytes(mi.totalMem), LowRam.isLowRam),
+                                    color = colors.muted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.about_diagnostics),
+                                    subtitle = stringResource(R.string.diag_sub),
+                                    badge = "Run",
+                                    onClick = onDiagnostics,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Hardware Diagnostics",
+                                            category = "Diagnostics",
+                                            description = "Runs comprehensive checks on available memory, network ping/bandwidth, and device hardware video decoders.",
+                                        )
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.about_privacy),
+                                    badge = "Open",
+                                    onClick = {
+                                        runCatching {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.privacy_url))))
+                                        }
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.about_terms),
+                                    badge = "Open",
+                                    onClick = {
+                                        runCatching {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.terms_url))))
+                                        }
+                                    },
+                                )
+
+                                SettingsActionTile(
+                                    title = stringResource(R.string.about_feedback),
+                                    badge = "Open",
+                                    onClick = {
+                                        runCatching {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.feedback_url))))
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
+            SettingsInspectorPane(
+                help = currentHelp,
+                modifier = Modifier
+                    .weight(0.95f)
+                    .fillMaxHeight()
+                    .padding(start = 6.dp, top = 12.dp, bottom = 12.dp, end = 14.dp),
+            )
         }
     }
     if (playlistSync?.active == true) {

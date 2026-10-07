@@ -17,8 +17,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.TvTextField
+import com.nova.iptv.ui.theme.inkOn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -767,6 +770,7 @@ internal fun <T> CycleRow(
     options: List<T>,
     value: T,
     display: @Composable (T) -> String = { it.toString() },
+    onFocus: (() -> Unit)? = null,
     onChange: (T) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -774,21 +778,18 @@ internal fun <T> CycleRow(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
             .focusHighlight(
                 focusedScale = 1.0f,
-                cornerRadius = 0.dp,
+                cornerRadius = 8.dp,
                 tint = colors.accent.copy(alpha = 0.16f),
                 unfocusedTint = colors.surface2.copy(alpha = 0.30f),
             )
-            .clip(RoundedCornerShape(0.dp))
+            .clip(RoundedCornerShape(8.dp))
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val i = options.indexOf(value).let { if (it < 0) 0 else it }
                 when (event.key) {
-                    Key.DirectionLeft -> {
-                        onChange(options[(i - 1 + options.size) % options.size])
-                        true
-                    }
                     Key.DirectionRight -> {
                         onChange(options[(i + 1) % options.size])
                         true
@@ -828,10 +829,22 @@ internal fun <T> CycleRow(
 }
 
 @Composable
-internal fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(
+    label: String,
+    value: Boolean,
+    onFocus: (() -> Unit)? = null,
+    onChange: (Boolean) -> Unit,
+) {
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
-    CycleRow(label, listOf(false, true), value, display = { if (it) on else off }, onChange = onChange)
+    CycleRow(
+        label = label,
+        options = listOf(false, true),
+        value = value,
+        display = { if (it) on else off },
+        onFocus = onFocus,
+        onChange = onChange,
+    )
 }
 
 @Composable
@@ -841,6 +854,7 @@ internal fun KeyRow(
     onChange: (String) -> Unit,
     secret: Boolean = false,
     placeholder: String = "",
+    onFocus: (() -> Unit)? = null,
 ) {
     val colors = LocalNovaPalette.current
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
@@ -868,6 +882,7 @@ internal fun KeyRow(
                 .width(if (secret) 276.dp else 320.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.background.copy(alpha = 0.55f))
+                .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
                 .focusHighlight(
                     focusedScale = 1.0f,
                     cornerRadius = 0.dp,
@@ -913,6 +928,198 @@ internal fun KeyRow(
                     ),
                     tint = if (eyeFocused) colors.accent else colors.muted,
                     modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+data class SettingHelp(
+    val title: String,
+    val description: String,
+    val category: String? = null,
+    val recommendation: String? = null,
+)
+
+@Composable
+internal fun SettingsInspectorPane(
+    help: SettingHelp?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    GlassPanel(modifier = modifier) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent),
+                )
+                Text(
+                    text = (help?.category ?: stringResource(R.string.settings_inspector_title)).uppercase(),
+                    color = colors.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = help?.title ?: stringResource(R.string.settings_inspector_title),
+                color = colors.onBackground,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier
+                    .width(32.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.accent.copy(alpha = 0.6f)),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = help?.description.orEmpty(),
+                color = colors.onBackground.copy(alpha = 0.85f),
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+            )
+            if (!help?.recommendation.isNullOrBlank()) {
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface2.copy(alpha = 0.45f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .padding(14.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_recommendation).uppercase(),
+                        color = colors.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = help.recommendation.orEmpty(),
+                        color = colors.onBackground,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsCard(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                title.uppercase(),
+                color = colors.muted,
+                fontSize = 11.sp,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+            )
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface2.copy(alpha = 0.20f))
+                .border(1.dp, colors.onBackground.copy(alpha = 0.05f), RoundedCornerShape(12.dp))
+                .padding(8.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun SettingsActionTile(
+    title: String,
+    subtitle: String? = null,
+    badge: String? = null,
+    isDanger: Boolean = false,
+    onClick: () -> Unit,
+    onFocus: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val onTint = inkOn(if (isDanger) colors.danger else colors.accent)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocus?.invoke()
+            }
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 10.dp,
+                tint = if (isDanger) colors.danger else colors.accent,
+                unfocusedTint = if (isDanger) colors.danger.copy(alpha = 0.12f) else colors.surface2.copy(alpha = 0.30f),
+                showBorder = false,
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = if (focused) onTint else if (isDanger) colors.danger else colors.onBackground,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    color = if (focused) onTint.copy(alpha = 0.85f) else colors.muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (focused) onTint.copy(alpha = 0.2f) else if (isDanger) colors.danger.copy(alpha = 0.2f) else colors.accent.copy(alpha = 0.16f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    badge,
+                    color = if (focused) onTint else if (isDanger) colors.danger else colors.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }

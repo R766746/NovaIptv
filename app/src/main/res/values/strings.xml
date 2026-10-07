@@ -264,11 +264,24 @@
     <string name="sec_appearance">Appearance</string>
     <string name="sec_tv_guide">TV Guide</string>
     <string name="sec_player">Player</string>
+    <string name="sec_remote">Remote Control</string>
     <string name="sec_parental">Parental</string>
     <string name="sec_recordings">Recordings</string>
     <string name="sec_general">General</string>
     <string name="sec_about">About</string>
     <string name="sec_diagnostics">Diagnostics</string>
+    <string name="settings_inspector_title">Setting Guide</string>
+    <string name="settings_recommendation">Recommendation</string>
+    <string name="sec_backup_restore">Backup &amp; Restore</string>
+    <string name="sec_maintenance">Storage &amp; Maintenance</string>
+    <string name="sec_danger_zone">Danger Zone</string>
+    <string name="backup_export_sub">Save playlists, favorites and settings to file</string>
+    <string name="backup_import_sub">Restore settings from a JSON backup file</string>
+    <string name="clear_cache_sub">Free disk space by clearing image and data cache</string>
+    <string name="clear_fav_sub">Remove all channels from favorites</string>
+    <string name="clear_hist_sub">Clear playback progress for movies and series</string>
+    <string name="reset_settings_sub">Restore default settings without removing playlists</string>
+    <string name="diag_sub">Hardware memory, network and codec support</string>
 
     <string name="playlist_updated">Updated %1$s</string>
     <string name="playlist_never_updated">Not updated yet</string>
