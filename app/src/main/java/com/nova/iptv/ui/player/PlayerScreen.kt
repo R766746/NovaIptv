@@ -784,7 +784,8 @@ fun PlayerScreen(
                             Spacer(Modifier.width(12.dp))
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(state.channel?.name ?: state.target?.title.orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            val osdTitle = state.channel?.let { "${it.number} · ${it.name}" } ?: state.target?.title.orEmpty()
+                            Text(osdTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             val now = state.nowNext.now
                             if (now != null) {
                                 Text(now.title, color = Color.White.copy(0.85f), fontSize = 14.sp)
@@ -865,17 +866,19 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlayerControlIcon(Icons.Default.SkipPrevious, stringResource(R.string.player_previous), enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
+                        PlayerControlIcon(Icons.Default.SkipPrevious, stringResource(if (state.isLive) R.string.player_previous_channel else R.string.player_previous), enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(
-                            Icons.Default.FastRewind,
-                            stringResource(R.string.player_rewind),
-                            enabled = state.seekable && state.duration > 0L,
-                            onClick = onSeekBack,
-                            seekHoldForward = false,
-                            onSeekHold = onSeekKey,
-                        )
-                        Spacer(Modifier.width(14.dp))
+                        if (state.seekable) {
+                            PlayerControlIcon(
+                                Icons.Default.FastRewind,
+                                stringResource(R.string.player_rewind),
+                                enabled = state.duration > 0L,
+                                onClick = onSeekBack,
+                                seekHoldForward = false,
+                                onSeekHold = onSeekKey,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                        }
                         PlayerControlIcon(
                             icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             label = stringResource(if (state.isPlaying) R.string.player_pause else R.string.play),
@@ -887,17 +890,19 @@ fun PlayerScreen(
                                 },
                             primary = true,
                         )
-                        Spacer(Modifier.width(14.dp))
-                        PlayerControlIcon(
-                            Icons.Default.FastForward,
-                            stringResource(R.string.player_forward),
-                            enabled = state.seekable && state.duration > 0L,
-                            onClick = onSeekForward,
-                            seekHoldForward = true,
-                            onSeekHold = onSeekKey,
-                        )
+                        if (state.seekable) {
+                            Spacer(Modifier.width(14.dp))
+                            PlayerControlIcon(
+                                Icons.Default.FastForward,
+                                stringResource(R.string.player_forward),
+                                enabled = state.duration > 0L,
+                                onClick = onSeekForward,
+                                seekHoldForward = true,
+                                onSeekHold = onSeekKey,
+                            )
+                        }
                         Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.SkipNext, stringResource(R.string.player_next), enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
+                        PlayerControlIcon(Icons.Default.SkipNext, stringResource(if (state.isLive) R.string.player_next_channel else R.string.player_next), enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
                         Spacer(Modifier.width(28.dp))
                         PlayerControlIcon(Icons.Default.Audiotrack, stringResource(R.string.overlay_audio), onClick = {
                             subMenu = "audio"

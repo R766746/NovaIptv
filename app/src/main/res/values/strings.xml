@@ -203,6 +203,8 @@
     <string name="player_pause">Pause</string>
     <string name="player_forward">Forward</string>
     <string name="player_next">Next</string>
+    <string name="player_previous_channel">Previous channel</string>
+    <string name="player_next_channel">Next channel</string>
     <string name="player_next_episode_countdown">Next episode in %1$d</string>
     <string name="player_play_now">Play now</string>
     <string name="player_options_header">OPTIONS</string>
