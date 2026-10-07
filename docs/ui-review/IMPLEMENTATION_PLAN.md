@@ -61,7 +61,7 @@ current app code (310 Kotlin files). The rebase also removes the old "unrelated 
 
 ## Wave 5 — hygiene
 
-- [ ] **N-1** delete orphaned `strings.xml` entries (recomputed after F-02 wires 21 labels +
+- [x] **N-1** delete orphaned `strings.xml` entries (recomputed after F-02 wires 21 labels +
       F-03 uses `empty_series`; no `getIdentifier` dynamic lookups exist).
 - [ ] **F-04/N-2/N-3** `store/README.md`: mark `screenshot_02/03/04` stale (re-shoot needed), add the
       4 current captures, flag `screenshot_03_live_tv.png` redaction artifacts. Actual re-shoots need a
@@ -95,3 +95,4 @@ next commit)
 - 2fedec4 fix(ui): F-07 consolidate the five reds onto the live token
 - 76966ff fix(ui): M-2 channel list expands when there is nothing to preview
 - 707c741 fix(ui): F-10 live OSD stops presenting a VOD transport row
+- cbf0a90 fix(ui): M-4 give the player sheet's nested back-row header treatment
