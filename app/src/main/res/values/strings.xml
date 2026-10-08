@@ -71,6 +71,11 @@
     <string name="playlist_desc_backup">Restore from .json</string>
     <string name="playlist_desc_mobile">Phone browser setup</string>
     <string name="playlist_desc_smart">URL, Xtream, Stalker</string>
+    <string name="playlist_type_m3u">M3U Playlist</string>
+    <string name="playlist_type_xtream">Xtream Codes</string>
+    <string name="playlist_type_one_stream">OneStream</string>
+    <string name="playlist_type_stalker">Stalker Portal</string>
+    <string name="playlist_type_file">Local File</string>
     <string name="action_list_playlists">LIST PLAYLISTS</string>
     <string name="terms_of_service_agree">By using this application, you agree to the Terms of Services.</string>
     <string name="field_mac_address">MAC Address</string>
@@ -574,6 +579,7 @@
     <string name="rec_storage_summary">%1$s used by %2$d recordings</string>
     <string name="rec_storage_empty">No recordings stored yet</string>
     <string name="rec_storage_free">%1$s free on this volume</string>
+    <string name="rec_storage_free_unknown">Available storage unknown</string>
     <string name="mobile_rec_concurrent_title">Recordings at once</string>
     <string name="mobile_rec_at_once_value">%1$d</string>
     <string name="mobile_rec_running_now">%1$d recording now</string>
@@ -916,6 +922,7 @@
     <string name="multiview_audio_active">AUDIO</string>
     <string name="multiview_tile_actions">TILE ACTIONS</string>
     <string name="multiview_fullscreen">Full screen</string>
+    <string name="multiview_fullscreen_exit">Exit full screen</string>
     <string name="multiview_replace">Replace channel</string>
     <string name="multiview_retry">Retry stream</string>
     <string name="multiview_swap">Swap with adjacent tile</string>
@@ -962,6 +969,7 @@
     <string name="mobile_live_mute">Mute preview</string>
     <string name="mobile_live_unmute">Unmute preview</string>
     <string name="mobile_live_fullscreen">Play full screen</string>
+    <string name="mobile_live_preview_close">Close preview</string>
     <string name="mobile_live_no_guide">No guide data</string>
     <string name="mobile_live_program_now">Now</string>
     <string name="mobile_live_guide_window">Guide: next %1$d h</string>

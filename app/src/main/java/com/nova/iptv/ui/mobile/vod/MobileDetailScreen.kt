@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import com.nova.iptv.ui.mobile.home.MobilePosterFallback
+import com.nova.iptv.ui.theme.inkOn
+import com.nova.iptv.ui.theme.novaColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
@@ -206,7 +208,7 @@ fun MobileDetailScreen(
                                 Icon(
                                     imageVector = if (item.watchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                                     contentDescription = stringResource(if (item.watchlist) R.string.watchlist_added else R.string.watchlist),
-                                    tint = if (item.watchlist) Color(0xFFC9A36A) else Color.White,
+                                    tint = if (item.watchlist) novaColors().accent else Color.White,
                                 )
                             }
                         }
@@ -389,7 +391,7 @@ private fun DetailHeader(
             Text(
                 text = item.genres.take(4).joinToString("  •  "),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = Color(0xFFC9A36A),
+                color = novaColors().accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -409,8 +411,8 @@ private fun DetailHeader(
                     .weight(1.3f)
                     .height(48.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFC9A36A),
-                    contentColor = Color.Black,
+                    containerColor = novaColors().accent,
+                    contentColor = inkOn(novaColors().accent),
                 ),
                 shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -642,8 +644,8 @@ private fun MobileEpisodeRow(
                     onClick = onPlay,
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC9A36A),
-                        contentColor = Color.Black,
+                        containerColor = novaColors().accent,
+                        contentColor = inkOn(novaColors().accent),
                     ),
                 ) {
                     Icon(

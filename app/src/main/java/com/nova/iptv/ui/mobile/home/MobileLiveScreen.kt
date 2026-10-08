@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VolumeOff
@@ -248,6 +249,10 @@ fun MobileLiveScreen(
                             nowMs = tick,
                             clock24h = clock24h,
                             onFullscreen = { previewChannel?.let(onPlayFullscreen) },
+                            onDismiss = {
+                                vm.releasePreview()
+                                previewPlayer = null
+                            },
                             vm = vm,
                             modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
                         )
@@ -292,6 +297,7 @@ private fun LivePreviewPane(
     onFullscreen: () -> Unit,
     vm: MobileLiveViewModel,
     modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
 ) {
     var muted by remember { mutableStateOf(false) }
     val current = remember(programs, nowMs) {
@@ -356,6 +362,21 @@ private fun LivePreviewPane(
                 }
 
                 if (previewPlayer != null) {
+                    if (onDismiss != null) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.mobile_live_preview_close),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = { muted = !muted },
                         modifier = Modifier

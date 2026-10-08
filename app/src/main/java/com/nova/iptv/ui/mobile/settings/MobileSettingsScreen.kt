@@ -95,6 +95,7 @@ import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.ui.mobile.parental.MobilePinDialog
 import com.nova.iptv.ui.settings.PlaylistSourceDraft
 import com.nova.iptv.ui.settings.RecordingSummary
+import com.nova.iptv.ui.settings.playlistTypeLabel
 import kotlinx.coroutines.launch
 
 /** Destructive rows that must ask first. Deleting a source is the one with real consequences. */
@@ -483,7 +484,7 @@ fun MobileSettingsScreen(
                     if (playlists.isNotEmpty()) {
                         MobileSettingsRow(
                             title = stringResource(R.string.mobile_settings_active_source),
-                            summary = activeSource?.let { "${it.name} (${it.type.name})" }
+                            summary = activeSource?.let { "${it.name} (${playlistTypeLabel(it.type)})" }
                                 ?: stringResource(R.string.mobile_settings_active_source_summary),
                             icon = Icons.Default.Dns,
                             iconTint = novaColors().accent,
@@ -532,13 +533,13 @@ fun MobileSettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     MobileSettingsValueBadge(
-                                        text = playlist.type.name,
+                                        text = playlistTypeLabel(playlist.type),
                                         color = if (playlist.id == activeSource?.id) novaColors().accent else novaColors().muted,
                                     )
                                 }
                                 val subText = when {
                                     playlist.url.isNotBlank() -> playlist.url
-                                    else -> playlist.type.name
+                                    else -> playlistTypeLabel(playlist.type)
                                 }
                                 Text(
                                     text = subText,

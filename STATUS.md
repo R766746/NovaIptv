@@ -1754,3 +1754,12 @@ download UI belong exclusively in `vesper-website`.
 - **Player Orientation Toggle & Fullscreen Polish:** Added fullscreen rotation button in mobile player top bar with reliable landscape forcing (`ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE`), responsive orientation restoration to portrait on exit, and edge-to-edge immersive playback.
 - **Verification:** Verified on isolated branch `feature/mobile-ui-redesign` via `./gradlew :app:assembleDebug`, `./gradlew testDebugUnitTest` (all tests passed), and live on-device testing and screencaps on Samsung Galaxy S22 (`R5CT63BSE3J`, One UI 6.1 / Android 14).
 
+## Mobile UI Audit Hardening & Verification (2026-10-08)
+
+- **MR-1 (Source badges):** Replaced raw enum constants (`playlist.type.name`) with localized `playlistTypeLabel(v: PlaylistType)` from `SettingsLabels.kt` in `MobileSettingsComponents.kt` and `MobileSettingsScreen.kt`.
+- **MR-2 & MR-8 (Storage bar):** Guarded `freeBytes != null && freeBytes >= 0L` to prevent false 100% full bars when free space is undetermined; aligned track color with free legend dot (`#5A5868`).
+- **MR-3 & MR-4 (Orientation & Fullscreen a11y):** Fullscreen button in `MobilePlayerScreen.kt` now dynamically announces `multiview_fullscreen` ("Full screen") vs `multiview_fullscreen_exit` ("Exit full screen"); removed hardcoded portrait lock in `MainActivity.kt` and restored `SCREEN_ORIENTATION_UNSPECIFIED` on player exit to allow sensor-based landscape grid viewing on tablets and phones.
+- **MR-5 & MR-6 (Token hygiene & a11y semantics):** Replaced hardcoded `#C9A36A` literals with dynamic `novaColors().accent` and `inkOn(accent)` across `MobileDetailScreen.kt` and `MobileSettingsComponents.kt`; added `role = Role.Button` to VIP card, theme picker sheet rows, and source picker sheet rows.
+- **MR-7 (Collapsible Live preview):** Added dismiss `IconButton` (`Icons.Default.Close`) to `LivePreviewPane` in `MobileLiveScreen.kt` calling `vm.releasePreview()` to smoothly re-collapse the preview box and return channel browsing to full-height.
+- **Verification:** Verified via `./gradlew testDebugUnitTest` (89 test classes, all passed), `./gradlew lintDebug` (0 errors), and `./gradlew :app:assembleDebug assembleRelease` (minified release APK clean). Installed and verified live on physical Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14).
+

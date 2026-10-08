@@ -62,9 +62,6 @@ class MainActivity : ComponentActivity() {
         searchLaunch.value = intent.toSearchTarget()
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (!com.nova.iptv.core.util.isTvDevice(this) && savedInstanceState == null) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
         hideSystemBars()
         lifecycleScope.launch {
             playerManager.preferredDisplayModeId.collect { modeId ->

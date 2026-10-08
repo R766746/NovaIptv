@@ -8,6 +8,7 @@ import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.domain.model.EpgRowHeight
 import com.nova.iptv.domain.model.ListStyle
+import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
@@ -93,5 +94,16 @@ fun bufferSizeLabel(v: BufferSize): String = stringResource(
         BufferSize.SMALL -> R.string.buffer_small
         BufferSize.MEDIUM -> R.string.buffer_medium
         BufferSize.LARGE -> R.string.buffer_large
+    },
+)
+
+@Composable
+fun playlistTypeLabel(v: PlaylistType): String = stringResource(
+    when (v) {
+        PlaylistType.M3U -> R.string.playlist_type_m3u
+        PlaylistType.XTREAM -> R.string.playlist_type_xtream
+        PlaylistType.ONE_STREAM -> R.string.playlist_type_one_stream
+        PlaylistType.STALKER -> R.string.playlist_type_stalker
+        PlaylistType.FILE -> R.string.playlist_type_file
     },
 )

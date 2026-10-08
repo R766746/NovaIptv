@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import com.nova.iptv.core.util.formatBytes
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.ui.settings.RecordingSummary
+import com.nova.iptv.ui.settings.playlistTypeLabel
 import com.nova.iptv.ui.settings.themeLabel
 import com.nova.iptv.ui.theme.novaColors
 
@@ -237,9 +239,12 @@ fun MobileStorageWidget(
 ) {
     val colors = novaColors()
     val usedBytes = recordingSummary.bytes
+    val hasFree = recordingSummary.freeBytes != null && (recordingSummary.freeBytes ?: 0L) >= 0L
     val freeBytes = recordingSummary.freeBytes ?: 0L
     val totalBytes = usedBytes + freeBytes
-    val usedRatio = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val usedRatio = if (hasFree && totalBytes > 0L) {
+        (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     Column(
         modifier = modifier
@@ -301,12 +306,13 @@ fun MobileStorageWidget(
         Spacer(modifier = Modifier.height(14.dp))
 
         // Multi-segment storage bar
+        val trackColor = if (hasFree) Color(0xFF5A5868) else Color(0xFF262432)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF262432)),
+                .background(trackColor),
         ) {
             if (usedRatio > 0.005f) {
                 Box(
@@ -356,6 +362,12 @@ fun MobileStorageWidget(
                         color = colors.muted,
                     )
                 }
+            } else {
+                Text(
+                    text = stringResource(R.string.rec_storage_free_unknown),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = colors.muted,
+                )
             }
         }
     }
@@ -411,7 +423,10 @@ fun MobileThemePickerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
-                        .clickable { onSelectTheme(theme) },
+                        .clickable(
+                            role = Role.Button,
+                            onClick = { onSelectTheme(theme) },
+                        ),
                 ) {
                     Row(
                         modifier = Modifier
@@ -438,7 +453,7 @@ fun MobileThemePickerSheet(
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
-                                    .background(Color(0xFFC9A36A)),
+                                    .background(colors.accent),
                             )
                         }
 
@@ -515,7 +530,10 @@ fun MobileSourcePickerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
-                        .clickable { onSelect(playlist.id) },
+                        .clickable(
+                            role = Role.Button,
+                            onClick = { onSelect(playlist.id) },
+                        ),
                 ) {
                     Row(
                         modifier = Modifier
@@ -536,7 +554,7 @@ fun MobileSourcePickerSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 MobileSettingsValueBadge(
-                                    text = playlist.type.name,
+                                    text = playlistTypeLabel(playlist.type),
                                     color = if (selected) colors.accent else colors.muted,
                                 )
                             }
@@ -586,7 +604,10 @@ fun MobileVipCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clickable(onClick = onOpenSubscription),
+            .clickable(
+                role = Role.Button,
+                onClick = onOpenSubscription,
+            ),
     ) {
         Row(
             modifier = Modifier
