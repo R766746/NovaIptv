@@ -191,7 +191,7 @@ fun MobilePlayerScreen(
         onDispose {
             vm.onLeavePlayer()
             gestureBrightness.restore()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             // Live decoders are adopted back into the mini preview by the Live screen itself
             // (MobileLiveViewModel.bindPreview) when that screen returns; landing anywhere else
             // must release, otherwise a stream would keep playing with no UI attached.
@@ -390,7 +390,7 @@ fun MobilePlayerScreen(
                             act.requestedOrientation = if (current == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
                                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             } else {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                             }
                         }
                     },

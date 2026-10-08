@@ -70,6 +70,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.ui.geometry.Offset
@@ -830,9 +831,11 @@ private fun MobileRailPlaceholder(cardWidth: Dp, cardHeight: Dp) {
                 modifier = Modifier
                     .width(cardWidth)
                     .height(cardHeight)
-                    .clip(RoundedCornerShape(MobileDimens.CardRadius))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)),
-            )
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(BorderStroke(1.dp, Color(0x1FFFFFFF)), RoundedCornerShape(12.dp))
+            ) {
+                MobilePosterShimmer()
+            }
         }
     }
 }
@@ -1527,21 +1530,20 @@ fun MobileVodCard(
             )
         ) {
             val imageUrl = vod.posterUrl.ifBlank { vod.backdropUrl }
-            if (imageUrl.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = imageUrl,
-                    contentDescription = vod.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = {
-                        MobilePosterShimmer()
-                    },
-                    error = {
-                        MobilePosterFallback(title = vod.title, isSeries = vod.kind == VodKind.SERIES)
-                    }
+            Box(modifier = Modifier.fillMaxSize()) {
+                MobilePosterFallback(
+                    title = vod.title,
+                    isSeries = vod.kind == VodKind.SERIES,
+                    modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                MobilePosterFallback(title = vod.title, isSeries = vod.kind == VodKind.SERIES)
+                if (imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = vod.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 

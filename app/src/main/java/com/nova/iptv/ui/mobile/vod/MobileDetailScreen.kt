@@ -133,6 +133,11 @@ fun MobileDetailScreen(
                             .fillMaxWidth()
                             .height(260.dp)
                     ) {
+                        MobilePosterFallback(
+                            title = item.title,
+                            isSeries = item.kind == VodKind.SERIES,
+                            modifier = Modifier.fillMaxSize()
+                        )
                         if (backdropImage.isNotBlank()) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(backdropImage).crossfade(true).build(),
@@ -140,8 +145,6 @@ fun MobileDetailScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        } else {
-                            MobilePosterFallback(title = item.title, isSeries = item.kind == VodKind.SERIES)
                         }
 
                         // Gradient fade at top for status bar / buttons
