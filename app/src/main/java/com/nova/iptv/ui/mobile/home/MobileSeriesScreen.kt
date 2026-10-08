@@ -88,15 +88,19 @@ fun MobileSeriesScreen(
                         com.nova.iptv.ui.mobile.components.MobileEmptyState(message = stringResource(R.string.mobile_series_empty))
                     }
                     else -> {
+                        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                        val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        val gridColumns = if (isLandscape) GridCells.Adaptive(110.dp) else GridCells.Fixed(3)
+
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(MobileDimens.PosterWidth),
+                            columns = gridColumns,
                             contentPadding = PaddingValues(
                                 start = MobileDimens.ScreenPadX,
                                 end = MobileDimens.ScreenPadX,
                                 bottom = MobileDimens.ScreenPadY
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(

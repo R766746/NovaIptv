@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
+import com.nova.iptv.ui.mobile.home.MobilePosterFallback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
@@ -38,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -102,38 +108,14 @@ fun MobileDetailScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = item?.title ?: "",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF101216),
-                        titleContentColor = Color.White,
-                        navigationIconContentColor = Color.White,
-                    ),
-                )
-            },
-            containerColor = Color(0xFF101216),
-        ) { innerPadding ->
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF0F1015))
+        ) {
             if (item == null) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -142,59 +124,149 @@ fun MobileDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    DetailHeader(
-                        item = item,
-                        trailerBusy = vm.trailerBusy,
-                        onPlay = { onPlay(item, null) },
-                        onTrailer = { vm.playTrailerInWindow() },
-                        onToggleWatchlist = { vm.toggleWatchlist() },
-                        onRate = { vm.rate(it) },
-                    )
+                    // --- CINEMATIC HERO BACKDROP BANNER ---
+                    val backdropImage = item.backdropUrl.ifBlank { item.posterUrl }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                    ) {
+                        if (backdropImage.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(backdropImage).crossfade(true).build(),
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            MobilePosterFallback(title = item.title, isSeries = item.kind == VodKind.SERIES)
+                        }
 
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    if (item.description.isNotBlank()) {
-                        SectionTitle(stringResource(R.string.mobile_synopsis))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = item.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFCCCCCC),
-                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
+                        // Gradient fade at top for status bar / buttons
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(80.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent)))
                         )
+
+                        // Gradient fade at bottom into content background
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color(0x990F1015),
+                                            Color(0xFF0F1015)
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Floating Back Button
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x66000000),
+                            border = BorderStroke(1.dp, Color(0x2AFFFFFF)),
+                            modifier = Modifier
+                                .padding(start = 16.dp, top = 16.dp)
+                                .align(Alignment.TopStart)
+                                .size(40.dp)
+                        ) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+
+                        // Floating Watchlist Toggle
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x66000000),
+                            border = BorderStroke(1.dp, Color(0x2AFFFFFF)),
+                            modifier = Modifier
+                                .padding(end = 16.dp, top = 16.dp)
+                                .align(Alignment.TopEnd)
+                                .size(40.dp)
+                        ) {
+                            IconButton(onClick = { vm.toggleWatchlist() }) {
+                                Icon(
+                                    imageVector = if (item.watchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                    contentDescription = stringResource(if (item.watchlist) R.string.watchlist_added else R.string.watchlist),
+                                    tint = if (item.watchlist) Color(0xFFC9A36A) else Color.White,
+                                )
+                            }
+                        }
+                    }
+
+                    // --- DETAIL CONTENT BODY ---
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        DetailHeader(
+                            item = item,
+                            trailerBusy = vm.trailerBusy,
+                            onPlay = { onPlay(item, null) },
+                            onTrailer = { vm.playTrailerInWindow() },
+                            onToggleWatchlist = { vm.toggleWatchlist() },
+                            onRate = { vm.rate(it) },
+                        )
+
                         Spacer(modifier = Modifier.height(20.dp))
-                    }
 
-                    if (item.cast.isNotEmpty() || item.director.isNotBlank()) {
-                        SectionTitle(stringResource(R.string.mobile_cast_crew))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        if (item.director.isNotBlank()) {
+                        if (item.description.isNotBlank()) {
+                            SectionTitle(stringResource(R.string.mobile_synopsis))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = stringResource(R.string.mobile_director, item.director),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray,
+                                text = item.description,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                ),
+                                color = Color(0xFFD0D0D8),
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                        }
+
+                        if (item.cast.isNotEmpty() || item.director.isNotBlank()) {
+                            SectionTitle(stringResource(R.string.mobile_cast_crew))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (item.director.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.mobile_director, item.director),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFAAAAAA),
+                                )
+                            }
+                            if (item.cast.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.mobile_starring, item.cast.joinToString(", ")),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFAAAAAA),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+
+                        if (item.kind == VodKind.SERIES && episodes.isNotEmpty()) {
+                            EpisodeList(
+                                episodes = episodes,
+                                history = history,
+                                onPlay = { episode -> onPlay(item, episode) },
                             )
                         }
-                        if (item.cast.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.mobile_starring, item.cast.joinToString(", ")),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(24.dp))
-                    }
-
-                    if (item.kind == VodKind.SERIES && episodes.isNotEmpty()) {
-                        EpisodeList(
-                            episodes = episodes,
-                            history = history,
-                            onPlay = { episode -> onPlay(item, episode) },
-                        )
                     }
                 }
             }
@@ -233,129 +305,172 @@ private fun DetailHeader(
     onRate: (Float) -> Unit,
 ) {
     val context = LocalContext.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(120.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1F232C)),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+            ),
+            color = Color.White,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Metadata badges row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val poster = item.posterUrl.ifBlank { item.backdropUrl }
-            if (poster.isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(poster).crossfade(true).build(),
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+            Surface(
+                color = Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(4.dp),
+            ) {
+                Text(
+                    text = if (item.kind == VodKind.SERIES) "SERIES" else "MOVIE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                    ),
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                 )
             }
-            MobileRatingBadge(
-                rating = item.rating,
-                compact = false,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+
+            if (item.year > 0) {
+                Surface(
+                    color = Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(4.dp),
+                ) {
+                    Text(
+                        text = item.year.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (item.durationMin > 0) {
+                Surface(
+                    color = Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.runtime_min, item.durationMin),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (item.rating.isNotBlank()) {
+                MobileRatingBadge(rating = item.rating, compact = false)
+            }
+        }
+
+        if (item.genres.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = item.genres.take(4).joinToString("  •  "),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = Color(0xFFC9A36A),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Spacer(modifier = Modifier.height(16.dp))
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            val meta = buildList {
-                val released = item.releaseMs.takeIf { it > 0L }?.let { TimeFmt.day(it) }
-                if (released.isNullOrBlank()) {
-                    if (item.year > 0) add(item.year.toString())
-                } else {
-                    add(released)
-                }
-                if (item.durationMin > 0) add(stringResource(R.string.runtime_min, item.durationMin))
-                if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
-            }.joinToString("  •  ")
-
-            if (meta.isNotBlank()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFC9A36A),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Provider score (read-only) next to the viewer's own stars.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MobileRatingBadge(rating = item.rating)
-                MobileRatingStars(rating = item.localRating, onRate = onRate)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = onPlay,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC9A36A),
-                        contentColor = Color.Black,
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.play), fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onTrailer,
-                    enabled = !trailerBusy,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Videocam,
-                        contentDescription = null,
-                        tint = Color(0xFFC9A36A),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (trailerBusy) "…" else stringResource(R.string.trailer),
-                        color = Color(0xFFC9A36A),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            TextButton(onClick = onToggleWatchlist, contentPadding = PaddingValues(horizontal = 4.dp)) {
+        // Play and Trailer buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onPlay,
+                modifier = Modifier
+                    .weight(1.3f)
+                    .height(48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFC9A36A),
+                    contentColor = Color.Black,
+                ),
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
                 Icon(
-                    imageVector = if (item.watchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                    contentDescription = null,
-                    tint = Color(0xFFC9A36A),
-                    modifier = Modifier.size(18.dp),
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = stringResource(R.string.play),
+                    modifier = Modifier.size(24.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = stringResource(if (item.watchlist) R.string.watchlist_added else R.string.watchlist),
-                    color = Color(0xFFC9A36A),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = stringResource(R.string.play),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    ),
+                    maxLines = 1,
                 )
             }
+
+            OutlinedButton(
+                onClick = onTrailer,
+                enabled = !trailerBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, Color(0x3AFFFFFF)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Videocam,
+                    contentDescription = null,
+                    tint = if (trailerBusy) Color.Gray else Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (trailerBusy) "…" else stringResource(R.string.trailer),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // User Rating Stars
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Rating:",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            MobileRatingStars(rating = item.localRating, onRate = onRate)
         }
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -62,8 +63,21 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import kotlin.math.absoluteValue
 import com.nova.iptv.domain.model.WatchHistory
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1380,49 +1394,157 @@ fun MobileChannelCard(
 }
 
 @Composable
+fun MobilePosterShimmer(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "poster_shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 1200,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_offset"
+    )
+    val shimmerColors = listOf(
+        Color(0xFF191822),
+        Color(0xFF282736),
+        Color(0xFF191822)
+    )
+    val brush = Brush.linearGradient(
+        colors = shimmerColors,
+        start = Offset(translateAnim - 400f, translateAnim - 400f),
+        end = Offset(translateAnim, translateAnim)
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(brush)
+    )
+}
+
+@Composable
+fun MobilePosterFallback(
+    title: String,
+    isSeries: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val gradientColors = remember(title) {
+        val palette = listOf(
+            listOf(Color(0xFF1A182E), Color(0xFF352052)),
+            listOf(Color(0xFF0F1E29), Color(0xFF1D3B52)),
+            listOf(Color(0xFF26122E), Color(0xFF4E1C40)),
+            listOf(Color(0xFF132024), Color(0xFF234446)),
+            listOf(Color(0xFF1A1826), Color(0xFF2E2C42)),
+            listOf(Color(0xFF251912), Color(0xFF4E331B)),
+        )
+        val index = (title.hashCode().absoluteValue) % palette.size
+        palette[index]
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(gradientColors))
+    ) {
+        Icon(
+            imageVector = if (isSeries) Icons.Default.Tv else Icons.Default.Movie,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.09f),
+            modifier = Modifier
+                .size(68.dp)
+                .align(Alignment.Center)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0x33000000),
+                            Color(0xEE0E0E14)
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 7.dp, vertical = 8.dp)
+        ) {
+            Surface(
+                color = Color.White.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.padding(bottom = 3.dp)
+            ) {
+                Text(
+                    text = if (isSeries) "SERIES" else "MOVIE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp
+                ),
+                color = Color.White,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 fun MobileVodCard(
     vod: VodItem,
     onClick: () -> Unit = {},
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.width(MobileDimens.PosterWidth),
 ) {
     Box(
-        modifier = modifier
-            .width(MobileDimens.PosterWidth)
-            .height(MobileDimens.PosterHeight)
+        modifier = modifier.aspectRatio(2f / 3f)
     ) {
-        ElevatedCard(
+        androidx.compose.material3.Card(
             onClick = onClick,
             modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(MobileDimens.CardRadius)
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, Color(0x1FFFFFFF)),
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = Color(0xFF14131A)
+            )
         ) {
-            val imageUrl = vod.posterUrl.ifEmpty { vod.backdropUrl }
-            if (imageUrl.isNotEmpty()) {
-                AsyncImage(
+            val imageUrl = vod.posterUrl.ifBlank { vod.backdropUrl }
+            if (imageUrl.isNotBlank()) {
+                SubcomposeAsyncImage(
                     model = imageUrl,
                     contentDescription = vod.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    loading = {
+                        MobilePosterShimmer()
+                    },
+                    error = {
+                        MobilePosterFallback(title = vod.title, isSeries = vod.kind == VodKind.SERIES)
+                    }
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = vod.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
+                MobilePosterFallback(title = vod.title, isSeries = vod.kind == VodKind.SERIES)
             }
         }
 
-        // Provider score, only when the playlist entry or the artwork lookup supplied one.
         MobileRatingBadge(
             rating = vod.rating,
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),

@@ -3,6 +3,7 @@ package com.nova.iptv.ui.mobile.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -189,6 +191,7 @@ fun MobilePlayerScreen(
         onDispose {
             vm.onLeavePlayer()
             gestureBrightness.restore()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             // Live decoders are adopted back into the mini preview by the Live screen itself
             // (MobileLiveViewModel.bindPreview) when that screen returns; landing anywhere else
             // must release, otherwise a stream would keep playing with no UI attached.
@@ -380,6 +383,17 @@ fun MobilePlayerScreen(
                         }
                     } else null,
                     castDeviceName = castDeviceName,
+                    isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+                    onToggleOrientation = {
+                        activity?.let { act ->
+                            val current = act.resources.configuration.orientation
+                            act.requestedOrientation = if (current == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        }
+                    },
                 )
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -549,6 +563,8 @@ private fun PlayerTopBar(
     onOptions: () -> Unit,
     onCast: (() -> Unit)? = null,
     castDeviceName: String = "",
+    isLandscape: Boolean = false,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     val nowNext by playerField(vm, null as Pair<String, String>?) { state ->
         val now = state.nowNext.now ?: return@playerField null
@@ -623,6 +639,15 @@ private fun PlayerTopBar(
                             stringResource(R.string.mobile_cast_playing_on, castDeviceName)
                         },
                         tint = if (castDeviceName.isBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            if (onToggleOrientation != null) {
+                IconButton(onClick = onToggleOrientation) {
+                    Icon(
+                        imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = stringResource(R.string.multiview_fullscreen),
+                        tint = Color.White,
                     )
                 }
             }

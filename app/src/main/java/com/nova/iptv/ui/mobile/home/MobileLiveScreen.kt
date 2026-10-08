@@ -1,6 +1,11 @@
 package com.nova.iptv.ui.mobile.home
 
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -227,18 +232,26 @@ fun MobileLiveScreen(
                     )
                 }
             } else {
-                LivePreviewPane(
-                    channel = previewChannel,
-                    previewPlayer = previewPlayer,
-                    previewAlive = previewAlive,
-                    programs = previewPrograms,
-                    nowMs = tick,
-                    clock24h = clock24h,
-                    onFullscreen = { previewChannel?.let(onPlayFullscreen) },
-                    vm = vm,
-                    modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
-                )
-                Spacer(modifier = Modifier.height(MobileDimens.SpacingSm))
+                AnimatedVisibility(
+                    visible = previewPlayer != null && previewAlive && previewChannel != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Column {
+                        LivePreviewPane(
+                            channel = previewChannel,
+                            previewPlayer = previewPlayer,
+                            previewAlive = previewAlive,
+                            programs = previewPrograms,
+                            nowMs = tick,
+                            clock24h = clock24h,
+                            onFullscreen = { previewChannel?.let(onPlayFullscreen) },
+                            vm = vm,
+                            modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX),
+                        )
+                        Spacer(modifier = Modifier.height(MobileDimens.SpacingSm))
+                    }
+                }
                 ChannelGuideList(
                     liveChannels = liveChannels,
                     previewId = previewChannel?.id?.takeIf { previewPlayer != null },
