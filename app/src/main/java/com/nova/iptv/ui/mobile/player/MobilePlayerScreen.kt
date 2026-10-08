@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.nova.iptv.ui.mobile.player
 
 import android.app.Activity
@@ -138,7 +140,7 @@ private const val CONTROLS_TIMEOUT_MS = 4_000L
  * - A single decoder is used for the whole session: fullscreen promotion and preview handoff stay
  *   in [PlayerViewModel], so switching channels or backing out does not re-open the stream.
  */
-@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MobilePlayerScreen(
     target: PlayTarget,
@@ -505,7 +507,6 @@ private fun <T> playerField(vm: PlayerViewModel, initial: T, selector: (PlayerUi
 // Surface
 // ---------------------------------------------------------------------------------------------
 
-@OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSurface(
     vm: PlayerViewModel,
@@ -1146,7 +1147,7 @@ private fun PlayerNextEpisodeCard(vm: PlayerViewModel, countdown: Int?, modifier
 
 private enum class PlayerSheetPage { MAIN, AUDIO, SUBTITLES, ASPECT, SLEEP }
 
-@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 /**
  * Device chooser. Cast devices appear on the network a few seconds after discovery starts, so the list
@@ -1426,7 +1427,6 @@ private fun PlayerOptionsSheet(
     }
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 private fun TrackPage(
     vm: PlayerViewModel,

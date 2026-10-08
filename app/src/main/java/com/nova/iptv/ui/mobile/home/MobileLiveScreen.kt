@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.nova.iptv.ui.mobile.home
 
 import androidx.annotation.OptIn
@@ -279,7 +281,6 @@ private fun produceStrip(
     value = vm.programs(channelId)
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 private fun LivePreviewPane(
     channel: Channel?,
