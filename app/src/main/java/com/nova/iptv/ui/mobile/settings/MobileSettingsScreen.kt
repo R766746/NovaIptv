@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,18 +23,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.ui.graphics.Color
+import com.nova.iptv.ui.theme.novaColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -354,75 +372,28 @@ fun MobileSettingsScreen(
         )
     }
 
-    // --- which source this device browses ------------------------------------------------
+    // --- which source this device browses (modern bottom sheet) --------------------------
     if (sourcePickerOpen) {
-        AlertDialog(
-            onDismissRequest = { sourcePickerOpen = false },
-            title = { Text(stringResource(R.string.mobile_settings_choose_source)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    playlists.forEach { playlist ->
-                        val selected = playlist.id == activeSource?.id
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = playlist.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            },
-                            supportingContent = {
-                                Text(playlist.type.name, style = MaterialTheme.typography.bodySmall)
-                            },
-                            leadingContent = {
-                                RadioButton(selected = selected, onClick = null)
-                            },
-                            modifier = Modifier.clickable {
-                                sourcePickerOpen = false
-                                onSelectPlaylist(playlist.id)
-                            },
-                        )
-                    }
-                }
+        MobileSourcePickerSheet(
+            playlists = playlists,
+            activePlaylistId = activeSource?.id,
+            onSelect = { selectedId ->
+                sourcePickerOpen = false
+                onSelectPlaylist(selectedId)
             },
-            confirmButton = {
-                TextButton(onClick = { sourcePickerOpen = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { sourcePickerOpen = false },
         )
     }
 
-    // --- theme chooser --------------------------------------------------------------------
+    // --- theme chooser (modern bottom sheet) ----------------------------------------------
     if (themePickerOpen) {
-        AlertDialog(
-            onDismissRequest = { themePickerOpen = false },
-            title = { Text(stringResource(R.string.mobile_settings_choose_theme)) },
-            text = {
-                Column {
-                    ThemeName.entries.forEach { theme ->
-                        ListItem(
-                            headlineContent = { Text(themeLabel(theme)) },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = settings.theme == theme,
-                                    onClick = null,
-                                )
-                            },
-                            modifier = Modifier.clickable {
-                                themePickerOpen = false
-                                onUpdate { current -> current.copy(theme = theme) }
-                            },
-                        )
-                    }
-                }
+        MobileThemePickerSheet(
+            currentTheme = settings.theme,
+            onSelectTheme = { theme ->
+                themePickerOpen = false
+                onUpdate { current -> current.copy(theme = theme) }
             },
-            confirmButton = {
-                TextButton(onClick = { themePickerOpen = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { themePickerOpen = false },
         )
     }
 
@@ -474,765 +445,580 @@ fun MobileSettingsScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = novaColors().background,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-
-            // Playlists & Sources Section
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_playlists))
-            }
-
-            if (playlists.isNotEmpty()) {
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.mobile_settings_active_source)) },
-                        supportingContent = {
-                            Text(
-                                text = activeSource?.let { source ->
-                                    "${source.name} \u00b7 " +
-                                        stringResource(R.string.mobile_settings_active_source_summary)
-                                }.orEmpty(),
-                                maxLines = 2,
-                            )
-                        },
-                        trailingContent = {
-                            TextButton(onClick = { sourcePickerOpen = true }) {
-                                Text(stringResource(R.string.mobile_settings_choose_source))
-                            }
-                        },
-                        modifier = Modifier.clickable(enabled = playlists.size > 1) {
-                            sourcePickerOpen = true
-                        },
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 28.sp,
+                        ),
+                        color = novaColors().onBackground,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-                }
-            }
-
-            item {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = stringResource(R.string.mobile_settings_add_playlist),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_add_playlist_summary)) },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.mobile_settings_add_playlist),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { onAddPlaylist() },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            if (playlistSync != null) {
-                item {
-                    PlaylistSyncCard(playlistSync, refreshLabel)
-                }
-            }
-
-            items(playlists, key = { it.id }) { playlist ->
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = playlist.name,
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Vesper Luxe · Studio Player",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        ),
+                        color = novaColors().accent,
+                    )
+                }
+            }
+
+            // --- 1. PLAYLISTS & SOURCES ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_playlists)) {
+                    if (playlists.isNotEmpty()) {
+                        MobileSettingsRow(
+                            title = stringResource(R.string.mobile_settings_active_source),
+                            summary = activeSource?.let { "${it.name} (${it.type.name})" }
+                                ?: stringResource(R.string.mobile_settings_active_source_summary),
+                            icon = Icons.Default.Dns,
+                            iconTint = novaColors().accent,
+                            onClick = if (playlists.size > 1) { { sourcePickerOpen = true } } else null,
+                            trailing = {
+                                activeSource?.let {
+                                    MobileSettingsValueBadge(text = it.name)
+                                }
+                            },
                         )
-                    },
-                    supportingContent = {
-                        Column {
-                            val subText = when {
-                                playlist.url.isNotBlank() -> playlist.url
-                                else -> playlist.type.name
-                            }
-                            Text(
-                                text = subText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            // The TV pane has always shown this; without it a resync on mobile had
-                            // no visible outcome at all.
-                            Text(
-                                text = if (playlist.lastUpdate > 0L) {
-                                    stringResource(
-                                        R.string.playlist_updated,
-                                        TimeFmt.dateTime(playlist.lastUpdate, settings.clock24h),
+                        MobileSettingsDivider()
+                    }
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_add_playlist),
+                        summary = stringResource(R.string.mobile_settings_add_playlist_summary),
+                        icon = Icons.Default.Add,
+                        iconTint = novaColors().accent,
+                        onClick = { onAddPlaylist() },
+                    )
+
+                    if (playlistSync != null) {
+                        MobileSettingsDivider()
+                        PlaylistSyncCard(playlistSync, refreshLabel)
+                    }
+
+                    playlists.forEach { playlist ->
+                        MobileSettingsDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                        ),
+                                        color = novaColors().onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                } else {
-                                    stringResource(R.string.playlist_never_updated)
-                                },
-                                maxLines = 1,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (playlist.lastUpdate > 0L) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                },
-                            )
-                        }
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { editingSource = playlist }) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = stringResource(R.string.mobile_settings_edit_source),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            IconButton(
-                                onClick = { onRefreshPlaylist(playlist) },
-                                enabled = playlist.id !in refreshingIds,
-                            ) {
-                                if (playlist.id in refreshingIds) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = stringResource(R.string.action_refresh),
-                                        tint = MaterialTheme.colorScheme.primary,
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    MobileSettingsValueBadge(
+                                        text = playlist.type.name,
+                                        color = if (playlist.id == activeSource?.id) novaColors().accent else novaColors().muted,
                                     )
                                 }
+                                val subText = when {
+                                    playlist.url.isNotBlank() -> playlist.url
+                                    else -> playlist.type.name
+                                }
+                                Text(
+                                    text = subText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    color = novaColors().muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (playlist.lastUpdate > 0L) {
+                                        stringResource(
+                                            R.string.playlist_updated,
+                                            TimeFmt.dateTime(playlist.lastUpdate, settings.clock24h),
+                                        )
+                                    } else {
+                                        stringResource(R.string.playlist_never_updated)
+                                    },
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = if (playlist.lastUpdate > 0L) novaColors().muted else MaterialTheme.colorScheme.outline,
+                                )
                             }
-                            if (playlist.id in refreshingIds) {
-                                IconButton(onClick = { onCancelRefreshPlaylist(playlist.id) }) {
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { editingSource = playlist }) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.action_cancel),
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = stringResource(R.string.mobile_settings_edit_source),
+                                        tint = novaColors().accent,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRefreshPlaylist(playlist) },
+                                    enabled = playlist.id !in refreshingIds,
+                                ) {
+                                    if (playlist.id in refreshingIds) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp,
+                                            color = novaColors().accent,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = stringResource(R.string.action_refresh),
+                                            tint = novaColors().accent,
+                                        )
+                                    }
+                                }
+                                if (playlist.id in refreshingIds) {
+                                    IconButton(onClick = { onCancelRefreshPlaylist(playlist.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.action_cancel),
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        pendingDeleteSource = playlist
+                                        pendingConfirm = MobileConfirm.DELETE_SOURCE
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = stringResource(R.string.mobile_settings_confirm_delete_source_title),
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    pendingDeleteSource = playlist
-                                    pendingConfirm = MobileConfirm.DELETE_SOURCE
+                        }
+                    }
+                }
+            }
+
+            // --- 2. APPEARANCE & DISPLAY ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_appearance)) {
+                    MobileSettingsRow(
+                        title = stringResource(R.string.appearance_theme),
+                        summary = stringResource(R.string.mobile_settings_theme_summary),
+                        icon = Icons.Default.Palette,
+                        iconTint = Color(0xFF6C5CE7),
+                        onClick = { themePickerOpen = true },
+                        trailing = {
+                            MobileSettingsValueBadge(text = themeLabel(settings.theme))
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    val currentScale = settings.fontScale
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_text_size),
+                        summary = stringResource(R.string.mobile_settings_text_size_summary),
+                        icon = Icons.Default.FormatSize,
+                        iconTint = Color(0xFF00D2A0),
+                        onClick = {
+                            val index = MOBILE_FONT_SCALES.indexOfFirst { kotlin.math.abs(it - currentScale) < 0.001f }
+                            val next = MOBILE_FONT_SCALES[(if (index < 0) 1 else index + 1) % MOBILE_FONT_SCALES.size]
+                            onUpdate { s -> s.copy(fontScale = next) }
+                        },
+                        trailing = {
+                            MobileSettingsValueBadge(text = "${(currentScale * 100).toInt()}%")
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.clock_24h),
+                        summary = stringResource(R.string.mobile_settings_clock_summary),
+                        icon = Icons.Default.Schedule,
+                        iconTint = Color(0xFF29B6F6),
+                        trailing = {
+                            Switch(
+                                checked = settings.clock24h,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(clock24h = checked) }
                                 },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.mobile_settings_confirm_delete_source_title),
-                                    tint = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_channel_numbers),
+                        summary = stringResource(R.string.mobile_settings_channel_numbers_summary),
+                        icon = Icons.Default.Tag,
+                        iconTint = Color(0xFFFFB020),
+                        trailing = {
+                            Switch(
+                                checked = settings.showNumbers,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(showNumbers = checked) }
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+
+            // --- 3. PLAYBACK ENGINE ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_player)) {
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_autoplay_next),
+                        summary = stringResource(R.string.mobile_settings_autoplay_next_summary),
+                        icon = Icons.Default.PlayCircle,
+                        iconTint = Color(0xFFFF6B6B),
+                        trailing = {
+                            Switch(
+                                checked = settings.autoPlayNextEpisode,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(autoPlayNextEpisode = checked) }
+                                },
+                            )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_tunneling),
+                        summary = stringResource(R.string.mobile_settings_tunneling_summary),
+                        icon = Icons.Default.Bolt,
+                        iconTint = Color(0xFF3D8BFD),
+                        trailing = {
+                            Switch(
+                                checked = settings.liveTunneling,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(liveTunneling = checked) }
+                                },
+                            )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_hero_trailers),
+                        summary = stringResource(R.string.mobile_settings_hero_trailers_summary),
+                        icon = Icons.Default.Movie,
+                        iconTint = Color(0xFFFF4D8D),
+                        trailing = {
+                            Switch(
+                                checked = settings.heroTrailers,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(heroTrailers = checked) }
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+
+            // --- 4. RECORDINGS & STORAGE ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_recordings)) {
+                    val folderLabel = when {
+                        folderPickerUnavailable -> stringResource(R.string.mobile_rec_folder_picker_unavailable)
+                        settings.recTreeUri.isNotBlank() -> stringResource(R.string.rec_external_folder_selected)
+                        else -> stringResource(R.string.rec_app_folder_selected)
+                    }
+                    MobileStorageWidget(
+                        folderLabel = folderLabel,
+                        recordingSummary = recordingSummary,
+                        onPickFolder = {
+                            runCatching { recordingFolderLauncher.launch(null) }
+                                .onFailure { folderPickerUnavailable = true }
+                        },
+                    )
+
+                    if (settings.recTreeUri.isNotBlank()) {
+                        MobileSettingsDivider()
+                        MobileSettingsRow(
+                            title = stringResource(R.string.rec_use_app_folder),
+                            summary = stringResource(R.string.mobile_rec_use_app_summary),
+                            icon = Icons.Default.Folder,
+                            onClick = { onUpdate { s -> s.copy(recTreeUri = "") } },
+                        )
+                    }
+
+                    MobileSettingsDivider()
+                    val limit = RecordingSettingsPolicy.concurrent(settings.recConcurrentLimit)
+                    val runningNow = when {
+                        recordingSummary.active > 0 -> stringResource(R.string.mobile_rec_running_now, recordingSummary.active)
+                        recordingSummary.scheduled > 0 -> stringResource(R.string.mobile_rec_scheduled_count, recordingSummary.scheduled)
+                        else -> stringResource(R.string.mobile_rec_none_running)
+                    }
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_rec_concurrent_title),
+                        summary = runningNow,
+                        icon = Icons.Default.Videocam,
+                        iconTint = novaColors().accent,
+                        onClick = {
+                            onUpdate { s ->
+                                s.copy(
+                                    recConcurrentLimit = RecordingSettingsPolicy.nextChoice(
+                                        s.recConcurrentLimit,
+                                        RecordingSettingsPolicy.CONCURRENT_CHOICES,
+                                    )
                                 )
                             }
-                        }
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.3f))
-            }
-
-            // General / Display Section
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_general))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.clock_24h)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_clock_summary)) },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.clock24h,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(clock24h = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_channel_numbers)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_channel_numbers_summary))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.showNumbers,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(showNumbers = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                val currentScale = settings.fontScale
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_text_size)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_text_size_summary)) },
-                    trailingContent = {
-                        Text(
-                            text = "${(currentScale * 100).toInt()}%",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    modifier = Modifier.clickable {
-                        val index = MOBILE_FONT_SCALES.indexOfFirst { kotlin.math.abs(it - currentScale) < 0.001f }
-                        val next = MOBILE_FONT_SCALES[(if (index < 0) 1 else index + 1) % MOBILE_FONT_SCALES.size]
-                        onUpdate { s -> s.copy(fontScale = next) }
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                // A switch cannot represent four themes, and the old one silently rewrote DARK or
-                // CINEMA to MIDNIGHT when it was toggled. The value that is set is the value shown.
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.appearance_theme)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_theme_summary)) },
-                    trailingContent = {
-                        Text(
-                            text = themeLabel(settings.theme),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    modifier = Modifier.clickable { themePickerOpen = true },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            // Playback Section
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_player))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_autoplay_next)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_autoplay_next_summary))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.autoPlayNextEpisode,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(autoPlayNextEpisode = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_tunneling)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_tunneling_summary))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.liveTunneling,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(liveTunneling = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_hero_trailers)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_hero_trailers_summary))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.heroTrailers,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(heroTrailers = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            // Parental Controls Section
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_parental))
-            }
-
-            if (parentalSectionLocked) {
-                // Locked the same way the TV pane is: with a PIN set, the section cannot be changed
-                // until the PIN is entered, so the device a child is holding cannot be unlocked by
-                // simply walking into Settings and switching the controls off.
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.mobile_settings_parental_locked)) },
-                        supportingContent = { Text(stringResource(R.string.mobile_settings_parental_locked_summary)) },
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
                         },
-                        trailingContent = {
-                            TextButton(onClick = { pinPrompt = MobilePinPrompt.UNLOCK_PARENTAL }) {
-                                Text(stringResource(R.string.mobile_settings_parental_unlock))
+                        trailing = {
+                            MobileSettingsValueBadge(text = stringResource(R.string.mobile_rec_at_once_value, limit))
+                        },
+                    )
+
+                    MobileSettingsDivider()
+                    val padding = RecordingSettingsPolicy.paddingMinutes(settings.recPaddingMin)
+                    MobileSettingsRow(
+                        title = stringResource(R.string.rec_padding),
+                        summary = if (padding == 0) stringResource(R.string.mobile_rec_padding_none)
+                            else stringResource(R.string.mobile_rec_padding_summary, padding),
+                        icon = Icons.Default.Timer,
+                        iconTint = Color(0xFF29B6F6),
+                        onClick = {
+                            onUpdate { s ->
+                                s.copy(
+                                    recPaddingMin = RecordingSettingsPolicy.nextChoice(
+                                        s.recPaddingMin,
+                                        RecordingSettingsPolicy.PADDING_CHOICES_MIN,
+                                    )
+                                )
                             }
                         },
-                        modifier = Modifier.clickable { pinPrompt = MobilePinPrompt.UNLOCK_PARENTAL },
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-                }
-            } else {
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.mobile_settings_parental_enabled)) },
-                        supportingContent = {
-                            Text(
-                                stringResource(
-                                    if (settings.parentalPinHash.isBlank()) {
-                                        R.string.mobile_settings_pin_missing
-                                    } else {
-                                        R.string.mobile_settings_pin_active
-                                    },
-                                ),
-                            )
+                        trailing = {
+                            MobileSettingsValueBadge(text = "${padding}m")
                         },
-                        trailingContent = {
+                    )
+
+                    MobileSettingsDivider()
+                    MobileSettingsRow(
+                        title = stringResource(R.string.rec_delete_watched),
+                        summary = stringResource(R.string.rec_delete_watched_summary),
+                        icon = Icons.Default.DeleteSweep,
+                        iconTint = Color(0xFFFFB020),
+                        trailing = {
                             Switch(
-                                checked = settings.parentalEnabled,
-                                onCheckedChange = { enabled ->
-                                    if (enabled && settings.parentalPinHash.isBlank()) {
-                                        showPinDialog = true
-                                    } else {
-                                        onUpdate { s -> s.copy(parentalEnabled = enabled) }
-                                    }
+                                checked = settings.recDeleteWatched,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(recDeleteWatched = checked) }
                                 },
                             )
                         },
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-                }
 
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.parental_change)) },
-                        supportingContent = { Text(stringResource(R.string.mobile_settings_pin_summary)) },
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = stringResource(R.string.parental_change),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            // Changing a PIN is itself protected: the current one is required first.
-                            if (parentalHasPin) {
-                                pinPrompt = MobilePinPrompt.CHANGE_PIN
-                            } else {
-                                showPinDialog = true
-                            }
-                        },
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-                }
-
-                if (settings.parentalEnabled) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.mobile_settings_parental_groups_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    if (recordingSummary.count > 0) {
+                        MobileSettingsDivider()
+                        MobileSettingsRow(
+                            title = stringResource(R.string.mobile_rec_delete_all),
+                            summary = stringResource(R.string.mobile_rec_delete_all_summary),
+                            icon = Icons.Default.Delete,
+                            iconTint = MaterialTheme.colorScheme.error,
+                            onClick = { confirmDeleteRecordings = true },
                         )
                     }
-                    item {
-                        Text(
-                            text = stringResource(R.string.parental_locked_groups),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                }
+            }
+
+            // --- 5. SECURITY & PARENTAL ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_parental)) {
+                    if (parentalSectionLocked) {
+                        MobileSettingsRow(
+                            title = stringResource(R.string.mobile_settings_parental_locked),
+                            summary = stringResource(R.string.mobile_settings_parental_locked_summary),
+                            icon = Icons.Default.Lock,
+                            iconTint = novaColors().accent,
+                            onClick = { pinPrompt = MobilePinPrompt.UNLOCK_PARENTAL },
                         )
-                    }
-                    items(channelGroups, key = { it }) { group ->
-                        val groupLocked = group in settings.lockedGroups
-                        ListItem(
-                            headlineContent = {
-                                Text(text = group, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            trailingContent = {
+                    } else {
+                        MobileSettingsRow(
+                            title = stringResource(R.string.mobile_settings_parental_enabled),
+                            summary = stringResource(
+                                if (settings.parentalPinHash.isBlank()) {
+                                    R.string.mobile_settings_pin_missing
+                                } else {
+                                    R.string.mobile_settings_pin_active
+                                },
+                            ),
+                            icon = Icons.Default.Shield,
+                            iconTint = Color(0xFF00D2A0),
+                            trailing = {
                                 Switch(
-                                    checked = groupLocked,
-                                    onCheckedChange = { lock ->
-                                        onUpdate { current ->
-                                            current.copy(
-                                                lockedGroups = if (lock) {
-                                                    current.lockedGroups + group
-                                                } else {
-                                                    current.lockedGroups - group
-                                                },
-                                            )
+                                    checked = settings.parentalEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !parentalHasPin) {
+                                            showPinDialog = true
+                                        } else {
+                                            onUpdate { s -> s.copy(parentalEnabled = enabled) }
                                         }
                                     },
                                 )
                             },
                         )
-                    }
-                    item {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+                        if (settings.parentalEnabled) {
+                            MobileSettingsDivider()
+                            MobileSettingsRow(
+                                title = stringResource(
+                                    if (parentalHasPin) R.string.parental_change else R.string.parental_set,
+                                ),
+                                summary = stringResource(R.string.mobile_settings_pin_body),
+                                icon = Icons.Default.Password,
+                                iconTint = novaColors().accent,
+                                onClick = {
+                                    if (parentalHasPin) {
+                                        pinPrompt = MobilePinPrompt.CHANGE_PIN
+                                    } else {
+                                        showPinDialog = true
+                                    }
+                                },
+                            )
+
+                            if (channelGroups.isNotEmpty()) {
+                                MobileSettingsDivider()
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.parental_locked_groups),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = novaColors().accent,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.mobile_settings_parental_groups_hint),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        color = novaColors().muted,
+                                    )
+                                }
+                                channelGroups.forEach { group ->
+                                    val groupLocked = group in settings.lockedGroups
+                                    MobileSettingsRow(
+                                        title = group,
+                                        trailing = {
+                                            Switch(
+                                                checked = groupLocked,
+                                                onCheckedChange = { lock ->
+                                                    onUpdate { current ->
+                                                        current.copy(
+                                                            lockedGroups = if (lock) {
+                                                                current.lockedGroups + group
+                                                            } else {
+                                                                current.lockedGroups - group
+                                                            },
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Recordings Section. The phone has no Recordings screen, so the controls that decide
-            // whether a capture is kept, how many may run, and where it lands live here.
+            // --- 6. DATA & SYSTEM BACKUP ---
             item {
-                SettingsSectionHeader(stringResource(R.string.sec_recordings))
-            }
+                MobileSettingsGroup(title = stringResource(R.string.mobile_settings_sec_data)) {
+                    MobileSettingsRow(
+                        title = stringResource(R.string.clear_cache),
+                        summary = stringResource(R.string.mobile_settings_clear_cache_summary),
+                        icon = Icons.Default.CleaningServices,
+                        iconTint = Color(0xFF29B6F6),
+                        onClick = { pendingConfirm = MobileConfirm.CLEAR_CACHES },
+                    )
+                    MobileSettingsDivider()
 
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.rec_folder)) },
-                    supportingContent = {
-                        Text(
-                            when {
-                                folderPickerUnavailable -> stringResource(R.string.mobile_rec_folder_picker_unavailable)
-                                settings.recTreeUri.isNotBlank() -> stringResource(R.string.rec_external_folder_selected)
-                                else -> stringResource(R.string.rec_app_folder_selected)
-                            }
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        TextButton(
-                            onClick = {
-                                // A device without a folder picker must not crash the screen.
-                                runCatching { recordingFolderLauncher.launch(null) }
-                                    .onFailure { folderPickerUnavailable = true }
-                            }
-                        ) {
-                            Text(stringResource(R.string.rec_pick_folder))
-                        }
-                    },
-                )
-                if (settings.recTreeUri.isNotBlank()) {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.rec_use_app_folder)) },
-                        supportingContent = { Text(stringResource(R.string.mobile_rec_use_app_summary)) },
-                        modifier = Modifier.clickable { onUpdate { s -> s.copy(recTreeUri = "") } },
+                    MobileSettingsRow(
+                        title = stringResource(R.string.clear_history),
+                        summary = stringResource(R.string.mobile_settings_clear_history_summary),
+                        icon = Icons.Default.History,
+                        iconTint = Color(0xFFFFB020),
+                        onClick = { pendingConfirm = MobileConfirm.CLEAR_HISTORY },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_clear_favorites),
+                        summary = stringResource(R.string.mobile_settings_clear_favorites_summary),
+                        icon = Icons.Default.Favorite,
+                        iconTint = Color(0xFFFF4D8D),
+                        onClick = { pendingConfirm = MobileConfirm.CLEAR_FAVORITES },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.backup_export),
+                        summary = stringResource(R.string.mobile_settings_export_summary),
+                        icon = Icons.Default.FileUpload,
+                        iconTint = Color(0xFF6C5CE7),
+                        onClick = { exportLauncher.launch("nova_backup.json") },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.backup_import),
+                        summary = stringResource(R.string.mobile_settings_import_summary),
+                        icon = Icons.Default.FileDownload,
+                        iconTint = Color(0xFF00D2A0),
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                     )
                 }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
             }
 
+            // --- 7. VIP MEMBERSHIP CARD ---
             item {
-                val limit = RecordingSettingsPolicy.concurrent(settings.recConcurrentLimit)
-                val runningNow = when {
-                    recordingSummary.active > 0 -> stringResource(R.string.mobile_rec_running_now, recordingSummary.active)
-                    recordingSummary.scheduled > 0 -> stringResource(R.string.mobile_rec_scheduled_count, recordingSummary.scheduled)
-                    else -> stringResource(R.string.mobile_rec_none_running)
+                MobileVipCard(onOpenSubscription = onOpenSubscription)
+            }
+
+            // --- 8. ABOUT & SUPPORT ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.sec_about)) {
+                    MobileSettingsRow(
+                        title = "Vesper v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        summary = stringResource(R.string.about_player_only),
+                        icon = Icons.Default.Info,
+                        iconTint = novaColors().muted,
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.about_privacy),
+                        summary = stringResource(R.string.privacy_url),
+                        icon = Icons.Default.Policy,
+                        iconTint = novaColors().muted,
+                        onClick = { openUrl(context, R.string.privacy_url) },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.about_feedback),
+                        summary = stringResource(R.string.feedback_url),
+                        icon = Icons.Default.MailOutline,
+                        iconTint = novaColors().muted,
+                        onClick = { openUrl(context, R.string.feedback_url) },
+                    )
                 }
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_rec_concurrent_title)) },
-                    supportingContent = { Text(runningNow) },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Videocam,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingContent = {
-                        Text(
-                            text = stringResource(R.string.mobile_rec_at_once_value, limit),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    modifier = Modifier.clickable {
-                        onUpdate { s ->
-                            s.copy(
-                                recConcurrentLimit = RecordingSettingsPolicy.nextChoice(
-                                    s.recConcurrentLimit,
-                                    RecordingSettingsPolicy.CONCURRENT_CHOICES,
-                                )
-                            )
-                        }
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                val padding = RecordingSettingsPolicy.paddingMinutes(settings.recPaddingMin)
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.rec_padding)) },
-                    supportingContent = {
-                        Text(
-                            if (padding == 0) stringResource(R.string.mobile_rec_padding_none)
-                            else stringResource(R.string.mobile_rec_padding_summary, padding)
-                        )
-                    },
-                    trailingContent = {
-                        Text(
-                            text = padding.toString(),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    modifier = Modifier.clickable {
-                        onUpdate { s ->
-                            s.copy(
-                                recPaddingMin = RecordingSettingsPolicy.nextChoice(
-                                    s.recPaddingMin,
-                                    RecordingSettingsPolicy.PADDING_CHOICES_MIN,
-                                )
-                            )
-                        }
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.rec_delete_watched)) },
-                    supportingContent = { Text(stringResource(R.string.rec_delete_watched_summary)) },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.recDeleteWatched,
-                            onCheckedChange = { checked ->
-                                onUpdate { s -> s.copy(recDeleteWatched = checked) }
-                            },
-                        )
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_rec_storage_title)) },
-                    supportingContent = {
-                        val stored = if (recordingSummary.count == 0) {
-                            stringResource(R.string.mobile_rec_nothing_stored)
-                        } else {
-                            stringResource(
-                                R.string.mobile_rec_storage_summary,
-                                RecordingSettingsPolicy.formatBytes(recordingSummary.bytes),
-                                recordingSummary.count,
-                            )
-                        }
-                        val free = recordingSummary.freeBytes?.let {
-                            stringResource(R.string.mobile_rec_free_space, RecordingSettingsPolicy.formatBytes(it))
-                        }
-                        val freeBytes = recordingSummary.freeBytes
-                        val usedRatio = if (freeBytes != null && freeBytes >= 0L) {
-                            val total = recordingSummary.bytes + freeBytes
-                            if (total > 0L) {
-                                (recordingSummary.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                        } else {
-                            0f
-                        }
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(listOfNotNull(stored, free).joinToString(" · "))
-                            if (freeBytes != null) {
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { usedRatio },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                )
-                            }
-                        }
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            tint = if (recordingSummary.count == 0) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    modifier = Modifier.clickable(enabled = recordingSummary.count > 0) {
-                        confirmDeleteRecordings = true
-                    },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            // Data & Storage Section
-            item {
-                SettingsSectionHeader(stringResource(R.string.mobile_settings_sec_data))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.clear_cache)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_clear_cache_summary))
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.CleaningServices,
-                            contentDescription = stringResource(R.string.clear_cache),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_CACHES },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.clear_history)) },
-                    supportingContent = {
-                        Text(stringResource(R.string.mobile_settings_clear_history_summary))
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = stringResource(R.string.clear_history),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_HISTORY },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                // The phone shows favorites in My List and in the Guide's Favorites tab, so it has to
-                // be able to clear them too - the TV has had this row all along.
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.mobile_settings_clear_favorites)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_clear_favorites_summary)) },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { pendingConfirm = MobileConfirm.CLEAR_FAVORITES },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.backup_export)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_export_summary)) },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.FileUpload,
-                            contentDescription = stringResource(R.string.backup_export),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { exportLauncher.launch("nova_backup.json") },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.backup_import)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_import_summary)) },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.FileDownload,
-                            contentDescription = stringResource(R.string.backup_import),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.clickable { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            // Subscription lives here as well as on the TV: whichever device the viewer picked up can
-            // show the plans and restore a purchase.
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_subscription))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.subscription_title)) },
-                    supportingContent = { Text(stringResource(R.string.mobile_settings_subscription_summary)) },
-                    modifier = Modifier.clickable { onOpenSubscription() },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                SettingsSectionHeader(stringResource(R.string.sec_about))
-            }
-
-            item {
-                SettingsSectionHeaderText(
-                    stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-                )
-                Text(
-                    text = stringResource(R.string.about_player_only),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.about_privacy)) },
-                    modifier = Modifier.clickable { openUrl(context, R.string.privacy_url) },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.about_feedback)) },
-                    modifier = Modifier.clickable { openUrl(context, R.string.feedback_url) },
-                )
             }
         }
     }
