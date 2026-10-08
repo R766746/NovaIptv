@@ -114,3 +114,31 @@ announced "app data, recordings, and free storage GB readouts" segment is not im
 3. MR-3 (2 strings)
 4. MR-2, MR-5 (small, mechanical)
 5. MR-4 (product decision — needs your call), MR-7, MR-8
+
+---
+
+## Verification (2026-10-08, later) — all fixes confirmed in `main` @ `8a9a9f4`
+
+Independent source verification of the fix commit `8a9a9f4` ("fix(mobile): resolve audit findings
+MR-1 through MR-8", 9 files, +94/-21, on top of `f8946c2`). Build evidence (89 test classes green,
+lint 0 errors, debug+release assemble, on-device S22 checks) is the user's Gemini's; every code
+claim below was re-checked by me against `origin/main`.
+
+| ID | Verdict | Evidence in `8a9a9f4` |
+|---|---|---|
+| MR-1 | **CONFIRMED** | `playlistTypeLabel()` added to `SettingsLabels.kt` (all 5 `PlaylistType` entries → new `playlist_type_*` strings); 4 call sites replaced (`MobileSettingsScreen.kt:487,536,539` + `MobileSettingsComponents.kt:557`); imports added; **0** `.type.name` left under `ui/mobile` |
+| MR-2 | **CONFIRMED** | `MobileStorageWidget` (`MobileSettingsComponents.kt:242-247`): `hasFree` guard → `usedRatio = 0f` when free space is unknown (no more false 100 % bar); track colour switches to `#5A5868` (the legend-dot grey) when `hasFree`; `rec_storage_free_unknown` shown in the else branch |
+| MR-3 | **CONFIRMED** | `MobilePlayerScreen.kt:650-652`: announcement is now `multiview_fullscreen_exit` in landscape, `multiview_fullscreen` in portrait |
+| MR-4 | **CONFIRMED** (+1 nit) | Portrait lock removed from `MainActivity.kt:65-67`; player dispose now restores `SCREEN_ORIENTATION_UNSPECIFIED` (`MobilePlayerScreen.kt:196`); manifest `fullUser` governs. **Nit:** the removal left `import android.content.pm.ActivityInfo` unused in `MainActivity.kt:7` (warning only, not an error) |
+| MR-5 | **CONFIRMED** | **0** `Color(0xFFC9A36A)` left under `ui/mobile`; detail screen uses `novaColors().accent` + `inkOn(novaColors().accent)` for button ink (`MobileDetailScreen.kt:211,394,414-415,647-648`); swatch uses `colors.accent` (`MobileSettingsComponents.kt:456`); imports added |
+| MR-6 | **CONFIRMED** | `role = Role.Button` on the VIP card (`:607-609`), theme sheet rows (`:426-429`), source sheet rows (`:533-536`); `Role` import added |
+| MR-7 | **CONFIRMED** | Close `IconButton` with `contentDescription = mobile_live_preview_close` at `LivePreviewPane` top-start (`MobileLiveScreen.kt:365-378`), wired to `vm.releasePreview(); previewPlayer = null`. **Dismiss-stick analysis:** after release, the `LaunchedEffect(previewChannel?.id, previewAlive, tapToken)` re-runs, but `bindPreview` returns `currentPreviewPlayer()` (null once released; `returnLiveToPreview()` finds nothing because fullscreen is not active) → `previewPlayer` stays null → the pane stays collapsed. Re-tapping the same channel still restarts via `pendingTapId`/`tapToken` |
+| MR-8 | **CLOSED** (folded into MR-2) | The widget UI never claimed an app-data segment (the claim existed only in the redesign report, not in the app). The MR-2 fix removes the misleading states (false 100 % bar, mismatched legend). No third segment added — acceptable; noted for a future storage redesign |
+
+**No regressions found:** all 15 TV fixes still intact in `main` (inkOn, F-09 `onPreviewKeyEvent`,
+brand-gold swatch, label mappers); all 8 new strings are referenced exactly once (no new orphans);
+`strings.xml` carries both my 91 deletions and their additions without conflict.
+
+**Bottom line:** the fix commit is clean, minimal (9 files, +94/-21), and every finding is resolved
+as specified. One cosmetic nit (unused `ActivityInfo` import in `MainActivity.kt`) — safe to leave
+or remove in a future cleanup.
