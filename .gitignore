@@ -31,3 +31,4 @@ captures/
 output.json
 .DS_Store
 Thumbs.db
+store/**/_raw/

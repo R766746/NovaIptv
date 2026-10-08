@@ -1,0 +1,12 @@
+tv/tv_01_add_playlist.png: 1920x1080, RGB: demo content, no redaction needed
+tv/tv_02_home_live.png: 1920x1080, RGB: channel initial badges and channel names masked with solid #110F18 rounded rectangles
+tv/tv_03_guide.png: 1920x1080, RGB: guide channel tiles and names masked with solid #110F18 rounded rectangles
+tv/tv_04_movies.png: 1920x1080, RGB: movie poster cards and titles masked with solid #110F18 rounded rectangles
+tv/tv_05_settings.png: 1920x1080, RGB: demo content, no redaction needed
+tv/tv_06_player.png: 1920x1080, RGB: channel badge and live channel name masked with solid #110F18 rounded rectangles
+phone/phone_01_home.png: 1080x1920, RGB: live now card text, header recommendation text, and media rail poster cards masked with solid #110F18 rounded rectangles
+phone/phone_02_live.png: 1080x1920, RGB: demo content, no redaction needed
+phone/phone_03_movies.png: 1080x1920, RGB: movie poster cards masked with solid #110F18 rounded rectangles
+phone/phone_04_detail.png: 1080x1920, RGB: hero backdrop, title text, synopsis text, and cast text masked with solid #110F18 rounded rectangles
+phone/phone_05_player.png: 1080x1920, RGB: top bar title and video frame masked with solid #110F18 rectangles
+phone/phone_06_settings.png: 1080x1920, RGB: demo content, no redaction needed
