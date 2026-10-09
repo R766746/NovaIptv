@@ -96,6 +96,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.nav.PlayTarget
+import com.nova.iptv.ui.components.PinDialog
 import com.nova.iptv.ui.guide.isCatchupEligible
 import com.nova.iptv.nav.digitFromKey
 import com.nova.iptv.ui.components.FocusButton
@@ -455,6 +456,8 @@ fun PlayerRoute(
         channelVirtualGroupIds = vm::channelVirtualGroupIds,
         onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
         onCreateVirtualGroup = vm::createVirtualGroup,
+        onSubmitPin = vm::submitPin,
+        onDismissPin = vm::dismissPin,
     )
 }
 
@@ -519,6 +522,8 @@ fun PlayerScreen(
     channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
     onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
     onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
+    onSubmitPin: (String) -> Unit = {},
+    onDismissPin: () -> Unit = {},
 ) {
     val audioDelayMs by playerManager.currentAudioDelayMs.collectAsStateWithLifecycle()
     val subtitleDelayMs by playerManager.currentSubtitleDelayMs.collectAsStateWithLifecycle()
@@ -1541,6 +1546,15 @@ fun PlayerScreen(
                 onToggle = { groupId, isMember -> onToggleChannelInVirtualGroup(groupId, ch.id, ch.playlistId, isMember) },
                 onCreateGroup = { name -> onCreateVirtualGroup(name, ch.id, ch.playlistId) },
                 onDismiss = { virtualGroupsFor = null },
+            )
+        }
+
+        state.pinPromptChannel?.let { _ ->
+            PinDialog(
+                title = stringResource(R.string.parental_enter_pin),
+                error = state.pinPromptError,
+                onSubmit = onSubmitPin,
+                onDismiss = onDismissPin,
             )
         }
     }

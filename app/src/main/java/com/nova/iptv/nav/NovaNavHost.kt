@@ -41,6 +41,7 @@ import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.monetization.FeatureAccess
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.model.Playlist
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.ui.components.ExitConfirm
 import com.nova.iptv.ui.guide.GuideRoute
 import com.nova.iptv.ui.home.HomeRoute
@@ -153,6 +154,17 @@ fun NovaNav(
             }
         }
 
+        val parentalGate = com.nova.iptv.ui.parental.rememberTvParentalGate(
+            isLocked = { channelId ->
+                val channel = vm.playlists.channelById(channelId)
+                channel != null && com.nova.iptv.ui.mobile.parental.MobileParentalPolicy.isLocked(
+                    channel,
+                    vm.settings.settings.value.asLockSettings(),
+                )
+            },
+            verifyPin = { pin -> vm.settings.verifyPin(pin) },
+        )
+
         LaunchedEffect(reminderLaunch, watchNextLaunch, loadedSettings, playlists, route) {
             if (watchNextLaunch != null) return@LaunchedEffect
             val reminder = reminderLaunch ?: return@LaunchedEffect
@@ -162,7 +174,13 @@ fun NovaNav(
             } else {
                 reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
             }
-            nav.navigate(destination) { launchSingleTop = true }
+            if (reminder.playNow) {
+                parentalGate.play(reminder.channelId) {
+                    nav.navigate(destination) { launchSingleTop = true }
+                }
+            } else {
+                nav.navigate(destination) { launchSingleTop = true }
+            }
             onReminderConsumed()
         }
 
@@ -175,14 +193,28 @@ fun NovaNav(
                 onWatchNextConsumed()
                 return@LaunchedEffect
             }
-            nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+            if (channelId != null) {
+                parentalGate.play(channelId) {
+                    nav.navigate(Routes.player(target)) { launchSingleTop = true }
+                }
+            } else {
+                nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            }
             onWatchNextConsumed()
         }
 
         LaunchedEffect(searchLaunch, loadedSettings, playlists, route) {
             val target = searchLaunch ?: return@LaunchedEffect
             if (playlists == null || route == Routes.Splash) return@LaunchedEffect
-            nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+            if (channelId != null) {
+                parentalGate.play(channelId) {
+                    nav.navigate(Routes.player(target)) { launchSingleTop = true }
+                }
+            } else {
+                nav.navigate(Routes.player(target)) { launchSingleTop = true }
+            }
             onSearchConsumed()
         }
 
@@ -298,7 +330,14 @@ fun NovaNav(
                 }
                 composable(Routes.Guide) {
                     GuideRoute(
-                        onPlay = { nav.navigate(Routes.player(it)) },
+                        onPlay = { target ->
+                            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+                            if (channelId != null) {
+                                parentalGate.play(channelId) { nav.navigate(Routes.player(target)) }
+                            } else {
+                                nav.navigate(Routes.player(target))
+                            }
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -307,7 +346,14 @@ fun NovaNav(
                     arguments = listOf(navArgument("programId") { type = NavType.StringType }),
                 ) { reminderEntry ->
                     GuideRoute(
-                        onPlay = { nav.navigate(Routes.player(it)) },
+                        onPlay = { target ->
+                            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+                            if (channelId != null) {
+                                parentalGate.play(channelId) { nav.navigate(Routes.player(target)) }
+                            } else {
+                                nav.navigate(Routes.player(target))
+                            }
+                        },
                         onBack = { nav.popBackStack() },
                         initialProgramId = reminderEntry.arguments?.getString("programId"),
                     )
@@ -360,7 +406,14 @@ fun NovaNav(
                 }
                 composable(Routes.Search) {
                     SearchRoute(
-                        onPlay = { nav.navigate(Routes.player(it)) },
+                        onPlay = { target ->
+                            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+                            if (channelId != null) {
+                                parentalGate.play(channelId) { nav.navigate(Routes.player(target)) }
+                            } else {
+                                nav.navigate(Routes.player(target))
+                            }
+                        },
                         onDetail = { k, i -> nav.navigate(Routes.detail(k, i)) },
                         onBack = { nav.popBackStack() },
                     )

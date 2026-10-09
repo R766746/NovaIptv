@@ -48,6 +48,8 @@ import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.ui.guide.appendDigitBuffer
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import androidx.compose.runtime.Immutable
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.VirtualGroup
@@ -153,6 +155,8 @@ data class PlayerUiState(
     val castDevices: List<CastDevice> = emptyList(),
     val casting: Boolean = false,
     val castDeviceName: String = "",
+    val pinPromptChannel: Channel? = null,
+    val pinPromptError: Boolean = false,
 )
 
 internal object SleepTimerPolicy {
@@ -221,8 +225,62 @@ class PlayerViewModel @Inject constructor(
     private var scrubTicks: Int = 0
     private var sleepTimerJob: Job? = null
     private var persistJob: Job? = null
+    private var pendingPinAction: (() -> Unit)? = null
+    private val unlockedChannels = mutableSetOf<String>()
+
+    fun isChannelLocked(channel: Channel): Boolean {
+        if (channel.id in unlockedChannels) return false
+        return MobileParentalPolicy.isLocked(channel, settings.settings.value.asLockSettings())
+    }
+
+    fun gateChannel(channel: Channel, onAllowed: () -> Unit) {
+        if (isChannelLocked(channel)) {
+            playerManager.attachablePlayer()?.pause()
+            pendingPinAction = onAllowed
+            _state.value = _state.value.copy(
+                pinPromptChannel = channel,
+                pinPromptError = false,
+                overlay = true,
+            )
+        } else {
+            onAllowed()
+        }
+    }
+
+    fun submitPin(pin: String) {
+        viewModelScope.launch {
+            if (settings.verifyPin(pin)) {
+                val ch = _state.value.pinPromptChannel
+                if (ch != null) {
+                    unlockedChannels.add(ch.id)
+                }
+                val action = pendingPinAction
+                pendingPinAction = null
+                _state.value = _state.value.copy(
+                    pinPromptChannel = null,
+                    pinPromptError = false,
+                )
+                action?.invoke()
+            } else {
+                _state.value = _state.value.copy(pinPromptError = true)
+            }
+        }
+    }
+
+    fun dismissPin() {
+        pendingPinAction = null
+        _state.value = _state.value.copy(
+            pinPromptChannel = null,
+            pinPromptError = false,
+        )
+    }
 
     init {
+        viewModelScope.launch {
+            settings.settings.collect {
+                unlockedChannels.clear()
+            }
+        }
         viewModelScope.launch {
             playerManager.error.collect { err ->
                 _state.value = _state.value.copy(error = err)
@@ -302,6 +360,12 @@ class PlayerViewModel @Inject constructor(
                 if (!target.kind.equals("MOVIE", true) && !target.kind.equals("SERIES", true)) {
                     url = channel?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
+            }
+            if (channel != null && isChannelLocked(channel)) {
+                gateChannel(channel) {
+                    bind(target, fromZap)
+                }
+                return@launch
             }
             when {
                 target.kind.equals("MOVIE", true) -> {
@@ -607,9 +671,11 @@ class PlayerViewModel @Inject constructor(
             val current = zapCursorChannel ?: _state.value.channel ?: return@launch
             val groupId = _state.value.target?.groupId
             val next = zapUseCase.next(current.playlistId, current.id, jump, groupId) ?: return@launch
-            zapCursorChannel = next
-            _state.value = _state.value.copy(zapTransition = System.nanoTime())
-            bind(PlayTarget.live(next.id, next.name, next.number, next.streamUrl, groupId), fromZap = true)
+            gateChannel(next) {
+                zapCursorChannel = next
+                _state.value = _state.value.copy(zapTransition = System.nanoTime())
+                bind(PlayTarget.live(next.id, next.name, next.number, next.streamUrl, groupId), fromZap = true)
+            }
         }
     }
 
@@ -706,9 +772,11 @@ class PlayerViewModel @Inject constructor(
             }
             pendingZapDelta = 0
             channelZapJob?.cancel()
-            zapCursorChannel = previous
-            _state.value = _state.value.copy(zapTransition = System.nanoTime(), sheet = false)
-            bind(PlayTarget.live(previous.id, previous.name, previous.number, previous.streamUrl), fromZap = true)
+            gateChannel(previous) {
+                zapCursorChannel = previous
+                _state.value = _state.value.copy(zapTransition = System.nanoTime(), sheet = false)
+                bind(PlayTarget.live(previous.id, previous.name, previous.number, previous.streamUrl), fromZap = true)
+            }
         }
     }
 
@@ -895,15 +963,17 @@ class PlayerViewModel @Inject constructor(
         if (_state.value.channel?.id == channel.id) return
 
         val currentGroup = _state.value.quickList.groups.getOrNull(_state.value.quickList.selectedGroupIndex)?.id
-        zapCursorChannel = channel
-        _state.value = _state.value.copy(
-            zapTransition = System.nanoTime(),
-            quickList = _state.value.quickList.copy(focusedChannelId = channel.id),
-        )
-        bind(
-            PlayTarget.live(channel.id, channel.name, channel.number, channel.streamUrl, currentGroup),
-            fromZap = true,
-        )
+        gateChannel(channel) {
+            zapCursorChannel = channel
+            _state.value = _state.value.copy(
+                zapTransition = System.nanoTime(),
+                quickList = _state.value.quickList.copy(focusedChannelId = channel.id),
+            )
+            bind(
+                PlayTarget.live(channel.id, channel.name, channel.number, channel.streamUrl, currentGroup),
+                fromZap = true,
+            )
+        }
     }
 
     fun onQuickChannelFocused(channelId: String) {
@@ -984,15 +1054,17 @@ class PlayerViewModel @Inject constructor(
     fun playCatchup(channel: Channel, program: Program) {
         if (!premiumActionGate.allow(PremiumFeature.CATCH_UP)) return
         closeQuickChannelList()
-        val target = PlayTarget.catchup(
-            channelId = channel.id,
-            programId = program.id,
-            start = program.startMs,
-            end = program.endMs,
-            title = program.title,
-            url = null,
-        )
-        bind(target, fromZap = true)
+        gateChannel(channel) {
+            val target = PlayTarget.catchup(
+                channelId = channel.id,
+                programId = program.id,
+                start = program.startMs,
+                end = program.endMs,
+                title = program.title,
+                url = null,
+            )
+            bind(target, fromZap = true)
+        }
     }
 
     fun toggleFavorite(channelId: String) {
@@ -1600,7 +1672,9 @@ class PlayerViewModel @Inject constructor(
             val ch = zapUseCase.byNumber(pid, finalNum)
             _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
             if (ch != null) {
-                bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+                gateChannel(ch) {
+                    bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+                }
             } else {
                 showTemporaryMessage(context.getString(R.string.player_channel_not_found))
             }
@@ -1616,7 +1690,9 @@ class PlayerViewModel @Inject constructor(
             val ch = zapUseCase.byNumber(pid, finalNum)
             _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)
             if (ch != null) {
-                bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+                gateChannel(ch) {
+                    bind(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl))
+                }
             } else {
                 showTemporaryMessage(context.getString(R.string.player_channel_not_found))
             }

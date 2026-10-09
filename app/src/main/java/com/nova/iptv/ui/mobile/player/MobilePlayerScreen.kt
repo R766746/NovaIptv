@@ -101,9 +101,11 @@ import com.nova.iptv.R
 import com.nova.iptv.data.cast.CastDevice
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.AspectMode
+import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
+import com.nova.iptv.ui.mobile.parental.MobilePinDialog
 import com.nova.iptv.ui.player.PlayerUiState
 import com.nova.iptv.ui.player.PlayerViewModel
 import com.nova.iptv.ui.theme.MobileDimens
@@ -482,6 +484,19 @@ fun MobilePlayerScreen(
                 vm.closeQuickChannelList()
                 channelsOpen = false
             },
+        )
+    }
+
+    val pinPromptChannel by playerField(vm, null as Channel?) { it.pinPromptChannel }
+    val pinPromptError by playerField(vm, false) { it.pinPromptError }
+
+    pinPromptChannel?.let { _ ->
+        MobilePinDialog(
+            title = stringResource(R.string.mobile_parental_pin_title),
+            message = stringResource(R.string.mobile_parental_pin_body),
+            error = pinPromptError,
+            onSubmit = { pin -> vm.submitPin(pin) },
+            onDismiss = { vm.dismissPin() },
         )
     }
 }

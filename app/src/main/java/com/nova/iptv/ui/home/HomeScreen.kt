@@ -95,9 +95,10 @@ import com.nova.iptv.domain.model.ListStyle
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.PosterSize
 import com.nova.iptv.domain.model.Program
-import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.model.*
 import com.nova.iptv.nav.PlayTarget
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.nav.Routes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -264,7 +265,14 @@ fun HomeScreen(
         virtualGroupsFor?.let { channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
     }.collectAsStateWithLifecycle(emptyList<String>())
     var assignFor by remember { mutableStateOf<Channel?>(null) }
-    var pinFor by remember { mutableStateOf<Pair<Channel, Int>?>(null) }
+    var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val gateChannel: (Channel, () -> Unit) -> Unit = { ch, action ->
+        if (MobileParentalPolicy.isLocked(ch, state.settings.asLockSettings())) {
+            pendingPinAction = action
+        } else {
+            action()
+        }
+    }
     var pinError by remember { mutableStateOf(false) }
     var selectedProgram by remember { mutableStateOf<Pair<Channel, Program>?>(null) }
     // main = full Live/Movies labels; folders = icon rail + groups; content = both hidden.
@@ -653,9 +661,7 @@ fun HomeScreen(
                                             screenResumeTick = resumeTick,
                                             compactForPreview = true,
                                             onWatch = { ch, index ->
-                                                val locked = state.settings.parentalEnabled &&
-                                                    (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                                if (locked) pinFor = ch to index else {
+                                                gateChannel(ch) {
                                                     if (!showPreview || state.previewChannel?.id == ch.id) {
                                                         rememberChannelReturn(ch, index)
                                                         playerManager.beginPreviewHandoff()
@@ -706,9 +712,7 @@ fun HomeScreen(
                                             screenResumeTick = resumeTick,
                                             compactForPreview = false,
                                             onWatch = { ch, index ->
-                                                val locked = state.settings.parentalEnabled &&
-                                                    (ch.locked || ch.groupName in state.settings.lockedGroups)
-                                                if (locked) pinFor = ch to index else {
+                                                gateChannel(ch) {
                                                     if (!showPreview || state.previewChannel?.id == ch.id) {
                                                         rememberChannelReturn(ch, index)
                                                         playerManager.beginPreviewHandoff()
@@ -747,8 +751,10 @@ fun HomeScreen(
                 channel = ch,
                 onWatch = {
                     actionsFor = null
-                    rememberFocusedChannelReturn(ch)
-                    onWatch(ch)
+                    gateChannel(ch) {
+                        rememberFocusedChannelReturn(ch)
+                        onWatch(ch)
+                    }
                 },
                 onFavorite = { onToggleFav(ch.id); actionsFor = null },
                 onGuide = {
@@ -801,16 +807,22 @@ fun HomeScreen(
                 clock24h = state.settings.clock24h,
                 onWatch = {
                     selectedProgram = null
-                    rememberFocusedChannelReturn(channel)
-                    onWatch(channel)
+                    gateChannel(channel) {
+                        rememberFocusedChannelReturn(channel)
+                        onWatch(channel)
+                    }
                 },
                 onCatchup = {
                     selectedProgram = null
-                    onCatchup(channel, program)
+                    gateChannel(channel) {
+                        onCatchup(channel, program)
+                    }
                 },
                 onRecord = {
                     selectedProgram = null
-                    onRecordProgram(channel, program)
+                    gateChannel(channel) {
+                        onRecordProgram(channel, program)
+                    }
                 },
                 onStopRecording = {
                     selectedProgram = null
@@ -823,7 +835,7 @@ fun HomeScreen(
                 onDismiss = { selectedProgram = null },
             )
         }
-        pinFor?.let {
+        pendingPinAction?.let { action ->
             PinDialog(
                 title = stringResource(R.string.parental_enter_pin),
                 error = pinError,
@@ -831,16 +843,16 @@ fun HomeScreen(
                     coroutineScope.launch {
                         if (verifyPin(pin)) {
                             pinError = false
-                            val target = pinFor
-                            pinFor = null
-                            if (target != null) {
-                                rememberChannelReturn(target.first, target.second)
-                                onWatch(target.first)
-                            }
+                            val toRun = pendingPinAction
+                            pendingPinAction = null
+                            toRun?.invoke()
                         } else pinError = true
                     }
                 },
-                onDismiss = { pinFor = null },
+                onDismiss = {
+                    pinError = false
+                    pendingPinAction = null
+                },
             )
         }
     }

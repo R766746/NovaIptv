@@ -93,7 +93,9 @@ private fun NavHostController.navigateToSearchHit(hit: SearchHit, gate: MobilePa
         }
         "movie" -> navigate(MobileScreen.detail("MOVIE", hit.id))
         "series" -> navigate(MobileScreen.detail("SERIES", hit.id))
-        else -> navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+        else -> gate.play(hit.id) {
+            navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
+        }
     }
 }
 
@@ -211,7 +213,9 @@ fun MobileNavHost(
             val reminder = reminderLaunch ?: return@LaunchedEffect
             if (loadedSettings == null || playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
             val targetRoute = MobileScreen.player(PlayTarget.live(reminder.channelId))
-            navController.navigate(targetRoute) { launchSingleTop = true }
+            parentalGate.play(reminder.channelId) {
+                navController.navigate(targetRoute) { launchSingleTop = true }
+            }
             onReminderConsumed()
         }
 
@@ -224,14 +228,28 @@ fun MobileNavHost(
                 onWatchNextConsumed()
                 return@LaunchedEffect
             }
-            navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+            if (channelId != null) {
+                parentalGate.play(channelId) {
+                    navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+                }
+            } else {
+                navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            }
             onWatchNextConsumed()
         }
 
         LaunchedEffect(searchLaunch, loadedSettings, playlists, currentRoute) {
             val target = searchLaunch ?: return@LaunchedEffect
             if (playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
-            navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
+            if (channelId != null) {
+                parentalGate.play(channelId) {
+                    navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+                }
+            } else {
+                navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+            }
             onSearchConsumed()
         }
 
@@ -392,14 +410,16 @@ fun MobileNavHost(
                             genreSeries = genreSeries,
                             playlistSync = playlistSync,
                             onChannelClick = { channel ->
-                                val target = PlayTarget.live(
-                                    channelId = channel.id,
-                                    title = channel.name,
-                                    number = channel.number,
-                                    url = channel.streamUrl,
-                                    groupId = channel.groupName,
-                                )
-                                navController.navigate(MobileScreen.player(target))
+                                parentalGate.play(channel.id) {
+                                    val target = PlayTarget.live(
+                                        channelId = channel.id,
+                                        title = channel.name,
+                                        number = channel.number,
+                                        url = channel.streamUrl,
+                                        groupId = channel.groupName,
+                                    )
+                                    navController.navigate(MobileScreen.player(target))
+                                }
                             },
                             onVodClick = { vod ->
                                 navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
@@ -417,14 +437,16 @@ fun MobileNavHost(
                             onRecordingClick = { recording ->
                                 // A scheduled or running capture has no file to play yet; the channel
                                 // it is recording is the honest destination.
-                                navController.navigate(
-                                    MobileScreen.player(
-                                        PlayTarget.live(
-                                            channelId = recording.channelId,
-                                            title = recording.title,
+                                parentalGate.play(recording.channelId) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.live(
+                                                channelId = recording.channelId,
+                                                title = recording.title,
+                                            )
                                         )
                                     )
-                                )
+                                }
                             },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
