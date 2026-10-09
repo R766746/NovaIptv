@@ -1761,5 +1761,13 @@ download UI belong exclusively in `vesper-website`.
 - **MR-3 & MR-4 (Orientation & Fullscreen a11y):** Fullscreen button in `MobilePlayerScreen.kt` now dynamically announces `multiview_fullscreen` ("Full screen") vs `multiview_fullscreen_exit` ("Exit full screen"); removed hardcoded portrait lock in `MainActivity.kt` and restored `SCREEN_ORIENTATION_UNSPECIFIED` on player exit to allow sensor-based landscape grid viewing on tablets and phones.
 - **MR-5 & MR-6 (Token hygiene & a11y semantics):** Replaced hardcoded `#C9A36A` literals with dynamic `novaColors().accent` and `inkOn(accent)` across `MobileDetailScreen.kt` and `MobileSettingsComponents.kt`; added `role = Role.Button` to VIP card, theme picker sheet rows, and source picker sheet rows.
 - **MR-7 (Collapsible Live preview):** Added dismiss `IconButton` (`Icons.Default.Close`) to `LivePreviewPane` in `MobileLiveScreen.kt` calling `vm.releasePreview()` to smoothly re-collapse the preview box and return channel browsing to full-height.
-- **Verification:** Verified via `./gradlew testDebugUnitTest` (89 test classes, all passed), `./gradlew lintDebug` (0 errors), and `./gradlew :app:assembleDebug assembleRelease` (minified release APK clean). Installed and verified live on physical Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14).
+## Wave 1 — Security Audit Fixes & Verification (2026-10-09)
+
+- **S1 (LAN Setup Server Pairing Code):** Generated 6-digit cryptographically secure one-time pairing code on `MobileSetupServer` start, required code via `X-Setup-Code` header or form payload, auto-timed out server after 10 minutes, and displayed pairing code and QR code in `AddPlaylistScreen.kt`.
+- **S2 (Cast Stream Redaction):** Redacted upstream streaming URLs and credentials in `CastStreamGateway.kt` logging (retaining only stream kind and LAN proxy URL); swept `data/cast/` for URL logging hygiene.
+- **S3 (Stalker MAC Vaulting):** Moved Stalker portal MAC addresses into encrypted `PasswordVault` (slot `mac:<playlistId>`), wiped plain-text MACs from Room database `username` column, and implemented automatic database migration on startup.
+- **S4 (Release Manifest Profileable Hardening):** Relocated `<profileable android:shell="true">` to `app/src/debug/AndroidManifest.xml`, ensuring shipping release builds cannot be profiled or debugged via shell.
+- **S5 (Nav Shortcut Collision Removal):** Removed broad `KEYCODE_S` and `KEYCODE_G` hardware keyboard shortcuts from `NovaNavHost.kt`, preventing text entry in search/URL fields from triggering inadvertent navigation.
+- **Verification:** Verified via `./gradlew :app:compileDebugKotlin testDebugUnitTest lintDebug` (0 errors, 45 tasks) and `./gradlew :app:assembleRelease` (R8 minified release build succeeded). Installed debug build on Samsung Galaxy S22 (`R5CT63BSE3J`) and Onn 4K Android TV (`GUSA2329011748`) via ADB and verified clean startup and error-free logs.
+
 
