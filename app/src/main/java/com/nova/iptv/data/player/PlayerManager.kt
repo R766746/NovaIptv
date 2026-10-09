@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
@@ -947,7 +949,13 @@ class PlayerManager @Inject constructor(
             defaultDataSourceFactory
         }
 
-        val baseMediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(finalDataSourceFactory)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+            )
+        val baseMediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
+            .setDataSourceFactory(finalDataSourceFactory)
         val syncMediaSourceFactory = object : androidx.media3.exoplayer.source.MediaSource.Factory by baseMediaSourceFactory {
             override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
                 val upstream = baseMediaSourceFactory.createMediaSource(mediaItem)
