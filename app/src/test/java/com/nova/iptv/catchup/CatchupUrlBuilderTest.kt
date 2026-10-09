@@ -129,4 +129,23 @@ class CatchupUrlBuilderTest {
         assertFalse(builder.isEligible(ch, past))
         org.junit.Assert.assertNull(builder.build(ch, past, null))
     }
+
+    @Test
+    fun roundsDurationUpToWholeMinutes() {
+        val fortyFiveMinThirtySec = past.copy(
+            startMs = System.currentTimeMillis() - 3600_000L,
+            endMs = System.currentTimeMillis() - 3600_000L + (45 * 60 + 30) * 1000L,
+        )
+        val ch = Channel(
+            id = "c1", playlistId = "pl", number = 1, name = "N", groupName = "G",
+            streamUrl = "http://portal/live/u/p/55.ts", catchup = true, catchupDays = 7,
+            xtreamStreamId = "55",
+        )
+        val pl = Playlist(
+            id = "pl", name = "X", type = PlaylistType.XTREAM,
+            url = "http://portal.example:8080", username = "alice", resolvedPassword = "secret",
+        )
+        val url = builder.build(ch, fortyFiveMinThirtySec, pl)!!
+        assertTrue("Expected 46 minutes for 45m30s, got: $url", url.contains("/46/"))
+    }
 }

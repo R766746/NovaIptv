@@ -28,7 +28,7 @@ class CatchupUrlBuilder @Inject constructor() {
         if (program.startMs >= now) return null
         if (now - program.endMs > TimeUnit.DAYS.toMillis(windowDays.toLong())) return null
 
-        val durationMin = ((program.endMs - program.startMs) / 60000L).coerceAtLeast(1)
+        val durationMin = kotlin.math.ceil((program.endMs - program.startMs).toDouble() / 60_000.0).toLong().coerceAtLeast(1L)
         val startToken = TimeFmt.xtreamStart(program.startMs)
 
         if (playlist?.type?.isXtreamLike == true) {
