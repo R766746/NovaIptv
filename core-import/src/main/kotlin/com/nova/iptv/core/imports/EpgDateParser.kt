@@ -1,35 +1,39 @@
 package com.nova.iptv.core.imports
 
-import java.io.InputStream
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
-/** Pure utility for parsing EPG date formats. */
+/** Pure utility for parsing EPG date formats. Thread-safe. */
 object EpgDateParser {
-    private val utc: TimeZone = TimeZone.getTimeZone("UTC")
-    private val xmltvFmt = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = utc }
+    private val BODY_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
 
     fun xmltvToEpoch(raw: String): Long {
         val cleaned = raw.trim()
         if (cleaned.length < 14) return 0L
         val body = cleaned.substring(0, 14)
         val tzPart = cleaned.substring(14).trim()
-        val tz = when {
-            tzPart.isEmpty() -> utc
+        val offset = when {
+            tzPart.isEmpty() || tzPart.equals("Z", ignoreCase = true) || tzPart.equals("UTC", ignoreCase = true) -> ZoneOffset.UTC
             tzPart.startsWith("+") || tzPart.startsWith("-") -> {
                 val sign = if (tzPart.startsWith("-")) -1 else 1
                 val digits = tzPart.drop(1).filter { it.isDigit() }.padEnd(4, '0')
                 val hours = digits.take(2).toIntOrNull() ?: 0
                 val mins = digits.drop(2).take(2).toIntOrNull() ?: 0
-                TimeZone.getTimeZone("GMT${if (sign < 0) "-" else "+"}${String.format("%02d", hours)}:${String.format("%02d", mins)}")
+                val totalSeconds = sign * (hours * 3600 + mins * 60)
+                try {
+                    ZoneOffset.ofTotalSeconds(totalSeconds)
+                } catch (_: Exception) {
+                    ZoneOffset.UTC
+                }
             }
-            else -> utc
+            else -> ZoneOffset.UTC
         }
         return try {
-            xmltvFmt.timeZone = tz
-            xmltvFmt.parse(body)?.time ?: 0L
-        } catch (_: Exception) { 0L }
+            val ldt = LocalDateTime.parse(body, BODY_FORMATTER)
+            ldt.toInstant(offset).toEpochMilli()
+        } catch (_: Exception) {
+            0L
+        }
     }
 }
