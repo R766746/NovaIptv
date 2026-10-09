@@ -123,11 +123,13 @@ class RecordingService : Service() {
             return START_NOT_STICKY
         }
         val id = intent?.getStringExtra(EXTRA_ID) ?: run {
-            stopSelf(startId)
-            return START_NOT_STICKY
+            if (sessions.isEmpty()) {
+                stopSelf(startId)
+            }
+            return START_STICKY
         }
         if (sessions[id]?.job?.isActive == true) {
-            return START_NOT_STICKY
+            return START_STICKY
         }
         val concurrentLimit = RecordingSettingsPolicy.concurrent(settings.settings.value.recConcurrentLimit)
         if (sessions.size >= concurrentLimit) {
@@ -140,7 +142,7 @@ class RecordingService : Service() {
                     }
                 }
             }
-            return START_NOT_STICKY
+            return START_STICKY
         }
         endRequests.remove(id)
         val session = RecordingSession()
@@ -153,7 +155,7 @@ class RecordingService : Service() {
         } else {
             session.job.cancel()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun cancelRecording(id: String) {
@@ -894,7 +896,7 @@ class RecordingService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notif(text),
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
             )
         } else {
             startForeground(NOTIFICATION_ID, notif(text))

@@ -489,7 +489,12 @@ class RecordingRepository @Inject constructor(
                 }
                 RecordingOrphanAction.FINALIZE -> {
                     cancelScheduledTrigger(rec.id)
-                    completeIfActive(rec.id, rec.fileUri, rec.bytes)
+                    failIfActive(
+                        id = rec.id,
+                        reason = RecordingFailureReason.STREAM_INTERRUPTED,
+                        fileUri = rec.fileUri,
+                        bytes = rec.bytes,
+                    )
                 }
             }
         }
