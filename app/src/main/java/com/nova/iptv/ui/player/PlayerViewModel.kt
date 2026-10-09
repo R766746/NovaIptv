@@ -674,6 +674,7 @@ class PlayerViewModel @Inject constructor(
 
     fun zap(delta: Int) {
         pendingZapDelta += delta
+        cancelZapDigits()
         channelZapJob?.cancel()
         channelZapJob = viewModelScope.launch {
             // Collect remote key-repeat into one category-relative jump. This
@@ -973,6 +974,9 @@ class PlayerViewModel @Inject constructor(
 
     fun zapToQuickChannel(channel: Channel) {
         bumpQuickListAutoHide()
+        channelZapJob?.cancel()
+        pendingZapDelta = 0
+        cancelZapDigits()
         if (_state.value.channel?.id == channel.id) return
 
         val currentGroup = _state.value.quickList.groups.getOrNull(_state.value.quickList.selectedGroupIndex)?.id
@@ -1669,6 +1673,8 @@ class PlayerViewModel @Inject constructor(
 
     fun digit(d: Int) {
         if (!_state.value.isLive) return
+        channelZapJob?.cancel()
+        pendingZapDelta = 0
         val next = appendDigitBuffer(_state.value.zapDigits, d, maxDigits = 4)
         val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
         val num = next.toIntOrNull()
@@ -1697,6 +1703,8 @@ class PlayerViewModel @Inject constructor(
 
     fun commitZapDigitsNow() {
         if (!_state.value.isLive) return
+        channelZapJob?.cancel()
+        pendingZapDelta = 0
         zapJob?.cancel()
         zapJob = viewModelScope.launch {
             val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
@@ -1998,6 +2006,7 @@ class PlayerViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         cancelZapDigits()
+        channelZapJob?.cancel()
         currentPlaybackLease?.let { lease ->
             val toRelease = lease
             currentPlaybackLease = null
