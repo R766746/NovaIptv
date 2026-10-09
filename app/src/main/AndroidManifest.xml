@@ -77,10 +77,6 @@
         android:theme="@style/Theme.NovaIptv"
         tools:targetApi="36">
 
-        <profileable
-            android:shell="true"
-            tools:targetApi="29" />
-
         <activity
             android:name=".MainActivity"
             android:banner="@drawable/tv_banner"
