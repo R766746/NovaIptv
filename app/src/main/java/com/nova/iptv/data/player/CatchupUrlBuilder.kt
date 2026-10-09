@@ -6,6 +6,7 @@ import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.Program
+import com.nova.iptv.data.playlist.XtreamUrls
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,8 +33,8 @@ class CatchupUrlBuilder @Inject constructor() {
 
         if (playlist?.type?.isXtreamLike == true) {
             val portal = playlist.url.trimEnd('/')
-            val user = playlist.username
-            val pass = playlist.resolvedPassword
+            val user = XtreamUrls.enc(playlist.username)
+            val pass = XtreamUrls.enc(playlist.resolvedPassword)
             val stream = channel.xtreamStreamId.ifBlank { channel.streamUrl.substringAfterLast('/').substringBefore('.') }
             val php = "$portal/streaming/timeshift.php?username=$user&password=$pass&stream=$stream&start=$startToken&duration=$durationMin"
             val path = "$portal/timeshift/$user/$pass/$durationMin/$startToken/$stream.m3u8"
@@ -42,6 +43,8 @@ class CatchupUrlBuilder @Inject constructor() {
 
         val template = channel.catchupSource
         if (template.isNotBlank()) {
+            val user = XtreamUrls.enc(playlist?.username.orEmpty())
+            val pass = XtreamUrls.enc(playlist?.resolvedPassword.orEmpty())
             return template
                 .replace("{utc}", (program.startMs / 1000).toString())
                 .replace("{lutc}", (program.endMs / 1000).toString())
@@ -51,6 +54,14 @@ class CatchupUrlBuilder @Inject constructor() {
                 .replace("\${start}", startToken)
                 .replace("\${duration}", durationMin.toString())
                 .replace("{Y-m-d:H-M}", startToken)
+                .replace("{username}", user)
+                .replace("{password}", pass)
+                .replace("\${username}", user)
+                .replace("\${password}", pass)
+                .replace("{user}", user)
+                .replace("{pass}", pass)
+                .replace("\${user}", user)
+                .replace("\${pass}", pass)
         }
 
         val base = channel.streamUrl

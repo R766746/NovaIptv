@@ -201,7 +201,7 @@ object XtreamUrls {
     private fun looksAbsolute(url: String): Boolean =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
-    private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+    fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private const val LOCAL_FILE = "Local file"
     private const val SOURCE_CONFIGURED = "Source configured"

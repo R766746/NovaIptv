@@ -60,6 +60,37 @@ class CatchupUrlBuilderTest {
     }
 
     @Test
+    fun credentialsWithSpecialCharactersPercentEncoded() {
+        val ch = Channel(
+            id = "c1", playlistId = "pl", number = 1, name = "N", groupName = "G",
+            streamUrl = "http://portal/live/u/p/55.ts", catchup = true, catchupDays = 7,
+            xtreamStreamId = "55",
+        )
+        val pl = Playlist(
+            id = "pl", name = "X", type = PlaylistType.XTREAM,
+            url = "http://portal.example:8080", username = "alice/one", resolvedPassword = "p@ss/word&1#",
+        )
+        val url = builder.build(ch, past, pl)!!
+        assertTrue(url.contains("/timeshift/alice%2Fone/p%40ss%2Fword%261%23/"))
+
+        val phpChannel = ch.copy(catchupSource = "http://portal.example:8080/streaming/timeshift.php")
+        val phpUrl = builder.build(phpChannel, past, pl)!!
+        assertTrue(phpUrl.contains("username=alice%2Fone&password=p%40ss%2Fword%261%23"))
+
+        val m3uPl = Playlist(
+            id = "pl2", name = "M", type = PlaylistType.M3U,
+            url = "http://cdn", username = "alice/one", resolvedPassword = "p@ss/word&1#",
+        )
+        val m3uChannel = Channel(
+            id = "c2", playlistId = "pl2", number = 2, name = "N2", groupName = "G",
+            streamUrl = "http://cdn/live/2.ts", catchup = true, catchupDays = 7,
+            catchupSource = "http://cdn/catchup?u={username}&p={password}&from={utc}",
+        )
+        val m3uUrl = builder.build(m3uChannel, past, m3uPl)!!
+        assertTrue(m3uUrl.contains("u=alice%2Fone&p=p%40ss%2Fword%261%23"))
+    }
+
+    @Test
     fun m3uUtcQuery() {
         val ch = Channel(
             id = "c1", playlistId = "pl", number = 1, name = "N", groupName = "G",
