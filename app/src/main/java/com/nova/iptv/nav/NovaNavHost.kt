@@ -210,10 +210,7 @@ fun NovaNav(
                         KeyEvent.KEYCODE_GUIDE -> {
                             go(Routes.Guide); true
                         }
-                        KeyEvent.KEYCODE_G -> {
-                            go(Routes.Guide); true
-                        }
-                        KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_S -> {
+                        KeyEvent.KEYCODE_SEARCH -> {
                             go(Routes.Search); true
                         }
                         KeyEvent.KEYCODE_MENU -> {
