@@ -14,6 +14,10 @@ interface CredentialStore {
     fun getPassword(playlistId: String): String
     fun deletePassword(playlistId: String)
 
+    fun putMac(playlistId: String, mac: String): Boolean = putSecret("mac:$playlistId", mac)
+    fun getMac(playlistId: String): String = getSecret("mac:$playlistId")
+    fun deleteMac(playlistId: String) = deleteSecret("mac:$playlistId")
+
     companion object {
         const val OPENSUBTITLES = "opensubtitles_password"
     }

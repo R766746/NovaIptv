@@ -61,6 +61,9 @@ interface PlaylistDao {
     @Query("UPDATE playlists SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateSortOrder(id: String, sortOrder: Int)
 
+    @Query("UPDATE playlists SET username = '' WHERE id = :id")
+    suspend fun clearUsername(id: String)
+
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: String)
 

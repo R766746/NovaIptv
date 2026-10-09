@@ -376,7 +376,7 @@ class SettingsViewModel @Inject constructor(
                             desired.username != original.username || draft.password.isNotBlank()
                     com.nova.iptv.domain.model.PlaylistType.STALKER ->
                         desired.url.trimEnd('/') != original.url.trimEnd('/') ||
-                            desired.username != original.username
+                            desired.username != original.resolvedMac.ifBlank { original.username }
                     com.nova.iptv.domain.model.PlaylistType.FILE -> false
                 }
                 if (!endpointChanged) {

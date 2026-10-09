@@ -54,11 +54,12 @@ class ProviderAccountRepository @Inject constructor(
     }
 
     private suspend fun checkStalker(playlist: Playlist): ProviderAccountStatus {
-        require(playlist.url.isNotBlank() && playlist.username.isNotBlank()) {
+        val mac = playlist.resolvedMac.ifBlank { playlist.username }
+        require(playlist.url.isNotBlank() && mac.isNotBlank()) {
             "Provider credentials are incomplete"
         }
         val started = SystemClock.elapsedRealtime()
-        val sessionResult = stalkerClient.authenticate(playlist.url, playlist.username)
+        val sessionResult = stalkerClient.authenticate(playlist.url, mac)
         val latencyMs = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
         val session = sessionResult.getOrThrow()
         val status = ProviderAccountParser.fromStalker(

@@ -43,7 +43,8 @@ class ProviderSourceAdapter @Inject constructor(
                 }
             }
             PlaylistType.STALKER -> {
-                val authResult = stalkerClient.authenticate(playlist.url, playlist.username)
+                val mac = playlist.resolvedMac.ifBlank { playlist.username }
+                val authResult = stalkerClient.authenticate(playlist.url, mac)
                 val status = providerAccounts.check(playlist, "").getOrNull()
                 ProviderAuthResult(
                     success = authResult.isSuccess,

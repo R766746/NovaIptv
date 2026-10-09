@@ -65,6 +65,15 @@ class PasswordVault @Inject constructor(
         deleteSecret("pw_$playlistId")
     }
 
+    override fun putMac(playlistId: String, mac: String): Boolean =
+        putSecret("mac:$playlistId", mac)
+
+    override fun getMac(playlistId: String): String = getSecret("mac:$playlistId")
+
+    override fun deleteMac(playlistId: String) {
+        deleteSecret("mac:$playlistId")
+    }
+
     /** Returns false rather than silently writing a secret to plaintext preferences. */
     override fun putSecret(key: String, value: String): Boolean =
         prefs?.edit()?.putString(key, value)?.commit() == true

@@ -32,5 +32,20 @@ class PlaylistEntityTest {
         assertEquals(48, restored.updateIntervalHours)
         assertEquals(4, restored.sortOrder)
         assertTrue(restored.resolvedPassword.isEmpty())
+        assertTrue(restored.resolvedMac.isEmpty())
+    }
+
+    @Test
+    fun stalkerPlaylistEntityDoesNotExposeMacInUsernameFieldWhenVaulted() {
+        val playlist = Playlist(
+            id = "stalker1",
+            name = "Stalker Source",
+            type = PlaylistType.STALKER,
+            url = "http://example.com/c/",
+            username = "",
+            resolvedMac = "00:1A:79:AA:BB:CC",
+        )
+        val entity = PlaylistEntity.from(playlist)
+        assertTrue(entity.username.isEmpty())
     }
 }

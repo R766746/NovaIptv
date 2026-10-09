@@ -13,6 +13,7 @@ data class Playlist(
     val url: String = "",
     val username: String = "",
     val resolvedPassword: String = "",
+    val resolvedMac: String = "",
     val epgUrl: String = "",
     val userAgent: String = DEFAULT_UA,
     val referrer: String = "",

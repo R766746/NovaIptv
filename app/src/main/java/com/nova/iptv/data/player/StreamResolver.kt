@@ -62,7 +62,7 @@ class StreamResolver @Inject constructor(
                 ?: withSessionStripe(sourceKey) {
                     val freshNow = System.currentTimeMillis()
                     stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > freshNow }?.session
-                        ?: stalkerClient.authenticate(playlist.url, playlist.username)
+                        ?: stalkerClient.authenticate(playlist.url, stalkerMac(playlist))
                             .getOrElse { failure -> throw IllegalStateException("Stalker authentication failed", failure) }
                             .also {
                                 stalkerSessionCache.put(sourceKey, CachedStalkerSession(
@@ -88,7 +88,7 @@ class StreamResolver @Inject constructor(
                 val freshSession = withSessionStripe(sourceKey) {
                     val nowAgain = System.currentTimeMillis()
                     stalkerSessionCache.get(sourceKey)?.takeIf { it.expiresAtMs > nowAgain }?.session
-                        ?: stalkerClient.authenticate(playlist.url, playlist.username)
+                        ?: stalkerClient.authenticate(playlist.url, stalkerMac(playlist))
                             .getOrElse { failure -> throw IllegalStateException("Stalker re-authentication failed", failure) }
                             .also {
                                 stalkerSessionCache.put(sourceKey, CachedStalkerSession(
@@ -119,8 +119,11 @@ class StreamResolver @Inject constructor(
         for (k in keysToRemove) stalkerUrlCache.remove(k)
     }
 
+    private fun stalkerMac(playlist: Playlist): String =
+        playlist.resolvedMac.ifBlank { playlist.username }
+
     private fun stalkerSourceKey(playlist: Playlist): String =
-        "${playlist.id}|${playlist.url}|${playlist.username}"
+        "${playlist.id}|${playlist.url}|${stalkerMac(playlist)}"
 
     companion object {
         const val STALKER_URL_CACHE_TTL_MS = 5 * 60 * 1000L

@@ -74,6 +74,9 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
             runCatching { passwordVault.migrateLegacySecrets() }
                 .onSuccess { count -> if (count > 0) Timber.i("Migrated %d legacy secret(s) into secure storage", count) }
                 .onFailure { Timber.e(it, "Legacy secret migration failed") }
+            runCatching { playlists.migrateStalkerMacsToVault() }
+                .onSuccess { count -> if (count > 0) Timber.i("Migrated %d Stalker MAC(s) into keystore vault", count) }
+                .onFailure { Timber.e(it, "Stalker MAC migration failed") }
             // Remove the legacy showcase catalog from existing installations.
             runCatching { playlists.deletePlaylist("demo") }
             RecordingReconcileWorker.enqueue(this@NovaApplication)

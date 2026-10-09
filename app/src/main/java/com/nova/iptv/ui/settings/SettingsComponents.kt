@@ -529,7 +529,9 @@ internal fun PlaylistSourceDialog(
     val colors = LocalNovaPalette.current
     var name by remember(playlist.id) { mutableStateOf(playlist.name) }
     var url by remember(playlist.id) { mutableStateOf(playlist.url) }
-    var username by remember(playlist.id) { mutableStateOf(playlist.username) }
+    var username by remember(playlist.id) {
+        mutableStateOf(if (playlist.type == PlaylistType.STALKER) playlist.resolvedMac.ifBlank { playlist.username } else playlist.username)
+    }
     var password by remember(playlist.id) { mutableStateOf("") }
     var epgUrl by remember(playlist.id) { mutableStateOf(playlist.epgUrl) }
     var userAgent by remember(playlist.id) { mutableStateOf(playlist.userAgent) }

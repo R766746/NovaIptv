@@ -65,6 +65,7 @@ class PlaylistImporter @Inject constructor(
     private val settings: SettingsRepository,
     private val providerAccounts: ProviderAccountRepository,
     private val stalkerClient: StalkerPortalClient,
+    private val vault: com.nova.iptv.data.local.PasswordVault,
 ) {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _syncProgress = MutableStateFlow<ImportProgress?>(null)
@@ -614,13 +615,15 @@ class PlaylistImporter @Inject constructor(
                     userOrder = index,
                 )
             }
+            vault.putMac(id, mac)
             persist(
                 Playlist(
                     id = id,
                     name = name.ifBlank { hostOf(endpoint) },
                     type = PlaylistType.STALKER,
                     url = endpoint,
-                    username = mac,
+                    username = "",
+                    resolvedMac = mac,
                 ),
                 channels,
                 emptyList(),
@@ -665,8 +668,9 @@ class PlaylistImporter @Inject constructor(
                 )
             }
             PlaylistType.STALKER -> {
+                val mac = repo.resolvedMac(playlist)
                 importStalker(
-                    playlist.name, playlist.url, playlist.username,
+                    playlist.name, playlist.url, mac,
                     existingId = playlist.id, onProgress = onProgress,
                 )
             }

@@ -49,6 +49,7 @@ interface PlaylistCatalog {
     suspend fun deleteLibrary(id: String)
     suspend fun deletePlaylist(id: String)
     suspend fun resolvedPassword(playlist: Playlist): String
+    suspend fun resolvedMac(playlist: Playlist): String = ""
 
     suspend fun toggleFavorite(channelId: String)
     suspend fun clearFavorites()

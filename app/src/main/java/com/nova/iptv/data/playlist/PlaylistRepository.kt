@@ -246,6 +246,7 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun removeHistory(id: String)
     suspend fun genres(playlistId: String, kind: String): List<String>
     override suspend fun resolvedPassword(playlist: Playlist): String
+    suspend fun migrateStalkerMacsToVault(): Int
 }
 
 @Singleton
@@ -294,8 +295,18 @@ class PlaylistRepositoryImpl @Inject constructor(
         kotlinx.coroutines.awaitCancellation()
     }
 
+    private fun mapPlaylistEntity(e: PlaylistEntity): Playlist {
+        val model = e.toModel()
+        return if (model.type == PlaylistType.STALKER) {
+            val mac = vault.getMac(model.id).ifBlank { model.username }
+            model.copy(resolvedMac = mac)
+        } else {
+            model
+        }
+    }
+
     override fun playlists(): Flow<List<Playlist>> =
-        db.playlists().observeAll().map { it.map { e -> e.toModel() } }
+        db.playlists().observeAll().map { list -> list.map { e -> mapPlaylistEntity(e) } }
 
     override fun enabledPlaylists(): Flow<List<Playlist>> =
         playlists().map { rows -> rows.filter(Playlist::enabled) }
@@ -1086,7 +1097,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         return result
     }
 
-    override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.toModel()
+    override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.let { mapPlaylistEntity(it) }
 
     override suspend fun getChannel(id: String): Channel? {
         val e = db.channels().byId(id) ?: return null
@@ -1130,7 +1141,16 @@ class PlaylistRepositoryImpl @Inject constructor(
                         vault.getPassword(playlist.id) == playlist.resolvedPassword),
             ) { "Secure credential storage is unavailable" }
         }
-        db.playlists().upsert(PlaylistEntity.from(playlist))
+        val entityToSave = if (playlist.type == PlaylistType.STALKER) {
+            val mac = playlist.resolvedMac.ifBlank { playlist.username }
+            if (mac.isNotBlank()) {
+                vault.putMac(playlist.id, mac)
+            }
+            playlist.copy(username = "", resolvedMac = mac)
+        } else {
+            playlist
+        }
+        db.playlists().upsert(PlaylistEntity.from(entityToSave))
     }
 
     override suspend fun movePlaylist(id: String, direction: Int) {
@@ -1190,6 +1210,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val scheduledRecordings = db.recordings().byPlaylist(id)
         db.deletePlaylistRows(id)
         vault.deletePassword(id)
+        vault.deleteMac(id)
         settings.clearProviderConnectionLimits(id)
         scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
         val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
@@ -1242,6 +1263,12 @@ class PlaylistRepositoryImpl @Inject constructor(
                 epgUrl = XtreamUrls.redact(playlist.epgUrl, playlist.username, pass),
                 resolvedPassword = "",
             )
+        } else if (playlist.type == PlaylistType.STALKER) {
+            val mac = playlist.resolvedMac.ifBlank { playlist.username }
+            if (mac.isNotBlank()) {
+                vault.putMac(playlist.id, mac)
+            }
+            playlist.copy(username = "", resolvedMac = mac)
         } else playlist
         val storedPlaylist = PlaylistImportSettingsPolicy.preserve(importedPlaylist, existingPlaylist)
         val byId = existing.associateBy { it.id }
@@ -1706,6 +1733,25 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun resolvedPassword(playlist: Playlist): String =
         vault.getPassword(playlist.id).ifBlank { playlist.resolvedPassword }
+
+    override suspend fun resolvedMac(playlist: Playlist): String =
+        vault.getMac(playlist.id).ifBlank { playlist.resolvedMac.ifBlank { playlist.username } }
+
+    override suspend fun migrateStalkerMacsToVault(): Int {
+        val allPlaylists = db.playlists().all()
+        var migrated = 0
+        for (p in allPlaylists) {
+            if (p.type == "STALKER" && p.username.isNotBlank()) {
+                val mac = p.username
+                if (vault.putMac(p.id, mac)) {
+                    db.playlists().clearUsername(p.id)
+                    migrated++
+                    Timber.i("Migrated STALKER playlist MAC into vault for %s", p.id)
+                }
+            }
+        }
+        return migrated
+    }
 
 }
 
