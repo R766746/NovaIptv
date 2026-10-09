@@ -130,9 +130,16 @@ object M3uParser {
     }
 
     fun isVod(info: ExtInf, url: String): Boolean {
-        val group = info.attrs["group-title"].orEmpty().lowercase(); val path = url.lowercase()
-        return group.contains("movie") || group.contains("vod") || group.contains("series") || group.contains("film") ||
-            path.contains("/movie/") || path.contains("/series/") || path.contains("/vod/") || (info.duration > 0 && info.duration != -1.0)
+        val path = url.lowercase()
+        val typeAttr = info.attrs["type"].orEmpty().lowercase()
+        val contentType = info.attrs["content-type"].orEmpty().lowercase()
+        val vodAttr = info.attrs["vod"].orEmpty().lowercase()
+        val isExplicitVod = typeAttr == "vod" || typeAttr == "series" || typeAttr == "movie" ||
+            contentType.contains("vod") || vodAttr == "1" || vodAttr == "true"
+
+        return isExplicitVod ||
+            path.contains("/movie/") || path.contains("/series/") || path.contains("/vod/") ||
+            (info.duration > 0 && info.duration != -1.0)
     }
 
     fun stableKey(url: String, name: String): String {

@@ -77,8 +77,10 @@ class M3uParserTest {
     fun isVodRules() {
         val live = M3uParser.parseExtInf("#EXTINF:-1 group-title=\"News\",N")
         assertFalse(M3uParser.isVod(live, "http://x/live/1.ts"))
-        val movieGroup = M3uParser.parseExtInf("#EXTINF:-1 group-title=\"VOD Movies\",M")
-        assertTrue(M3uParser.isVod(movieGroup, "http://x/1.ts"))
+        val movieGroupLive = M3uParser.parseExtInf("#EXTINF:-1 group-title=\"VOD Movies\",M")
+        assertFalse(M3uParser.isVod(movieGroupLive, "http://x/1.ts"))
+        val explicitVod = M3uParser.parseExtInf("#EXTINF:-1 type=\"vod\" group-title=\"Movies\",M")
+        assertTrue(M3uParser.isVod(explicitVod, "http://x/1.ts"))
         val path = M3uParser.parseExtInf("#EXTINF:-1 group-title=\"X\",M")
         assertTrue(M3uParser.isVod(path, "http://portal/movie/1.mp4"))
         val timed = M3uParser.parseExtInf("#EXTINF:120 group-title=\"X\",M")
