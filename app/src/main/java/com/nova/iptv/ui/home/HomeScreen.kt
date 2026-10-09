@@ -747,6 +747,15 @@ fun HomeScreen(
         }
 
         actionsFor?.let { ch ->
+            val nowMs = System.currentTimeMillis()
+            val nowProgram = state.nowNext[ch.id]?.now ?: Program(
+                id = "live-${ch.id}-$nowMs",
+                channelId = ch.id,
+                title = ch.name,
+                startMs = nowMs,
+                endMs = nowMs + 3600_000L,
+                description = ch.name,
+            )
             ChannelActionsDialog(
                 channel = ch,
                 onWatch = {
@@ -762,6 +771,12 @@ fun HomeScreen(
                     onCategory(HomeCategory.GUIDE)
                 },
                 onHide = { onHide(ch.id); actionsFor = null },
+                onRecord = {
+                    actionsFor = null
+                    gateChannel(ch) {
+                        onRecordProgram(ch, nowProgram)
+                    }
+                },
                 onChangeNumber = {
                     changeNumberFor = ch
                     actionsFor = null
@@ -1937,6 +1952,7 @@ fun ChannelActionsDialog(
     onGuide: () -> Unit,
     onHide: () -> Unit,
     onAssign: () -> Unit,
+    onRecord: (() -> Unit)? = null,
     onChangeNumber: (() -> Unit)? = null,
     onVirtualGroups: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
@@ -1959,7 +1975,7 @@ fun ChannelActionsDialog(
                         onArchive?.let { add(stringResource(R.string.mini_epg_open_archive) to it) }
                         add(stringResource(if (channel.favorite) R.string.action_favorite_remove else R.string.action_favorite_add) to onFavorite)
                         add(stringResource(R.string.action_open_guide) to onGuide)
-                        add(stringResource(R.string.action_record) to onDismiss)
+                        onRecord?.let { add(stringResource(R.string.action_record) to it) }
                         onChangeNumber?.let { add(stringResource(R.string.channel_action_change_number) to it) }
                         onVirtualGroups?.let { add(stringResource(R.string.channel_action_virtual_group) to it) }
                         add(stringResource(R.string.action_hide) to onHide)
