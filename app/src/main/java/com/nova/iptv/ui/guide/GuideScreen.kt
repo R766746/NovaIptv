@@ -761,6 +761,9 @@ private fun GuidePreview(
                 channel.streamUrl,
                 headersFor(channel.userAgent, channel.referrer),
                 autoPlay = autoPlay,
+                playlistId = channel.playlistId,
+                channelId = channel.id,
+                label = channel.name,
             )
         }
     }

@@ -84,12 +84,15 @@ class MobileLiveViewModel @Inject constructor(
     }
 
     /** Starts (or re-targets) the shared preview decoder for [channel]. */
-    fun startPreview(channel: Channel): ExoPlayer? = runCatching {
+    suspend fun startPreview(channel: Channel): ExoPlayer? = runCatching {
         boundChannelId = channel.id
         playerManager.previewPlayer(
             url = channel.streamUrl,
             headers = headersFor(channel.userAgent, channel.referrer),
             autoPlay = true,
+            playlistId = channel.playlistId,
+            channelId = channel.id,
+            label = channel.name,
         )
     }.getOrNull()
 
@@ -103,7 +106,7 @@ class MobileLiveViewModel @Inject constructor(
      * starts audio on its own; an explicit tap always calls [startPreview] instead, which also
      * restarts a selection whose preview was already released.
      */
-    fun bindPreview(channel: Channel?): ExoPlayer? {
+    suspend fun bindPreview(channel: Channel?): ExoPlayer? {
         if (channel == null) {
             boundChannelId = null
             return null

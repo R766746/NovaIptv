@@ -1578,7 +1578,14 @@ private fun PreviewPane(
     LaunchedEffect(channel?.id, previewAlive) {
         previewPlayer = channel?.let {
             runCatching {
-                playerManager.previewPlayer(it.streamUrl, headersFor(it.userAgent, it.referrer), autoPlay = true)
+                playerManager.previewPlayer(
+                    url = it.streamUrl,
+                    headers = headersFor(it.userAgent, it.referrer),
+                    autoPlay = true,
+                    playlistId = it.playlistId,
+                    channelId = it.id,
+                    label = it.name,
+                )
             }.getOrNull()
         }
     }

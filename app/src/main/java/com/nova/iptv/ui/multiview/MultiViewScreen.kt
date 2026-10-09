@@ -383,7 +383,18 @@ fun MultiViewRoute(
                     started++
                     return@forEachIndexed
                 }
-                vm.acquireTileLease(index, playbackChannel)
+                val leaseResult = vm.acquireTileLease(index, playbackChannel)
+                if (leaseResult is LeaseAcquireResult.Denied) {
+                    val err = tilePlaybackStates.toMutableList()
+                    if (index in err.indices) {
+                        err[index] = TilePlaybackState.ERROR
+                        tilePlaybackStates = err
+                    }
+                    updated[index] = channel.id
+                    boundChannelIds = updated.toList()
+                    started++
+                    return@forEachIndexed
+                }
                 val qualityFlags = lowerQualityFeeds.toMutableList()
                 qualityFlags[index] = playbackChannel.id != channel.id
                 lowerQualityFeeds = qualityFlags

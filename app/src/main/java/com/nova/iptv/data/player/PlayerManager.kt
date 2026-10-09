@@ -27,15 +27,23 @@ import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
 import com.nova.iptv.core.util.UserErrorKind
+import com.nova.iptv.core.perf.ConnectionLease
+import com.nova.iptv.core.perf.ConnectionSource
+import com.nova.iptv.core.perf.LeaseAcquireResult
+import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.core.util.UserErrorPolicy
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.util.IdentityHashMap
@@ -49,7 +57,10 @@ class PlayerManager @Inject constructor(
     private val settings: SettingsRepository,
     private val budget: PlayerBudget,
     private val okHttp: OkHttpClient,
+    private val coordinator: ProviderConnectionCoordinator,
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var previewLease: ConnectionLease? = null
     private var main: ExoPlayer? = null
     private var engineKind: EngineKind? = null
     private var preview: ExoPlayer? = null
@@ -214,12 +225,19 @@ class PlayerManager @Inject constructor(
         }.getOrDefault(false)
     }
 
+    private fun releasePreviewLease() {
+        val lease = previewLease ?: return
+        previewLease = null
+        scope.launch { coordinator.release(lease) }
+    }
+
     /**
      * Home preview PlayerView should detach. Do not clearVideoSurface here —
      * ripping the surface while the decoder is live is what left fullscreen
      * with sound and a black picture.
      */
     fun beginPreviewHandoff() {
+        releasePreviewLease()
         previewHandoff = preview != null
         _previewAlive.value = false
     }
@@ -247,6 +265,7 @@ class PlayerManager @Inject constructor(
 
     private fun tryPromotePreview(target: PlayTarget, headers: Map<String, String>): Boolean {
         val p = preview ?: return false
+        releasePreviewLease()
         cancelLiveRetry(p)
         detachPreviewListener(p)
         val url = target.url.orEmpty()
@@ -295,6 +314,7 @@ class PlayerManager @Inject constructor(
     }
 
     private fun discardUnusedPreview() {
+        releasePreviewLease()
         previewHandoff = false
         if (preview == null) return
         val p = preview
@@ -508,10 +528,13 @@ class PlayerManager @Inject constructor(
         }.onFailure { Timber.w(it, "seekTo failed") }
     }
 
-    fun previewPlayer(
+    suspend fun previewPlayer(
         url: String,
         headers: Map<String, String>,
         autoPlay: Boolean = settings.settings.value.autoplayPreview,
+        playlistId: String? = null,
+        channelId: String? = null,
+        label: String? = null,
     ): ExoPlayer? {
         if (!settings.settings.value.preview) return null
         if (budget.mode == PlayerBudget.Mode.MULTIVIEW) return null
@@ -519,6 +542,26 @@ class PlayerManager @Inject constructor(
         // while the player screen is open (Home can stay composed underneath).
         if (main != null) return null
         if (previewHandoff) return preview
+        if (!playlistId.isNullOrBlank()) {
+            if (previewLease?.channelId != channelId || previewLease?.playlistId != playlistId) {
+                releasePreviewLease()
+                val result = coordinator.acquire(
+                    playlistId = playlistId,
+                    source = ConnectionSource.PREVIEW,
+                    channelId = channelId.orEmpty(),
+                    label = label ?: "Preview",
+                )
+                if (result is LeaseAcquireResult.Denied) {
+                    releasePreview()
+                    return null
+                }
+                if (result is LeaseAcquireResult.Granted) {
+                    previewLease = result.lease
+                } else if (result is LeaseAcquireResult.Warning) {
+                    previewLease = result.lease
+                }
+            }
+        }
         val existing = preview
         if (existing != null) {
             existing.volume = if (autoPlay) 1f else 0f
@@ -544,7 +587,10 @@ class PlayerManager @Inject constructor(
             _previewAlive.value = true
             return existing
         }
-        if (!budget.acquirePreview()) return null
+        if (!budget.acquirePreview()) {
+            releasePreviewLease()
+            return null
+        }
         val p = buildPlayer(role = PlayerRole.PREVIEW).also { preview = it }
         attachPreviewListener(p)
         p.volume = if (autoPlay) 1f else 0f
@@ -561,6 +607,7 @@ class PlayerManager @Inject constructor(
             forgetHttp(p)
             preview = null
             budget.releasePreview()
+            releasePreviewLease()
             return null
         }
         previewUrl = url
@@ -570,6 +617,7 @@ class PlayerManager @Inject constructor(
     }
 
     fun releasePreview() {
+        releasePreviewLease()
         if (previewHandoff) {
             _previewAlive.value = false
             return

@@ -15,6 +15,7 @@ enum class ConnectionSource {
     FULLSCREEN_PLAYBACK,
     MULTIVIEW_TILE,
     BACKGROUND_RECORDING,
+    PREVIEW,
 }
 
 data class ConnectionLease(
