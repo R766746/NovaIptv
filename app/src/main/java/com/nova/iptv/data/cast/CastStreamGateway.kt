@@ -105,7 +105,7 @@ class CastStreamGateway @Inject constructor(
         val ext = CastStreamUrls.extension(upstreamUrl)
         val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
         val lanUrl = "http://$address:$port/cast/$token$extSuffix"
-        Log.d(TAG, "Shared stream at $lanUrl for $upstreamUrl (kind=$kind)")
+        Log.d(TAG, "Shared stream at $lanUrl (kind=$kind)")
         return lanUrl
     }
 
