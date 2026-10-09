@@ -1770,4 +1770,22 @@ download UI belong exclusively in `vesper-website`.
 - **S5 (Nav Shortcut Collision Removal):** Removed broad `KEYCODE_S` and `KEYCODE_G` hardware keyboard shortcuts from `NovaNavHost.kt`, preventing text entry in search/URL fields from triggering inadvertent navigation.
 - **Verification:** Verified via `./gradlew :app:compileDebugKotlin testDebugUnitTest lintDebug` (0 errors, 45 tasks) and `./gradlew :app:assembleRelease` (R8 minified release build succeeded). Installed debug build on Samsung Galaxy S22 (`R5CT63BSE3J`) and Onn 4K Android TV (`GUSA2329011748`) via ADB and verified clean startup and error-free logs.
 
+## Wave 2 — Correctness Audit Fixes & Verification (2026-10-09)
+
+- **C1 (Parental Gate on All Play Paths):** Added parental check (`gateTarget`) before launching playback in `HomeScreen.kt`, `GuideScreen.kt`, and `MobileLiveScreen.kt` for pinned/locked channels and groups.
+- **C2 (Record Action Wiring):** Wired long-press Record action in `ChannelActionsDialog.kt` to the channel's currently airing program (`nowNext.now`), falling back to a quick manual 1-hour recording if no EPG program exists.
+- **C3 (Catch-up Live TV Tune Fallback Elimination):** When catch-up URL generation fails or times out, set error state to `R.string.player_archive_unavailable` instead of silently tuning live TV.
+- **C4 (Single Catch-up Window Source of Truth):** Added `catchupWindowDays` and `hasCatchup` to `Channel` in `PlaylistModels.kt`; eliminated `Long.MAX_VALUE` and default 7 days fallback.
+- **C5 (Catch-up Credentials Encoding):** Percent-encoded timeshift and catchup credentials using `XtreamUrls.enc()` to avoid parsing errors with special characters.
+- **C6 (Catch-up Duration Rounding):** Rounded catch-up program duration up to whole minutes (`ceil`) to prevent losing the end of scheduled programs due to integer division truncation.
+- **C7 (Recording Survivability & Honest Status):** Converted `RecordingService` to `START_STICKY`, added foreground service type `mediaPlayback`, and updated orphan finalization to accurately report `failIfActive(STREAM_INTERRUPTED)`.
+- **C8 (Connection Limit on Preview & Multi-View):** Added `PREVIEW` connection source to `ProviderConnectionCoordinator`, acquired and released preview leases in `PlayerManager` across preview lifecycles, and prevented playback on multi-view tiles when leases are denied.
+- **C9 (Filter dummy.srt):** Tagged `dummy.srt` pre-seed track in `PlayerManager.kt` with explicit ID and filtered dummy tracks from `toggleSubtitle()`, `PlayerScreen.kt`, and `MobilePlayerScreen.kt` track lists; added `DummySubtitleFilterTest`.
+- **C10 (Thread-Safe EpgDateParser):** Replaced mutable `SimpleDateFormat` with thread-safe Java 8+ `DateTimeFormatter` and `ZoneOffset.ofTotalSeconds` in `EpgDateParser.kt`; verified via multi-threaded stress test `EpgDateParserTest`.
+- **C11 (Cross-Cancel Zap & Digit Jobs):** Implemented reciprocal job cancellation between sequential channel zapping (`channelZapJob`) and direct digit entry (`zapJob`) in `PlayerViewModel.kt`.
+- **C12 (M3U VOD Group Substring Heuristic Removal):** Dropped broad substring heuristics for "movie", "vod", "series", "film" in `M3uParser.isVod`, relying on explicit tags (`type="vod"`, `vod="1"`), URL path structures, and positive duration; updated `M3uParserTest`.
+- **C13 (TsExtractor Flags Configuration):** Configured `DefaultExtractorsFactory` with `FLAG_ALLOW_NON_IDR_KEYFRAMES` and `FLAG_DETECT_ACCESS_UNITS` for robust MPEG-TS stream playback in `PlayerManager.kt`.
+- **Verification:** Verified via `./gradlew :app:compileDebugKotlin testDebugUnitTest lintDebug` (0 errors, 100% test pass rate) and `./gradlew :app:assembleRelease` (R8 minified release build succeeded). Installed debug build on Samsung Galaxy S22 (`R5CT63BSE3J`) and Onn 4K Android TV (`GUSA2329011748`) via ADB and verified clean startup, zero runtime crashes, and proper visual rendering on both form factors.
+
+
 
