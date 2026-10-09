@@ -24,11 +24,17 @@ class MobileSetupServer(
     private val context: Context,
     private val onPayloadReceived: (MobileSetupPayload) -> Unit,
 ) {
+    var onStopped: (() -> Unit)? = null
+
     private var serverJob: Job? = null
     private var serverSocket: ServerSocket? = null
+    private var autoStopJob: Job? = null
     private var scope = CoroutineScope(Dispatchers.IO)
 
     var serverUrl: String? = null
+        private set
+
+    var pairingCode: String? = null
         private set
 
     val isRunning: Boolean
@@ -40,6 +46,9 @@ class MobileSetupServer(
         if (!scope.isActive) {
             scope = CoroutineScope(Dispatchers.IO)
         }
+
+        val code = String.format(Locale.US, "%06d", kotlin.random.Random.nextInt(1000000))
+        pairingCode = code
 
         val ip = getLocalIpAddress(context) ?: return null
         var boundSocket: ServerSocket? = null
@@ -74,7 +83,14 @@ class MobileSetupServer(
         serverSocket = boundSocket
         val url = "http://$ip:$selectedPort/"
         serverUrl = url
-        Timber.i("MobileSetupServer started at %s", url)
+        Timber.i("MobileSetupServer started at %s (code=%s)", url, code)
+
+        autoStopJob?.cancel()
+        autoStopJob = scope.launch {
+            kotlinx.coroutines.delay(10 * 60 * 1000L)
+            Timber.i("MobileSetupServer: 10-minute auto-stop timer reached")
+            stop()
+        }
 
         serverJob = scope.launch {
             while (isActive && !boundSocket.isClosed) {
@@ -92,17 +108,24 @@ class MobileSetupServer(
     }
 
     fun stop() {
+        val wasRunning = isRunning
         try {
             serverSocket?.close()
         } catch (e: Exception) {
             Timber.d(e, "Error closing server socket")
         }
         serverSocket = null
+        autoStopJob?.cancel()
+        autoStopJob = null
         serverJob?.cancel()
         serverJob = null
         serverUrl = null
+        pairingCode = null
         scope.cancel()
         Timber.i("MobileSetupServer stopped")
+        if (wasRunning) {
+            onStopped?.invoke()
+        }
     }
 
     private fun handleClient(client: Socket) {
@@ -119,12 +142,15 @@ class MobileSetupServer(
             val path = parts[1].substringBefore("?")
 
             var contentLength = 0
+            var headerCode: String? = null
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isEmpty()) break
                 val lower = line.lowercase(Locale.US)
                 if (lower.startsWith("content-length:")) {
                     contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                } else if (lower.startsWith("x-setup-code:")) {
+                    headerCode = line.substringAfter(":").trim()
                 }
             }
 
@@ -153,7 +179,14 @@ class MobileSetupServer(
                     } else ""
 
                     val payload = MobileSetupPayload.fromJson(body)
-                    if (payload != null) {
+                    val expectedCode = pairingCode
+                    val submittedCode = headerCode?.takeIf { it.isNotBlank() }
+                        ?: payload?.code?.takeIf { it.isNotBlank() }
+
+                    if (expectedCode != null && submittedCode != expectedCode) {
+                        Timber.w("MobileSetupServer: invalid or missing pairing code")
+                        sendJsonResponse(writer, 403, """{"error":"Invalid or missing pairing code"}""")
+                    } else if (payload != null) {
                         onPayloadReceived(payload)
                         sendJsonResponse(writer, 200, """{"success":true,"message":"Playlist received by Vesper"}""")
                     } else {
@@ -177,7 +210,7 @@ class MobileSetupServer(
         writer.print("HTTP/1.1 200 OK\r\n")
         writer.print("Access-Control-Allow-Origin: *\r\n")
         writer.print("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-        writer.print("Access-Control-Allow-Headers: Content-Type\r\n")
+        writer.print("Access-Control-Allow-Headers: Content-Type, X-Setup-Code\r\n")
         writer.print("Content-Length: 0\r\n\r\n")
         writer.flush()
     }
@@ -187,7 +220,14 @@ class MobileSetupServer(
     }
 
     private fun sendJsonResponse(writer: PrintWriter, code: Int, json: String) {
-        sendResponse(writer, code, if (code == 200) "OK" else "Bad Request", "application/json; charset=UTF-8", json)
+        val statusText = when (code) {
+            200 -> "OK"
+            400 -> "Bad Request"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            else -> "Error"
+        }
+        sendResponse(writer, code, statusText, "application/json; charset=UTF-8", json)
     }
 
     private fun sendResponse(writer: PrintWriter, code: Int, statusText: String, contentType: String, content: String) {
@@ -411,6 +451,11 @@ class MobileSetupServer(
       </div>
 
       <form id="setupForm" onsubmit="sendToTv(event)">
+        <div class="form-group" id="group-code">
+          <label for="pairing-code">Pairing Code (shown on TV) *</label>
+          <input type="text" id="pairing-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" required>
+        </div>
+
         <div class="form-group" id="group-name">
           <label for="name">Playlist Name</label>
           <input type="text" id="name" placeholder="My IPTV (Optional)">
@@ -492,8 +537,23 @@ class MobileSetupServer(
       status.style.display = 'none';
     }
 
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code');
+      if (code) {
+        const input = document.getElementById('pairing-code');
+        if (input) input.value = code;
+      }
+    });
+
     async function sendToTv(e) {
       e.preventDefault();
+      const codeInput = document.getElementById('pairing-code');
+      const pairingCode = codeInput ? codeInput.value.trim() : '';
+      if (!pairingCode) {
+        return showError('Please enter the 6-digit Pairing Code shown on your TV');
+      }
+
       const btn = document.getElementById('submitBtn');
       const status = document.getElementById('statusMsg');
       btn.disabled = true;
@@ -502,7 +562,8 @@ class MobileSetupServer(
 
       let payload = {
         name: document.getElementById('name').value.trim(),
-        type: currentTab.toUpperCase()
+        type: currentTab.toUpperCase(),
+        code: pairingCode
       };
 
       if (currentTab === 'm3u') {
@@ -534,7 +595,10 @@ class MobileSetupServer(
       try {
         const res = await fetch('/api/playlist', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Setup-Code': pairingCode
+          },
           body: JSON.stringify(payload)
         });
         const data = await res.json();

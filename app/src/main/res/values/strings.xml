@@ -86,6 +86,7 @@
     <string name="mobile_setup_same_wifi">Ensure your phone and TV are connected to the same Wi-Fi network.</string>
     <string name="mobile_setup_browser_hint">Or open in web browser:</string>
     <string name="mobile_setup_retry">Retry Connection</string>
+    <string name="mobile_setup_pairing_code">Pairing Code</string>
     <string name="action_browse_file">BROWSE FILE</string>
     <string name="backup_import_pick_failed">Could not read that file. Pick another one.</string>
     <string name="backup_import_browse_storage">BROWSE STORAGE</string>

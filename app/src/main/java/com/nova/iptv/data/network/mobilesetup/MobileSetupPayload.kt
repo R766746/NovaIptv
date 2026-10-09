@@ -23,6 +23,7 @@ data class MobileSetupPayload(
     val userAgent: String = "",
     val macAddress: String = "",
     val title: String = "",
+    val code: String = "",
 ) {
     companion object {
         private val moshi: Moshi by lazy {
@@ -66,6 +67,7 @@ data class MobileSetupPayload(
                     userAgent = getString("userAgent", "ua"),
                     macAddress = getString("macAddress", "mac"),
                     title = getString("title"),
+                    code = getString("code", "pairingCode", "pairing_code"),
                 )
             } catch (_: Exception) {
                 null

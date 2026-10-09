@@ -133,4 +133,16 @@ class MobileSetupPayloadTest {
         assertNull(MobileSetupPayload.fromJson("""{"foo":"bar"}"""))
         assertNull(MobileSetupPayload.fromJson("""{"type":"UNKNOWN_FORMAT"}"""))
     }
+
+    @Test
+    fun parsePairingCodeFromVariousFields() {
+        val json1 = """{"type":"M3U","name":"Test","url":"http://test","code":"123456"}"""
+        assertEquals("123456", MobileSetupPayload.fromJson(json1)?.code)
+
+        val json2 = """{"type":"M3U","name":"Test","url":"http://test","pairingCode":"654321"}"""
+        assertEquals("654321", MobileSetupPayload.fromJson(json2)?.code)
+
+        val json3 = """{"type":"M3U","name":"Test","url":"http://test","pairing_code":"987654"}"""
+        assertEquals("987654", MobileSetupPayload.fromJson(json3)?.code)
+    }
 }

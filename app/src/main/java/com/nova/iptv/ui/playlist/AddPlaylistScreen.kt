@@ -288,6 +288,7 @@ class AddPlaylistViewModel @Inject constructor(
     }
 
     var mobileServerUrl by mutableStateOf<String?>(null)
+    var mobileServerCode by mutableStateOf<String?>(null)
     var mobileServerQr by mutableStateOf<ImageBitmap?>(null)
     var isMobileServerRunning by mutableStateOf(false)
     var mobileSetupMessage by mutableStateOf<String?>(null)
@@ -320,15 +321,24 @@ class AddPlaylistViewModel @Inject constructor(
                 }
             }
         }
+        server.onStopped = {
+            viewModelScope.launch {
+                stopMobileSetup()
+            }
+        }
         val url = server.start()
         if (url != null) {
+            val code = server.pairingCode
+            val qrUrl = if (!code.isNullOrBlank()) "$url?code=$code" else url
             mobileServer = server
             mobileServerUrl = url
-            mobileServerQr = QrCodeGenerator.generateQrBitmap(url, size = 512, darkColor = Color.Black, lightColor = Color.White)
+            mobileServerCode = code
+            mobileServerQr = QrCodeGenerator.generateQrBitmap(qrUrl, size = 512, darkColor = Color.Black, lightColor = Color.White)
             isMobileServerRunning = true
         } else {
             mobileServer = null
             mobileServerUrl = null
+            mobileServerCode = null
             mobileServerQr = null
             isMobileServerRunning = false
         }
@@ -338,6 +348,7 @@ class AddPlaylistViewModel @Inject constructor(
         mobileServer?.stop()
         mobileServer = null
         mobileServerUrl = null
+        mobileServerCode = null
         mobileServerQr = null
         isMobileServerRunning = false
         mobileSetupMessage = null
@@ -1016,12 +1027,13 @@ private fun MobileLoginForm(
                     fontWeight = FontWeight.SemiBold,
                 )
 
-                Box(
-                    Modifier
+                Column(
+                    modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.surface2, RoundedCornerShape(10.dp))
                         .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         url,
@@ -1030,6 +1042,27 @@ private fun MobileLoginForm(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
+                    vm.mobileServerCode?.let { code ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.mobile_setup_pairing_code) + ":",
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                code,
+                                color = colors.accent,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 2.sp,
+                            )
+                        }
+                    }
                 }
 
                 Row(
