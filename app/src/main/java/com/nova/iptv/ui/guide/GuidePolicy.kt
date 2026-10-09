@@ -11,18 +11,16 @@ fun guideNowFraction(nowMs: Long, windowStartMs: Long, windowEndMs: Long): Float
     return ((nowMs - windowStartMs).toDouble() / (windowEndMs - windowStartMs)).toFloat()
 }
 
-fun isCatchupEligible(channel: Channel): Boolean =
-    channel.catchup || channel.catchupSource.isNotBlank() || channel.timeshift.isNotBlank()
+fun isCatchupEligible(channel: Channel): Boolean = channel.hasCatchup
 
 fun catchupExpiresAt(channel: Channel, program: Program): Long? = when {
-    !isCatchupEligible(channel) -> null
-    channel.catchupDays <= 0 -> Long.MAX_VALUE
-    else -> program.endMs + channel.catchupDays * DAY_MS
+    !channel.hasCatchup -> null
+    else -> program.endMs + channel.catchupWindowDays * DAY_MS
 }
 
 fun isCatchupAvailable(channel: Channel, program: Program, nowMs: Long): Boolean {
     if (!program.isPast(nowMs)) return false
-    return catchupExpiresAt(channel, program)?.let { it == Long.MAX_VALUE || nowMs < it } == true
+    return catchupExpiresAt(channel, program)?.let { nowMs < it } == true
 }
 
 fun findGuideRowIndexByNumber(rows: List<com.nova.iptv.domain.model.GuideRow>, number: Int): Int =

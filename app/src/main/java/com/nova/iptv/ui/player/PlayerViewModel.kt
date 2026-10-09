@@ -87,7 +87,7 @@ data class QuickChannelItem(
     val channel: Channel,
     val now: Program? = null,
     val next: Program? = null,
-    val hasCatchup: Boolean = channel.catchup || channel.catchupSource.isNotBlank() || channel.timeshift.isNotBlank(),
+    val hasCatchup: Boolean = channel.hasCatchup,
 )
 
 @Immutable
@@ -1013,6 +1013,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun openChannelArchive(channel: Channel) {
+        if (!channel.hasCatchup) return
         bumpQuickListAutoHide()
         _state.value = _state.value.copy(
             quickList = _state.value.quickList.copy(
@@ -1026,7 +1027,7 @@ class PlayerViewModel @Inject constructor(
         )
         viewModelScope.launch {
             val nowMs = System.currentTimeMillis()
-            val days = channel.catchupDays.takeIf { it > 0 } ?: 7
+            val days = channel.catchupWindowDays
             val fromMs = nowMs - days * 24L * 60L * 60L * 1000L
             val past = epg.programsFor(channel.id, fromMs, nowMs)
                 .filter { it.startMs < nowMs }

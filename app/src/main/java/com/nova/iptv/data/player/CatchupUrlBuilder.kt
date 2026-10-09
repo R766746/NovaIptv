@@ -17,13 +17,14 @@ import javax.inject.Singleton
 class CatchupUrlBuilder @Inject constructor() {
 
     fun build(channel: Channel, program: Program, playlist: Playlist?, allowInProgress: Boolean = false): String? {
-        if (!channel.catchup && channel.catchupSource.isBlank() && playlist?.type?.isXtreamLike != true) {
+        if (!channel.hasCatchup && playlist?.type?.isXtreamLike != true) {
             return null
         }
+        val windowDays = channel.catchupWindowDays
+        if (windowDays <= 0) return null
         val now = System.currentTimeMillis()
         if (!allowInProgress && program.endMs >= now) return null
         if (program.startMs >= now) return null
-        val windowDays = channel.catchupDays.takeIf { it > 0 } ?: 7
         if (now - program.endMs > TimeUnit.DAYS.toMillis(windowDays.toLong())) return null
 
         val durationMin = ((program.endMs - program.startMs) / 60000L).coerceAtLeast(1)
@@ -58,10 +59,9 @@ class CatchupUrlBuilder @Inject constructor() {
     }
 
     fun isEligible(channel: Channel, program: Program, now: Long = System.currentTimeMillis(), allowInProgress: Boolean = false): Boolean {
-        if (!channel.catchup && channel.catchupSource.isBlank() && channel.timeshift.isBlank()) return false
+        if (!channel.hasCatchup) return false
         if (!allowInProgress && program.endMs >= now) return false
         if (program.startMs >= now) return false
-        val days = channel.catchupDays.takeIf { it > 0 } ?: 7
-        return now - program.endMs <= TimeUnit.DAYS.toMillis(days.toLong())
+        return now - program.endMs <= TimeUnit.DAYS.toMillis(channel.catchupDays.toLong())
     }
 }

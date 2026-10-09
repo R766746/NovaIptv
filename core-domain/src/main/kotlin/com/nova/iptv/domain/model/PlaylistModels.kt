@@ -65,7 +65,13 @@ data class Channel(
     val locked: Boolean = false,
     val userOrder: Int = 0,
     val xtreamStreamId: String = "",
-)
+) {
+    val catchupWindowDays: Int
+        get() = catchupDays.takeIf { it > 0 } ?: timeshift.toIntOrNull()?.takeIf { it > 0 } ?: 0
+
+    val hasCatchup: Boolean
+        get() = (catchup || catchupSource.isNotBlank() || timeshift.isNotBlank()) && catchupWindowDays > 0
+}
 
 data class ChannelOverride(
     val channelId: String,

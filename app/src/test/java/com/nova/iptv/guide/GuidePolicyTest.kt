@@ -48,4 +48,20 @@ class GuidePolicyTest {
         assertFalse(isCatchupAvailable(channel, programme, day))
         assertNull(catchupExpiresAt(channel.copy(catchup = false), programme))
     }
+
+    @Test
+    fun catchupNotOfferedWhenCatchupDaysZeroOrNegative() {
+        val day = 24L * 60 * 60 * 1_000
+        val programme = Program(
+            id = "programme",
+            channelId = channel.id,
+            title = "Show",
+            startMs = day,
+            endMs = 2 * day,
+        )
+        assertNull(catchupExpiresAt(channel.copy(catchupDays = 0), programme))
+        assertNull(catchupExpiresAt(channel.copy(catchupDays = -1), programme))
+        assertFalse(isCatchupAvailable(channel.copy(catchupDays = 0), programme, 3 * day))
+        assertFalse(isCatchupAvailable(channel.copy(catchupDays = -1), programme, 3 * day))
+    }
 }

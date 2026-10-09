@@ -75,7 +75,7 @@ class CatchupUrlBuilderTest {
     fun catchupSourceTokens() {
         val ch = Channel(
             id = "c1", playlistId = "pl", number = 1, name = "N", groupName = "G",
-            streamUrl = "http://cdn/live/1.ts", catchup = true,
+            streamUrl = "http://cdn/live/1.ts", catchup = true, catchupDays = 7,
             catchupSource = "http://cdn/catchup?from={utc}&to={lutc}",
         )
         val url = builder.build(ch, past, null)!!
@@ -88,7 +88,14 @@ class CatchupUrlBuilderTest {
     @Test
     fun rejectsFutureProgram() {
         val live = past.copy(startMs = System.currentTimeMillis(), endMs = System.currentTimeMillis() + 3600_000)
-        val ch = Channel(id = "c", playlistId = "p", number = 1, name = "N", groupName = "G", streamUrl = "u", catchup = true)
+        val ch = Channel(id = "c", playlistId = "p", number = 1, name = "N", groupName = "G", streamUrl = "u", catchup = true, catchupDays = 7)
         assertFalse(builder.isEligible(ch, live))
+    }
+
+    @Test
+    fun rejectsZeroCatchupDays() {
+        val ch = Channel(id = "c", playlistId = "p", number = 1, name = "N", groupName = "G", streamUrl = "u", catchup = true, catchupDays = 0)
+        assertFalse(builder.isEligible(ch, past))
+        org.junit.Assert.assertNull(builder.build(ch, past, null))
     }
 }

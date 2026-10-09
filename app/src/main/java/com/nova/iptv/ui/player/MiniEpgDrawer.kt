@@ -562,7 +562,7 @@ private fun MiniEpgArchiveView(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val days = channel.catchupDays.takeIf { it > 0 } ?: 7
+                val days = channel.catchupWindowDays
                 Text(
                     text = stringResource(R.string.mini_epg_archive_retention, days),
                     color = colors.accent,
