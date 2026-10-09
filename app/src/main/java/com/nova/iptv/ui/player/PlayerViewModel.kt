@@ -357,7 +357,7 @@ class PlayerViewModel @Inject constructor(
             var channel: Channel? = null
             if (!target.channelId.isNullOrBlank()) {
                 channel = playlists.getChannel(target.channelId)
-                if (!target.kind.equals("MOVIE", true) && !target.kind.equals("SERIES", true)) {
+                if (!target.kind.equals("MOVIE", true) && !target.kind.equals("SERIES", true) && !target.kind.equals("CATCHUP", true)) {
                     url = channel?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
             }
@@ -391,17 +391,30 @@ class PlayerViewModel @Inject constructor(
                 episodeQueue = emptyList()
                 episodeIndex = -1
             }
-            if (target.kind.equals("CATCHUP", true) && channel != null && target.startMs != null) {
-                val program = epg.programById(target.id) ?: Program(
-                    id = target.id,
-                    channelId = channel.id,
-                    title = target.title.orEmpty(),
-                    startMs = target.startMs ?: 0L,
-                    endMs = target.endMs ?: 0L,
-                )
-                val pl = playlists.getPlaylist(channel.playlistId)
-                val resolved = pl?.copy(resolvedPassword = playlists.resolvedPassword(pl))
-                url = catchupBuilder.build(channel, program, resolved) ?: url
+            if (target.kind.equals("CATCHUP", true)) {
+                val catchupUrl = if (channel != null && target.startMs != null) {
+                    val program = epg.programById(target.id) ?: Program(
+                        id = target.id,
+                        channelId = channel.id,
+                        title = target.title.orEmpty(),
+                        startMs = target.startMs ?: 0L,
+                        endMs = target.endMs ?: 0L,
+                    )
+                    val pl = playlists.getPlaylist(channel.playlistId)
+                    val resolved = pl?.copy(resolvedPassword = playlists.resolvedPassword(pl))
+                    catchupBuilder.build(channel, program, resolved)
+                } else null
+                if (catchupUrl.isNullOrBlank()) {
+                    playerManager.stopMain()
+                    _state.value = _state.value.copy(
+                        target = target.copy(url = null),
+                        channel = channel,
+                        error = context.getString(R.string.player_archive_unavailable),
+                        isBuffering = false,
+                    )
+                    return@launch
+                }
+                url = catchupUrl
             }
             if ((target.kind.equals("RECORDING", true) ||
                     target.kind.equals("STREAM", true) ||

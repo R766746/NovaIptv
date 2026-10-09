@@ -175,6 +175,7 @@
     <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
     <string name="player_no_playable_url">No playable URL</string>
     <string name="player_error_stalker_resolution">Could not open this portal stream. Check the portal and MAC, then retry.</string>
+    <string name="player_archive_unavailable">Archive unavailable for this channel</string>
     <string name="player_previous_channel_unavailable">Previous channel is no longer available</string>
     <string name="player_subtitles_on">Subtitles on</string>
     <string name="player_subtitles_off">Subtitles off</string>
