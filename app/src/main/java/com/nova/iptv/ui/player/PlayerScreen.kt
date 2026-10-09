@@ -1327,6 +1327,7 @@ fun PlayerScreen(
                                 if (group.type == type) {
                                     for (tIdx in 0 until group.length) {
                                         val format = group.getTrackFormat(tIdx)
+                                        if (type == C.TRACK_TYPE_TEXT && PlayerManager.isDummySubtitle(format)) continue
                                         val name = if (isVideo && format.height > 0) {
                                             format.bitrate.takeIf { it > 0 }?.let { bitrate ->
                                                 stringResource(R.string.player_video_format_bitrate, format.height, bitrate / 1_000)

@@ -100,6 +100,7 @@ import com.nova.iptv.MainActivity
 import com.nova.iptv.R
 import com.nova.iptv.data.cast.CastDevice
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.nav.PlayTarget
@@ -1454,9 +1455,10 @@ private fun TrackPage(
     var hasAny = false
     groups.forEachIndexed { gIdx, group ->
         if (group.type != trackType) return@forEachIndexed
-        hasAny = true
         for (tIdx in 0 until group.length) {
             val format = group.getTrackFormat(tIdx)
+            if (trackType == C.TRACK_TYPE_TEXT && PlayerManager.isDummySubtitle(format)) continue
+            hasAny = true
             val selected = group.isTrackSelected(tIdx)
             val name = format.label
                 ?: format.language

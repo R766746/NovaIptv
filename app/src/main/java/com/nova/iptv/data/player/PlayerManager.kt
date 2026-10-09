@@ -839,7 +839,9 @@ class PlayerManager @Inject constructor(
         val player = main ?: return null
         val groups = player.currentTracks.groups
         val selected = groups.any { group ->
-            group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any(group::isTrackSelected)
+            group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { tIdx ->
+                group.isTrackSelected(tIdx) && !isDummySubtitle(group.getTrackFormat(tIdx))
+            }
         }
         if (selected) {
             clearSubtitle()
@@ -849,7 +851,9 @@ class PlayerManager @Inject constructor(
         var candidateTrack = -1
         groups.forEachIndexed { groupIndex, group ->
             if (candidateGroup < 0 && group.type == C.TRACK_TYPE_TEXT) {
-                val trackIndex = (0 until group.length).firstOrNull(group::isTrackSupported)
+                val trackIndex = (0 until group.length).firstOrNull { tIdx ->
+                    group.isTrackSupported(tIdx) && !isDummySubtitle(group.getTrackFormat(tIdx))
+                }
                 if (trackIndex != null) {
                     candidateGroup = groupIndex
                     candidateTrack = trackIndex
@@ -1013,7 +1017,8 @@ class PlayerManager @Inject constructor(
             // pipeline teardown, no position reset, no blackout. URI must use "asset:///" scheme
             // (resolved by DefaultDataSource → AssetDataSource); "file:///android_asset/" is not resolvable.
             builder.setSubtitleConfigurations(listOf(
-                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse("asset:///dummy.srt"))
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(DUMMY_SUBTITLE_URI))
+                    .setId(DUMMY_SUBTITLE_URI)
                     .setMimeType(MimeTypes.APPLICATION_SUBRIP)
                     .setLanguage("und")
                     .setLabel("None")
@@ -1135,4 +1140,18 @@ class PlayerManager @Inject constructor(
     private enum class PlayerRole { FULLSCREEN, PREVIEW, MULTIVIEW }
     private enum class LivePlayerRole { MAIN, PREVIEW, MULTIVIEW }
     private enum class EngineKind { LIVE, VOD }
+
+    companion object {
+        const val DUMMY_SUBTITLE_URI = "asset:///dummy.srt"
+
+        fun isDummySubtitle(id: String?, label: String?, language: String?): Boolean {
+            if (id != null && (id.contains("dummy.srt", ignoreCase = true) || id.contains(DUMMY_SUBTITLE_URI, ignoreCase = true))) {
+                return true
+            }
+            return label == "None" && language == "und"
+        }
+
+        fun isDummySubtitle(format: androidx.media3.common.Format): Boolean =
+            isDummySubtitle(format.id, format.label, format.language)
+    }
 }
