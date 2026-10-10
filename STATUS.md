@@ -1797,5 +1797,12 @@ download UI belong exclusively in `vesper-website`.
 - **U4 (Empty-State Copy Polish & Error Retries):** Tailored empty-state titles and hints for Favorites (`empty_favorites_title`, `empty_favorites_hint`, `empty_favorites_mobile`) and Recent history (`empty_history_title`, `empty_history_hint`, `empty_history_mobile`) across TV `HomeScreen.kt` and `MobileLiveScreen.kt`. Suppressed misleading "Add Playlist" button when playlists already exist; added error state handlers with retry actions for live channel paging and VOD collections.
 - **Verification:** Verified via `./gradlew :app:assemblePhoneDebug :app:assembleTvDebug :app:assemblePhoneBenchmark :app:assembleTvBenchmark :app:assemblePhoneRelease :app:assembleTvRelease --no-parallel --stacktrace` (all variants assembled successfully), `./gradlew testPhoneDebugUnitTest testTvDebugUnitTest --stacktrace` (100% test pass rate), and `./gradlew lintPhoneDebug lintTvDebug --stacktrace` (0 errors). Deployed and smoke-tested on Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14) and Onn 4K Android TV (`GUSA2329011748`, Android 12) with zero runtime crashes, verified screencaps, and proper empty-state copy.
 
+## Wave 4 — Hygiene Audit Fixes & Verification (2026-10-09)
+
+- **H1 (Remove Duplicate Gradle Include):** Removed redundant duplicate `include(":core-domain")` statement in root `settings.gradle.kts`.
+- **H2 (Remove Dead Legacy Panes in HomeScreen):** Deleted uncalled private composables `ChannelPane` and `VodPane` in `HomeScreen.kt` (200 lines of legacy non-paged UI superseded by `PagedChannelPane` and `PagedVodPane`).
+- **Verification:** Verified via `./gradlew :app:assemblePhoneDebug :app:assembleTvDebug :app:assemblePhoneBenchmark :app:assembleTvBenchmark :app:assemblePhoneRelease :app:assembleTvRelease --no-parallel --stacktrace` (all 6 variants assembled successfully with zero errors), `./gradlew testPhoneDebugUnitTest testTvDebugUnitTest --stacktrace` (429 tests passed per flavor, 0 failed, 0 errors), and `./gradlew lintPhoneDebug lintTvDebug --stacktrace` (0 errors reported). Deployed and smoke-tested on Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14) and Onn 4K Android TV (`GUSA2329011748`, Android 12) with zero runtime crashes, clean logs, and verified screencaps (`samsung_wave4.png`, `onn_wave4_home.png`).
+
+
 
 
