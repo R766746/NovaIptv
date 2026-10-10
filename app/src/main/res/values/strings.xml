@@ -246,12 +246,8 @@
     <string name="resume">Resume</string>
     <string name="state_on">On</string>
     <string name="tmdb_key">TMDB API key</string>
-    <string name="tmdb_key_hint">Optional override. Prefer tmdbApiKey= in the project-root local.properties, then Clean/Rebuild. There is no key bundled in the APK. Free key: themoviedb.org/settings/api</string>
     <string name="omdb_key">OMDb API key</string>
-    <string name="omdb_key_hint">Optional extra source for regional posters. Free key: omdbapi.com/apikey.aspx</string>
-    <string name="about_tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB. Extra posters come from iTunes, Wikipedia, TVMaze, and optionally OMDb.</string>
     <string name="tmdb_fill">Fill missing posters (TMDB, iTunes, Wikipedia…)</string>
-    <string name="tmdb_fill_idle_hint">Vesper also looks up a few missing posters automatically in the background when the TV is online. A large library can take several passes.</string>
 
     <string name="artwork_enrich_all_have_posters">Every title already has a poster.</string>
     <string name="artwork_enrich_progress">Looking up posters… %1$d of %2$d missing titles checked, %3$d posters saved.</string>
@@ -432,7 +428,6 @@
     <string name="epg_refresh_now">Refresh EPG now</string>
     <string name="epg_source_playlist">Sources for: %1$s</string>
     <string name="epg_source_no_playlist">No playlist selected</string>
-    <string name="epg_source_hint">Add an XMLTV URL or choose an XML/XML.GZ file. Sources replace the provider default for this playlist and refresh automatically.</string>
     <string name="epg_source_url">XMLTV source URL</string>
     <string name="epg_source_add_url">Add and download</string>
     <string name="epg_source_choose_file">Choose XML file</string>
@@ -512,10 +507,6 @@
     <string name="player_vod_section">Movies &amp; series</string>
     <string name="player_auto_next_episode">Auto-play next episode</string>
     <string name="tv_home_continue_watching">Show Continue Watching on TV home</string>
-    <string name="tv_home_continue_watching_hint">Adds unfinished movies and episodes to supported Android TV launchers. Some manufacturer or provider home screens may not display them. Live channels are never shared.</string>
-    <string name="tv_home_continue_watching_parental_hint">TV home publishing is paused while parental controls are enabled so locked titles cannot appear outside Vesper.</string>
-    <string name="remote_buttons_section">REMOTE SHORTCUTS</string>
-    <string name="remote_buttons_hint">Customize navigation and shortcuts for your TV remote. Long-press OK, D-pad arrows, and Menu keys can be assigned to your preferred player actions.</string>
     <string name="remote_header_selection">SELECTION KEY (OK / ENTER)</string>
     <string name="remote_button_ok_short">OK / Center (Short press)</string>
     <string name="remote_button_ok_long">OK / Center (Long press)</string>
@@ -565,18 +556,12 @@
     <string name="subs_download_online">Download online subtitle</string>
     <string name="subs_search_online">Search online subtitles</string>
     <string name="opensubtitles_key">OpenSubtitles API key</string>
-    <string name="opensubtitles_key_hint">Optional override. Prefer one line in the project-root local.properties: openSubtitlesApiKey=YOUR_KEY then Clean/Rebuild. Do not edit local.properties.example.</string>
-    <string name="opensubtitles_build_key_yes">This build already has the app consumer key.</string>
-    <string name="opensubtitles_build_key_no">This build has no app key. Paste yours below, or add openSubtitlesApiKey to local.properties and Clean/Rebuild.</string>
     <string name="opensubtitles_user">OpenSubtitles username</string>
     <string name="opensubtitles_password">OpenSubtitles password</string>
-    <string name="opensubtitles_account_hint">Optional login. Sign in only if you want more than the free daily download limit. Create a free account at opensubtitles.com.</string>
     <string name="player_external_pkg">External player package</string>
-    <string name="player_external_pkg_hint">Leave blank to pick any installed player. Example: org.videolan.vlc</string>
     <string name="player_external_vod_only">Open movies &amp; series in external player</string>
     <string name="player_live_tunnel">Live tunneled playback</string>
     <string name="player_vod_tunnel">Movie / series tunneled playback</string>
-    <string name="player_tunnel_hint">Off by default. Tunneling can smooth live on some TVs and break seek, subtitles, or movies on others. Preview and multi-view never tunnel.</string>
     <string name="live_delay_auto">Auto</string>
 
     <string name="parental_enable">Enable PIN</string>
@@ -626,7 +611,6 @@
     <string name="mobile_settings_hero_trailers">Trailers on the home hero</string>
     <string name="mobile_settings_hero_trailers_summary">Plays the spotlight title\u2019s trailer inside the app. Uses Wi-Fi data, so it stays off until you turn it on.</string>
     <string name="mobile_home_trailer">Trailer</string>
-    <string name="mobile_rec_free_space">%1$s free</string>
     <string name="mobile_rec_use_app_summary">Save new recordings to the app’s Movies folder</string>
     <string name="mobile_rec_folder_picker_unavailable">This device has no folder picker. Recordings stay in the app’s Movies folder.</string>
     <string name="mobile_rec_delete_all">Delete all recordings</string>
@@ -637,7 +621,6 @@
     <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
     <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
     <string name="rec_busy">Recording limit reached. Vesper supports up to two simultaneous recordings.</string>
-    <string name="rec_concurrent_note">Up to two channels can record simultaneously. Each recording uses a provider connection and the stream’s full bandwidth.</string>
     <string name="rec_notification_starting">Starting recording…</string>
     <string name="rec_notification_finishing">Finishing recording…</string>
     <plurals name="rec_notification_active">
@@ -861,7 +844,6 @@
     <string name="mobile_settings_parental_enabled">Parental controls enabled</string>
     <string name="mobile_settings_pin_missing">No PIN set yet</string>
     <string name="mobile_settings_pin_active">PIN protection is on</string>
-    <string name="mobile_settings_pin_summary">Set or change the PIN that protects locked content</string>
     <string name="mobile_settings_clear_cache_summary">Clear cached channel logos and artwork</string>
     <string name="mobile_settings_clear_history_summary">Clear resume points and recently watched items</string>
     <string name="mobile_settings_export_summary">Save playlists, groups and settings to a JSON file</string>
