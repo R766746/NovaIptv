@@ -1114,4 +1114,21 @@
     <string name="playlist_detected_format">Detected Format: %1$s</string>
     <string name="playlist_format_override">Override</string>
     <string name="playlist_advanced_settings">Advanced Settings</string>
+
+    <!-- Settings action badges and subtitles -->
+    <string name="badge_setup">Setup</string>
+    <string name="badge_change">Change</string>
+    <string name="badge_export">Export</string>
+    <string name="badge_restore">Restore</string>
+    <string name="badge_clear">Clear</string>
+    <string name="badge_reset">Reset</string>
+    <string name="badge_manage">Manage</string>
+    <string name="badge_browse">Browse</string>
+    <string name="badge_run">Run</string>
+    <string name="badge_open">Open</string>
+    <string name="badge_sync">Sync</string>
+    <string name="badge_syncing">Syncing</string>
+    <string name="badge_fetch">Fetch</string>
+    <string name="badge_running">Running</string>
+    <string name="parental_pin_subtitle">Configure your 4-digit security PIN code</string>
 </resources>

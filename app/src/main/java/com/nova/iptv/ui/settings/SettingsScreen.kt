@@ -1417,7 +1417,7 @@ fun SettingsScreen(
                             SettingsActionTile(
                                 title = stringResource(R.string.tmdb_fill),
                                 subtitle = "Enrich movie and series catalogues with TMDB posters",
-                                badge = if (enrich.running) "Running" else "Fetch",
+                                badge = if (enrich.running) stringResource(R.string.badge_running) else stringResource(R.string.badge_fetch),
                                 onClick = onFillArtwork,
                                 onFocus = {
                                     currentHelp = SettingHelp(
@@ -1642,7 +1642,7 @@ fun SettingsScreen(
                             SettingsActionTile(
                                 title = stringResource(R.string.epg_refresh_now),
                                 subtitle = "Download latest program schedules",
-                                badge = if (epgRefresh.active) "Syncing" else "Sync",
+                                badge = if (epgRefresh.active) stringResource(R.string.badge_syncing) else stringResource(R.string.badge_sync),
                                 onClick = { onEpgNow(ctx) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
@@ -2249,8 +2249,8 @@ fun SettingsScreen(
                                 title = stringResource(
                                     if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
                                 ),
-                                subtitle = "Configure your 4-digit security PIN code",
-                                badge = if (settings.parentalPinHash.isBlank()) "Setup" else "Change",
+                                subtitle = stringResource(R.string.parental_pin_subtitle),
+                                badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
                                 onClick = { setPinOpen = true },
                                 onFocus = {
                                     currentHelp = SettingHelp(
@@ -2292,7 +2292,7 @@ fun SettingsScreen(
                                         else -> R.string.rec_folder_picker_unavailable
                                     },
                                 ),
-                                badge = "Browse",
+                                badge = stringResource(R.string.badge_browse),
                                 onClick = {
                                     if (hasFolderPicker) tree.launch(null)
                                     else onUpdate { s -> s.copy(recTreeUri = "") }
@@ -2418,7 +2418,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.backup_export),
                                     subtitle = stringResource(R.string.backup_export_sub),
-                                    badge = "Export",
+                                    badge = stringResource(R.string.badge_export),
                                     onClick = {
                                         if (onBackupExportRequest()) {
                                             if (hasDocPicker) {
@@ -2445,7 +2445,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.backup_import),
                                     subtitle = stringResource(R.string.backup_import_sub),
-                                    badge = "Restore",
+                                    badge = stringResource(R.string.badge_restore),
                                     onClick = {
                                         if (hasDocPicker) {
                                             try {
@@ -2471,7 +2471,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.clear_cache),
                                     subtitle = stringResource(R.string.clear_cache_sub),
-                                    badge = "Clear",
+                                    badge = stringResource(R.string.badge_clear),
                                     onClick = onClearCaches,
                                     onFocus = {
                                         currentHelp = SettingHelp(
@@ -2485,7 +2485,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.clear_favorites),
                                     subtitle = stringResource(R.string.clear_fav_sub),
-                                    badge = "Reset",
+                                    badge = stringResource(R.string.badge_reset),
                                     onClick = { confirmClearFavorites = true },
                                     onFocus = {
                                         currentHelp = SettingHelp(
@@ -2499,7 +2499,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.clear_history),
                                     subtitle = stringResource(R.string.clear_hist_sub),
-                                    badge = "Reset",
+                                    badge = stringResource(R.string.badge_reset),
                                     onClick = { confirmClearHistory = true },
                                     onFocus = {
                                         currentHelp = SettingHelp(
@@ -2515,7 +2515,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.reset_settings),
                                     subtitle = stringResource(R.string.reset_settings_sub),
-                                    badge = "Reset",
+                                    badge = stringResource(R.string.badge_reset),
                                     isDanger = true,
                                     onClick = onReset,
                                     onFocus = {
@@ -2533,7 +2533,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.subscription_open),
                                     subtitle = stringResource(R.string.subscription_settings_description),
-                                    badge = "Manage",
+                                    badge = stringResource(R.string.badge_manage),
                                     onClick = onSubscription,
                                     onFocus = {
                                         currentHelp = SettingHelp(
@@ -2566,7 +2566,7 @@ fun SettingsScreen(
                                 SettingsActionTile(
                                     title = stringResource(R.string.about_diagnostics),
                                     subtitle = stringResource(R.string.diag_sub),
-                                    badge = "Run",
+                                    badge = stringResource(R.string.badge_run),
                                     onClick = onDiagnostics,
                                     onFocus = {
                                         currentHelp = SettingHelp(
@@ -2579,7 +2579,7 @@ fun SettingsScreen(
 
                                 SettingsActionTile(
                                     title = stringResource(R.string.about_privacy),
-                                    badge = "Open",
+                                    badge = stringResource(R.string.badge_open),
                                     onClick = {
                                         runCatching {
                                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.privacy_url))))
@@ -2589,7 +2589,7 @@ fun SettingsScreen(
 
                                 SettingsActionTile(
                                     title = stringResource(R.string.about_terms),
-                                    badge = "Open",
+                                    badge = stringResource(R.string.badge_open),
                                     onClick = {
                                         runCatching {
                                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.terms_url))))
@@ -2599,7 +2599,7 @@ fun SettingsScreen(
 
                                 SettingsActionTile(
                                     title = stringResource(R.string.about_feedback),
-                                    badge = "Open",
+                                    badge = stringResource(R.string.badge_open),
                                     onClick = {
                                         runCatching {
                                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ctx.getString(R.string.feedback_url))))
