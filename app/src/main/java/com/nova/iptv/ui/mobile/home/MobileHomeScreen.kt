@@ -857,6 +857,7 @@ fun MobileHomeScreen(
     onRemoveHistory: (WatchHistory) -> Unit = {},
     onRailsVisible: (Collection<String>) -> Unit = {},
     onRecordingClick: (HomeRecording) -> Unit = {},
+    onOpenRecordings: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSeeAll: (HomeCategory) -> Unit = {},
     onAddPlaylist: () -> Unit = {},
@@ -1286,7 +1287,10 @@ fun MobileHomeScreen(
                     if (state.recordings.isNotEmpty()) {
                         item(key = "recordings") {
                             Column {
-                                MobileHomeRailHeader(title = stringResource(R.string.mobile_home_recordings))
+                                MobileHomeRailHeader(
+                                    title = stringResource(R.string.mobile_home_recordings),
+                                    onSeeAll = onOpenRecordings,
+                                )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
@@ -1580,10 +1584,13 @@ fun MobileRecordingCard(
         ) {
             Text(
                 text = if (recording.recording) stringResource(R.string.mobile_home_recording_now)
+                else if (recording.completed) stringResource(R.string.rec_play_partial)
                 else stringResource(R.string.mobile_home_recording_starts, TimeFmt.clock(recording.startMs, clock24h)),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (recording.recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                color = if (recording.recording) MaterialTheme.colorScheme.error
+                else if (recording.completed) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

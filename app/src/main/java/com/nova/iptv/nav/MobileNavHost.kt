@@ -72,6 +72,8 @@ import com.nova.iptv.ui.mobile.search.MobileSearchCategoryViewModel
 import com.nova.iptv.ui.mobile.search.MobileSearchScreen
 import com.nova.iptv.ui.mobile.search.MobileSearchViewModel
 import com.nova.iptv.ui.mobile.rememberMobileHaptics
+import androidx.compose.material.icons.filled.Videocam
+import com.nova.iptv.ui.mobile.recordings.MobileRecordingsScreen
 import com.nova.iptv.ui.mobile.settings.MobileSettingsScreen
 import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
@@ -109,6 +111,7 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
     data object Guide : MobileScreen("mobile/guide", "Guide", Icons.Default.Event)
     data object Search : MobileScreen("mobile/search", "Search", Icons.Default.Search)
     data object Settings : MobileScreen("mobile/settings", "Settings", Icons.Default.Settings)
+    data object Recordings : MobileScreen("mobile/recordings", "Recordings", Icons.Default.Videocam)
     data object Subscription : MobileScreen("mobile/subscription", "Subscription", Icons.Default.Settings)
 
     companion object {
@@ -435,18 +438,33 @@ fun MobileNavHost(
                             onRemoveHistory = { history -> homeViewModel.removeFromContinue(history) },
                             onRailsVisible = { keys -> homeViewModel.requestRails(keys) },
                             onRecordingClick = { recording ->
-                                // A scheduled or running capture has no file to play yet; the channel
-                                // it is recording is the honest destination.
-                                parentalGate.play(recording.channelId) {
+                                if (recording.completed && !recording.fileUri.isNullOrBlank()) {
                                     navController.navigate(
                                         MobileScreen.player(
-                                            PlayTarget.live(
-                                                channelId = recording.channelId,
+                                            PlayTarget.recording(
+                                                id = recording.id,
                                                 title = recording.title,
+                                                url = recording.fileUri,
                                             )
                                         )
                                     )
+                                } else {
+                                    // A scheduled or running capture has no file to play yet; the channel
+                                    // it is recording is the honest destination.
+                                    parentalGate.play(recording.channelId) {
+                                        navController.navigate(
+                                            MobileScreen.player(
+                                                PlayTarget.live(
+                                                    channelId = recording.channelId,
+                                                    title = recording.title,
+                                                )
+                                            )
+                                        )
+                                    }
                                 }
+                            },
+                            onOpenRecordings = {
+                                navController.navigate(MobileScreen.Recordings.route)
                             },
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
@@ -699,9 +717,18 @@ fun MobileNavHost(
                                 navController.navigate(MobileScreen.Subscription.route)
                             },
                             recordingSummary = recordingSummary,
+                            onOpenRecordings = {
+                                navController.navigate(MobileScreen.Recordings.route)
+                            },
                             onDeleteAllRecordings = { settingsViewModel.deleteAllRecordings() },
                             onExportBackup = { uri -> settingsViewModel.export(uri) },
                             onImportBackup = { uri -> settingsViewModel.restore(uri) },
+                        )
+                    }
+                    composable(MobileScreen.Recordings.route) {
+                        MobileRecordingsScreen(
+                            onPlay = { target -> navController.navigate(MobileScreen.player(target)) },
+                            onBack = { navController.popBackStack() },
                         )
                     }
                     composable(

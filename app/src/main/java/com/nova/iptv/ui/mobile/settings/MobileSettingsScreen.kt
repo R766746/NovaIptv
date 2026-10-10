@@ -3,6 +3,7 @@ package com.nova.iptv.ui.mobile.settings
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.nova.iptv.core.util.formatBytes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -139,6 +140,7 @@ fun MobileSettingsScreen(
     onOpenSubscription: () -> Unit = {},
     // Recordings: what is stored, and what is running right now.
     recordingSummary: RecordingSummary = RecordingSummary(),
+    onOpenRecordings: () -> Unit = {},
     onDeleteAllRecordings: () -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
     onImportBackup: (Uri) -> Unit = {},
@@ -824,6 +826,23 @@ fun MobileSettingsScreen(
                                 },
                             )
                         },
+                    )
+
+                    MobileSettingsDivider()
+                    MobileSettingsRow(
+                        title = stringResource(R.string.sec_recordings),
+                        summary = if (recordingSummary.count > 0) {
+                            stringResource(
+                                R.string.mobile_rec_storage_summary,
+                                formatBytes(recordingSummary.bytes),
+                                recordingSummary.count,
+                            )
+                        } else {
+                            stringResource(R.string.mobile_rec_nothing_stored)
+                        },
+                        icon = Icons.Default.Videocam,
+                        iconTint = novaColors().accent,
+                        onClick = onOpenRecordings,
                     )
 
                     if (recordingSummary.count > 0) {

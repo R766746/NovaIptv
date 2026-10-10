@@ -89,6 +89,8 @@ data class HomeRecording(
     val startMs: Long,
     val endMs: Long,
     val recording: Boolean,
+    val completed: Boolean = false,
+    val fileUri: String? = null,
 )
 
 data class HomeUiState(
@@ -230,11 +232,20 @@ class HomeViewModel @Inject constructor(
             val active = rows.filter {
                 it.status == RecordingStatus.SCHEDULED || it.status == RecordingStatus.RECORDING
             }
+            val railItems = rows.filter {
+                it.status == RecordingStatus.RECORDING ||
+                it.status == RecordingStatus.SCHEDULED ||
+                it.status == RecordingStatus.COMPLETED
+            }
             RecordingActivity(
                 programIds = active.map { it.programId }.toSet(),
                 recordingNow = active.any { it.status == RecordingStatus.RECORDING },
-                upcoming = active
-                    .sortedBy { it.startMs }
+                upcoming = railItems
+                    .sortedWith(
+                        compareByDescending<com.nova.iptv.domain.model.Recording> { it.status == RecordingStatus.RECORDING }
+                            .thenByDescending { it.status == RecordingStatus.COMPLETED }
+                            .thenBy { it.startMs }
+                    )
                     .take(RECORDINGS_RAIL_LIMIT)
                     .map { row ->
                         HomeRecording(
@@ -244,6 +255,8 @@ class HomeViewModel @Inject constructor(
                             startMs = row.startMs,
                             endMs = row.endMs,
                             recording = row.status == RecordingStatus.RECORDING,
+                            completed = row.status == RecordingStatus.COMPLETED,
+                            fileUri = row.fileUri,
                         )
                     },
             )
