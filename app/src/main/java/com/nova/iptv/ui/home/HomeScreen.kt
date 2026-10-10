@@ -36,6 +36,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -128,6 +129,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
+data class HomeBrowserActions(
+    val onMovieBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
+    val onSeriesBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
+    val onLiveBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
+)
+
+data class HomeVirtualGroupActions(
+    val groups: List<VirtualGroup> = emptyList(),
+    val channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+    val onToggleChannel: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
+    val onCreateGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
+)
+
 @HiltViewModel
 class HomePlayerBridge @Inject constructor(
     val playerManager: PlayerManager,
@@ -163,9 +177,11 @@ fun HomeRoute(
         movieItems = movieItems,
         seriesItems = seriesItems,
         liveItems = liveItems,
-        onMovieBrowserChange = vm::updateMovieBrowser,
-        onSeriesBrowserChange = vm::updateSeriesBrowser,
-        onLiveBrowserChange = vm::updateLiveBrowser,
+        browserActions = HomeBrowserActions(
+            onMovieBrowserChange = vm::updateMovieBrowser,
+            onSeriesBrowserChange = vm::updateSeriesBrowser,
+            onLiveBrowserChange = vm::updateLiveBrowser,
+        ),
         onCategory = { cat ->
             when (cat) {
                 HomeCategory.GUIDE -> onNavigate(Routes.Guide)
@@ -205,15 +221,28 @@ fun HomeRoute(
         onAddPlaylist = { onNavigate(Routes.AddPlaylist) },
         onMobileSetup = { onNavigate(Routes.AddPlaylist + "?mode=mobile") },
         onSetChannelNumber = vm::setChannelNumber,
-        virtualGroups = vm.virtualGroups.collectAsStateWithLifecycle().value,
-        channelVirtualGroupIds = vm::channelVirtualGroupIds,
-        onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
-        onCreateVirtualGroup = vm::createVirtualGroup,
+        virtualGroupActions = HomeVirtualGroupActions(
+            groups = vm.virtualGroups.collectAsStateWithLifecycle().value,
+            channelVirtualGroupIds = vm::channelVirtualGroupIds,
+            onToggleChannel = vm::toggleChannelInVirtualGroup,
+            onCreateGroup = vm::createVirtualGroup,
+        ),
         playerManager = bridge.playerManager,
         verifyPin = { pin -> bridge.settings.verifyPin(pin) },
         syncProgress = syncProgress,
         artworkStatus = artworkStatus,
     )
+}
+
+@Stable
+internal class HomeDialogState {
+    var actionsFor by mutableStateOf<Channel?>(null)
+    var changeNumberFor by mutableStateOf<Channel?>(null)
+    var virtualGroupsFor by mutableStateOf<Channel?>(null)
+    var assignFor by mutableStateOf<Channel?>(null)
+    var selectedProgram by mutableStateOf<Pair<Channel, Program>?>(null)
+    var pendingPinAction by mutableStateOf<(() -> Unit)?>(null)
+    var pinError by mutableStateOf(false)
 }
 
 @Composable
@@ -222,9 +251,7 @@ fun HomeScreen(
     movieItems: LazyPagingItems<VodItem>? = null,
     seriesItems: LazyPagingItems<VodItem>? = null,
     liveItems: LazyPagingItems<Channel>? = null,
-    onMovieBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
-    onSeriesBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
-    onLiveBrowserChange: (String, CatalogSort) -> Unit = { _, _ -> },
+    browserActions: HomeBrowserActions = HomeBrowserActions(),
     onCategory: (HomeCategory) -> Unit,
     onGroup: (String) -> Unit,
     onReorderGroups: (List<String>) -> Unit = {},
@@ -244,10 +271,7 @@ fun HomeScreen(
     onAddPlaylist: () -> Unit,
     onMobileSetup: () -> Unit = {},
     onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
-    virtualGroups: List<VirtualGroup> = emptyList(),
-    channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
-    onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
-    onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
+    virtualGroupActions: HomeVirtualGroupActions = HomeVirtualGroupActions(),
     playerManager: PlayerManager,
     verifyPin: suspend (String) -> Boolean,
     syncProgress: ImportProgress?,
@@ -258,23 +282,14 @@ fun HomeScreen(
     val catFocus = rememberFocusRestorer()
     val groupFocus = rememberFocusRestorer()
     val contentFocus = rememberFocusRestorer()
-    var actionsFor by remember { mutableStateOf<Channel?>(null) }
-    var changeNumberFor by remember { mutableStateOf<Channel?>(null) }
-    var virtualGroupsFor by remember { mutableStateOf<Channel?>(null) }
-    val memberGroupIds by remember(virtualGroupsFor) {
-        virtualGroupsFor?.let { channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
-    }.collectAsStateWithLifecycle(emptyList<String>())
-    var assignFor by remember { mutableStateOf<Channel?>(null) }
-    var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val dialogState = remember { HomeDialogState() }
     val gateChannel: (Channel, () -> Unit) -> Unit = { ch, action ->
         if (MobileParentalPolicy.isLocked(ch, state.settings.asLockSettings())) {
-            pendingPinAction = action
+            dialogState.pendingPinAction = action
         } else {
             action()
         }
     }
-    var pinError by remember { mutableStateOf(false) }
-    var selectedProgram by remember { mutableStateOf<Pair<Channel, Program>?>(null) }
     // main = full Live/Movies labels; folders = icon rail + groups; content = both hidden.
     var chrome by rememberSaveable { mutableStateOf("main") }
     var restoreGroupRequest by rememberSaveable { mutableStateOf(0) }
@@ -365,15 +380,15 @@ fun HomeScreen(
         // Debounce keystrokes so typing does not re-query Room per character.
         if (vodQuery.isNotEmpty()) delay(180)
         when (state.category) {
-            HomeCategory.MOVIES -> onMovieBrowserChange(vodQuery, CatalogSort.valueOf(movieSort.name))
-            HomeCategory.SERIES -> onSeriesBrowserChange(vodQuery, CatalogSort.valueOf(seriesSort.name))
+            HomeCategory.MOVIES -> browserActions.onMovieBrowserChange(vodQuery, CatalogSort.valueOf(movieSort.name))
+            HomeCategory.SERIES -> browserActions.onSeriesBrowserChange(vodQuery, CatalogSort.valueOf(seriesSort.name))
             else -> Unit
         }
     }
     LaunchedEffect(state.category, state.groupId, liveQuery, liveSort) {
         if (state.category == HomeCategory.LIVE) {
             if (liveQuery.isNotEmpty()) delay(180)
-            onLiveBrowserChange(liveQuery, CatalogSort.valueOf(liveSort.name))
+            browserActions.onLiveBrowserChange(liveQuery, CatalogSort.valueOf(liveSort.name))
         }
     }
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
@@ -672,8 +687,8 @@ fun HomeScreen(
                                                     }
                                                 }
                                             },
-                                            onLongPress = { actionsFor = it },
-                                            onProgram = { channel, program -> selectedProgram = channel to program },
+                                            onLongPress = { dialogState.actionsFor = it },
+                                            onProgram = { channel, program -> dialogState.selectedProgram = channel to program },
                                             onFocus = onLiveFocus,
                                             onVisible = onChannelVisible,
                                             onExitLeft = {
@@ -723,8 +738,8 @@ fun HomeScreen(
                                                     }
                                                 }
                                             },
-                                            onLongPress = { actionsFor = it },
-                                            onProgram = { channel, program -> selectedProgram = channel to program },
+                                            onLongPress = { dialogState.actionsFor = it },
+                                            onProgram = { channel, program -> dialogState.selectedProgram = channel to program },
                                             onFocus = onLiveFocus,
                                             onVisible = onChannelVisible,
                                             onExitLeft = {
@@ -747,130 +762,176 @@ fun HomeScreen(
             FirstRunCard(onAdd = onAddPlaylist, onMobileSetup = onMobileSetup)
         }
 
-        actionsFor?.let { ch ->
-            val nowMs = System.currentTimeMillis()
-            val nowProgram = state.nowNext[ch.id]?.now ?: Program(
-                id = "live-${ch.id}-$nowMs",
-                channelId = ch.id,
-                title = ch.name,
-                startMs = nowMs,
-                endMs = nowMs + 3600_000L,
-                description = ch.name,
-            )
-            ChannelActionsDialog(
-                channel = ch,
-                onWatch = {
-                    actionsFor = null
-                    gateChannel(ch) {
-                        rememberFocusedChannelReturn(ch)
-                        onWatch(ch)
-                    }
-                },
-                onFavorite = { onToggleFav(ch.id); actionsFor = null },
-                onGuide = {
-                    actionsFor = null
-                    onCategory(HomeCategory.GUIDE)
-                },
-                onHide = { onHide(ch.id); actionsFor = null },
-                onRecord = {
-                    actionsFor = null
-                    gateChannel(ch) {
-                        onRecordProgram(ch, nowProgram)
-                    }
-                },
-                onChangeNumber = {
-                    changeNumberFor = ch
-                    actionsFor = null
-                },
-                onVirtualGroups = {
-                    virtualGroupsFor = ch
-                    actionsFor = null
-                },
-                onAssign = { actionsFor = null; assignFor = ch },
-                onDismiss = { actionsFor = null },
-            )
-        }
-        changeNumberFor?.let { ch ->
-            ChangeChannelNumberDialog(
-                channel = ch,
-                onSave = { num -> onSetChannelNumber(ch.id, num) },
-                onDismiss = { changeNumberFor = null },
-            )
-        }
-        virtualGroupsFor?.let { ch ->
-            ChannelVirtualGroupsDialog(
-                channel = ch,
-                groups = virtualGroups,
-                memberGroupIds = memberGroupIds.toSet(),
-                onToggle = { groupId, isMember -> onToggleChannelInVirtualGroup(groupId, ch.id, ch.playlistId, isMember) },
-                onCreateGroup = { name -> onCreateVirtualGroup(name, ch.id, ch.playlistId) },
-                onDismiss = { virtualGroupsFor = null },
-            )
-        }
-        assignFor?.let { ch ->
-            AssignEpgDialog(
-                channel = ch,
-                onSearch = onSearchEpg,
-                onPick = { id -> onAssignEpg(ch.id, id); assignFor = null },
-                onDismiss = { assignFor = null },
-            )
-        }
-        selectedProgram?.let { (channel, program) ->
-            LiveProgramDialog(
-                channel = channel,
-                program = program,
-                recording = program.id in state.activeRecordingProgramIds,
-                clock24h = state.settings.clock24h,
-                onWatch = {
-                    selectedProgram = null
-                    gateChannel(channel) {
-                        rememberFocusedChannelReturn(channel)
-                        onWatch(channel)
-                    }
-                },
-                onCatchup = {
-                    selectedProgram = null
-                    gateChannel(channel) {
-                        onCatchup(channel, program)
-                    }
-                },
-                onRecord = {
-                    selectedProgram = null
-                    gateChannel(channel) {
-                        onRecordProgram(channel, program)
-                    }
-                },
-                onStopRecording = {
-                    selectedProgram = null
-                    onStopRecording(channel, program)
-                },
-                onRemind = {
-                    selectedProgram = null
-                    onRemindProgram(channel, program)
-                },
-                onDismiss = { selectedProgram = null },
-            )
-        }
-        pendingPinAction?.let { action ->
-            PinDialog(
-                title = stringResource(R.string.parental_enter_pin),
-                error = pinError,
-                onSubmit = { pin ->
-                    coroutineScope.launch {
-                        if (verifyPin(pin)) {
-                            pinError = false
-                            val toRun = pendingPinAction
-                            pendingPinAction = null
-                            toRun?.invoke()
-                        } else pinError = true
-                    }
-                },
-                onDismiss = {
-                    pinError = false
-                    pendingPinAction = null
-                },
-            )
-        }
+        HomeDialogs(
+            dialogState = dialogState,
+            state = state,
+            virtualGroupActions = virtualGroupActions,
+            gateChannel = gateChannel,
+            rememberFocusedChannelReturn = rememberFocusedChannelReturn,
+            onWatch = onWatch,
+            onToggleFav = onToggleFav,
+            onCategory = onCategory,
+            onHide = onHide,
+            onRecordProgram = onRecordProgram,
+            onStopRecording = onStopRecording,
+            onRemindProgram = onRemindProgram,
+            onCatchup = onCatchup,
+            onSetChannelNumber = onSetChannelNumber,
+            onSearchEpg = onSearchEpg,
+            onAssignEpg = onAssignEpg,
+            verifyPin = verifyPin,
+        )
+    }
+}
+
+@Composable
+private fun HomeDialogs(
+    dialogState: HomeDialogState,
+    state: HomeUiState,
+    virtualGroupActions: HomeVirtualGroupActions,
+    gateChannel: (Channel, () -> Unit) -> Unit,
+    rememberFocusedChannelReturn: (Channel) -> Unit,
+    onWatch: (Channel) -> Unit,
+    onToggleFav: (String) -> Unit,
+    onCategory: (HomeCategory) -> Unit,
+    onHide: (String) -> Unit,
+    onRecordProgram: (Channel, Program) -> Unit,
+    onStopRecording: (Channel, Program) -> Unit,
+    onRemindProgram: (Channel, Program) -> Unit,
+    onCatchup: (Channel, Program) -> Unit,
+    onSetChannelNumber: (String, Int?) -> Unit,
+    onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
+    onAssignEpg: (String, String) -> Unit,
+    verifyPin: suspend (String) -> Boolean,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val memberGroupIds by remember(dialogState.virtualGroupsFor) {
+        dialogState.virtualGroupsFor?.let { virtualGroupActions.channelVirtualGroupIds(it.id) } ?: flowOf(emptyList<String>())
+    }.collectAsStateWithLifecycle(emptyList<String>())
+
+    dialogState.actionsFor?.let { ch ->
+        val nowMs = System.currentTimeMillis()
+        val nowProgram = state.nowNext[ch.id]?.now ?: Program(
+            id = "live-${ch.id}-$nowMs",
+            channelId = ch.id,
+            title = ch.name,
+            startMs = nowMs,
+            endMs = nowMs + 3600_000L,
+            description = ch.name,
+        )
+        ChannelActionsDialog(
+            channel = ch,
+            onWatch = {
+                dialogState.actionsFor = null
+                gateChannel(ch) {
+                    rememberFocusedChannelReturn(ch)
+                    onWatch(ch)
+                }
+            },
+            onFavorite = { onToggleFav(ch.id); dialogState.actionsFor = null },
+            onGuide = {
+                dialogState.actionsFor = null
+                onCategory(HomeCategory.GUIDE)
+            },
+            onHide = { onHide(ch.id); dialogState.actionsFor = null },
+            onRecord = {
+                dialogState.actionsFor = null
+                gateChannel(ch) {
+                    onRecordProgram(ch, nowProgram)
+                }
+            },
+            onChangeNumber = {
+                dialogState.changeNumberFor = ch
+                dialogState.actionsFor = null
+            },
+            onVirtualGroups = {
+                dialogState.virtualGroupsFor = ch
+                dialogState.actionsFor = null
+            },
+            onAssign = { dialogState.actionsFor = null; dialogState.assignFor = ch },
+            onDismiss = { dialogState.actionsFor = null },
+        )
+    }
+    dialogState.changeNumberFor?.let { ch ->
+        ChangeChannelNumberDialog(
+            channel = ch,
+            onSave = { num -> onSetChannelNumber(ch.id, num) },
+            onDismiss = { dialogState.changeNumberFor = null },
+        )
+    }
+    dialogState.virtualGroupsFor?.let { ch ->
+        ChannelVirtualGroupsDialog(
+            channel = ch,
+            groups = virtualGroupActions.groups,
+            memberGroupIds = memberGroupIds.toSet(),
+            onToggle = { groupId, isMember -> virtualGroupActions.onToggleChannel(groupId, ch.id, ch.playlistId, isMember) },
+            onCreateGroup = { name -> virtualGroupActions.onCreateGroup(name, ch.id, ch.playlistId) },
+            onDismiss = { dialogState.virtualGroupsFor = null },
+        )
+    }
+    dialogState.assignFor?.let { ch ->
+        AssignEpgDialog(
+            channel = ch,
+            onSearch = onSearchEpg,
+            onPick = { id -> onAssignEpg(ch.id, id); dialogState.assignFor = null },
+            onDismiss = { dialogState.assignFor = null },
+        )
+    }
+    dialogState.selectedProgram?.let { (channel, program) ->
+        LiveProgramDialog(
+            channel = channel,
+            program = program,
+            recording = program.id in state.activeRecordingProgramIds,
+            clock24h = state.settings.clock24h,
+            onWatch = {
+                dialogState.selectedProgram = null
+                gateChannel(channel) {
+                    rememberFocusedChannelReturn(channel)
+                    onWatch(channel)
+                }
+            },
+            onCatchup = {
+                dialogState.selectedProgram = null
+                gateChannel(channel) {
+                    onCatchup(channel, program)
+                }
+            },
+            onRecord = {
+                dialogState.selectedProgram = null
+                gateChannel(channel) {
+                    onRecordProgram(channel, program)
+                }
+            },
+            onStopRecording = {
+                dialogState.selectedProgram = null
+                onStopRecording(channel, program)
+            },
+            onRemind = {
+                dialogState.selectedProgram = null
+                onRemindProgram(channel, program)
+            },
+            onDismiss = { dialogState.selectedProgram = null },
+        )
+    }
+    dialogState.pendingPinAction?.let { action ->
+        PinDialog(
+            title = stringResource(R.string.parental_enter_pin),
+            error = dialogState.pinError,
+            onSubmit = { pin ->
+                coroutineScope.launch {
+                    if (verifyPin(pin)) {
+                        dialogState.pinError = false
+                        val toRun = dialogState.pendingPinAction
+                        dialogState.pendingPinAction = null
+                        toRun?.invoke()
+                    } else dialogState.pinError = true
+                }
+            },
+            onDismiss = {
+                dialogState.pinError = false
+                dialogState.pendingPinAction = null
+            },
+        )
     }
 }
 
