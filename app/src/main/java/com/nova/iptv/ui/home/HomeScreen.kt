@@ -626,6 +626,7 @@ fun HomeScreen(
                                             emptyTitle = stringResource(
                                                 if (state.category == HomeCategory.MOVIES) R.string.empty_movies else R.string.empty_series
                                             ),
+                                            hasPlaylists = state.playlists.isNotEmpty(),
                                             onAddPlaylist = onAddPlaylist,
                                             listKey = contentListKey,
                                             restoreFocusId = returnVodId.takeIf { returnVodListKey == contentListKey },
@@ -1144,18 +1145,35 @@ private fun PagedChannelPane(
     onAddPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (channels != null && channels.loadState.refresh is LoadState.Error && channels.itemCount == 0) {
+        EmptyState(
+            title = stringResource(R.string.channel_load_failed),
+            body = stringResource(R.string.channel_load_retry_hint),
+            modifier = modifier.fillMaxSize(),
+            actionLabel = stringResource(R.string.action_retry),
+            onAction = { channels.retry() },
+        )
+        return
+    }
     if (channels == null || (channels.loadState.refresh is LoadState.NotLoading && channels.itemCount == 0)) {
+        val hasPlaylists = state.playlists.isNotEmpty()
         val title = when (state.groupId) {
-            "favorites" -> stringResource(R.string.empty_favorites)
-            "recent" -> stringResource(R.string.empty_history)
+            "favorites" -> stringResource(R.string.empty_favorites_title)
+            "recent" -> stringResource(R.string.empty_history_title)
             else -> stringResource(R.string.empty_channels)
         }
+        val hint = when {
+            !hasPlaylists -> stringResource(R.string.empty_channels_hint)
+            state.groupId == "favorites" -> stringResource(R.string.empty_favorites_hint)
+            state.groupId == "recent" -> stringResource(R.string.empty_history_hint)
+            else -> stringResource(R.string.empty_group_hint)
+        }
         EmptyState(
-            title,
-            stringResource(R.string.empty_channels_hint),
-            modifier.fillMaxSize(),
-            actionLabel = stringResource(R.string.add_playlist),
-            onAction = onAddPlaylist,
+            title = title,
+            body = hint,
+            modifier = modifier.fillMaxSize(),
+            actionLabel = if (!hasPlaylists) stringResource(R.string.add_playlist) else null,
+            onAction = if (!hasPlaylists) onAddPlaylist else null,
         )
         return
     }
@@ -1381,12 +1399,19 @@ private fun ChannelPane(
         }
     }
     if (channels.isEmpty()) {
+        val hasPlaylists = state.playlists.isNotEmpty()
         val title = when (state.groupId) {
-            "favorites" -> stringResource(R.string.empty_favorites)
-            "recent" -> stringResource(R.string.empty_history)
+            "favorites" -> stringResource(R.string.empty_favorites_title)
+            "recent" -> stringResource(R.string.empty_history_title)
             else -> stringResource(R.string.empty_channels)
         }
-        EmptyState(title, stringResource(R.string.empty_channels_hint), modifier.fillMaxSize())
+        val hint = when {
+            !hasPlaylists -> stringResource(R.string.empty_channels_hint)
+            state.groupId == "favorites" -> stringResource(R.string.empty_favorites_hint)
+            state.groupId == "recent" -> stringResource(R.string.empty_history_hint)
+            else -> stringResource(R.string.empty_group_hint)
+        }
+        EmptyState(title, hint, modifier.fillMaxSize())
         return
     }
     val style = state.settings.listStyle
@@ -1712,6 +1737,7 @@ private fun PagedVodPane(
     history: List<com.nova.iptv.domain.model.WatchHistory>,
     posterSize: PosterSize,
     emptyTitle: String,
+    hasPlaylists: Boolean = true,
     onAddPlaylist: () -> Unit,
     listKey: String = "",
     restoreFocusId: String?,
@@ -1732,16 +1758,18 @@ private fun PagedVodPane(
             stringResource(R.string.vod_load_failed),
             stringResource(R.string.vod_load_retry_hint),
             modifier.fillMaxSize(),
+            actionLabel = stringResource(R.string.action_retry),
+            onAction = { items.retry() },
         )
         return
     }
     if (items.loadState.refresh is LoadState.NotLoading && items.itemCount == 0) {
         EmptyState(
-            emptyTitle,
-            stringResource(R.string.empty_vod_hint),
-            modifier.fillMaxSize(),
-            actionLabel = stringResource(R.string.add_playlist),
-            onAction = onAddPlaylist,
+            title = emptyTitle,
+            body = if (!hasPlaylists) stringResource(R.string.empty_vod_hint) else stringResource(R.string.empty_group_hint),
+            modifier = modifier.fillMaxSize(),
+            actionLabel = if (!hasPlaylists) stringResource(R.string.add_playlist) else null,
+            onAction = if (!hasPlaylists) onAddPlaylist else null,
         )
         return
     }

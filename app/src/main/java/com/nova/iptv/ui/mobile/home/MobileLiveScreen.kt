@@ -229,6 +229,7 @@ fun MobileLiveScreen(
                         tick = tick,
                         clock24h = clock24h,
                         isLocked = isLocked,
+                        selectedGroupId = selectedGroupId,
                         onChannelSelect = selectChannel,
                         onPlayFullscreen = onPlayFullscreen,
                         modifier = Modifier
@@ -268,6 +269,7 @@ fun MobileLiveScreen(
                     tick = tick,
                     clock24h = clock24h,
                     isLocked = isLocked,
+                    selectedGroupId = selectedGroupId,
                     onChannelSelect = selectChannel,
                     onPlayFullscreen = onPlayFullscreen,
                     modifier = Modifier
@@ -473,6 +475,7 @@ private fun ChannelGuideList(
     tick: Long,
     clock24h: Boolean,
     isLocked: (Channel) -> Boolean,
+    selectedGroupId: String? = null,
     onChannelSelect: (Channel) -> Unit,
     onPlayFullscreen: (Channel) -> Unit,
     modifier: Modifier = Modifier,
@@ -491,10 +494,17 @@ private fun ChannelGuideList(
                 onRetry = { liveChannels.retry() },
             )
 
-            loadState is LoadState.NotLoading && liveChannels.itemCount == 0 -> MobileEmptyState(
-                modifier = Modifier.fillMaxSize(),
-                message = stringResource(R.string.mobile_live_empty_group),
-            )
+            loadState is LoadState.NotLoading && liveChannels.itemCount == 0 -> {
+                val message = when (selectedGroupId) {
+                    "favorites" -> stringResource(R.string.empty_favorites_mobile)
+                    "recent" -> stringResource(R.string.empty_history_mobile)
+                    else -> stringResource(R.string.mobile_live_empty_group)
+                }
+                MobileEmptyState(
+                    modifier = Modifier.fillMaxSize(),
+                    message = message,
+                )
+            }
 
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),

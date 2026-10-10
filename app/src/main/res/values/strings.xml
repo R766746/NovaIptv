@@ -23,11 +23,20 @@
     <!-- Home / empty -->
     <string name="empty_channels">No channels in this group yet.</string>
     <string name="empty_channels_hint">Add a playlist or pick another group with the D-pad.</string>
+    <string name="empty_group_hint">Pick another group with the D-pad.</string>
     <string name="empty_movies">No movies in this collection.</string>
     <string name="empty_series">No series in this collection.</string>
     <string name="empty_vod_hint">Add a playlist with movies or series, or pick another group with the D-pad.</string>
     <string name="empty_favorites">No favorites yet. Long-press a channel and choose Favorite.</string>
+    <string name="empty_favorites_title">No favorites yet</string>
+    <string name="empty_favorites_hint">Long-press a channel and choose Favorite to keep it here, or switch to another group.</string>
+    <string name="empty_favorites_mobile">No favorite channels yet.</string>
     <string name="empty_history">Nothing watched yet. Press OK on a channel to start.</string>
+    <string name="empty_history_title">Nothing watched yet</string>
+    <string name="empty_history_hint">Channels you play will appear here, or switch to another group.</string>
+    <string name="empty_history_mobile">No recently watched channels.</string>
+    <string name="channel_load_failed">Could not load channels</string>
+    <string name="channel_load_retry_hint">Try this group again.</string>
     <string name="empty_search">Type to search channels, programmes, movies and series.</string>
     <string name="empty_search_none">No matches for “%1$s”.</string>
     <string name="empty_recordings">No recordings scheduled. Open the guide and press Record on a programme.</string>
