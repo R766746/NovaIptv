@@ -1811,3 +1811,9 @@ download UI belong exclusively in `vesper-website`.
 - **On-Device Verification:** Installed phone and TV debug builds on both target devices:
   - Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14): Verified Home, Live TV stream playback, catalog, settings; logcat clean with zero errors.
   - Onn 4K Android TV (`GUSA2329011748`, Android 12): Verified Home launch (no VerifyError), live playback, guide, settings; logcat clean with zero errors.
+
+## Audit Follow-ups (2026-10-10)
+
+- **3a — Media3 Bump to 1.10.1:** Bumped AndroidX Media3 from 1.8.1 to 1.10.1 in `gradle/libs.versions.toml` (completing C13). Verified on Maven repository that Media3 1.11.x enforces `kotlin-stdlib:2.2.10` / metadata 2.2.0 which conflicts with Kotlin 2.0.21 compiler; Media3 1.10.1 is the latest stable release fully compatible with Kotlin 2.0.21. Verified on both Samsung Galaxy S22 (`R5CT63BSE3J`) and Onn 4K Android TV (`GUSA2329011748`): Live TV channels, VOD movies, player transport controls, and MPEG-TS stream decoding function smoothly with zero errors.
+- **3b — Orphaned Strings Removal:** Scanned and removed 18 orphaned string entries in `app/src/main/res/values/strings.xml` left over by the TV settings redesign (`tmdb_key_hint`, `omdb_key_hint`, `about_tmdb`, `tmdb_fill_idle_hint`, `epg_source_hint`, `tv_home_continue_watching_hint`, `tv_home_continue_watching_parental_hint`, `remote_buttons_section`, `remote_buttons_hint`, `opensubtitles_key_hint`, `opensubtitles_build_key_yes`, `opensubtitles_build_key_no`, `opensubtitles_account_hint`, `player_external_pkg_hint`, `player_tunnel_hint`, `mobile_rec_free_space`, `rec_concurrent_note`, `mobile_settings_pin_summary`). Orphan count reduced from 18 to 0 (1,058 defined strings).
+- **Verification:** Verified via `./gradlew compilePhoneDebugKotlin compileTvDebugKotlin testPhoneDebugUnitTest testTvDebugUnitTest lintPhoneDebug lintTvDebug --no-parallel` (100% tests passed, 0 lint errors).
