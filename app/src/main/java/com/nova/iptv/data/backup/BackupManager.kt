@@ -133,7 +133,7 @@ class BackupManager @Inject constructor(
         }.onFailure { Timber.e(it, "backup export") }
     }
 
-    suspend fun restore(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun restore(uri: Uri): Result<RestoreResult> = withContext(Dispatchers.IO) {
         runCatching {
             val json = context.contentResolver.openInputStream(uri)?.use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
                 ?: error("cannot read")
@@ -141,7 +141,7 @@ class BackupManager @Inject constructor(
         }.onFailure { Timber.e(it, "backup restore") }
     }
 
-    suspend fun restore(file: java.io.File): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun restore(file: java.io.File): Result<RestoreResult> = withContext(Dispatchers.IO) {
         runCatching {
             val json = file.inputStream().use { it.readUtf8Limited(MAX_BACKUP_BYTES) }
             applyBackupPayload(json)
@@ -250,20 +250,24 @@ class BackupManager @Inject constructor(
         )
     }
 
-    private suspend fun applyBackupPayload(json: String) {
+    private suspend fun applyBackupPayload(json: String): RestoreResult {
         val payload = adapter.fromJson(json) ?: error("bad backup")
         BackupVersionPolicy.requireSupported(payload.version)
+        val playlistsRequiringPassword = mutableListOf<String>()
         payload.playlists.forEach { bp ->
+            val plType = runCatching { com.nova.iptv.domain.model.PlaylistType.valueOf(bp.type) }
+                .getOrDefault(com.nova.iptv.domain.model.PlaylistType.M3U)
             if (!bp.password.isNullOrBlank()) {
                 check(vault.putPassword(bp.id, bp.password)) {
                     "Secure credential storage is unavailable"
                 }
+            } else if (plType == com.nova.iptv.domain.model.PlaylistType.XTREAM && vault.getPassword(bp.id).isNullOrBlank()) {
+                playlistsRequiringPassword.add(bp.name.ifBlank { bp.url })
             }
             val pl = com.nova.iptv.domain.model.Playlist(
                 id = bp.id,
                 name = bp.name,
-                type = runCatching { com.nova.iptv.domain.model.PlaylistType.valueOf(bp.type) }
-                    .getOrDefault(com.nova.iptv.domain.model.PlaylistType.M3U),
+                type = plType,
                 url = bp.url,
                 username = bp.username,
                 epgUrl = bp.epgUrl,
@@ -314,10 +318,9 @@ class BackupManager @Inject constructor(
             val currentHidden = currentStates.filter { it.hidden }.mapTo(linkedSetOf()) { it.channelId }
             val currentLocked = currentStates.filter { it.locked }.mapTo(linkedSetOf()) { it.channelId }
             val hiddenChanges = BackupReconcilePolicy.exact(currentHidden, desiredHidden)
-            val lockedChanges = BackupReconcilePolicy.exact(currentLocked, desiredLocked)
+            val lockedChanges = BackupReconcilePolicy.additive(currentLocked, desiredLocked)
             if (hiddenChanges.disable.isNotEmpty()) playlists.setChannelsHidden(hiddenChanges.disable, false)
             if (hiddenChanges.enable.isNotEmpty()) playlists.setChannelsHidden(hiddenChanges.enable, true)
-            if (lockedChanges.disable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.disable, false)
             if (lockedChanges.enable.isNotEmpty()) playlists.setChannelsLocked(lockedChanges.enable, true)
         }
         if (payload.version >= CHANNEL_CUSTOMIZATION_BACKUP_VERSION) {
@@ -405,6 +408,7 @@ class BackupManager @Inject constructor(
             )
         }
         }
+        return RestoreResult(playlistsRequiringPassword = playlistsRequiringPassword)
     }
 
     companion object {
@@ -429,10 +433,19 @@ internal data class BackupSetChanges(
     val disable: Set<String>,
 )
 
+data class RestoreResult(
+    val playlistsRequiringPassword: List<String> = emptyList(),
+)
+
 internal object BackupReconcilePolicy {
     fun exact(current: Set<String>, desired: Set<String>): BackupSetChanges = BackupSetChanges(
         enable = desired - current,
         disable = current - desired,
+    )
+
+    fun additive(current: Set<String>, desired: Set<String>): BackupSetChanges = BackupSetChanges(
+        enable = desired - current,
+        disable = emptySet(),
     )
 }
 

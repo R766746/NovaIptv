@@ -115,6 +115,7 @@ enum class AddMode {
 
 @HiltViewModel
 class AddPlaylistViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val importer: PlaylistImporter,
     private val settings: SettingsRepository,
     private val repo: PlaylistRepository,
@@ -130,13 +131,18 @@ class AddPlaylistViewModel @Inject constructor(
             isRestoring = true
             error = null
             backup.restore(file).fold(
-                onSuccess = {
+                onSuccess = { result ->
                     val playlists = repo.playlists().firstOrNull().orEmpty()
                     settings.update { s ->
                         s.copy(
                             firstRunDone = true,
                             lastPlaylistId = playlists.firstOrNull()?.id ?: s.lastPlaylistId,
                         )
+                    }
+                    if (result.playlistsRequiringPassword.isNotEmpty()) {
+                        val names = result.playlistsRequiringPassword.joinToString(", ")
+                        val msg = appContext.getString(R.string.backup_restore_password_required, names)
+                        android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
                     }
                     isRestoring = false
                     onDone()

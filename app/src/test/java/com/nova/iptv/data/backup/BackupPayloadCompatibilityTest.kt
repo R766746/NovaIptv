@@ -160,4 +160,15 @@ class BackupPayloadCompatibilityTest {
         assertEquals(setOf("add"), changes.enable)
         assertEquals(setOf("remove"), changes.disable)
     }
+
+    @Test
+    fun additiveRestoreNeverDisablesExistingFlags() {
+        val changes = BackupReconcilePolicy.additive(
+            current = setOf("keep", "shouldNotRemove"),
+            desired = setOf("keep", "add"),
+        )
+
+        assertEquals(setOf("add"), changes.enable)
+        assertTrue(changes.disable.isEmpty())
+    }
 }

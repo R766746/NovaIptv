@@ -676,7 +676,15 @@ class SettingsViewModel @Inject constructor(
 
     fun restore(uri: Uri) = viewModelScope.launch {
         backup.restore(uri).fold(
-            onSuccess = { showBackupMessage(R.string.backup_restore_success) },
+            onSuccess = { result ->
+                if (result.playlistsRequiringPassword.isNotEmpty()) {
+                    val names = result.playlistsRequiringPassword.joinToString(", ")
+                    val msg = appContext.getString(R.string.backup_restore_password_required, names)
+                    android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    showBackupMessage(R.string.backup_restore_success)
+                }
+            },
             onFailure = { error ->
                 showBackupMessage(
                     when (error.message) {
@@ -691,7 +699,15 @@ class SettingsViewModel @Inject constructor(
 
     fun restore(file: File) = viewModelScope.launch {
         backup.restore(file).fold(
-            onSuccess = { showBackupMessage(R.string.backup_restore_success) },
+            onSuccess = { result ->
+                if (result.playlistsRequiringPassword.isNotEmpty()) {
+                    val names = result.playlistsRequiringPassword.joinToString(", ")
+                    val msg = appContext.getString(R.string.backup_restore_password_required, names)
+                    android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    showBackupMessage(R.string.backup_restore_success)
+                }
+            },
             onFailure = { error ->
                 showBackupMessage(
                     when (error.message) {

@@ -750,6 +750,7 @@
     <string name="backup_restore_failed">Could not restore this backup</string>
     <string name="backup_restore_too_large">This backup is too large to restore</string>
     <string name="backup_restore_unsupported">This backup was created by a newer, unsupported Vesper version</string>
+    <string name="backup_restore_password_required">Backup restored. Passwords must be re-entered for: %1$s</string>
     <string name="backup_export_dialog_title">BACK UP TO FILE</string>
     <string name="backup_export_destination_prompt">Choose a destination location on this TV or USB storage:</string>
     <string name="backup_export_saved_to">Backup saved to: %1$s</string>
