@@ -1803,6 +1803,11 @@ download UI belong exclusively in `vesper-website`.
 - **H2 (Remove Dead Legacy Panes in HomeScreen):** Deleted uncalled private composables `ChannelPane` and `VodPane` in `HomeScreen.kt` (200 lines of legacy non-paged UI superseded by `PagedChannelPane` and `PagedVodPane`).
 - **Verification:** Verified via `./gradlew :app:assemblePhoneDebug :app:assembleTvDebug :app:assemblePhoneBenchmark :app:assembleTvBenchmark :app:assemblePhoneRelease :app:assembleTvRelease --no-parallel --stacktrace` (all 6 variants assembled successfully with zero errors), `./gradlew testPhoneDebugUnitTest testTvDebugUnitTest --stacktrace` (429 tests passed per flavor, 0 failed, 0 errors), and `./gradlew lintPhoneDebug lintTvDebug --stacktrace` (0 errors reported). Deployed and smoke-tested on Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14) and Onn 4K Android TV (`GUSA2329011748`, Android 12) with zero runtime crashes, clean logs, and verified screencaps (`samsung_wave4.png`, `onn_wave4_home.png`).
 
+## Grok Audit Fixes Merged into Main & Device Verification (2026-10-10)
 
-
-
+- **Fast-forward merge of `feature/grok-audit-fixes` into `main`:** Landed 26 audit fixes spanning Security (S1-S5), Correctness (C1-C13), Play Policy & UX (P1-P2, U1-U4), and Hygiene (H1-H2) at commit `7d279f1`.
+- **Android 12 Dalvik Register Overflow Fix:** On Android 12 (Onn 4K TV), resolved `java.lang.VerifyError` in `HomeScreenKt` caused by D8 register allocation exceeding 255 registers with Compose default parameter masks. Extracted `HomeDialogs` composable and grouped parameter callbacks into `HomeBrowserActions` and `HomeVirtualGroupActions` in `HomeScreen.kt`.
+- **Gate Verification:** Verified via `./gradlew :app:assemblePhoneDebug :app:assembleTvDebug :app:assemblePhoneRelease :app:assembleTvRelease testPhoneDebugUnitTest testTvDebugUnitTest lintPhoneDebug lintTvDebug --no-parallel` (all gates green, 0 errors, 100% tests passed).
+- **On-Device Verification:** Installed phone and TV debug builds on both target devices:
+  - Samsung Galaxy S22 (`R5CT63BSE3J`, Android 14): Verified Home, Live TV stream playback, catalog, settings; logcat clean with zero errors.
+  - Onn 4K Android TV (`GUSA2329011748`, Android 12): Verified Home launch (no VerifyError), live playback, guide, settings; logcat clean with zero errors.
