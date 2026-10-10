@@ -788,12 +788,16 @@ private fun SeriesEpisodeBrowser(
                     )
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            EpisodeInfoPanel(
-                episode = focusedEpisode ?: seasonEpisodes.firstOrNull(),
-                seriesDescription = seriesDescription,
-                modifier = Modifier.weight(0.44f),
-            )
+            val currentEpisode = focusedEpisode ?: seasonEpisodes.firstOrNull()
+            if (currentEpisode != null) {
+                EpisodeInfoPanel(
+                    episode = currentEpisode,
+                    seriesDescription = seriesDescription,
+                    modifier = Modifier.weight(0.44f),
+                )
+            } else {
+                Spacer(Modifier.weight(0.44f))
+            }
         }
     }
 }
@@ -923,12 +927,11 @@ private fun EpisodeRow(
 
 @Composable
 private fun EpisodeInfoPanel(
-    episode: Episode?,
+    episode: Episode,
     seriesDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
-    if (episode == null) return
     val episodePlot = episode.description.trim()
     GlassPanel(modifier.fillMaxHeight().padding(vertical = 2.dp)) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {

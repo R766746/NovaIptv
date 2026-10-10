@@ -67,6 +67,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.DocumentPickerAvailability
+import com.nova.iptv.core.util.isTvDevice
 import com.nova.iptv.data.local.media.BackupFileInfo
 import com.nova.iptv.data.local.media.BackupLocation
 import com.nova.iptv.data.local.media.LocalMediaRepository
@@ -916,9 +917,9 @@ fun BackupRestoreDialog(
     }
 }
 
-/** True when direct file access to shared storage is still missing and the system grant page can help. */
+/** True when direct file access to shared storage is still missing and the system grant page can help (TV only). */
 private fun requiresAllFilesAccess(context: android.content.Context): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+    isTvDevice(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
 
 /**
  * Per-app "All files access" settings page, falling back to the global list when the OEM hides the

@@ -139,6 +139,16 @@ android {
         resValue("string", "search_intent_data", "content://studio.vesper.player.search/play")
     }
 
+    flavorDimensions += "formFactor"
+    productFlavors {
+        create("phone") {
+            dimension = "formFactor"
+        }
+        create("tv") {
+            dimension = "formFactor"
+        }
+    }
+
     signingConfigs {
         if (releaseSigningConfigured) {
             create("release") {
@@ -363,4 +373,12 @@ dependencies {
     androidTestImplementation(libs.hilt.testing)
     androidTestImplementation(libs.room.testing)
     kspAndroidTest(libs.hilt.compiler)
+}
+
+tasks.register("testDebugUnitTest") {
+    dependsOn("testPhoneDebugUnitTest", "testTvDebugUnitTest")
+}
+
+tasks.register("lintDebug") {
+    dependsOn("lintPhoneDebug", "lintTvDebug")
 }
