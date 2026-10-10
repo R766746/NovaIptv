@@ -536,6 +536,9 @@ fun MobileNavHost(
                             onSearchClick = {
                                 navController.navigate(MobileScreen.Search.route)
                             },
+                            onGuideClick = {
+                                navController.navigate(MobileScreen.Guide.route)
+                            },
                         )
                     }
                     composable(MobileScreen.Movies.route) {
@@ -586,8 +589,35 @@ fun MobileNavHost(
 
                         MobileGuideScreen(
                             state = state,
+                            onBack = { navController.popBackStack() },
                             onGroupSelected = { group -> guideViewModel.chooseGroup(group) },
-                            onProgramClick = { program -> guideViewModel.openProgramResult(program) },
+                            onProgramClick = { program ->
+                                parentalGate.play(program.channelId) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.live(
+                                                channelId = program.channelId,
+                                                title = program.title,
+                                            )
+                                        )
+                                    )
+                                }
+                            },
+                            onChannelClick = { channel ->
+                                parentalGate.play(channel.id) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.live(
+                                                channelId = channel.id,
+                                                title = channel.name,
+                                                number = channel.number,
+                                                url = channel.streamUrl,
+                                                groupId = channel.groupName,
+                                            )
+                                        )
+                                    )
+                                }
+                            },
                             onSearchClick = { navController.navigate(MobileScreen.Search.route) },
                         )
                     }

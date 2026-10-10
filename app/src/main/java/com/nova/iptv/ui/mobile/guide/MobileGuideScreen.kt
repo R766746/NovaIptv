@@ -14,8 +14,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
@@ -28,18 +33,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nova.iptv.R
+import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.ui.guide.GUIDE_GROUP_ALL
 import com.nova.iptv.ui.guide.GUIDE_GROUP_FAVORITES
 import com.nova.iptv.ui.guide.GuideUiState
-import com.nova.iptv.ui.mobile.home.MobileHomeTopBar
+import com.nova.iptv.ui.theme.MobileDimens
 
 @Composable
 fun MobileGuideScreen(
     state: GuideUiState,
+    onBack: () -> Unit = {},
     onGroupSelected: (String) -> Unit = {},
     onProgramClick: (Program) -> Unit = {},
+    onChannelClick: (Channel) -> Unit = {},
     onSearchClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -48,21 +56,37 @@ fun MobileGuideScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            MobileHomeTopBar(
-                onSearchClick = onSearchClick,
-                modifier = Modifier.padding(horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX)
-            )
-
-            Text(
-                text = stringResource(R.string.sec_tv_guide),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(
-                    horizontal = com.nova.iptv.ui.theme.MobileDimens.ScreenPadX, 
-                    vertical = com.nova.iptv.ui.theme.MobileDimens.SpacingSm
-                ),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(MobileDimens.TopBarHeight)
+                    .padding(horizontal = MobileDimens.ScreenPadX),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.sec_tv_guide),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
+                )
+                IconButton(onClick = onSearchClick) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.mobile_search_action),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
 
             // Filter Chips for Groups
             if (state.groups.isNotEmpty()) {
@@ -117,6 +141,7 @@ fun MobileGuideScreen(
                             row = row,
                             nowMs = state.now,
                             onProgramClick = onProgramClick,
+                            onChannelClick = onChannelClick,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -131,6 +156,7 @@ private fun MobileGuideRowItem(
     row: GuideRow,
     nowMs: Long,
     onProgramClick: (Program) -> Unit,
+    onChannelClick: (Channel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ElevatedCard(
@@ -142,7 +168,9 @@ private fun MobileGuideRowItem(
         Column(modifier = Modifier.padding(12.dp)) {
             // Channel Info Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onChannelClick(row.channel) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

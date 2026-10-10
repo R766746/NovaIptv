@@ -118,6 +118,7 @@ fun MobileLiveScreen(
     vm: MobileLiveViewModel,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onGuideClick: (() -> Unit)? = null,
 ) {
     val tick by vm.tick.collectAsStateWithLifecycle()
     val previewAlive by vm.previewAlive.collectAsStateWithLifecycle()
@@ -186,6 +187,7 @@ fun MobileLiveScreen(
                 onSortSelected = onSortSelected,
                 live = true,
                 onSearchClick = onSearchClick,
+                onGuideClick = onGuideClick,
             )
 
             if (groups.isNotEmpty()) {

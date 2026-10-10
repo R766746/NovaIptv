@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.DropdownMenu
@@ -112,6 +113,7 @@ fun MobileCatalogHeader(
     live: Boolean,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onGuideClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -156,6 +158,15 @@ fun MobileCatalogHeader(
             }
         }
         MobileSortChip(sort = sort, onSortSelected = onSortSelected, live = live)
+        if (onGuideClick != null) {
+            IconButton(onClick = onGuideClick) {
+                Icon(
+                    imageVector = Icons.Default.Event,
+                    contentDescription = stringResource(R.string.sec_tv_guide),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
         IconButton(onClick = onSearchClick) {
             Icon(
                 imageVector = Icons.Default.Search,
