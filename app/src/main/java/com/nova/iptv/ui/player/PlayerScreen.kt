@@ -281,10 +281,10 @@ fun PlayerRoute(
                 return@PlayerScreen vm.onSeekKey(down, forward)
             }
 
-            // Once the overlay or options sheet is visible, the D-pad belongs to
+            // Once the overlay, options sheet, or dialog is visible, the D-pad belongs to
             // Compose focus navigation. Consuming these events here would prevent
-            // navigating between player controls.
-            if ((state.overlay || state.sheet) && code in setOf(
+            // navigating between player controls or dialog buttons.
+            if ((state.overlay || state.sheet || state.error != null || state.nextEpisodeCountdown != null) && code in setOf(
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_DPAD_DOWN,
                     KeyEvent.KEYCODE_DPAD_LEFT,
@@ -294,7 +294,9 @@ fun PlayerRoute(
                     KeyEvent.KEYCODE_NUMPAD_ENTER,
                 )
             ) {
-                vm.bumpOverlay()
+                if (state.overlay || state.sheet) {
+                    vm.bumpOverlay()
+                }
                 return@PlayerScreen false
             }
 
@@ -534,6 +536,8 @@ fun PlayerScreen(
     val playFocus = remember { FocusRequester() }
     val sheetFocus = remember { FocusRequester() }
     val replaceMultiViewFocus = remember { FocusRequester() }
+    val errorRetryFocus = remember { FocusRequester() }
+    val countdownPlayNowFocus = remember { FocusRequester() }
     var controlFocusInitializing by remember { mutableStateOf(false) }
     var confirmStopRecording by remember { mutableStateOf(false) }
     var confirmHideChannel by remember { mutableStateOf(false) }
@@ -557,6 +561,28 @@ fun PlayerScreen(
             kotlinx.coroutines.delay(30)
             runCatching { playerSurfaceFocus.requestFocus() }
                 .onFailure { Timber.d(it, "Player overlay: surface focus request failed") }
+        }
+    }
+
+    LaunchedEffect(state.error) {
+        if (state.error != null) {
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { errorRetryFocus.requestFocus() }
+                .onFailure { Timber.d(it, "Player error panel: retry focus request failed") }
+        } else if (!state.overlay && !state.sheet && !state.quickList.visible) {
+            runCatching { playerSurfaceFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(state.nextEpisodeCountdown != null) {
+        if (state.nextEpisodeCountdown != null) {
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { countdownPlayNowFocus.requestFocus() }
+                .onFailure { Timber.d(it, "Player countdown panel: focus request failed") }
+        } else if (!state.overlay && !state.sheet && !state.quickList.visible) {
+            runCatching { playerSurfaceFocus.requestFocus() }
         }
     }
 
@@ -620,6 +646,8 @@ fun PlayerScreen(
                 } else if (ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
                     if (state.quickList.visible) {
                         false
+                    } else if (state.error != null || state.nextEpisodeCountdown != null) {
+                        false
                     } else if (state.overlay || state.sheet) {
                         if (controlFocusInitializing && ev.type == KeyEventType.KeyDown) {
                             runCatching { playFocus.requestFocus() }
@@ -646,7 +674,7 @@ fun PlayerScreen(
                             true
                         } else false
                     }
-                } else if (state.quickList.visible && ev.nativeKeyEvent.keyCode in setOf(
+                } else if ((state.quickList.visible || state.error != null || state.nextEpisodeCountdown != null) && ev.nativeKeyEvent.keyCode in setOf(
                         KeyEvent.KEYCODE_DPAD_UP,
                         KeyEvent.KEYCODE_DPAD_DOWN,
                         KeyEvent.KEYCODE_DPAD_LEFT,
@@ -1027,7 +1055,11 @@ fun PlayerScreen(
                     Text(stringResource(R.string.player_next_episode_countdown, seconds), color = colors.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(state.nextEpisodeTitle, color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusButton(label = stringResource(R.string.player_play_now), onClick = onPlayNextNow)
+                        FocusButton(
+                            label = stringResource(R.string.player_play_now),
+                            onClick = onPlayNextNow,
+                            modifier = Modifier.focusRequester(countdownPlayNowFocus),
+                        )
                         FocusButton(label = stringResource(R.string.action_cancel), onClick = onCancelAutoNext)
                     }
                 }
@@ -1042,7 +1074,11 @@ fun PlayerScreen(
                         Text(state.error, color = colors.muted, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FocusButton(label = stringResource(R.string.player_retry), onClick = onRetry)
+                            FocusButton(
+                                label = stringResource(R.string.player_retry),
+                                onClick = onRetry,
+                                modifier = Modifier.focusRequester(errorRetryFocus),
+                            )
                             FocusButton(label = stringResource(R.string.player_external), onClick = onExternal)
                             FocusButton(label = stringResource(R.string.action_open_guide), onClick = onGuide)
                         }

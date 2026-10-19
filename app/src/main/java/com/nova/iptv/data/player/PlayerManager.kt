@@ -74,6 +74,10 @@ class PlayerManager @Inject constructor(
     private val retryHandler = Handler(Looper.getMainLooper())
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
+    private var lastKnownVodPositionMs: Long = 0L
+    private var vodRetryRunnable: Runnable? = null
+    private var vodWatchdogRunnable: Runnable? = null
+    private var vodRetryAttempts: Int = 0
     private val multi = mutableListOf<ExoPlayer>()
     private val multiListeners = IdentityHashMap<ExoPlayer, Player.Listener>()
     private val httpByPlayer = IdentityHashMap<ExoPlayer, OkHttpDataSource.Factory>()
@@ -145,10 +149,12 @@ class PlayerManager @Inject constructor(
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
         cancelLiveRetry()
+        cancelVodRetry()
         _error.value = null
         currentAudioDelayMs.value = 0L
         currentSubtitleDelayMs.value = 0L
         _target.value = target
+        lastKnownVodPositionMs = target.resumeMs ?: 0L
         if (tryPromotePreview(target, headers)) {
             engineKind = EngineKind.LIVE
             main?.let { applyTunneling(it, EngineKind.LIVE) }
@@ -177,6 +183,9 @@ class PlayerManager @Inject constructor(
             player.setMediaItem(item)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
             applyTunneling(player, kind)
+            target.resumeMs?.takeIf { it > 0L }?.let { resume ->
+                player.seekTo(resume)
+            }
             player.prepare()
             player.playWhenReady = true
             applyAfr(player)
@@ -338,14 +347,42 @@ class PlayerManager @Inject constructor(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
+                if (isPlaying && _target.value?.kind.equals("LIVE", true) == false) {
+                    val pos = runCatching { player.currentPosition }.getOrNull()
+                    if (pos != null && pos > 0L) {
+                        lastKnownVodPositionMs = pos
+                    }
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 Timber.e(error, "main player error")
-                if (_target.value?.kind.equals("LIVE", true) && player === main) {
+                val target = _target.value
+                val isLive = target?.kind.equals("LIVE", true)
+                if (isLive && player === main) {
                     // IPTV servers commonly close a live connection without
                     // warning. Re-prepare the same item instead of leaving the
                     // viewer stopped after a transient network failure.
                     scheduleLiveRetry(player, LivePlayerRole.MAIN)
+                } else if (!isLive && player === main && target != null) {
+                    cancelVodWatchdog()
+                    val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
+                    if (pos != null) {
+                        lastKnownVodPositionMs = pos
+                    }
+                    if (PlaybackRetryPolicy.isRetryable(error)) {
+                        scheduleVodRetry(player, target)
+                    } else {
+                        cancelVodRetry()
+                        _error.value = when (UserErrorPolicy.classify(error)) {
+                            UserErrorKind.UNAUTHORIZED -> context.getString(
+                                com.nova.iptv.R.string.player_error_provider_rejected,
+                            )
+                            else -> UserErrorPolicy.safeMessage(
+                                error,
+                                context.getString(com.nova.iptv.R.string.player_error),
+                            )
+                        }
+                    }
                 } else {
                     _error.value = when (UserErrorPolicy.classify(error)) {
                         UserErrorKind.UNAUTHORIZED -> context.getString(
@@ -361,15 +398,33 @@ class PlayerManager @Inject constructor(
             override fun onTracksChanged(tracks: Tracks) {
                 applyAfr(player)
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (player === main && _target.value?.kind.equals("LIVE", true) == false) {
+                    if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+                        startVodWatchdog(player)
+                    } else if (!playWhenReady) {
+                        cancelVodWatchdog()
+                    }
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY &&
-                    _target.value?.kind.equals("LIVE", true) && player === main
-                ) {
-                    livePlayerReady(player)
-                    _isLiveSeekable.value = player.isCurrentMediaItemSeekable
+                val target = _target.value
+                val isLive = target?.kind.equals("LIVE", true)
+                if (playbackState == Player.STATE_READY) {
+                    if (isLive && player === main) {
+                        livePlayerReady(player)
+                        _isLiveSeekable.value = player.isCurrentMediaItemSeekable
+                    } else if (!isLive && player === main) {
+                        vodPlayerReady(player)
+                    }
+                }
+                if (playbackState == Player.STATE_BUFFERING && !isLive && player === main && player.playWhenReady) {
+                    startVodWatchdog(player)
+                } else if (playbackState != Player.STATE_BUFFERING) {
+                    cancelVodWatchdog()
                 }
                 if (playbackState == Player.STATE_ENDED) {
-                    if (_target.value?.kind.equals("LIVE", true) && player === main) {
+                    if (isLive && player === main) {
                         _isLiveSeekable.value = false
                         scheduleLiveRetry(player, LivePlayerRole.MAIN)
                     } else {
@@ -507,8 +562,102 @@ class PlayerManager @Inject constructor(
         }
     }
 
+    private fun scheduleVodRetry(player: ExoPlayer, target: PlayTarget) {
+        if (player !== main || _target.value?.id != target.id) return
+        if (vodRetryRunnable != null) return
+        val attempt = vodRetryAttempts + 1
+        if (attempt > PlaybackRetryPolicy.MAX_ATTEMPTS) {
+            cancelVodRetry()
+            _error.value = context.getString(com.nova.iptv.R.string.player_error)
+            return
+        }
+        vodRetryAttempts = attempt
+        val waitMs = PlaybackRetryPolicy.backoffDelayMs(attempt)
+        val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
+        if (pos != null) {
+            lastKnownVodPositionMs = pos
+        }
+        val resumePos = PlaybackRetryPolicy.computeVodResumePosition(lastKnownVodPositionMs)
+        val retry = Runnable {
+            vodRetryRunnable = null
+            if (main !== player || _target.value?.id != target.id) {
+                vodRetryAttempts = 0
+                return@Runnable
+            }
+            runCatching {
+                player.prepare()
+                player.seekTo(resumePos)
+                player.playWhenReady = true
+            }.onFailure {
+                Timber.w(it, "VOD reconnect attempt %d failed", attempt)
+                scheduleVodRetry(player, target)
+            }
+        }
+        vodRetryRunnable = retry
+        retryHandler.postDelayed(retry, waitMs)
+    }
+
+    private fun startVodWatchdog(player: ExoPlayer) {
+        if (vodWatchdogRunnable != null) return
+        val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
+        if (pos != null) {
+            lastKnownVodPositionMs = pos
+        }
+        val watchdog = Runnable {
+            vodWatchdogRunnable = null
+            if (player !== main || _target.value?.kind.equals("LIVE", true) == true) return@Runnable
+            if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
+                val target = _target.value ?: return@Runnable
+                val attempt = vodRetryAttempts + 1
+                if (attempt > PlaybackRetryPolicy.MAX_ATTEMPTS) {
+                    cancelVodRetry()
+                    _error.value = context.getString(com.nova.iptv.R.string.player_error)
+                    return@Runnable
+                }
+                vodRetryAttempts = attempt
+                Timber.w("VOD buffering stall watchdog triggered (attempt %d/5)", attempt)
+                val resumePos = PlaybackRetryPolicy.computeVodResumePosition(lastKnownVodPositionMs)
+                runCatching {
+                    player.prepare()
+                    player.seekTo(resumePos)
+                    player.playWhenReady = true
+                }.onFailure {
+                    Timber.w(it, "VOD watchdog re-prepare failed")
+                    scheduleVodRetry(player, target)
+                }
+                startVodWatchdog(player)
+            }
+        }
+        vodWatchdogRunnable = watchdog
+        retryHandler.postDelayed(watchdog, PlaybackRetryPolicy.WATCHDOG_TIMEOUT_MS)
+    }
+
+    private fun cancelVodWatchdog() {
+        vodWatchdogRunnable?.let { retryHandler.removeCallbacks(it) }
+        vodWatchdogRunnable = null
+    }
+
+    private fun vodPlayerReady(player: ExoPlayer) {
+        cancelVodRetry()
+        if (player === main && _target.value?.kind.equals("LIVE", true) == false) {
+            _error.value = null
+            val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
+            if (pos != null) {
+                lastKnownVodPositionMs = pos
+            }
+        }
+    }
+
+    private fun cancelVodRetry() {
+        cancelVodWatchdog()
+        vodRetryRunnable?.let { retryHandler.removeCallbacks(it) }
+        vodRetryRunnable = null
+        vodRetryAttempts = 0
+    }
+
     fun zap(url: String, title: String, headers: Map<String, String>) {
         cancelLiveRetry()
+        cancelVodRetry()
         _error.value = null
         val player = mainPlayer(EngineKind.LIVE)
         rememberHeaders(headers)
@@ -526,7 +675,11 @@ class PlayerManager @Inject constructor(
             if (player.playbackState == Player.STATE_IDLE) return
             if (player.isCurrentMediaItemLive && !player.isCurrentMediaItemSeekable) return
             val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
-            player.seekTo(positionMs.coerceIn(0L, duration))
+            val target = positionMs.coerceIn(0L, duration)
+            player.seekTo(target)
+            if (_target.value?.kind.equals("LIVE", true) == false) {
+                lastKnownVodPositionMs = target
+            }
         }.onFailure { Timber.w(it, "seekTo failed") }
     }
 
@@ -721,6 +874,7 @@ class PlayerManager @Inject constructor(
     fun releaseMain() {
         val dying = main
         cancelLiveRetry(dying)
+        cancelVodRetry()
         dying?.runCatching {
             stop()
             clearVideoSurface()
@@ -743,6 +897,7 @@ class PlayerManager @Inject constructor(
     /** Frees decoder/buffer pressure immediately while navigation disposes the view. */
     fun stopMain() {
         cancelLiveRetry(main)
+        cancelVodRetry()
         main?.runCatching {
             playWhenReady = false
             stop()
@@ -755,7 +910,12 @@ class PlayerManager @Inject constructor(
         val t = _target.value ?: return
         val url = t.url.orEmpty()
         if (url.isNotBlank()) {
-            play(t, lastHeaders)
+            val retryTarget = if (!t.kind.equals("LIVE", true)) {
+                val pos = runCatching { main?.currentPosition }.getOrNull()?.takeIf { it > 0L } ?: lastKnownVodPositionMs
+                val resumePos = PlaybackRetryPolicy.computeVodResumePosition(pos)
+                t.copy(resumeMs = resumePos)
+            } else t
+            play(retryTarget, lastHeaders)
         } else {
             main?.prepare()
             main?.playWhenReady = true
@@ -770,6 +930,9 @@ class PlayerManager @Inject constructor(
             val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: Long.MAX_VALUE
             val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
             player.seekTo(target)
+            if (_target.value?.kind.equals("LIVE", true) == false) {
+                lastKnownVodPositionMs = target
+            }
         }.onFailure { Timber.w(it, "seekBy failed") }
     }
 
@@ -929,7 +1092,7 @@ class PlayerManager @Inject constructor(
         )
         val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
-        if (role == PlayerRole.MULTIVIEW) {
+        if (role == PlayerRole.MULTIVIEW || role == PlayerRole.FULLSCREEN) {
             // Do not let a byte-count shortcut leave high-bitrate tiles with
             // less than the requested time cushion.
             loadControlBuilder.setPrioritizeTimeOverSizeThresholds(true)
@@ -1133,7 +1296,16 @@ class PlayerManager @Inject constructor(
                     BufferSize.LARGE -> Quad(20_000, 45_000, 2_500, 5_000)
                 }
             }
-            return Quad(2_000, 5_000, 500, 1_000)
+            // Low-RAM VOD buffer: 2 GB TVs (such as Onn 4K with ~1.5 GB usable RAM)
+            // have sufficient headroom for a 10-30s cushion. At a typical 10-15 Mbps VOD stream,
+            // 30 seconds occupies ~40-55 MB, well within the app's 192 MB heap / system limits,
+            // while preventing short 5-10s Wi-Fi dips from stalling playback.
+            return when (size) {
+                BufferSize.NONE -> Quad(5_000, 15_000, 1_000, 2_500)
+                BufferSize.SMALL -> Quad(10_000, 30_000, 1_500, 5_000)
+                BufferSize.MEDIUM -> Quad(15_000, 40_000, 2_000, 5_000)
+                BufferSize.LARGE -> Quad(20_000, 50_000, 2_500, 5_000)
+            }
         }
         return when (size) {
             BufferSize.NONE -> Quad(800, 3_000, 350, 800)
