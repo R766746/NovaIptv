@@ -1817,3 +1817,36 @@ download UI belong exclusively in `vesper-website`.
 - **3a — Media3 Bump to 1.10.1:** Bumped AndroidX Media3 from 1.8.1 to 1.10.1 in `gradle/libs.versions.toml` (completing C13). Verified on Maven repository that Media3 1.11.x enforces `kotlin-stdlib:2.2.10` / metadata 2.2.0 which conflicts with Kotlin 2.0.21 compiler; Media3 1.10.1 is the latest stable release fully compatible with Kotlin 2.0.21. Verified on both Samsung Galaxy S22 (`R5CT63BSE3J`) and Onn 4K Android TV (`GUSA2329011748`): Live TV channels, VOD movies, player transport controls, and MPEG-TS stream decoding function smoothly with zero errors.
 - **3b — Orphaned Strings Removal:** Scanned and removed 18 orphaned string entries in `app/src/main/res/values/strings.xml` left over by the TV settings redesign (`tmdb_key_hint`, `omdb_key_hint`, `about_tmdb`, `tmdb_fill_idle_hint`, `epg_source_hint`, `tv_home_continue_watching_hint`, `tv_home_continue_watching_parental_hint`, `remote_buttons_section`, `remote_buttons_hint`, `opensubtitles_key_hint`, `opensubtitles_build_key_yes`, `opensubtitles_build_key_no`, `opensubtitles_account_hint`, `player_external_pkg_hint`, `player_tunnel_hint`, `mobile_rec_free_space`, `rec_concurrent_note`, `mobile_settings_pin_summary`). Orphan count reduced from 18 to 0 (1,058 defined strings).
 - **Verification:** Verified via `./gradlew compilePhoneDebugKotlin compileTvDebugKotlin testPhoneDebugUnitTest testTvDebugUnitTest lintPhoneDebug lintTvDebug --no-parallel` (100% tests passed, 0 lint errors).
+
+## Android TV Remote Defect Audit & 20-Minute VOD Endurance (2026-10-19)
+
+- **Audit Execution:** Conducted a remote-only (D-pad Up/Down/Left/Right, OK, Back, Menu) defect audit and fault injection run on the physical Onn 4K Android TV box (`GUSA2329011748`, Android 12) across Home, TV Guide, Player, and Settings.
+- **20-Minute VOD Endurance Test:** Completed a 1210.7-second continuous playback endurance test on 202-minute VOD item (*UFC Fight Night 291*) logging hardware AMLogic VDA decoder status, audio HAL stream sync, and network fault injections at t=249s (6s drop), t=612s (15s drop), and t=910s (flapping).
+- **Critical Defects Discovered:** Traced and verified 9 user-blocking defects: P0 boot hang (280s unbatched Room transaction in `PlaylistRepository.kt`), P0 Menu key interception (`NovaNavHost.kt`), P0 unfocusable player error card & D-pad up zap trap (`PlayerScreen.kt`), P1 player overlay D-pad navigation preemption (`PlayerScreen.kt`), P1 textfield edit focus reset to Playlists tab (`TvTextField.kt`), P1 modal dialog dismissal focus drop, P1 player submenu tab focus snatching, P2 asymmetric VOD recovery (0 retries in `PlayerManager.kt`), and P2 5-second VOD buffer limit on 2GB RAM TV devices.
+- **Verification & Report:** Documented full reproduction steps, code root causes, logcat telemetry, and a 52-state coverage matrix in `ANDROID_TV_USER_BLOCKING_DEFECT_REPORT_2026-10-19.md`.
+
+## Android TV Defect Remediation & Verification (2026-10-19)
+
+- **Phase 1 — Player Error Recovery & VOD Endurance:**
+  - Reverted `isReturnDefaultValues = true` in `app/build.gradle.kts`. Overloaded `PlaybackRetryPolicy` with clock lambda (`clock: () -> Long = { SystemClock.elapsedRealtime() }`) to enable full unmasked unit test assertions.
+  - VOD auto-recovery verified under live fault injection on Onn 4K TV: 6s Wi-Fi cut auto-resumed at 2,632,273 ms (pre-cut was 2,622,209 ms) without stuck error card (`vod_fault_recovery_results.json`); 15s cut and flapping both auto-resumed cleanly.
+  - Error card initial focus lands directly on `[Retry]` (`now.png`, `now2.png`); D-pad Up stays confined to the card and does not zap live channels (`now5_up.png`).
+  - Commits: `be2160e`, `590e372`.
+- **Phase 2 — Remote Focus Defect Remediation (2A–2E):**
+  - **2A:** Removed `focusManager.clearFocus(force = true)` in `TvTextField.kt:56-68`; relaxed `KeyRow` fixed width in `SettingsComponents.kt:884` to `.widthIn(min = 180.dp, max = 220/240.dp)`. Screen no longer resets on OK, and syllables are not sliced (`2a_tf_focused.png`, `2a_pressed_ok.png`).
+  - **2B:** Evaluated and formally withdrawn. Modal dialog dismissal preserves list focus; next D-pad Down immediately moves to the next row (`s_after_dpad_down.png`). The prior report was a false positive of uiautomator `Focused elements: []`.
+  - **2C:** Changed `PlayerScreen.kt:607` to `LaunchedEffect(state.sheet)`, eliminating tab focus snatching on sub-menu changes.
+  - **2D:** Added `!state.overlay` exemption in `PlayerScreen.kt:684`, restoring horizontal D-pad navigation across playback controls.
+  - **2E:** Moved `KEYCODE_MENU` from `onPreviewKeyEvent` down-tunnel to `onKeyEvent` bubble-up in `NovaNavHost.kt:253`. In `FocusKit.kt:330`, moved `.onKeyEvent` before `.clickable(...)` and consumed `KeyDown`/`KeyUp` when `onLongPress != null`. Focused items with context menus (channel rows, EPG cells) consume MENU and open context actions (`menu_channel_actions.png`, `menu_dismiss.png`); other elements bubble up to open Settings (`menu_nav_rail_settings.png`). Updated `MANUAL_QA.md §17`.
+  - Commit: `66ec266`.
+- **Phase 3 — Playlist Import Transaction Optimization:**
+  - Restructured catalog import in `PlaylistRepository.kt:1335-1375` from a 280-second monolithic transaction into 500-item chunks (`SAVE_BATCH = 500`) with explicit `yield()`, eliminating SQLite write-lock starvation and UI ANRs.
+  - Preserved all refresh-preserved fields (storedPlaylist `lastUpdate`, `overrideMoves`, `storedEpisodes`), override semantics, and channel numbering. Zero Room schema changes (Room schema 18).
+  - Commit: `00733b6`.
+- **Full Verification Suite:**
+  - `./gradlew testTvDebugUnitTest`: 434 tests passed, 0 failures, 0 errors, 0 skipped (91 XML suites parsed).
+  - `./gradlew lintTvDebug`: BUILD SUCCESSFUL (0 errors).
+  - `./gradlew connectedTvDebugAndroidTest -P"android.testInstrumentationRunnerArguments.class=com.nova.iptv.PlayerErrorDpadTest"`: 1 test passed, 0 failures, 0 errors, 0 skipped, 17.355s on Onn 4K TV.
+  - `./gradlew :app:assembleTvDebug :app:assembleTvRelease`: Both build cleanly and successfully.
+  - Comprehensive documentation written to `ANDROID_TV_DEFECT_FIXES_2026-10-19.md`.
+
