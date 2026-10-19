@@ -1335,25 +1335,47 @@ class PlaylistRepositoryImpl @Inject constructor(
                 db.virtualGroups().reassignChannelId(fromId, toId, playlist.id)
             }
             db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
-            report(liveTotal, 0, 0)
-            if (replaceVod) {
-                removedSeriesIds.chunked(SAVE_BATCH).forEach { db.episodes().deleteForSeriesIds(it) }
-                db.vod().deleteByPlaylist(playlist.id)
-                movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                    report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
+        }
+        report(liveTotal, 0, 0)
+        kotlinx.coroutines.yield()
+
+        if (replaceVod) {
+            removedSeriesIds.chunked(SAVE_BATCH).forEach { ids ->
+                db.withTransaction {
+                    db.episodes().deleteForSeriesIds(ids)
                 }
-                series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                    report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
-                }
+                kotlinx.coroutines.yield()
             }
-            report(liveTotal, movieTotal, seriesTotal)
-            if (storedEpisodes.isNotEmpty()) {
-                storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
+            db.withTransaction {
+                db.vod().deleteByPlaylist(playlist.id)
+            }
+            kotlinx.coroutines.yield()
+
+            movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                db.withTransaction {
+                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+                }
+                report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
+                kotlinx.coroutines.yield()
+            }
+            series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                db.withTransaction {
+                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+                }
+                report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
+                kotlinx.coroutines.yield()
+            }
+        }
+        report(liveTotal, movieTotal, seriesTotal)
+        if (storedEpisodes.isNotEmpty()) {
+            storedEpisodes.groupBy { it.seriesId }.forEach { (sid, eps) ->
+                db.withTransaction {
                     db.episodes().replaceSeriesEpisodes(sid, eps.map { EpisodeEntity.from(it) })
                 }
+                kotlinx.coroutines.yield()
             }
+        }
+        db.withTransaction {
             db.diagnostics().upsert(
                 com.nova.iptv.data.local.entity.DiagnosticsEntity(
                     lastPlaylistSize = merged.size,
