@@ -159,7 +159,7 @@ jobs:
           # mirrors Gradle's "What went wrong" block into one annotation (%0A = newline), because the
           # job log cannot be fetched through the REST API from the development sandbox.
           script: |
-            ./gradlew :app:connectedDebugAndroidTest --no-parallel --stacktrace > instrumentation.log 2>&1 || { echo "::error title=connectedDebugAndroidTest::$(grep -E -A8 'What went wrong|INSTALL_FAILED|No connected devices|Test run failed|Process crashed|Instrumentation run failed' instrumentation.log | head -n 45 | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"; tail -n 60 instrumentation.log; exit 1; }
+            ./gradlew :app:connectedTvDebugAndroidTest --no-parallel --stacktrace > instrumentation.log 2>&1 || { echo "::error title=connectedTvDebugAndroidTest::$(grep -E -A8 'What went wrong|INSTALL_FAILED|No connected devices|Test run failed|Process crashed|Instrumentation run failed' instrumentation.log | head -n 45 | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"; tail -n 60 instrumentation.log; exit 1; }
       - name: Summarize instrumentation results
         if: always()
         run: |
@@ -180,6 +180,12 @@ jobs:
               broken = re.search(r"Execution failed for task ':app:(?!connected)(\w+)'", log)
               if broken:
                   print(f"::error title=instrumentation::androidTest build broke in :app:{broken.group(1)} - no test ran.")
+                  raise SystemExit(1)
+              # A renamed/ambiguous Gradle task is a workflow bug, not emulator
+              # infrastructure: never let it masquerade as a tolerated no-result run.
+              missing = re.search(r"Cannot locate tasks that match '([^']+)'", log)
+              if missing:
+                  print(f"::error title=instrumentation::Gradle task not found: {missing.group(1)} - no test ran.")
                   raise SystemExit(1)
               print("::warning title=instrumentation::No result XML and no build failure - emulator/infrastructure problem, not blocking.")
               raise SystemExit(0)
