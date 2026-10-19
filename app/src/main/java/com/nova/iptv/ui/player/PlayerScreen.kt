@@ -604,7 +604,7 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(state.sheet, subMenu) {
+    LaunchedEffect(state.sheet) {
         if (state.sheet) {
             kotlinx.coroutines.delay(30)
             runCatching { sheetFocus.requestFocus() }
@@ -681,7 +681,7 @@ fun PlayerScreen(
                             true
                         } else false
                     }
-                } else if ((state.quickList.visible || state.error != null || state.nextEpisodeCountdown != null) && ev.nativeKeyEvent.keyCode in setOf(
+                } else if ((state.quickList.visible || state.overlay || state.error != null || state.nextEpisodeCountdown != null) && ev.nativeKeyEvent.keyCode in setOf(
                         KeyEvent.KEYCODE_DPAD_UP,
                         KeyEvent.KEYCODE_DPAD_DOWN,
                         KeyEvent.KEYCODE_DPAD_LEFT,

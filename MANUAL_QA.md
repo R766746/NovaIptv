@@ -166,7 +166,7 @@ Cold install: splash 1.6 s → Add Playlist wizard. “Browse showcase” seeds 
 | --- | --- |
 | GUIDE / G | TV Guide |
 | SEARCH / S | Search |
-| MENU | Settings, or player options when playing |
+| MENU | Context menu if focused element supports it; otherwise Settings (or player options when playing) |
 | CHANNEL ± | Zap while on Player |
 
 ## 18. Search + voice

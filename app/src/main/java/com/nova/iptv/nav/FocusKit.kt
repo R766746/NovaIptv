@@ -327,15 +327,54 @@ fun Modifier.dpadClickable(
         if (hostView.isSoundEffectsEnabled) hostView.playSoundEffect(SoundEffectConstants.CLICK)
         onClick()
     }
-    clickable(
-        enabled = enabled,
-        interactionSource = interaction,
-        indication = null,
-        onClick = {
-            runCatching { focusTarget.requestFocus() }
-            clickWithSound()
-        },
-    )
+    onKeyEvent { event ->
+        val code = event.nativeKeyEvent.keyCode
+        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+            code == KeyEvent.KEYCODE_ENTER ||
+            code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            code == KeyEvent.KEYCODE_BUTTON_A
+        val isMenu = code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO
+        when {
+            isMenu && event.type == KeyEventType.KeyDown -> {
+                onLongPress != null
+            }
+            isMenu && event.type == KeyEventType.KeyUp -> {
+                onLongPress?.invoke()
+                onLongPress != null
+            }
+            isOk && event.type == KeyEventType.KeyDown -> {
+                if (downAt == 0L) {
+                    downAt = SystemClock.uptimeMillis()
+                    longFired = false
+                } else if (onLongPress != null && !longFired &&
+                    SystemClock.uptimeMillis() - downAt >= longPressMs
+                ) {
+                    longFired = true
+                    onLongPress()
+                }
+                true
+            }
+            isOk && event.type == KeyEventType.KeyUp -> {
+                val held = SystemClock.uptimeMillis() - downAt
+                downAt = 0L
+                if (!longFired) {
+                    if (onLongPress != null && held >= longPressMs) onLongPress()
+                    else clickWithSound()
+                }
+                true
+            }
+            else -> false
+        }
+    }
+        .clickable(
+            enabled = enabled,
+            interactionSource = interaction,
+            indication = null,
+            onClick = {
+                runCatching { focusTarget.requestFocus() }
+                clickWithSound()
+            },
+        )
         .focusRequester(focusTarget)
         .focusable(enabled, interaction)
         .onFocusChanged { state ->
@@ -343,42 +382,6 @@ fun Modifier.dpadClickable(
                 hostView.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN)
             }
             focused = state.isFocused
-        }
-        .onKeyEvent { event ->
-            val code = event.nativeKeyEvent.keyCode
-            val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                code == KeyEvent.KEYCODE_ENTER ||
-                code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-                code == KeyEvent.KEYCODE_BUTTON_A
-            val isMenu = code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO
-            when {
-                isMenu && event.type == KeyEventType.KeyUp -> {
-                    onLongPress?.invoke()
-                    onLongPress != null
-                }
-                isOk && event.type == KeyEventType.KeyDown -> {
-                    if (downAt == 0L) {
-                        downAt = SystemClock.uptimeMillis()
-                        longFired = false
-                    } else if (onLongPress != null && !longFired &&
-                        SystemClock.uptimeMillis() - downAt >= longPressMs
-                    ) {
-                        longFired = true
-                        onLongPress()
-                    }
-                    true
-                }
-                isOk && event.type == KeyEventType.KeyUp -> {
-                    val held = SystemClock.uptimeMillis() - downAt
-                    downAt = 0L
-                    if (!longFired) {
-                        if (onLongPress != null && held >= longPressMs) onLongPress()
-                        else clickWithSound()
-                    }
-                    true
-                }
-                else -> false
-            }
         }
         .pointerInput(onClick, onLongPress) {
             detectTapGestures(

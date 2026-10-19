@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.GlassPanel
@@ -881,7 +882,7 @@ internal fun KeyRow(
             visualTransformation = if (secret && !passwordVisible) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             modifier = Modifier
-                .width(if (secret) 276.dp else 320.dp)
+                .widthIn(min = 180.dp, max = if (secret) 220.dp else 240.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.background.copy(alpha = 0.55f))
                 .onFocusChanged { if (it.isFocused) onFocus?.invoke() }

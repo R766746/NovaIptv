@@ -57,7 +57,6 @@ fun TvTextField(
         if (isTv) {
             if (isEditing) {
                 isRefocusing = true
-                focusManager.clearFocus(force = true)
                 focusRequester.requestFocus()
                 isRefocusing = false
                 kotlinx.coroutines.delay(50)

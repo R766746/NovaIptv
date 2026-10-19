@@ -19,6 +19,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -245,12 +246,20 @@ fun NovaNav(
                         KeyEvent.KEYCODE_SEARCH -> {
                             go(Routes.Search); true
                         }
+                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> playing
+                        else -> false
+                    }
+                }
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
+                    val code = event.nativeKeyEvent.keyCode
+                    val playing = route?.startsWith("player") == true
+                    when (code) {
                         KeyEvent.KEYCODE_MENU -> {
                             if (playing) false else {
                                 go(Routes.Settings); true
                             }
                         }
-                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> playing
                         else -> false
                     }
                 },
