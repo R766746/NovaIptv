@@ -253,7 +253,6 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = false
-        unitTests.isReturnDefaultValues = true
         animationsDisabled = true
     }
 

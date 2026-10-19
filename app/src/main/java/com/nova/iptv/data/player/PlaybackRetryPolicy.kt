@@ -26,8 +26,11 @@ object PlaybackRetryPolicy {
      * Non-recoverable errors (decoder failures, unsupported formats, 401/403 auth rejections,
      * local file missing/permission errors) return false so the player immediately shows the error card.
      */
-    fun isRetryable(error: PlaybackException): Boolean {
-        val classified = UserErrorPolicy.classify(error)
+    fun isRetryable(error: PlaybackException): Boolean =
+        isRetryable(error.errorCode, error)
+
+    fun isRetryable(errorCode: Int, cause: Throwable? = null): Boolean {
+        val classified = if (cause != null) UserErrorPolicy.classify(cause) else null
         if (classified == UserErrorKind.UNAUTHORIZED ||
             classified == UserErrorKind.FILE_ACCESS ||
             classified == UserErrorKind.CANCELLED ||
@@ -36,7 +39,28 @@ object PlaybackRetryPolicy {
             return false
         }
 
-        when (error.errorCode) {
+        var curr: Throwable? = cause
+        while (curr != null) {
+            if (curr is HttpDataSource.InvalidResponseCodeException) {
+                val code = curr.responseCode
+                if (code in 400..499 && code != 408 && code != 429) {
+                    return false
+                }
+            }
+            curr = curr.cause
+        }
+
+        if (classified in setOf(
+                UserErrorKind.NETWORK,
+                UserErrorKind.TIMEOUT,
+                UserErrorKind.UNKNOWN_HOST,
+                UserErrorKind.PROVIDER,
+            )
+        ) {
+            return true
+        }
+
+        when (errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FAILED,
@@ -50,28 +74,7 @@ object PlaybackRetryPolicy {
             PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> return false
         }
 
-        var cause: Throwable? = error
-        while (cause != null) {
-            if (cause is HttpDataSource.InvalidResponseCodeException) {
-                val code = cause.responseCode
-                if (code in 400..499 && code != 408 && code != 429) {
-                    return false
-                }
-            }
-            cause = cause.cause
-        }
-
-        if (classified in setOf(
-                UserErrorKind.NETWORK,
-                UserErrorKind.TIMEOUT,
-                UserErrorKind.UNKNOWN_HOST,
-                UserErrorKind.PROVIDER,
-            )
-        ) {
-            return true
-        }
-
-        return when (error.errorCode) {
+        return when (errorCode) {
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

@@ -585,8 +585,19 @@ class PlayerManager @Inject constructor(
                 return@Runnable
             }
             runCatching {
+                applyPlayerHeaders(player, lastHeaders)
+                val item = mediaItem(
+                    url = target.url.orEmpty(),
+                    title = target.title.orEmpty(),
+                    headers = lastHeaders,
+                    live = false,
+                    mediaId = target.id,
+                )
+                player.setMediaItem(item)
+                if (resumePos > 0L) {
+                    player.seekTo(resumePos)
+                }
                 player.prepare()
-                player.seekTo(resumePos)
                 player.playWhenReady = true
             }.onFailure {
                 Timber.w(it, "VOD reconnect attempt %d failed", attempt)
@@ -618,8 +629,19 @@ class PlayerManager @Inject constructor(
                 Timber.w("VOD buffering stall watchdog triggered (attempt %d/5)", attempt)
                 val resumePos = PlaybackRetryPolicy.computeVodResumePosition(lastKnownVodPositionMs)
                 runCatching {
+                    applyPlayerHeaders(player, lastHeaders)
+                    val item = mediaItem(
+                        url = target.url.orEmpty(),
+                        title = target.title.orEmpty(),
+                        headers = lastHeaders,
+                        live = false,
+                        mediaId = target.id,
+                    )
+                    player.setMediaItem(item)
+                    if (resumePos > 0L) {
+                        player.seekTo(resumePos)
+                    }
                     player.prepare()
-                    player.seekTo(resumePos)
                     player.playWhenReady = true
                 }.onFailure {
                     Timber.w(it, "VOD watchdog re-prepare failed")

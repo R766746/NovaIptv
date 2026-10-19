@@ -557,10 +557,17 @@ fun PlayerScreen(
         } else if (!state.overlay && !state.sheet && !state.quickList.visible) {
             controlFocusInitializing = false
             // The focused control is removed when the overlay hides. Move focus
-            // back to the permanent player surface so OK can reopen controls.
+            // back to the permanent player surface so OK can reopen controls,
+            // unless an error card or countdown is actively demanding user focus.
             kotlinx.coroutines.delay(30)
-            runCatching { playerSurfaceFocus.requestFocus() }
-                .onFailure { Timber.d(it, "Player overlay: surface focus request failed") }
+            if (state.error != null) {
+                runCatching { errorRetryFocus.requestFocus() }
+            } else if (state.nextEpisodeCountdown != null) {
+                runCatching { countdownPlayNowFocus.requestFocus() }
+            } else {
+                runCatching { playerSurfaceFocus.requestFocus() }
+                    .onFailure { Timber.d(it, "Player overlay: surface focus request failed") }
+            }
         }
     }
 
