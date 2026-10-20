@@ -1850,3 +1850,14 @@ download UI belong exclusively in `vesper-website`.
   - `./gradlew :app:assembleTvDebug :app:assembleTvRelease`: Both build cleanly and successfully.
   - Comprehensive documentation written to `ANDROID_TV_DEFECT_FIXES_2026-10-19.md`.
 
+## Player Options Sheet Submenu Focus Remediation (2026-10-19)
+
+- **Root Cause & Fix:** Keyed the options sheet focus restoration `LaunchedEffect` on `(state.sheet, sheetInNestedMenu)` where `sheetInNestedMenu = subMenu in setOf("audio", "video", "sub", "sleep")`, utilizing double `withFrameNanos { }` to re-request `sheetFocus.requestFocus()`. When nested submenus unmount upon returning to the main menu or drill-in, focus is cleanly reclaimed on the active header or top-level tab without tab-snatching across top tabs.
+- **Automated Instrumented Coverage:** Created `PlayerSheetFocusTest.kt` verifying `sheetFocusSurvivesNestedMenuRoundTrip` (Picture & Sound -> Audio drill-in -> AUDIO header back -> Picture & Sound -> Tools -> Picture & Sound -> Audio).
+- **Verification:**
+  - `./gradlew testTvDebugUnitTest`: 434 tests passed, 0 failures, 0 errors, 0 skipped (91 test XML suites parsed).
+  - `./gradlew lintTvDebug`: BUILD SUCCESSFUL (0 errors).
+  - `connectedTvDebugAndroidTest -P"android.testInstrumentationRunnerArguments.class=com.nova.iptv.PlayerSheetFocusTest"`: 1 passed, 0 failed on Onn 4K TV.
+  - `connectedTvDebugAndroidTest -P"android.testInstrumentationRunnerArguments.class=com.nova.iptv.PlayerErrorDpadTest"`: 1 passed, 0 failed on Onn 4K TV.
+  - `:app:assembleTvRelease`: Built and deployed `app-tv-release.apk` to all connected TV devices (Onn 4K `GUSA2329011748` and Stream TV Soundbar `adb-AA414900107-lBuhwC._adb-tls-connect._tcp`); confirmed `versionName=1.0.7`, `versionCode=7` via `dumpsys package`.
+  - Remote spot checks (a-d) verified on Onn 4K TV with screenshots.
