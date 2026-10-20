@@ -468,8 +468,27 @@ interface ChannelGroupPositionDao {
     }
 }
 
+data class VirtualGroupWithCount(
+    val id: String,
+    val name: String,
+    val sortOrder: Int,
+    val createdAtMs: Long,
+    val channelCount: Int,
+)
+
 @Dao
 interface VirtualGroupDao {
+    @Query(
+        """
+        SELECT vg.id, vg.name, vg.sortOrder, vg.createdAtMs, COUNT(vgc.channelId) AS channelCount
+        FROM virtual_groups vg
+        LEFT JOIN virtual_group_channels vgc ON vgc.groupId = vg.id
+        GROUP BY vg.id
+        ORDER BY vg.sortOrder ASC, vg.name ASC
+        """,
+    )
+    fun observeAllWithCounts(): Flow<List<VirtualGroupWithCount>>
+
     @Query("SELECT * FROM virtual_groups ORDER BY sortOrder ASC, name ASC")
     fun observeAll(): Flow<List<VirtualGroupEntity>>
 

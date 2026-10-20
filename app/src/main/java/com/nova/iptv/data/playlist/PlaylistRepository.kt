@@ -55,6 +55,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 
 import com.nova.iptv.domain.contract.CatalogSearch
 import com.nova.iptv.domain.contract.PlaylistCatalog
@@ -258,6 +259,9 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val recordingRepository: RecordingRepository,
 ) : PlaylistRepository {
 
+    private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
+    private val macCache = ConcurrentHashMap<String, String>()
+
     private fun overrideFlow(playlistId: String): Flow<Map<String, ChannelOverrideEntity>> =
         db.channelOverrides().observeByPlaylist(playlistId).map { rows -> rows.associateBy { it.channelId } }
 
@@ -275,6 +279,7 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
         if (playlistId.isBlank()) return XtreamCreds.None
+        credsCache[playlistId]?.let { return it }
         val e = db.playlists().byId(playlistId) ?: return XtreamCreds.None
         var pass = vault.getPassword(playlistId)
         if (pass.isBlank() && e.username.isNotBlank()) {
@@ -287,7 +292,9 @@ class PlaylistRepositoryImpl @Inject constructor(
                 vault.putPassword(playlistId, sample)
             }
         }
-        return XtreamUrls.creds(e.type, e.username, pass, e.url)
+        val creds = XtreamUrls.creds(e.type, e.username, pass, e.url)
+        credsCache[playlistId] = creds
+        return creds
     }
 
     private fun credsFlow(playlistId: String): Flow<XtreamCreds> = kotlinx.coroutines.flow.flow {
@@ -298,7 +305,9 @@ class PlaylistRepositoryImpl @Inject constructor(
     private fun mapPlaylistEntity(e: PlaylistEntity): Playlist {
         val model = e.toModel()
         return if (model.type == PlaylistType.STALKER) {
-            val mac = vault.getMac(model.id).ifBlank { model.username }
+            val mac = macCache.computeIfAbsent(model.id) { id ->
+                vault.getMac(id).ifBlank { model.username }
+            }
             model.copy(resolvedMac = mac)
         } else {
             model
@@ -1134,6 +1143,8 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun upsertPlaylist(playlist: Playlist) {
+        credsCache.remove(playlist.id)
+        macCache.remove(playlist.id)
         if (playlist.resolvedPassword.isNotBlank()) {
             check(
                 vault.getPassword(playlist.id) == playlist.resolvedPassword ||
@@ -1207,6 +1218,9 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlaylist(id: String) {
+        credsCache.remove(id)
+        macCache.remove(id)
+        genreIdfCache.keys.removeIf { it.startsWith("$id:") || it.startsWith("${id}_") }
         val scheduledRecordings = db.recordings().byPlaylist(id)
         db.deletePlaylistRows(id)
         vault.deletePassword(id)
@@ -1237,6 +1251,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         replaceVod: Boolean,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
+        credsCache.remove(playlist.id)
+        macCache.remove(playlist.id)
+        genreIdfCache.keys.removeIf { it.startsWith("${playlist.id}:") || it.startsWith("${playlist.id}_") }
         // Refresh reconciliation must include hidden rows; otherwise a refresh
         // silently unhides them and loses their preserved local state.
         val existing = db.channels().allByPlaylist(playlist.id)
@@ -1492,10 +1509,15 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override fun virtualGroups(): Flow<List<VirtualGroup>> =
-        db.virtualGroups().observeAll().map { groups ->
+        db.virtualGroups().observeAllWithCounts().map { groups ->
             groups.map { vg ->
-                val count = db.virtualGroups().countChannels(vg.id)
-                vg.toModel(count)
+                VirtualGroup(
+                    id = vg.id,
+                    name = vg.name,
+                    sortOrder = vg.sortOrder,
+                    channelCount = vg.channelCount,
+                    createdAtMs = vg.createdAtMs,
+                )
             }
         }
 
@@ -1757,7 +1779,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         vault.getPassword(playlist.id).ifBlank { playlist.resolvedPassword }
 
     override suspend fun resolvedMac(playlist: Playlist): String =
-        vault.getMac(playlist.id).ifBlank { playlist.resolvedMac.ifBlank { playlist.username } }
+        macCache.computeIfAbsent(playlist.id) { id ->
+            vault.getMac(id).ifBlank { playlist.resolvedMac.ifBlank { playlist.username } }
+        }
 
     override suspend fun migrateStalkerMacsToVault(): Int {
         val allPlaylists = db.playlists().all()
@@ -1767,6 +1791,8 @@ class PlaylistRepositoryImpl @Inject constructor(
                 val mac = p.username
                 if (vault.putMac(p.id, mac)) {
                     db.playlists().clearUsername(p.id)
+                    macCache.remove(p.id)
+                    credsCache.remove(p.id)
                     migrated++
                     Timber.i("Migrated STALKER playlist MAC into vault for %s", p.id)
                 }
