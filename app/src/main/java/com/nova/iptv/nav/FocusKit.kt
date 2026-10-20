@@ -9,6 +9,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -327,77 +328,65 @@ fun Modifier.dpadClickable(
         if (hostView.isSoundEffectsEnabled) hostView.playSoundEffect(SoundEffectConstants.CLICK)
         onClick()
     }
-    onKeyEvent { event ->
-        val code = event.nativeKeyEvent.keyCode
-        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-            code == KeyEvent.KEYCODE_ENTER ||
-            code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-            code == KeyEvent.KEYCODE_BUTTON_A
-        val isMenu = code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO
-        when {
-            isMenu && event.type == KeyEventType.KeyDown -> {
-                onLongPress != null
+    focusRequester(focusTarget)
+        .onFocusChanged { state ->
+            if (state.isFocused && !focused && hostView.isSoundEffectsEnabled) {
+                hostView.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN)
             }
-            isMenu && event.type == KeyEventType.KeyUp -> {
-                onLongPress?.invoke()
-                onLongPress != null
-            }
-            isOk && event.type == KeyEventType.KeyDown -> {
-                if (downAt == 0L) {
-                    downAt = SystemClock.uptimeMillis()
-                    longFired = false
-                } else if (onLongPress != null && !longFired &&
-                    SystemClock.uptimeMillis() - downAt >= longPressMs
-                ) {
-                    longFired = true
-                    onLongPress()
-                }
-                true
-            }
-            isOk && event.type == KeyEventType.KeyUp -> {
-                val held = SystemClock.uptimeMillis() - downAt
+            if (!state.isFocused) {
                 downAt = 0L
-                if (!longFired) {
-                    if (onLongPress != null && held >= longPressMs) onLongPress()
-                    else clickWithSound()
-                }
-                true
+                longFired = false
             }
-            else -> false
+            focused = state.isFocused
         }
-    }
-        .clickable(
+        .onPreviewKeyEvent { event ->
+            if (!enabled) return@onPreviewKeyEvent false
+            val code = event.nativeKeyEvent.keyCode
+            val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                code == KeyEvent.KEYCODE_ENTER ||
+                code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                code == KeyEvent.KEYCODE_BUTTON_A
+            val isMenu = code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO
+            when {
+                isMenu && event.type == KeyEventType.KeyDown -> onLongPress != null
+                isMenu && event.type == KeyEventType.KeyUp -> {
+                    onLongPress?.invoke()
+                    onLongPress != null
+                }
+                isOk && event.type == KeyEventType.KeyDown -> {
+                    if (downAt == 0L) {
+                        downAt = SystemClock.uptimeMillis()
+                        longFired = false
+                    } else if (onLongPress != null && !longFired &&
+                        SystemClock.uptimeMillis() - downAt >= longPressMs
+                    ) {
+                        longFired = true
+                        onLongPress()
+                    }
+                    true
+                }
+                isOk && event.type == KeyEventType.KeyUp -> {
+                    val held = SystemClock.uptimeMillis() - downAt
+                    downAt = 0L
+                    if (!longFired) {
+                        if (onLongPress != null && held >= longPressMs) onLongPress()
+                        else clickWithSound()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        .combinedClickable(
             enabled = enabled,
             interactionSource = interaction,
             indication = null,
+            onLongClick = onLongPress,
             onClick = {
                 runCatching { focusTarget.requestFocus() }
                 clickWithSound()
             },
         )
-        .focusRequester(focusTarget)
-        .focusable(enabled, interaction)
-        .onFocusChanged { state ->
-            if (state.isFocused && !focused && hostView.isSoundEffectsEnabled) {
-                hostView.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN)
-            }
-            focused = state.isFocused
-        }
-        .pointerInput(onClick, onLongPress) {
-            detectTapGestures(
-                onLongPress = {
-                    runCatching { focusTarget.requestFocus() }
-                    onLongPress?.invoke()
-                },
-                onTap = {
-                    // Pointer input does not always promote a clicked TV card
-                    // to the Compose focus owner. Do it before the callback so
-                    // navigation leaves the clicked item as the return target.
-                    runCatching { focusTarget.requestFocus() }
-                    clickWithSound()
-                },
-            )
-        }
 }
 
 @Composable
