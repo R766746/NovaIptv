@@ -1881,3 +1881,53 @@ download UI belong exclusively in `vesper-website`.
     - `spot_check_cat_norm_home_raw.png` & `spot_check_cat_norm_home_live_raw.png`: Verified raw provider strings return across Home Series and Live ("EUROPE | BULGARIA", "ODIA | TV", "ENGLISH | NETFLIX").
     - `spot_check_cat_norm_toggle_re_on.png`: Re-enabled toggle to On.
     - `spot_check_cat_norm_group_filter.png`: Group filtering functions identically with raw IDs while displaying normalized labels.
+
+## Master Audit 5-Batch Remediation & Hardware Verification (2026-10-20)
+
+- **Batch 1 (TV Guide Smoothness, Compose Stability, TimeFmt Caching & Preview Race Fix):**
+  - Added `@Immutable` to `GuideRow` in `Models.kt`.
+  - Configured Compose compiler stability configuration `compose_stability.conf` (`com.nova.iptv.domain.model.*`) in `app/build.gradle.kts`, keeping `:core-domain` as a pure JVM module with zero Compose dependencies.
+  - Reduced Guide clock tick loop from 1s to 15s in `GuideViewModel.kt`; added `.distinctUntilChanged()` on `rows`; added `resolvePreviewJob` with 250ms debounce and focused channel confirmation before applying preview updates.
+  - Eliminated O(N) `FocusRequester` churn in `GuideScreen.kt` using `remember(state.selectedGroup) { HashMap<String, FocusRequester>() }` and `rowFocusRequesters.getOrPut(row.channel.id)`; added `channel.streamUrl` to `GuidePreview` LaunchedEffect key.
+  - Replaced per-cell `SimpleDateFormat` and `Calendar` allocations in `Utils.kt` `TimeFmt` with thread-safe cached `java.time` formatters.
+  - Commit: `1ae237c`.
+- **Batch 2 (Credential In-Memory Caching, Single-Query Virtual Group Counts, Genre Eviction):**
+  - Added in-memory `credsCache` and `macCache` to `PlaylistRepository.kt` avoiding duplicate DataStore decryptions.
+  - Converted virtual group observation to reactive single-query `observeAllWithCounts` in `PlaylistRepository.kt` and `Daos.kt`.
+  - Added size-bounded LRU eviction (cap at 200 entries) to `GenreClassifier.kt` genre IDF cache.
+  - Commit: `4d4dce0`.
+- **Batch 3 (Lifecycle-Gated Background Flows, Concurrency & Stream Cache Modernization):**
+  - Converted 13 state flows in `HomeViewModel.kt` to `SharingStarted.WhileSubscribed(5_000)`.
+  - Implemented `SubscribedStateFlow` / `DelegatingStateFlow` for `nowNext` lifecycle subscription gating; preview channel resolve cancellation with focused ID check; propagated watch history through `observeHeroSlides`.
+  - Migrated `MultiViewViewModel.kt` tile leases to `ConcurrentHashMap` with atomic drain in `releaseAllTileLeases` and `onCleared()`.
+  - Fixed `CastMediaGateway.kt` leak: singleton lifecycle scope `SupervisorJob() + Dispatchers.Main.immediate`, gated watchdog loop, and single `discoveryCallback` registration/unregistration.
+  - Replaced `RecordingService.kt` unbounded deduplicator with `HlsSegmentDeduplicator` tracking init maps and media segment URIs with rolling window (verified by `HlsSegmentDeduplicatorTest.kt`).
+  - Switched `StreamCacheManager.kt` live timeshift cache to `context.cacheDir/media3_live_cache` with async cleanup of legacy `filesDir` and dynamic cap via `LowRam.isLowRam`. Restricted timeshift cache in `PlayerManager.kt` to fullscreen live playback with `liveTimeshiftBuffer` enabled.
+  - Commit: `a68b914`.
+- **Batch 4 (Parental Search Filtering, Android TV Policy UX & South Asian Artwork Cues):**
+  - Created `ParentalSearchPolicy.kt` and verified via `ParentalSearchPolicyTest.kt`.
+  - Filtered locked channels and custom locked groups from Android TV global search in `TvSearchProvider.kt`, catalog search `searchCategoryPaged`, and live hit lanes.
+  - Replaced forced settings app-switches (`openExactAlarmSettings`, `notificationSettingsIntent`) in `GuideViewModel.kt` and `HomeViewModel.kt` with user-friendly informational Toasts.
+  - Enhanced `ArtworkTitle.kt` with South Asian language/industry cue detection (`hasSouthAsianCue`) with zero-arg fallback compatibility; tuned `ArtworkResolver.kt` regional ordering (verified by `ArtworkTitleRegionalTest.kt`).
+  - Commit: `85d0345`.
+- **Batch 5 (Single Focus Node in FocusKit, Instrumented D-pad Test, Repo Hygiene):**
+  - Streamlined `FocusKit.dpadClickable` to a single focus node via `focusRequester(focusTarget).onFocusChanged { ... }.onPreviewKeyEvent { ... }.combinedClickable(...)` without double `FocusTargetNode`.
+  - Event-time aware key-down/key-up tracking in `FocusKit.dpadClickable` for accurate simulated and physical hardware remote key-press and held long-press handling.
+  - Created instrumented test `DpadClickableTest.kt` validating all 5 focus contracts (single click, held long-press, KEYCODE_MENU, touch focus promotion, and single-press D-pad down traversal).
+  - Consolidated 47 historical root markdown planning/audit documents into `docs/archive/` and removed 3 dead store asset PNGs (`store_app_icon.png`, `store_feature_poster.png`, `tv_banner_store.png`).
+  - Commits: `138b3a3`, `ade3b3b`.
+- **Verification:**
+  - Unit tests: 450 tests passed across `:app:testTvDebugUnitTest` and `:app:testPhoneDebugUnitTest` (0 failures, 0 errors, 100% pass).
+  - Lint: `lintTvDebug` passed with 0 errors.
+  - Connected TV tests on physical Onn 4K Android TV (`GUSA2329011748`): All 3 instrumented test suites (`DpadClickableTest`, `PlayerSheetFocusTest`, `PlayerErrorDpadTest`) passed with 0 failures.
+  - Release APK assembly: `:app:assembleTvRelease` and `:app:assemblePhoneRelease` built cleanly with R8 optimization, resource shrinking, and baseline/startup profiles.
+  - Deployed release builds to physical devices:
+    - Onn 4K TV (`GUSA2329011748`): `app-tv-release.apk` installed and verified.
+    - Motorola razr 2025 (`ZY22LJXBS6`): `app-phone-release.apk` installed and verified.
+  - Remote spot checks verified on physical Onn 4K TV:
+    - Home screen launch and catalog navigation (`spot_check_home_b5.png`).
+    - Movie card focus highlight with glow border and single-press D-pad down traversal (`spot_check_card_focus.png`, `spot_check_card_down.png`).
+    - Live TV catalog and preview debounce (`spot_check_live_tv.png`, `spot_check_guide_rail.png`).
+    - Channel long-press context menu via KEYCODE_MENU (`spot_check_channel_menu.png`).
+    - Fullscreen live playback transport HUD (`spot_check_player.png`).
+    - Quick channel switcher pane and clean return focus to channel list (`spot_check_player_options.png`, `spot_check_back_home.png`).
