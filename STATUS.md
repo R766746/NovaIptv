@@ -73,8 +73,10 @@ package during cleanup. Use a disposable emulator or test device.
 - Confirm the website feedback form reaches `vesper_player@proton.me`.
 - Create the Play app as Free and upload the signed `1.0.5 (5)` AAB to Internal testing.
 - Confirm Play accepts `studio.vesper.player` before configuring RevenueCat.
-- Complete Data Safety, policy links, Data Sync FGS video/declaration, exact alarm, App Access legal
-  M3U, content rating/audience/category/TV declarations, and takedown contact.
+- Complete Data Safety, policy links, foreground-service declarations (**Media Playback** for
+  `RecordingService`, **Data Sync** for casting/WorkManager — see `store/CONSOLE.md`) and demo
+  video, exact alarm, App Access legal M3U, content rating/audience/category/TV declarations, and
+  takedown contact.
 - Test through Play on Google TV and low-RAM hardware and complete the account's required closed
   testing period.
 - Configure subscriptions/RevenueCat and consider enabling enforcement only when paid access work

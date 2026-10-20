@@ -20,7 +20,14 @@ Give reviewers a **legal** M3U on a server you control (for example nginx + Big 
 
 ## Foreground services
 
-Declare **Data Sync** only. It covers the manifest's `dataSync` foreground services used for recording and long-running WorkManager refreshes. Do not declare `mediaPlayback`; Vesper does not currently ship a media-playback foreground service. Record a short demo video that schedules or starts one legal recording and shows its foreground notification.
+Declare **both** foreground service types that the shipped manifest actually uses:
+
+| Type | Service | Why |
+|---|---|---|
+| **Media Playback** | `.data.recordings.RecordingService` | A scheduled recording keeps decoding the user's own provider stream and writing it to disk while Vesper is off-screen. `RecordingService.kt` calls `startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)` and the manifest declares `FOREGROUND_SERVICE_MEDIA_PLAYBACK`. Starts only from a user-scheduled recording or a user-pressed Record action; always shows a notification with Stop. |
+| **Data Sync** | `.data.cast.CastGatewayService`, `androidx.work.impl.foreground.SystemForegroundService` | Phone→receiver stream forwarding with the screen off, plus long-running provider/EPG/playlist refreshes. |
+
+Do **not** copy the older "Data Sync only" note: the manifest has shipped `mediaPlayback` since C7, and omitting it fails the Play foreground-service declaration. Record a short demo video that schedules or starts one legal recording, leaves the player, and shows the ongoing recording notification with Stop.
 
 ## Alarm and reminder permission
 
