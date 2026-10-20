@@ -1,4 +1,4 @@
-﻿package com.nova.iptv.domain.model
+package com.nova.iptv.domain.model
 
 import androidx.compose.runtime.Immutable
 
@@ -140,6 +140,7 @@ data class ImportProgress(
     }
 }
 
+@Immutable
 data class GuideRow(
     val channel: Channel,
     val programs: List<Program>,

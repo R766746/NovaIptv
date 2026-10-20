@@ -26,6 +26,7 @@ import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.monetization.PremiumFeature
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -188,7 +189,8 @@ class GuideViewModel @Inject constructor(
             val programs = byChannel[channel.id].orEmpty()
             GuideRow(channel, programs, programs.firstOrNull { it.isNow(clock) })
         }
-    }.map<List<GuideRow>, List<GuideRow>?> { it }
+    }.distinctUntilChanged()
+        .map<List<GuideRow>, List<GuideRow>?> { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val activeRecordingProgramIds = recordings.observe().map { recordings ->
@@ -286,7 +288,7 @@ class GuideViewModel @Inject constructor(
         viewModelScope.launch {
             while (true) {
                 now.value = System.currentTimeMillis()
-                delay(1_000)
+                delay(15_000)
             }
         }
         viewModelScope.launch {
@@ -359,8 +361,12 @@ class GuideViewModel @Inject constructor(
         focusedProgramId.value = program?.id
     }
 
+    private var resolvePreviewJob: Job? = null
+
     private fun resolvePreviewUrl(channel: Channel) {
-        viewModelScope.launch {
+        resolvePreviewJob?.cancel()
+        resolvePreviewJob = viewModelScope.launch {
+            delay(250L)
             val pl = playlists.getPlaylist(channel.playlistId)
             val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, channel.streamUrl) }.getOrNull() ?: channel.streamUrl
             if (focusedCh.value?.id == channel.id) {

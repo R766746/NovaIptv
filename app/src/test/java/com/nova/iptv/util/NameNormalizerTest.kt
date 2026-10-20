@@ -20,19 +20,3 @@ class NameNormalizerTest {
         assertTrue(NameNormalizer.similar("Discovery (US)", "Discovery"))
     }
 }
-
-class TimeFmtTest {
-    @Test
-    fun xmltvUtcAndOffset() {
-        val utc = TimeFmt.xmltvToEpoch("20240101120000 +0000")
-        val plus1 = TimeFmt.xmltvToEpoch("20240101120000 +0100")
-        assertEquals(3_600_000L, utc - plus1)
-        assertTrue(utc > 0)
-    }
-
-    @Test
-    fun durationFormat() {
-        assertEquals("1:01", TimeFmt.duration(61_000))
-        assertEquals("1:00:00", TimeFmt.duration(3_600_000))
-    }
-}

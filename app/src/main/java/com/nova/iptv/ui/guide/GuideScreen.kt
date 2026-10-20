@@ -196,9 +196,7 @@ fun GuideScreen(
     val initialFocus = remember { FocusRequester() }
     val programReturnFocus = remember { FocusRequester() }
     var initialFocusApplied by remember { mutableStateOf(false) }
-    val rowFocusRequesters = remember(state.rows.map { it.channel.id }) {
-        state.rows.associate { it.channel.id to FocusRequester() }
-    }
+    val rowFocusRequesters = remember(state.selectedGroup) { HashMap<String, FocusRequester>() }
     var assignFor by remember { mutableStateOf<Channel?>(null) }
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
     var changeNumberFor by remember { mutableStateOf<Channel?>(null) }
@@ -340,7 +338,7 @@ fun GuideScreen(
                             rowHeight = rowHeight,
                             grid = state.settings.epgGridLines,
                             clock24h = state.settings.clock24h,
-                            channelFocusRequester = rowFocusRequesters[row.channel.id],
+                            channelFocusRequester = rowFocusRequesters.getOrPut(row.channel.id) { FocusRequester() },
                             returnFocusProgramId = state.focusedProgramId,
                             programReturnFocus = programReturnFocus,
                             onFocused = { onFocusChannel(row.channel) },
@@ -753,7 +751,7 @@ private fun GuidePreview(
 ) {
     val previewDescription = stringResource(R.string.cd_preview)
     var preview by remember { mutableStateOf<ExoPlayer?>(null) }
-    LaunchedEffect(channel?.id, autoPlay) {
+    LaunchedEffect(channel?.id, channel?.streamUrl, autoPlay) {
         if (channel == null) {
             playerManager.releasePreview()
             preview = null

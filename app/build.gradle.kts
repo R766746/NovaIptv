@@ -262,6 +262,7 @@ android {
 composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose_compiler")
     metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    stabilityConfigurationFile = layout.projectDirectory.file("compose_stability.conf")
 }
 
 androidComponents {
