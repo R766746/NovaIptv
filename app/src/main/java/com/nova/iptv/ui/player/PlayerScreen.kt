@@ -604,10 +604,21 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(state.sheet) {
+    // Focus must be (re)claimed not only when the sheet opens, but whenever a
+    // nested submenu is entered or left: the previously focused node (nested
+    // header row on the way back, drill-in button on the way in) unmounts on
+    // the transition, leaving focus on a disposed node and the sheet
+    // unnavigable. Top-level tab switches must NOT re-request: the focused
+    // tab stays composed, and re-requesting would yank focus back to tab 0.
+    // sheetFocus resolves to whichever target exists — nested header row or
+    // the first top-level tab.
+    val sheetInNestedMenu = subMenu in setOf("audio", "video", "sub", "sleep")
+    LaunchedEffect(state.sheet, sheetInNestedMenu) {
         if (state.sheet) {
-            kotlinx.coroutines.delay(30)
+            withFrameNanos { }
+            withFrameNanos { }
             runCatching { sheetFocus.requestFocus() }
+                .onFailure { Timber.d(it, "Player sheet: focus request failed") }
         }
     }
 
