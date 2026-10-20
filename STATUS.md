@@ -1861,3 +1861,23 @@ download UI belong exclusively in `vesper-website`.
   - `connectedTvDebugAndroidTest -P"android.testInstrumentationRunnerArguments.class=com.nova.iptv.PlayerErrorDpadTest"`: 1 passed, 0 failed on Onn 4K TV.
   - `:app:assembleTvRelease`: Built and deployed `app-tv-release.apk` to all connected TV devices (Onn 4K `GUSA2329011748` and Stream TV Soundbar `adb-AA414900107-lBuhwC._adb-tls-connect._tcp`); confirmed `versionName=1.0.7`, `versionCode=7` via `dumpsys package`.
   - Remote spot checks (a-d) verified on Onn 4K TV with screenshots.
+
+## Category Name Normalization (2026-10-19)
+
+- **Feature Implementation:** Display-only normalization of provider category names with an Appearance Settings toggle (`normalizeCategoryNames: Boolean = true` in `AppSettings` and DataStore `SettingsRepository`).
+- **Normalizer (`CategoryNames.kt`):** Pure Kotlin normalizer implementing tokenization, delimiter preservation (`-`, `/`), short acronym uppercase preservation via `KEEP_UPPER` (USA, UK, EU, UAE, BBC, CNN, HBO, ESPN, NFL, NBA, NHL, MLB, MLS, UFC, WWE, MTV, AMC, TNT, TBS, ABC, NBC, CBS, FOX, CW, EPL, F1, PPV, VOD, IPTV, EPG, DVR, HD, FHD, UHD, SD, TV, VIP, XXX, 4K, 8K, 24/7), digit-containing tokens uppercase ("4k" -> "4K"), lowercase small words (and/of/the/for/with/a/an/&) on non-initial tokens, <=2 char acronym uppercase, authored mixed-case preservation ("BeIN", "eSports", "SkyShowtime"), and title-casing.
+- **Display-Only Safety:** Applied strictly to UI display arguments in `HomeViewModel.kt` and `GuideScreen.kt`; underlying database category identities and group filtering remain completely untouched.
+- **Unit Testing:** Created `CategoryNamesTest.kt` asserting all 20 required normalization cases and `display()` behavior.
+- **Verification:**
+  - `./gradlew testTvDebugUnitTest`: 436 tests passed, 0 failures, 0 errors, 0 skipped (92 XML suites parsed).
+  - `./gradlew lintTvDebug`: BUILD SUCCESSFUL (0 errors).
+  - `:app:assembleTvRelease`: Built and deployed `app-tv-release.apk` to Onn 4K (`GUSA2329011748`); confirmed `versionName=1.0.7`, `versionCode=7` via `dumpsys package`.
+  - `:app:assemblePhoneRelease`: Built and deployed `app-phone-release.apk` to Motorola razr 2025 (`ZY22LJXBS6`); confirmed `versionName=1.0.7`, `versionCode=7` via `dumpsys package`.
+  - Remote spot checks verified on Onn 4K TV:
+    - `spot_check_cat_norm_home_live.png`: Home Live categories display normalized names ("Europe | Bulgaria", "Odia | TV", "MLB | Live Only", "USA | 24/7").
+    - `spot_check_cat_norm_guide_chips.png`: Guide category chips display normalized names ("Africa | Algeria", "Africa | Caribbean", "Africa | Egypt", "Asia | Afghanistan").
+    - `spot_check_cat_norm_toggle_on.png`: Settings -> Appearance shows "Normalize category names: On" with full help and recommendation panel.
+    - `spot_check_cat_norm_toggle_off.png`: Toggle changed to Off.
+    - `spot_check_cat_norm_home_raw.png` & `spot_check_cat_norm_home_live_raw.png`: Verified raw provider strings return across Home Series and Live ("EUROPE | BULGARIA", "ODIA | TV", "ENGLISH | NETFLIX").
+    - `spot_check_cat_norm_toggle_re_on.png`: Re-enabled toggle to On.
+    - `spot_check_cat_norm_group_filter.png`: Group filtering functions identically with raw IDs while displaying normalized labels.
