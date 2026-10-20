@@ -461,6 +461,7 @@
     <string name="sort_channel_number">Channel number</string>
     <string name="list_style">List style</string>
     <string name="show_numbers">Channel numbers</string>
+    <string name="normalize_category_names">Normalize category names</string>
     <string name="clock_24h">24-hour clock</string>
     <string name="anim_speed">Animation</string>
 

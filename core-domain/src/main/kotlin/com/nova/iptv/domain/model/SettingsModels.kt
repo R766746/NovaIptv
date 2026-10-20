@@ -51,6 +51,7 @@ data class AppSettings(
     val updateEpgOnStart: Boolean = false,
     val updateEpgOnPlaylistChange: Boolean = true,
     val preferEpgLogos: Boolean = false,
+    val normalizeCategoryNames: Boolean = true,
     val preview: Boolean = true,
     val autoplayPreview: Boolean = false,
     val overlayTimeoutSec: Int = 5,

@@ -106,6 +106,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.updateEpgOnStart] = next.updateEpgOnStart
             p[Keys.updateEpgOnPlaylist] = next.updateEpgOnPlaylistChange
             p[Keys.preferEpgLogos] = next.preferEpgLogos
+            p[Keys.normalizeCategoryNames] = next.normalizeCategoryNames
             p[Keys.preview] = next.preview
             p[Keys.autoplayPreview] = next.autoplayPreview
             p[Keys.overlayTimeout] = next.overlayTimeoutSec
@@ -279,6 +280,7 @@ class SettingsRepository @Inject constructor(
             updateEpgOnStart = getOr(Keys.updateEpgOnStart, false),
             updateEpgOnPlaylistChange = getOr(Keys.updateEpgOnPlaylist, true),
             preferEpgLogos = getOr(Keys.preferEpgLogos, false),
+            normalizeCategoryNames = getOr(Keys.normalizeCategoryNames, true),
             preview = getOr(Keys.preview, true),
             autoplayPreview = getOr(Keys.autoplayPreview, false),
             overlayTimeoutSec = getOr(Keys.overlayTimeout, 5),
@@ -385,6 +387,7 @@ class SettingsRepository @Inject constructor(
         val updateEpgOnStart = booleanPreferencesKey("updateEpgOnStart")
         val updateEpgOnPlaylist = booleanPreferencesKey("updateEpgOnPlaylist")
         val preferEpgLogos = booleanPreferencesKey("preferEpgLogos")
+        val normalizeCategoryNames = booleanPreferencesKey("normalizeCategoryNames")
         val preview = booleanPreferencesKey("preview")
         val autoplayPreview = booleanPreferencesKey("autoplayPreview")
         val overlayTimeout = intPreferencesKey("overlayTimeout")

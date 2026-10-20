@@ -2,6 +2,8 @@
 
 package com.nova.iptv.ui.guide
 
+import com.nova.iptv.core.util.CategoryNames
+
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -517,7 +519,7 @@ private fun GuideToolbar(
                         val vgId = group.removePrefix("v:")
                         state.virtualGroups.find { it.id == vgId }?.name ?: group
                     } else {
-                        group
+                        CategoryNames.display(group, state.settings.normalizeCategoryNames)
                     }
                     GuideFilterChip(displayName, state.selectedGroup == group) { onGroup(group) }
                 }

@@ -1344,6 +1344,19 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(showNumbers = it) } }
 
                             ToggleRow(
+                                stringResource(R.string.normalize_category_names),
+                                settings.normalizeCategoryNames,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Category Names",
+                                        category = "Interface",
+                                        description = "Display provider category names in a consistent case (for example SPORTS becomes Sports). Stored names and grouping are unchanged; channel and network acronyms such as BBC, HD and 4K are preserved.",
+                                        recommendation = "Recommended On for providers with inconsistent ALL-CAPS and mixed-case categories.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(normalizeCategoryNames = it) } }
+
+                            ToggleRow(
                                 stringResource(R.string.clock_24h),
                                 settings.clock24h,
                                 onFocus = {

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import com.nova.iptv.R
 import com.nova.iptv.core.util.GroupOrder
+import com.nova.iptv.core.util.CategoryNames
 import com.nova.iptv.core.util.ActivePlaylistPolicy
 import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
@@ -463,7 +464,7 @@ class HomeViewModel @Inject constructor(
                 add(GroupItem("recent", context.getString(R.string.group_recent), recent))
                 groups.forEach { group ->
                     val id = "g:${group.name}"
-                    add(GroupItem(id, group.name, group.count, pinned = id in pinnedIds))
+                    add(GroupItem(id, CategoryNames.display(group.name, settings.normalizeCategoryNames), group.count, pinned = id in pinnedIds))
                 }
             }
             GroupOrder.apply(
@@ -490,7 +491,7 @@ class HomeViewModel @Inject constructor(
                 add(GroupItem("watchlist", context.getString(R.string.watchlist), watchlistCount))
                 movies.forEach {
                     val id = "genre:${it.name}"
-                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                    add(GroupItem(id, CategoryNames.display(it.name, settings.normalizeCategoryNames), it.count, pinned = id in pinnedIds))
                 }
             }
             val sorted = GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_MOVIES, pid), pinnedIds) { it.id }
@@ -514,7 +515,7 @@ class HomeViewModel @Inject constructor(
                 add(GroupItem("watchlist", context.getString(R.string.watchlist), watchlistCount))
                 series.forEach {
                     val id = "genre:${it.name}"
-                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                    add(GroupItem(id, CategoryNames.display(it.name, settings.normalizeCategoryNames), it.count, pinned = id in pinnedIds))
                 }
             }
             val sorted = GroupOrder.apply(built, GroupOrder.names(settings.groupOrderJson, GroupOrder.KIND_SERIES, pid), pinnedIds) { it.id }
@@ -549,7 +550,7 @@ class HomeViewModel @Inject constructor(
                     add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.first))
                     snap.movies.forEach {
                         val id = "genre:${it.name}"
-                        add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                        add(GroupItem(id, CategoryNames.display(it.name, settings.normalizeCategoryNames), it.count, pinned = id in pinnedIds))
                     }
                 }
                 val sorted = GroupOrder.apply(
@@ -569,7 +570,7 @@ class HomeViewModel @Inject constructor(
                 add(GroupItem("watchlist", context.getString(R.string.watchlist), snap.watchlist.second))
                 snap.series.forEach {
                     val id = "genre:${it.name}"
-                    add(GroupItem(id, it.name, it.count, pinned = id in pinnedIds))
+                    add(GroupItem(id, CategoryNames.display(it.name, settings.normalizeCategoryNames), it.count, pinned = id in pinnedIds))
                 }
             }
             val sorted = GroupOrder.apply(
