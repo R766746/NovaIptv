@@ -48,18 +48,34 @@ class ArtworkResolver @Inject constructor(
         val tmdbKey = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
         val omdbKey = settings.settings.value.omdbKey.trim()
 
-        if (tmdbKey.isNotBlank()) {
-            tmdbSearch(tmdbKey, queries, yr, movie)?.let { return it }
+        if (ArtworkTitle.hasSouthAsianCue(title)) {
+            if (tmdbKey.isNotBlank()) {
+                tmdbSearch(tmdbKey, queries, yr, movie, languages = listOf("en-US", "ta-IN"), region = "IN")?.let { return it }
+            }
+            itunesSearch(queries, yr, movie, country = "in")?.let { return it }
+            itunesSearch(queries, yr, movie, country = "us")?.let { return it }
+            if (omdbKey.isNotBlank()) {
+                omdbSearch(omdbKey, queries, yr, movie)?.let { return it }
+            }
+            if (!movie) tvmazeSearch(queries)?.let { return it }
+            wikipediaSearch(queries, lang = "en")?.let { return it }
+            wikipediaSearch(queries, lang = "ta")?.let { return it }
+            return null
+        } else {
+            val primaryRegion = java.util.Locale.getDefault().country.uppercase().ifBlank { "US" }
+            if (tmdbKey.isNotBlank()) {
+                tmdbSearch(tmdbKey, queries, yr, movie, languages = listOf("en-US"), region = primaryRegion)?.let { return it }
+            }
+            itunesSearch(queries, yr, movie, country = "us")?.let { return it }
+            if (omdbKey.isNotBlank()) {
+                omdbSearch(omdbKey, queries, yr, movie)?.let { return it }
+            }
+            if (!movie) tvmazeSearch(queries)?.let { return it }
+            wikipediaSearch(queries, lang = "en")?.let { return it }
+            itunesSearch(queries, yr, movie, country = "in")?.let { return it }
+            wikipediaSearch(queries, lang = "ta")?.let { return it }
+            return null
         }
-        itunesSearch(queries, yr, movie, country = "in")?.let { return it }
-        itunesSearch(queries, yr, movie, country = "us")?.let { return it }
-        if (omdbKey.isNotBlank()) {
-            omdbSearch(omdbKey, queries, yr, movie)?.let { return it }
-        }
-        if (!movie) tvmazeSearch(queries)?.let { return it }
-        wikipediaSearch(queries, lang = "en")?.let { return it }
-        wikipediaSearch(queries, lang = "ta")?.let { return it }
-        return null
     }
 
     /**
@@ -133,12 +149,13 @@ class ArtworkResolver @Inject constructor(
         queries: List<String>,
         year: Int?,
         movie: Boolean,
+        languages: List<String> = listOf("en-US", "ta-IN"),
+        region: String = "IN",
     ): ArtworkHit? {
-        val languages = listOf("en-US", "ta-IN")
         for (query in queries.take(3)) {
             for (language in languages) {
-                val hit = tmdbOnce(key, query, year, movie, language)
-                    ?: if (year != null) tmdbOnce(key, query, null, movie, language) else null
+                val hit = tmdbOnce(key, query, year, movie, language, region)
+                    ?: if (year != null) tmdbOnce(key, query, null, movie, language, region) else null
                 if (hit != null) return hit
             }
         }
@@ -151,12 +168,13 @@ class ArtworkResolver @Inject constructor(
         year: Int?,
         movie: Boolean,
         language: String,
+        region: String = "IN",
     ): ArtworkHit? = withTimeoutOrNull(4_000) {
         runCatching {
             val results = if (movie) {
-                tmdb.searchMovies(key, query, year, language, "IN").results
+                tmdb.searchMovies(key, query, year, language, region).results
             } else {
-                tmdb.searchSeries(key, query, year, language, "IN").results
+                tmdb.searchSeries(key, query, year, language, region).results
             }
             val result = results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching null
             ArtworkHit(

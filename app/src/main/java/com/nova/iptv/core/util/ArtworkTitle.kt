@@ -25,6 +25,22 @@ object ArtworkTitle {
         """\b(?:tamil|hindi|telugu|malayalam|kannada|marathi|bengali|punjabi|gujarati|english|korean|japanese|chinese|thai|spanish|french|german|italian|arabic|turkish)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val southAsianRegex = Regex(
+        """\b(?:tamil|hindi|telugu|malayalam|kannada|marathi|bengali|punjabi|gujarati|odia|kollywood|tollywood|bollywood|india)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val southAsianLangs = setOf("ta", "hi", "te", "ml", "kn", "bn", "mr", "pa", "gu", "or")
+
+    fun hasSouthAsianCue(
+        raw: String,
+        categoryHint: String = "",
+        locale: Locale = Locale.getDefault(),
+    ): Boolean {
+        if (southAsianRegex.containsMatchIn(raw) || southAsianRegex.containsMatchIn(categoryHint)) return true
+        if (locale.country.equals("IN", ignoreCase = true)) return true
+        if (locale.language.lowercase(Locale.ROOT) in southAsianLangs) return true
+        return false
+    }
 
     fun clean(raw: String): String {
         var t = raw
@@ -47,13 +63,15 @@ object ArtworkTitle {
      * Keeps a `Tamil` variant because iTunes India often indexes Kollywood
      * under that suffix when the English title alone is ambiguous.
      */
-    fun variants(raw: String): List<String> {
+    fun variants(raw: String, categoryHint: String = ""): List<String> {
         val cleaned = clean(raw)
         val noLang = withoutLanguage(raw)
         val out = LinkedHashSet<String>(4)
         if (noLang.isNotBlank()) out += noLang
         if (cleaned.isNotBlank()) out += cleaned
-        if (noLang.isNotBlank() && !noLang.contains("tamil", true)) out += "$noLang Tamil"
+        if (hasSouthAsianCue(raw, categoryHint) && noLang.isNotBlank() && !noLang.contains("tamil", true)) {
+            out += "$noLang Tamil"
+        }
         // Never send 1080p/HEVC/… to TMDB. The raw playlist title is only a
         // fallback when it has no quality tags left to strip.
         raw.trim().takeIf { it.isNotBlank() && it != cleaned && !quality.containsMatchIn(it) }?.let { out += it }

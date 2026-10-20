@@ -7,12 +7,18 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
+import com.nova.iptv.data.local.SettingsRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TvSearchProvider : ContentProvider() {
 
@@ -20,6 +26,7 @@ class TvSearchProvider : ContentProvider() {
     @InstallIn(SingletonComponent::class)
     interface SearchProviderEntryPoint {
         fun database(): NovaDatabase
+        fun settingsRepository(): SettingsRepository
     }
 
     override fun onCreate(): Boolean = true
@@ -49,9 +56,14 @@ class TvSearchProvider : ContentProvider() {
 
         // Use applicationContext explicitly — required for Hilt EntryPointAccessors on some OEM ROMs
         val ctx = context?.applicationContext ?: return matrix
-        val db = EntryPointAccessors
-            .fromApplication(ctx, SearchProviderEntryPoint::class.java)
-            .database()
+        val entryPoint = EntryPointAccessors.fromApplication(ctx, SearchProviderEntryPoint::class.java)
+        val db = entryPoint.database()
+        val settingsRepo = entryPoint.settingsRepository()
+        val appSettings = runBlocking {
+            withTimeoutOrNull(500L) {
+                settingsRepo.loadedSettings.filterNotNull().first()
+            } ?: settingsRepo.settings.value
+        }
 
         // Both arms are FTS lanes with the `pk IN (SELECT rowid …)` shape: the previous
         // `WHERE name LIKE '%query%'` version could not use any index and swept both tables
@@ -59,10 +71,16 @@ class TvSearchProvider : ContentProvider() {
         val match = FtsSearchQuery.prefix(query)
         if (match.isBlank()) return matrix
 
+        val (parentalClause, parentalArgs) = ParentalSearchPolicy.channelWhereClause(
+            parentalEnabled = appSettings.parentalEnabled,
+            lockedGroups = appSettings.lockedGroups,
+        )
+
         val sql = """
-            SELECT id, name AS title, groupName AS subtitle, logoUrl AS image, 'channel' AS itemType
-            FROM channels
-            WHERE pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND hidden = 0
+            SELECT c.id, c.name AS title, COALESCE(NULLIF(o.customGroupName, ''), c.groupName) AS subtitle, c.logoUrl AS image, 'channel' AS itemType
+            FROM channels c
+            LEFT JOIN channel_overrides o ON o.channelId = c.id
+            WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND c.hidden = 0 $parentalClause
             UNION ALL
             SELECT id, title,
                    CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
@@ -72,7 +90,8 @@ class TvSearchProvider : ContentProvider() {
             WHERE pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
             LIMIT 30
         """.trimIndent()
-        val cursor = db.channels().searchCursor(SimpleSQLiteQuery(sql, arrayOf(match, match)))
+        val args = arrayOf<Any>(match, *parentalArgs.toTypedArray(), match)
+        val cursor = db.channels().searchCursor(SimpleSQLiteQuery(sql, args))
 
         cursor.use { c ->
             while (c.moveToNext()) {

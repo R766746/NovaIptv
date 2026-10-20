@@ -1156,7 +1156,6 @@ class HomeViewModel @Inject constructor(
                         context.getString(com.nova.iptv.R.string.rec_schedule_best_effort),
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
-                    openExactAlarmSettings()
                 }
             }
             .onFailure { err ->
@@ -1196,20 +1195,9 @@ class HomeViewModel @Inject constructor(
             context.getString(com.nova.iptv.R.string.reminder_schedule_failed)
         }
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-        if (result.isSuccess && !notificationAccess) {
-            runCatching { context.startActivity(reminders.notificationSettingsIntent()) }
-        } else if (result.isSuccess && !exactAccess) {
-            openExactAlarmSettings()
-        }
     }
 
     fun allowCatchup(): Boolean = premiumActionGate.allow(PremiumFeature.CATCH_UP)
-
-    private fun openExactAlarmSettings() {
-        recordings.exactAlarmPermissionIntent()?.let { intent ->
-            runCatching { context.startActivity(intent) }
-        }
-    }
 
     private fun hasUsableEpg(id: String, now: Long = System.currentTimeMillis()): Boolean {
         val value = nowNext.value[id] ?: return false

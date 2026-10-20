@@ -1,6 +1,7 @@
 package com.nova.iptv.data.playlist
 
 import android.content.Context
+import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.perf.MultiViewQualityMatcher
@@ -983,14 +984,21 @@ class PlaylistRepositoryImpl @Inject constructor(
                 enablePlaceholders = false,
             )
             if (category == CATEGORY_LIVE) {
+                val s = settings.settings.value
+                val (parentalClause, parentalArgs) = ParentalSearchPolicy.channelWhereClause(
+                    parentalEnabled = s.parentalEnabled,
+                    lockedGroups = s.lockedGroups,
+                )
                 val sql = """
                     SELECT c.* FROM channels c
+                    LEFT JOIN channel_overrides o ON o.channelId = c.id
                     WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?)
                       AND c.playlistId IN ($placeholders)
                       AND c.hidden = 0
+                      $parentalClause
                     ORDER BY c.favorite DESC, c.userOrder, c.number, c.name, c.pk
                 """.trimIndent()
-                val args = arrayOf<Any>(match, *scopeIds.toTypedArray())
+                val args = arrayOf<Any>(match, *scopeIds.toTypedArray(), *parentalArgs.toTypedArray())
                 val overrides = scopeResolution(sources).first().overrides
                 Pager(config) {
                     db.channels().pagingSource(SimpleSQLiteQuery(sql, args))
@@ -1044,12 +1052,22 @@ class PlaylistRepositoryImpl @Inject constructor(
         for (row in byName) merged.putIfAbsent(row.id, row)
         for (row in byOverride) merged.putIfAbsent(row.id, row)
         for (row in byGroup) merged.putIfAbsent(row.id, row)
-        val rows = merged.values.take(limit).toList()
-        if (rows.isEmpty()) return emptyList()
+        val candidates = merged.values.toList()
+        if (candidates.isEmpty()) return emptyList()
         val overrides = db.channelOverrides()
-            .byChannelIds(rows.map(ChannelEntity::id))
+            .byChannelIds(candidates.map(ChannelEntity::id))
             .associateBy(ChannelOverrideEntity::channelId)
-        return rows.map { channelHit(it, overrides) }
+        val s = settings.settings.value
+        val allowed = candidates.filter { row ->
+            val effectiveGroup = ParentalSearchPolicy.effectiveGroup(overrides[row.id]?.customGroupName, row.groupName)
+            ParentalSearchPolicy.isChannelAllowed(
+                parentalEnabled = s.parentalEnabled,
+                channelLocked = row.locked,
+                effectiveGroup = effectiveGroup,
+                lockedGroups = s.lockedGroups,
+            )
+        }.take(limit)
+        return allowed.map { channelHit(it, overrides) }
     }
 
     private suspend fun vodHitLane(
