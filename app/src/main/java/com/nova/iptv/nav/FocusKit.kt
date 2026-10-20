@@ -354,11 +354,12 @@ fun Modifier.dpadClickable(
                     onLongPress != null
                 }
                 isOk && event.type == KeyEventType.KeyDown -> {
+                    val now = event.nativeKeyEvent.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                     if (downAt == 0L) {
-                        downAt = SystemClock.uptimeMillis()
+                        downAt = now
                         longFired = false
                     } else if (onLongPress != null && !longFired &&
-                        SystemClock.uptimeMillis() - downAt >= longPressMs
+                        now - downAt >= longPressMs
                     ) {
                         longFired = true
                         onLongPress()
@@ -366,7 +367,9 @@ fun Modifier.dpadClickable(
                     true
                 }
                 isOk && event.type == KeyEventType.KeyUp -> {
-                    val held = SystemClock.uptimeMillis() - downAt
+                    val now = event.nativeKeyEvent.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+                    val effectiveDownAt = if (downAt > 0L) downAt else event.nativeKeyEvent.downTime.takeIf { it > 0L } ?: now
+                    val held = now - effectiveDownAt
                     downAt = 0L
                     if (!longFired) {
                         if (onLongPress != null && held >= longPressMs) onLongPress()
