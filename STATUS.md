@@ -1931,3 +1931,19 @@ download UI belong exclusively in `vesper-website`.
     - Channel long-press context menu via KEYCODE_MENU (`spot_check_channel_menu.png`).
     - Fullscreen live playback transport HUD (`spot_check_player.png`).
     - Quick channel switcher pane and clean return focus to channel list (`spot_check_player_options.png`, `spot_check_back_home.png`).
+
+## TV Settings Playlists Overflow & D-pad Left Navigation Fix (2026-10-20)
+
+- **Destructive FocusButton Styling (`Components.kt`):** Added optional parameter `destructive: Boolean = false` to `FocusButton`. When enabled, uses `colors.danger` focused tint, subtle danger unfocused tint, and danger text color for clear visual affordance on deletion actions without breaking existing callers.
+- **FlowRow for Card Action Strips (`SettingsComponents.kt` & `SettingsScreen.kt`):** Replaced non-wrapping `Row`s in `PlaylistsPane` playlist cards, combined library cards, `EpgSourceRow`, and Guide EPG sources with `FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp))`. Removed `Spacer(Modifier.weight(1f))` that previously crushed "Update now" and collapsed "Delete" to 0.dp width on 960.dp Android TV screens.
+- **D-Pad Left Exit from Center Settings Pane (`SettingsScreen.kt`):** Added `.focusProperties { exit = { direction -> if (direction == FocusDirection.Left) sidebarFocusRequester else FocusRequester.Default } }` to the Center `GlassPanel`, allowing seamless D-pad Left navigation from center pane controls back to the active section item in the sidebar.
+- **Verification:**
+  - `./gradlew :core-domain:classes testTvDebugUnitTest testPhoneDebugUnitTest`: 450 tests passed per flavor, 0 failures, 0 errors.
+  - `./gradlew lintTvDebug`: BUILD SUCCESSFUL (0 errors).
+  - Connected tests on physical Onn 4K Android TV (`GUSA2329011748`): All 3 test suites (`DpadClickableTest`, `PlayerSheetFocusTest`, `PlayerErrorDpadTest`) passed with 0 failures.
+  - `:app:assembleTvRelease :app:assemblePhoneRelease`: Clean R8 assembly, resource shrinking, art profile compilation, lint vitals passed.
+  - Installed release APKs on physical hardware: Onn 4K TV (`GUSA2329011748`) and Motorola razr (`ZY22LJXBS6`).
+  - Physical TV spot checks verified with screencaps:
+    - `spot_check_playlists_flowrow.png`: Clean 2-row wrapping for playlist card actions (`[Edit]`, `[Channels]`, `[Provider status]`, `[Update now]`, and `[Delete]` at full natural widths).
+    - `spot_check_edit_focused.png` & `spot_check_delete_focused.png`: Full D-pad navigation across all buttons; `[Delete]` displays distinct danger styling.
+    - `spot_check_exit_to_sidebar.png` & `spot_check_sidebar_focused.png`: Pressing D-pad Left exits cleanly to the "Playlists" sidebar item.

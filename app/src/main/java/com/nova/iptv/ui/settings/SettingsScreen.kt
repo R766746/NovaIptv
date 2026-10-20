@@ -15,8 +15,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -1204,6 +1209,11 @@ fun SettingsScreen(
                     .weight(1.35f)
                     .fillMaxHeight()
                     .padding(horizontal = 6.dp, vertical = 12.dp)
+                    .focusProperties {
+                        exit = { direction ->
+                            if (direction == FocusDirection.Left) sidebarFocusRequester else FocusRequester.Default
+                        }
+                    }
                     .onFocusChanged { contentFocused = it.hasFocus }
             ) {
                 // Long sections (Appearance, Player, Parental groups) overflow
@@ -1557,7 +1567,10 @@ fun SettingsScreen(
                                     )
                                 },
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 FocusButton(
                                     label = stringResource(R.string.epg_source_add_url),
                                     onClick = {
@@ -1565,7 +1578,6 @@ fun SettingsScreen(
                                         if (epgUrl.startsWith("http://") || epgUrl.startsWith("https://")) epgUrl = ""
                                     },
                                 )
-                                Spacer(Modifier.width(8.dp))
                                 FocusButton(
                                     label = stringResource(R.string.epg_source_choose_file),
                                     onClick = {

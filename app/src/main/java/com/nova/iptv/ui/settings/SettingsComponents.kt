@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,38 +136,45 @@ internal fun EpgSourceRow(
     } else {
         XtreamUrls.safeSourceLabel(source.url)
     }
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surface2.copy(alpha = 0.30f))
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                source.name.ifBlank { stringResource(R.string.epg_source_default_name) },
-                color = colors.onBackground,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Text(
+            source.name.ifBlank { stringResource(R.string.epg_source_default_name) },
+            color = colors.onBackground,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "$location  ·  ${stringResource(if (source.enabled) R.string.state_on else R.string.state_off)}",
+            color = colors.muted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FocusButton(
+                label = stringResource(if (source.enabled) R.string.epg_source_disable else R.string.epg_source_enable),
+                onClick = onToggle,
             )
-            Text(
-                "$location  ·  ${stringResource(if (source.enabled) R.string.state_on else R.string.state_off)}",
-                color = colors.muted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            FocusButton(
+                label = stringResource(R.string.epg_source_delete),
+                onClick = onDelete,
+                destructive = true,
             )
         }
-        FocusButton(
-            label = stringResource(if (source.enabled) R.string.epg_source_disable else R.string.epg_source_enable),
-            onClick = onToggle,
-        )
-        Spacer(Modifier.width(8.dp))
-        FocusButton(label = stringResource(R.string.epg_source_delete), onClick = onDelete)
     }
 }
 
@@ -297,36 +306,38 @@ internal fun PlaylistsPane(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
-                Spacer(Modifier.width(8.dp))
                 FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
-                Spacer(Modifier.width(8.dp))
                 if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
                     FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
-                    Spacer(Modifier.width(8.dp))
                 }
-                // A resync of a large source can run for minutes: show that this row is the one
-                // working instead of leaving the button looking untouched.
                 if (pl.id in refreshingIds) {
-                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.playlist_updating),
-                        color = colors.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FocusButton(
-                        label = stringResource(R.string.action_cancel),
-                        onClick = { onCancelRefresh(pl.id) },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
+                        Text(
+                            stringResource(R.string.playlist_updating),
+                            color = colors.accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FocusButton(
+                            label = stringResource(R.string.action_cancel),
+                            onClick = { onCancelRefresh(pl.id) },
+                        )
+                    }
                 } else {
                     FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
                 }
-                Spacer(Modifier.weight(1f))
-                FocusButton(label = stringResource(R.string.playlists_delete), onClick = { pendingDelete = pl })
+                FocusButton(
+                    label = stringResource(R.string.playlists_delete),
+                    onClick = { pendingDelete = pl },
+                    destructive = true,
+                )
             }
         }
     }
@@ -370,32 +381,42 @@ internal fun PlaylistsPane(
     Text(stringResource(R.string.playlist_libraries_hint), color = colors.muted, fontSize = 12.sp)
     libraries.forEach { library ->
         val scopeId = BrowsingScopeId.library(library.id)
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surface2.copy(alpha = 0.30f))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(library.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    stringResource(R.string.playlist_library_source_count, library.playlistIds.size),
-                    color = colors.muted,
-                    fontSize = 12.sp,
-                )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(library.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        stringResource(R.string.playlist_library_source_count, library.playlistIds.size),
+                        color = colors.muted,
+                        fontSize = 12.sp,
+                    )
+                }
+                if (activePlaylistId == scopeId) {
+                    Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            if (activePlaylistId == scopeId) {
-                Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            } else {
-                FocusButton(stringResource(R.string.playlist_use), { onSelect(scopeId) })
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (activePlaylistId != scopeId) {
+                    FocusButton(stringResource(R.string.playlist_use), { onSelect(scopeId) })
+                }
+                FocusButton(stringResource(R.string.playlist_source_edit), { editingLibrary = library })
+                FocusButton(stringResource(R.string.playlists_delete), { pendingLibraryDelete = library }, destructive = true)
             }
-            Spacer(Modifier.width(8.dp))
-            FocusButton(stringResource(R.string.playlist_source_edit), { editingLibrary = library })
-            Spacer(Modifier.width(8.dp))
-            FocusButton(stringResource(R.string.playlists_delete), { pendingLibraryDelete = library })
         }
     }
     if (creatingLibrary || editingLibrary != null) {

@@ -728,18 +728,24 @@ fun CenteredProgressIndicator(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun FocusButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
-    val onTint = inkOn(colors.accent)
+    val onTint = if (destructive) inkOn(colors.danger) else inkOn(colors.accent)
+    val textUnfocusedColor = if (destructive) colors.danger else colors.onBackground
     Row(
         modifier
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.02f,
                 cornerRadius = 0.dp,
-                tint = colors.accent,
-                unfocusedTint = colors.surface2,
+                tint = if (destructive) colors.danger else colors.accent,
+                unfocusedTint = if (destructive) colors.danger.copy(alpha = 0.14f) else colors.surface2,
                 showBorder = false,
             )
             .clip(RoundedCornerShape(0.dp))
@@ -750,7 +756,7 @@ fun FocusButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     ) {
         Text(
             label,
-            color = if (focused) onTint else colors.onBackground,
+            color = if (focused) onTint else textUnfocusedColor,
             fontSize = 14.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
