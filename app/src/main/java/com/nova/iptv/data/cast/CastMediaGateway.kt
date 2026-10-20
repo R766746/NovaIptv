@@ -18,6 +18,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** A Cast device on the current network. */
 data class CastDevice(val id: String, val name: String)
@@ -43,6 +46,8 @@ class CastMediaGateway @Inject constructor(
 
     data class CastTarget(val url: String, val mime: String, val live: Boolean, val title: String)
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var discoveryRegistered = false
     private val _casting = MutableStateFlow<CastHandoff?>(null)
     val casting: StateFlow<CastHandoff?> = _casting
 
@@ -105,6 +110,7 @@ class CastMediaGateway @Inject constructor(
             Log.d(TAG, "listener: onSessionEnded error=$error")
             session.remoteMediaClient?.removeListener(mediaListener)
             _casting.value = null
+            unregisterDiscovery()
         }
 
         override fun onSessionEnding(session: CastSession) {
@@ -135,25 +141,32 @@ class CastMediaGateway @Inject constructor(
         // Cast session cleanly, leaving the phone stuck thinking it's still casting.
         // We run a continuous watchdog that pings the TV's media receiver. If the TV fails to 
         // respond to status requests, we know the receiver app was killed/frozen and we sever the connection.
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-            while (true) {
-                delay(3000L)
-                val client = sessionManager?.currentCastSession?.remoteMediaClient
-                if (_casting.value != null && client != null) {
-                    val result = runCatching {
-                        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-                            client.requestStatus().setResultCallback { res ->
-                                if (cont.isActive) cont.resume(res) {}
+        scope.launch {
+            _casting
+                .map { it != null }
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    if (active) {
+                        while (true) {
+                            delay(3000L)
+                            val client = sessionManager?.currentCastSession?.remoteMediaClient
+                            if (_casting.value != null && client != null) {
+                                val result = runCatching {
+                                    suspendCancellableCoroutine { cont ->
+                                        client.requestStatus().setResultCallback { res ->
+                                            if (cont.isActive) cont.resume(res) {}
+                                        }
+                                    }
+                                }.getOrNull()
+
+                                if (result == null || !result.status.isSuccess) {
+                                    Log.w(TAG, "Watchdog: TV media receiver failed to respond to status ping! Disconnecting ghost session.")
+                                    stop()
+                                }
                             }
                         }
-                    }.getOrNull()
-                    
-                    if (result == null || !result.status.isSuccess) {
-                        Log.w(TAG, "Watchdog: TV media receiver failed to respond to status ping! Disconnecting ghost session.")
-                        stop()
                     }
                 }
-            }
         }
     }
 
@@ -248,7 +261,18 @@ class CastMediaGateway @Inject constructor(
 
     fun stop() {
         _casting.value = null
+        unregisterDiscovery()
         runCatching { sessionManager?.endCurrentSession(true) }
+    }
+
+    private fun unregisterDiscovery() {
+        if (discoveryRegistered) {
+            runCatching {
+                val router = androidx.mediarouter.media.MediaRouter.getInstance(context)
+                router.removeCallback(discoveryCallback)
+            }
+            discoveryRegistered = false
+        }
     }
 
     /**
@@ -263,8 +287,9 @@ class CastMediaGateway @Inject constructor(
                 CastMediaControlIntent.categoryForCast(CastReceiverConfig.appId(context)),
             )
             .build()
-        if (!includeAll) {
+        if (!includeAll && !discoveryRegistered) {
             router.addCallback(selector, discoveryCallback, androidx.mediarouter.media.MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
+            discoveryRegistered = true
         }
         router.routes
             .filter { it.matchesSelector(selector) }

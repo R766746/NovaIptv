@@ -473,7 +473,7 @@ class RecordingService : Service() {
         }
         if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
 
-        val seen = LinkedHashSet<String>()
+        val deduplicator = HlsSegmentDeduplicator()
         var written = 0L
         var consecutiveFailures = 0
         while (RecordingStorage.shouldContinueLiveHls(
@@ -483,20 +483,21 @@ class RecordingService : Service() {
             )
         ) {
             val lines = playlist.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
-            val media = mutableListOf<okhttp3.HttpUrl>()
+            val initMedia = mutableListOf<okhttp3.HttpUrl>()
             lines.filter { it.startsWith("#EXT-X-MAP") }.forEach { line ->
                 val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: return@forEach
-                mediaUrl.resolve(uri)?.let(media::add)
+                mediaUrl.resolve(uri)?.let(initMedia::add)
             }
+            val segmentMedia = mutableListOf<okhttp3.HttpUrl>()
             lines.filter { !it.startsWith('#') }.forEach { uri ->
-                mediaUrl.resolve(uri)?.let(media::add)
+                mediaUrl.resolve(uri)?.let(segmentMedia::add)
             }
-            val unseen = media.filter { seen.add(it.toString()) }
+            val unseen = deduplicator.filterUnseen(initMedia, segmentMedia)
             var waitedForStall = false
             if (unseen.isEmpty()) {
                 consecutiveFailures++
                 val error = IllegalStateException(
-                    if (media.isEmpty()) "empty HLS playlist" else "empty HLS progress window",
+                    if (initMedia.isEmpty() && segmentMedia.isEmpty()) "empty HLS playlist" else "empty HLS progress window",
                 )
                 val waitMs = retryDelay(session, id, error, consecutiveFailures, deadline) ?: throw error
                 waitInterruptibly(id, waitMs)

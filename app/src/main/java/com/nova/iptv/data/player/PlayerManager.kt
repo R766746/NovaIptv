@@ -1125,7 +1125,7 @@ class PlayerManager @Inject constructor(
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
         val defaultDataSourceFactory = DefaultDataSource.Factory(context, http)
         
-        val finalDataSourceFactory = if (kind == EngineKind.LIVE && s.liveTimeshiftBuffer) {
+        val finalDataSourceFactory = if (role == PlayerRole.FULLSCREEN && kind == EngineKind.LIVE && s.liveTimeshiftBuffer) {
             androidx.media3.datasource.cache.CacheDataSource.Factory()
                 .setCache(StreamCacheManager.getCache(context))
                 .setUpstreamDataSourceFactory(defaultDataSourceFactory)

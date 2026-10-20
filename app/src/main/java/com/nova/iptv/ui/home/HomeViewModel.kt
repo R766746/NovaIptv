@@ -50,9 +50,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.SharingCommand
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
@@ -217,15 +220,15 @@ class HomeViewModel @Inject constructor(
     private val shortEpgPermits = Semaphore(4)
 
     private val liveGroupCounts = playlistId.flatMapLatest(playlists::channelGroups)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val liveChannelCount = playlistId.flatMapLatest(playlists::channelCount)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val liveFavoriteCount = playlistId.flatMapLatest(playlists::favoriteCount)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val liveRecentCount = playlistId.flatMapLatest(playlists::recentChannelCount)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val cachedHistory = playlists.history(250)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val recordingActivity = recordings.observe()
         .map { rows ->
             // One pass for the three things the phone Home needs from these rows: which programmes are
@@ -262,23 +265,23 @@ class HomeViewModel @Inject constructor(
                     },
             )
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, RecordingActivity())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordingActivity())
     private val movieQuery = MutableStateFlow("")
     private val movieSort = MutableStateFlow(CatalogSort.PROVIDER)
     private val movieGroups = playlistId.flatMapLatest { playlists.vodGroups(it, VodKind.MOVIE.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val movieWatchlistCount = playlistId.flatMapLatest { playlists.watchlistCount(it, VodKind.MOVIE.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val movieCount = playlistId.flatMapLatest { playlists.vodCount(it, VodKind.MOVIE.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val seriesQuery = MutableStateFlow("")
     private val seriesSort = MutableStateFlow(CatalogSort.PROVIDER)
     private val seriesGroups = playlistId.flatMapLatest { playlists.vodGroups(it, VodKind.SERIES.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val seriesWatchlistCount = playlistId.flatMapLatest { playlists.watchlistCount(it, VodKind.SERIES.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val seriesCount = playlistId.flatMapLatest { playlists.vodCount(it, VodKind.SERIES.name) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val liveQuery = MutableStateFlow("")
     private val liveSort = MutableStateFlow(CatalogSort.PROVIDER)
 
@@ -588,63 +591,93 @@ class HomeViewModel @Inject constructor(
             HomeCategory.MOVIES, HomeCategory.SERIES -> vod
             else -> emptyList()
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val state: StateFlow<HomeUiState> = combine(
-        combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(
-            combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
-            combine(focused, previewChannel, recordingActivity, upNext, openRails) { e, f, g, h, i ->
-                listOf(e, f, g, h, i)
+    val state: SubscribedStateFlow<HomeUiState> = DelegatingStateFlow(
+        state = MutableStateFlow(HomeUiState()),
+        upstream = combine(
+            combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
+            combine(
+                combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
+                combine(focused, previewChannel, recordingActivity, upNext, openRails) { e, f, g, h, i ->
+                    listOf(e, f, g, h, i)
+                }
+            ) { s2a, s2b -> s2a + s2b },
+            combine(groupsFlow, isLoading, genrePicks) { groups, loading, picks -> Triple(groups, loading, picks) },
+        ) { s1, s2, s3 ->
+            val settings = s1[0] as AppSettings
+            val configuredPlaylists = s1[1] as List<Playlist>
+            val pls = configuredPlaylists.filter(Playlist::enabled)
+            val cat = s1[2] as HomeCategory
+            val gid = s1[3] as String
+            val pid = s1[4] as String
+            
+            val nn = s2[0] as Map<String, NowNext>
+            val hist = s2[1] as List<WatchHistory>
+            val hero = s2[2] as List<HomeHeroSlide>
+            val because = s2[3] as BecauseYouWatched?
+            val foc = s2[4] as String?
+            val preview = s2[5] as Channel?
+            val recordingActivity = s2[6] as RecordingActivity
+            val upNext = s2[7] as UpNext?
+            val rails = s2[8] as Set<HomeRail>
+            
+            val groups = s3.first
+            val loading = s3.second
+            val genreRailPicks = s3.third
+
+            HomeUiState(
+                settings = settings,
+                playlists = pls,
+                playlistId = pid,
+                category = cat,
+                groupId = gid,
+                groups = groups,
+                nowNext = nn,
+                history = hist,
+                focusedChannelId = foc,
+                previewChannel = preview,
+                activeRecordingProgramIds = recordingActivity.programIds,
+                recordingInProgress = recordingActivity.recordingNow,
+                firstRun = configuredPlaylists.isEmpty() && !loading,
+                isLoading = loading,
+                heroSlides = hero,
+                becauseYouWatched = because,
+                upNext = upNext,
+                openRails = rails,
+                genreMovieRail = genreRailPicks.first,
+                genreSeriesRail = genreRailPicks.second,
+                recordings = recordingActivity.upcoming,
+            )
+        },
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+    )
+
+    interface SubscribedStateFlow<out T> : StateFlow<T> {
+        val subscriptionCount: StateFlow<Int>
+    }
+
+    private class DelegatingStateFlow<T>(
+        private val state: MutableStateFlow<T>,
+        upstream: Flow<T>,
+        scope: kotlinx.coroutines.CoroutineScope,
+        started: SharingStarted,
+    ) : SubscribedStateFlow<T>, StateFlow<T> by state {
+        override val subscriptionCount: StateFlow<Int> get() = state.subscriptionCount
+
+        init {
+            scope.launch {
+                started.command(state.subscriptionCount)
+                    .distinctUntilChanged()
+                    .collectLatest { command ->
+                        if (command == SharingCommand.START) {
+                            upstream.collect { state.value = it }
+                        }
+                    }
             }
-        ) { s2a, s2b -> s2a + s2b },
-        combine(groupsFlow, isLoading, genrePicks) { groups, loading, picks -> Triple(groups, loading, picks) },
-    ) { s1, s2, s3 ->
-        val settings = s1[0] as AppSettings
-        val configuredPlaylists = s1[1] as List<Playlist>
-        val pls = configuredPlaylists.filter(Playlist::enabled)
-        val cat = s1[2] as HomeCategory
-        val gid = s1[3] as String
-        val pid = s1[4] as String
-        
-        val nn = s2[0] as Map<String, NowNext>
-        val hist = s2[1] as List<WatchHistory>
-        val hero = s2[2] as List<HomeHeroSlide>
-        val because = s2[3] as BecauseYouWatched?
-        val foc = s2[4] as String?
-        val preview = s2[5] as Channel?
-        val recordingActivity = s2[6] as RecordingActivity
-        val upNext = s2[7] as UpNext?
-        val rails = s2[8] as Set<HomeRail>
-        
-        val groups = s3.first
-        val loading = s3.second
-        val genreRailPicks = s3.third
-
-        HomeUiState(
-            settings = settings,
-            playlists = pls,
-            playlistId = pid,
-            category = cat,
-            groupId = gid,
-            groups = groups,
-            nowNext = nn,
-            history = hist,
-            focusedChannelId = foc,
-            previewChannel = preview,
-            activeRecordingProgramIds = recordingActivity.programIds,
-            recordingInProgress = recordingActivity.recordingNow,
-            firstRun = configuredPlaylists.isEmpty() && !loading,
-            isLoading = loading,
-            heroSlides = hero,
-            becauseYouWatched = because,
-            upNext = upNext,
-            openRails = rails,
-            genreMovieRail = genreRailPicks.first,
-            genreSeriesRail = genreRailPicks.second,
-            recordings = recordingActivity.upcoming,
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+        }
+    }
 
     init {
         // Restore durable browser state, then continuously reconcile the active
@@ -691,10 +724,17 @@ class HomeViewModel @Inject constructor(
             }
 
         viewModelScope.launch {
-            while (true) {
-                delay(30_000)
-                refreshNowNext()
-            }
+            state.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    if (active) {
+                        while (true) {
+                            delay(30_000)
+                            refreshNowNext()
+                        }
+                    }
+                }
         }
 
     }
@@ -827,18 +867,19 @@ class HomeViewModel @Inject constructor(
                     val newest = history.firstOrNull {
                         it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
                     }
-                    Triple(pid, history.size, "${newest?.id.orEmpty()}:${((newest?.fraction ?: 0f) * 100).toInt()}")
+                    val signature = "$pid:${history.size}:${newest?.id.orEmpty()}:${((newest?.fraction ?: 0f) * 100).toInt()}"
+                    Triple(pid, history, signature)
                 }
-                .distinctUntilChanged()
-                .collect {
-                    recomputeHeroSlides()
-                    recomputeBecauseYouWatched()
-                    recomputeUpNext()
+                .distinctUntilChangedBy { it.third }
+                .collect { (_, history, _) ->
+                    recomputeHeroSlides(history)
+                    recomputeBecauseYouWatched(history)
+                    recomputeUpNext(history)
                 }
         }
     }
 
-    private fun recomputeHeroSlides() {
+    private fun recomputeHeroSlides(history: List<WatchHistory> = cachedHistory.value) {
         heroJob?.cancel()
         heroJob = viewModelScope.launch {
             val pid = playlistId.value
@@ -846,7 +887,6 @@ class HomeViewModel @Inject constructor(
                 heroSlides.value = emptyList()
                 return@launch
             }
-            val history = cachedHistory.value
             val slides = buildList {
                 val resume = history.firstOrNull {
                     (it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES) && it.isContinueCandidate()
@@ -906,7 +946,7 @@ class HomeViewModel @Inject constructor(
      * row. Hidden (null) when the library is too small for a rail, and the reason is part of the
      * payload so the title can name the seed.
      */
-    private fun recomputeBecauseYouWatched() {
+    private fun recomputeBecauseYouWatched(history: List<WatchHistory> = cachedHistory.value) {
         becauseJob?.cancel()
         becauseJob = viewModelScope.launch {
             val pid = playlistId.value
@@ -914,7 +954,7 @@ class HomeViewModel @Inject constructor(
                 becauseYouWatched.value = null
                 return@launch
             }
-            val seed = cachedHistory.value.firstOrNull {
+            val seed = history.firstOrNull {
                 it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
             }
             val seedItem = seed?.let { history -> resolveVodFor(history) }
@@ -950,10 +990,10 @@ class HomeViewModel @Inject constructor(
      * phone Home asks (see [requestPersonalisedRails]), and null for mid-episode progress, the last
      * episode of a series, or a series the catalog no longer holds.
      */
-    private fun recomputeUpNext() {
+    private fun recomputeUpNext(history: List<WatchHistory> = cachedHistory.value) {
         upNextJob?.cancel()
         upNextJob = viewModelScope.launch {
-            val candidate = UpNextPolicy.candidate(cachedHistory.value) { episodeId ->
+            val candidate = UpNextPolicy.candidate(history) { episodeId ->
                 playlists.getEpisode(episodeId)?.seriesId
             }
             if (candidate == null) {
@@ -1075,6 +1115,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun focusChannel(id: String?) {
+        focused.value = id
         // Focus movement is always immediate. Guide lookup follows after a very
         // short settle period and a newer D-pad move cancels the previous lookup.
         focusedEpgJob?.cancel()
@@ -1250,16 +1291,22 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private var previewResolveJob: Job? = null
+
     fun selectPreviewChannel(id: String) {
         focusChannel(id)
-        viewModelScope.launch { 
+        previewResolveJob?.cancel()
+        previewResolveJob = viewModelScope.launch {
+            delay(200L)
             val ch = playlists.getChannel(id)
-            if (ch != null) {
-                val pl = playlists.getPlaylist(ch.playlistId)
-                val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, ch.streamUrl) }.getOrNull() ?: ch.streamUrl
-                previewChannel.value = ch.copy(streamUrl = resolvedUrl)
-            } else {
-                previewChannel.value = null
+            if (focused.value == id) {
+                if (ch != null) {
+                    val pl = playlists.getPlaylist(ch.playlistId)
+                    val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, ch.streamUrl) }.getOrNull() ?: ch.streamUrl
+                    previewChannel.value = ch.copy(streamUrl = resolvedUrl)
+                } else {
+                    previewChannel.value = null
+                }
             }
         }
     }
