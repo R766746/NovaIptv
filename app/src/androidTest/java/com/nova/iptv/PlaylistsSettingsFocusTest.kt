@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -158,9 +160,10 @@ class PlaylistsSettingsFocusTest {
         // Target the dialog's focused Cancel button directly: the underlying playlist card remains
         // composed behind the dialog and may have its own focused semantics node on the emulator.
         rule.pressKeyOn("Cancel", Key.DirectionRight)
-        // Two "Delete" buttons exist now (card + dialog); verify the dialog's button receives focus.
-        rule.awaitFocusedOn("Delete")
-        rule.pressOnFocused(Key.DirectionCenter)
+        // Both the covered card and dialog can retain focused semantics, so scope the assertion
+        // and OK event to the Delete action beneath this dialog's unique title.
+        rule.awaitDialogActionFocused("Delete")
+        rule.pressDialogAction("Delete", Key.DirectionCenter)
         rule.waitForIdle()
         assertEquals(1, deletes)
         rule.onNodeWithText(DELETE_CONFIRM_TITLE).assertDoesNotExist()
@@ -223,6 +226,14 @@ class PlaylistsSettingsFocusTest {
         return probePx / DENSITY_PROBE_DP
     }
 
+    /**
+     * The dialog and the covered settings screen may both expose focused nodes. Bind its button to
+     * an ancestor subtree that contains the dialog's unique title instead of assuming global focus
+     * semantics are exclusive across Compose roots.
+     */
+    private fun dialogActionButton(label: String): SemanticsMatcher =
+        actionButton(label) and hasAnyAncestor(hasAnyDescendant(hasText(DELETE_CONFIRM_TITLE)))
+
     /** Label of whatever holds focus right now, read straight out of the semantics tree. */
     private fun ComposeContentTestRule.focusedLabel(): String? =
         onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()
@@ -245,6 +256,20 @@ class PlaylistsSettingsFocusTest {
             }
         }
         assertFocusedOn(label)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.awaitDialogActionFocused(label: String, timeoutMs: Long = 5_000) {
+        val matcher = dialogActionButton(label) and isFocused()
+        waitUntil(timeoutMs) { onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(matcher).assertCountEquals(1)
+    }
+
+    /** Press on the dialog action scoped by its title, like a remote does in the confirmation. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.pressDialogAction(label: String, key: Key) {
+        onNode(dialogActionButton(label) and isFocused()).performKeyInput { pressKey(key) }
+        waitForIdle()
     }
 
     /** Press on the node that actually has focus, like a remote does. */
