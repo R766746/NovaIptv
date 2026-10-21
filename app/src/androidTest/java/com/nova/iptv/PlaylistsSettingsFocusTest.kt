@@ -157,10 +157,7 @@ class PlaylistsSettingsFocusTest {
         rule.awaitFocusedOn("Cancel")
         // Target the dialog's focused Cancel button directly: the underlying playlist card remains
         // composed behind the dialog and may have its own focused semantics node on the emulator.
-        rule.onNode(actionButton("Cancel") and isFocused()).performKeyInput {
-            pressKey(Key.DirectionRight)
-        }
-        rule.waitForIdle()
+        rule.pressKeyOn("Cancel", Key.DirectionRight)
         // Two "Delete" buttons exist now (card + dialog); verify the dialog's button receives focus.
         rule.awaitFocusedOn("Delete")
         rule.pressOnFocused(Key.DirectionCenter)
@@ -254,6 +251,13 @@ class PlaylistsSettingsFocusTest {
     @OptIn(ExperimentalTestApi::class)
     private fun ComposeContentTestRule.pressOnFocused(key: Key) {
         onAllNodes(isFocused()).onFirst().performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
+    /** Target a named focused action when multiple roots (such as a Dialog and its screen) coexist. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.pressKeyOn(label: String, key: Key) {
+        onNode(actionButton(label) and isFocused()).performKeyInput { pressKey(key) }
         waitForIdle()
     }
 

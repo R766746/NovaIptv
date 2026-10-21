@@ -85,8 +85,21 @@ jobs:
           tail -n 40 /tmp/unit.log
           exit $code
       - name: Compile Android instrumentation test variants
-        # Compile the androidTest source set even when the emulator job cannot boot.
-        run: ./gradlew :app:compileTvDebugAndroidTestKotlin :app:compilePhoneDebugAndroidTestKotlin --no-parallel --stacktrace
+        # Compile the androidTest source set even when the emulator job cannot boot, and surface
+        # Kotlin diagnostics in annotations so a failure is actionable without downloading logs.
+        run: |
+          set +e
+          ./gradlew :app:compileTvDebugAndroidTestKotlin :app:compilePhoneDebugAndroidTestKotlin --no-parallel --stacktrace > /tmp/androidtest-compile.log 2>&1
+          code=$?
+          set -e
+          echo "gradle exit code: $code"
+          grep -nE "^e: |error: |Execution failed for task|FAILURE: |> Task .* FAILED|Unresolved reference|Type mismatch|No parameter with name|Not enough information|Too many arguments" \
+            /tmp/androidtest-compile.log | head -n 40 > /tmp/androidtest-compile.errs || true
+          while IFS= read -r line; do
+            printf '::error ::%s\n' "$line"
+          done < /tmp/androidtest-compile.errs
+          tail -n 40 /tmp/androidtest-compile.log
+          exit $code
       - name: Run Android lint
         # Non-blocking for merge while lint findings are triaged; assemble + unit tests are the gate.
         # Reports still upload below. Flip continue-on-error off once lint is clean on CI.
