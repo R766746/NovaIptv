@@ -155,9 +155,14 @@ class PlaylistsSettingsFocusTest {
         // ConfirmDialog parks focus on "Cancel" (`Components.kt:969-972`), so confirming takes a
         // deliberate Right + OK; nothing in the card is reachable while the dialog is up.
         rule.awaitFocusedOn("Cancel")
-        rule.pressOnFocused(Key.DirectionRight)
-        // Two "Delete" buttons exist now (card + dialog); exactly one of them holds focus.
-        rule.assertFocusedOn("Delete")
+        // Target the dialog's focused Cancel button directly: the underlying playlist card remains
+        // composed behind the dialog and may have its own focused semantics node on the emulator.
+        rule.onNode(actionButton("Cancel") and isFocused()).performKeyInput {
+            pressKey(Key.DirectionRight)
+        }
+        rule.waitForIdle()
+        // Two "Delete" buttons exist now (card + dialog); verify the dialog's button receives focus.
+        rule.awaitFocusedOn("Delete")
         rule.pressOnFocused(Key.DirectionCenter)
         rule.waitForIdle()
         assertEquals(1, deletes)
