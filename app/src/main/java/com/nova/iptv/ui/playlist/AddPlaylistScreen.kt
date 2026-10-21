@@ -89,6 +89,7 @@ import com.nova.iptv.data.local.media.StorageNodeItem
 import com.nova.iptv.data.playlist.ImportException
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
+import com.nova.iptv.data.playlist.PlaylistUrlNormalizer
 import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.nav.PlayTarget
@@ -829,6 +830,7 @@ private fun SmartForm(
     var ua by rememberSaveable { mutableStateOf("") }
     var forceType by rememberSaveable { mutableStateOf<String?>(null) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var attemptedSubmit by rememberSaveable { mutableStateOf(false) }
     val colors = LocalNovaPalette.current
     val nameFocus = remember { FocusRequester() }
     // Land focus on the first field: a TV form that opens with nothing focused looks dead until
@@ -845,6 +847,22 @@ private fun SmartForm(
         lowerUrl.contains("1stream") -> "1STREAM"
         else -> "M3U"
     }
+    val normalizedUrl = PlaylistUrlNormalizer.normalize(url)
+    val normalizedPortalUrl = PlaylistUrlNormalizer.normalizePortal(url)
+    val normalizedEpgUrl = if (epg.isBlank()) "" else PlaylistUrlNormalizer.normalize(epg)
+    val needsCredentials = detectedType == "XTREAM" || detectedType == "1STREAM"
+    val invalidUrl = normalizedUrl == null || (needsCredentials && normalizedPortalUrl.isNullOrBlank())
+    val normalizedMac = StalkerPortalClient.normalizeMac(mac)
+    val validMac = normalizedMac.matches(Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$"))
+    val validationIssue = when {
+        invalidUrl -> if (url.isBlank()) R.string.playlist_validation_url_required else R.string.playlist_validation_url_invalid
+        needsCredentials && user.isBlank() -> R.string.playlist_validation_username_required
+        needsCredentials && pass.isBlank() -> R.string.playlist_validation_password_required
+        detectedType == "STALKER" && !validMac -> R.string.playlist_validation_mac_invalid
+        detectedType == "M3U" && epg.isNotBlank() && normalizedEpgUrl == null -> R.string.playlist_validation_epg_invalid
+        else -> null
+    }
+    val validationMessage = validationIssue.takeIf { attemptedSubmit }
 
     LaunchedEffect(url) {
         val trimmed = url.trim()
@@ -876,7 +894,11 @@ private fun SmartForm(
             value = name,
             modifier = Modifier.focusRequester(nameFocus),
         ) { name = it }
-        Field(stringResource(R.string.field_url), url) { url = it }
+        Field(
+            stringResource(R.string.field_url),
+            url,
+            isError = attemptedSubmit && invalidUrl,
+        ) { url = it }
 
         Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -895,10 +917,23 @@ private fun SmartForm(
         }
 
         if (detectedType == "XTREAM" || detectedType == "1STREAM") {
-            Field(stringResource(R.string.field_username), user) { user = it }
-            Field(stringResource(R.string.field_password), pass, secret = true) { pass = it }
+            Field(
+                stringResource(R.string.field_username),
+                user,
+                isError = attemptedSubmit && user.isBlank(),
+            ) { user = it }
+            Field(
+                stringResource(R.string.field_password),
+                pass,
+                secret = true,
+                isError = attemptedSubmit && pass.isBlank(),
+            ) { pass = it }
         } else if (detectedType == "STALKER") {
-            Field(stringResource(R.string.field_mac_address), mac) { mac = it }
+            Field(
+                stringResource(R.string.field_mac_address),
+                mac,
+                isError = attemptedSubmit && !validMac,
+            ) { mac = it }
         } else {
             // M3U advanced. This row used to be a bare dpadClickable Text: focus moved onto it
             // with no visual change at all, so on a TV it looked like focus had been lost.
@@ -934,11 +969,24 @@ private fun SmartForm(
                 )
             }
             if (showAdvanced) {
-                Field(stringResource(R.string.field_epg_url), epg) { epg = it }
+                Field(
+                    stringResource(R.string.field_epg_url),
+                    epg,
+                    isError = attemptedSubmit && epg.isNotBlank() && normalizedEpgUrl == null,
+                ) { epg = it }
                 Field(stringResource(R.string.field_user_agent), ua) { ua = it }
             }
         }
 
+        validationMessage?.let { messageRes ->
+            Text(
+                stringResource(messageRes),
+                color = colors.danger,
+                fontSize = 12.sp,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            )
+        }
         Spacer(Modifier.height(8.dp))
 
         Row(
@@ -949,11 +997,14 @@ private fun SmartForm(
             FocusButton(
                 label = stringResource(R.string.add_playlist),
                 onClick = {
-                    when (detectedType) {
-                        "XTREAM" -> vm.importXtream(name, url, user, pass, onDone)
-                        "1STREAM" -> vm.import1Stream(name, url, user, pass, onDone)
-                        "STALKER" -> vm.importStalker(name, url, mac, onDone)
-                        else -> vm.importM3u(name, url, epg, ua, onDone)
+                    attemptedSubmit = true
+                    if (validationIssue == null && normalizedUrl != null) {
+                        when (detectedType) {
+                            "XTREAM" -> vm.importXtream(name, normalizedPortalUrl.orEmpty(), user, pass, onDone)
+                            "1STREAM" -> vm.import1Stream(name, normalizedPortalUrl.orEmpty(), user, pass, onDone)
+                            "STALKER" -> vm.importStalker(name, normalizedUrl, normalizedMac, onDone)
+                            else -> vm.importM3u(name, normalizedUrl, normalizedEpgUrl.orEmpty(), ua, onDone)
+                        }
                     }
                 },
             )
@@ -1202,6 +1253,7 @@ private fun Field(
     value: String,
     modifier: Modifier = Modifier,
     secret: Boolean = false,
+    isError: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -1210,7 +1262,11 @@ private fun Field(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             label,
-            color = if (focused) colors.accent else colors.muted,
+            color = when {
+                isError -> colors.danger
+                focused -> colors.accent
+                else -> colors.muted
+            },
             fontSize = 11.sp,
             letterSpacing = 1.2.sp,
             fontWeight = FontWeight.SemiBold,
@@ -1228,8 +1284,12 @@ private fun Field(
                     .onFocusChanged { focused = it.isFocused }
                     .background(colors.surface2, RoundedCornerShape(10.dp))
                     .border(
-                        width = if (focused) 2.dp else 1.dp,
-                        color = if (focused) colors.accent else colors.muted.copy(alpha = 0.28f),
+                        width = if (focused || isError) 2.dp else 1.dp,
+                        color = when {
+                            isError -> colors.danger
+                            focused -> colors.accent
+                            else -> colors.muted.copy(alpha = 0.28f)
+                        },
                         shape = RoundedCornerShape(10.dp),
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp),

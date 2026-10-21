@@ -12,6 +12,12 @@ enum class MobileSourceType {
     SINGLE_STREAM,
 }
 
+/** Pairing authorization must fail closed when the server has no active code. */
+internal object MobileSetupPairingPolicy {
+    fun isAuthorized(expectedCode: String?, submittedCode: String?): Boolean =
+        !expectedCode.isNullOrBlank() && submittedCode == expectedCode
+}
+
 data class MobileSetupPayload(
     val type: MobileSourceType,
     val name: String,

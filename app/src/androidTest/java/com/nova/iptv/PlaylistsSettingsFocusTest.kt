@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -223,7 +224,7 @@ class PlaylistsSettingsFocusTest {
     /** Label of whatever holds focus right now, read straight out of the semantics tree. */
     private fun ComposeContentTestRule.focusedLabel(): String? =
         onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()
-            ?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 
     private fun ComposeContentTestRule.assertFocusedOn(label: String) {
         onAllNodes(actionButton(label) and isFocused()).assertCountEquals(1)

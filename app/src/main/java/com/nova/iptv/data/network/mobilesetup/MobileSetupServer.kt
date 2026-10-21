@@ -83,7 +83,7 @@ class MobileSetupServer(
         serverSocket = boundSocket
         val url = "http://$ip:$selectedPort/"
         serverUrl = url
-        Timber.i("MobileSetupServer started at %s (code=%s)", url, code)
+        Timber.i("MobileSetupServer started at %s", url)
 
         autoStopJob?.cancel()
         autoStopJob = scope.launch {
@@ -183,8 +183,8 @@ class MobileSetupServer(
                     val submittedCode = headerCode?.takeIf { it.isNotBlank() }
                         ?: payload?.code?.takeIf { it.isNotBlank() }
 
-                    if (expectedCode != null && submittedCode != expectedCode) {
-                        Timber.w("MobileSetupServer: invalid or missing pairing code")
+                    if (!MobileSetupPairingPolicy.isAuthorized(expectedCode, submittedCode)) {
+                        Timber.w("MobileSetupServer: unauthorized setup request")
                         sendJsonResponse(writer, 403, """{"error":"Invalid or missing pairing code"}""")
                     } else if (payload != null) {
                         onPayloadReceived(payload)

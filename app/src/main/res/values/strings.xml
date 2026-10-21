@@ -114,6 +114,12 @@
     <string name="field_portal">Portal</string>
     <string name="field_username">Username</string>
     <string name="field_password">Password</string>
+    <string name="playlist_validation_url_required">Enter a playlist or provider URL.</string>
+    <string name="playlist_validation_url_invalid">Enter a valid HTTP or HTTPS URL.</string>
+    <string name="playlist_validation_username_required">Enter your provider username.</string>
+    <string name="playlist_validation_password_required">Enter your provider password.</string>
+    <string name="playlist_validation_mac_invalid">Enter a valid MAC address (for example, 00:1A:79:00:11:22).</string>
+    <string name="playlist_validation_epg_invalid">Enter a valid HTTP or HTTPS EPG URL, or leave it blank.</string>
     <string name="action_show_password">Show password</string>
     <string name="action_hide_password">Hide password</string>
     <string name="action_cancel">Cancel</string>
