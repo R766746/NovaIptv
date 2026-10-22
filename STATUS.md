@@ -12,7 +12,7 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 - Canonical source audited: `origin/main` at `0e85116`.
 - Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
 - Play identity: `studio.vesper.player`.
-- Current candidate: `1.0.6 (6)`.
+- Current candidate: `1.0.8 (8)` (pending final APK device verification; see the latest release-candidate follow-up).
 - Room schema: 18, with schemas 1–18 committed (18.json hash computed by `tools/room_schema_hash.py`; confirmed by `Migration1To17Test` on CI).
 - Monetization foundation exists; enforcement remains disabled.
 - Baseline and startup profiles are committed and packaged.
@@ -1965,3 +1965,10 @@ download UI belong exclusively in `vesper-website`.
 - Added display-only TV Guide category stripes with neutral fallback; no model or Room schema changes.
 - Fixed the Android TV playlist-focus test helper to return the semantics text string. CI now compiles both TV/phone androidTest variants independently of emulator boot, and instrumentation cannot pass when no test-result XML exists.
 - **Verification:** `git diff --check` passed; `strings.xml` parses as valid XML. `python3 tools/static_checks.py` remains nonzero due to an existing hard finding in unchanged `app/src/test/java/com/nova/iptv/catchup/CatchupUrlBuilderTest.kt` (`assertNull` unresolved), alongside existing unused-import findings. Gradle verification is **unverified — CI pending** because this sandbox has no Java/JDK or Android SDK. No APK was assembled or deployed; device verification remains a user gate. Do not merge to `main` before that verification.
+
+## Release Candidate Follow-up (2026-10-22)
+
+- The physical-device smoke-test report from commit `54f3baf` found that the APKs were still **1.0.7 / versionCode 7**, so those checks do not satisfy the requested 1.0.8 release gate. The Motorola razr was offline; phone-variant hardware verification remains outstanding.
+- Bumped the candidate to **1.0.8 / versionCode 8** and updated release metadata / notes.
+- Replaced the developer-build billing message with clear free-release messaging: Premium is coming in a future update, purchases are unavailable, and the unconfigured screen labels the current state as Vesper Free.
+- CI run `39815587512` passed on `54f3baf`; that run predates this version/UI correction. Re-run CI and rebuild/install the new 1.0.8 APKs before considering the release verified. Do not merge before final device checks.

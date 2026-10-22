@@ -22,7 +22,7 @@ stale; its own header says so. Reading it "for context" costs ~21K tokens and re
 | Fact | Value | Source |
 |---|---|---|
 | App identity | `studio.vesper.player` | `STATUS.md` |
-| Current candidate | `1.0.7` (versionCode 7) | `app/build.gradle.kts:126-127` |
+| Current candidate | `1.0.8` (versionCode 8) | `app/build.gradle.kts:126-127` |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 | `app/build.gradle.kts` |
 | Room schema | 18 (schemas 1-18 committed) | `STATUS.md`, `app/schemas/` |
 | Modules | `:app`, `:baselineprofile`, `:core-import`, `:core-domain` | `settings.gradle.kts` |

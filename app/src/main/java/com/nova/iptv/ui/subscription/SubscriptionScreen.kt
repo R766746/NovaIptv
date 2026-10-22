@@ -168,7 +168,7 @@ fun SubscriptionScreen(
         ) {
             Column(Modifier.padding(horizontal = 28.dp, vertical = 20.dp)) {
                 Text(
-                    text = entitlementLabel(entitlement),
+                    text = if (configured) entitlementLabel(entitlement) else stringResource(R.string.subscription_free),
                     color = colors.onBackground,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
