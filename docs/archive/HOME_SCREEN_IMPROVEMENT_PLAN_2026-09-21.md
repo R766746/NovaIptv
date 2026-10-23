@@ -328,7 +328,7 @@ Fix B1 and then upgrade the card:
 - Keep the existing `key` / `contentType` on every rail; fixed strips use `Row` (codelab guidance).
 - Budget the whole screen at 60 fps while flinging with 3 rows of images warm; measure with the
   existing `baselineprofile/` module (`ChannelScrollBenchmark`) or `adb shell dumpsys gfxinfo
-  studio.vesper.player` as `MANUAL_QA.md` does, on a mid-range phone, before/after.
+  studio.vesper.player` on a mid-range phone, before/after.
 
 ---
 

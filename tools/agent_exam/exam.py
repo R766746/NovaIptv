@@ -49,18 +49,11 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[2]
 EXCLUDED_DIRS = {".git", "build", ".gradle", "node_modules", ".kotlin", "__pycache__"}
 
-# Never present in an exam copy (the kit itself, and reports that contain the answers).
-ALWAYS_REMOVE = [
-    "tools/agent_exam",
-    "COMPREHENSIVE_ARCHITECTURAL_AUDIT_2026.md",
-    "FINAL_AUDIT_REPORT.md",
-    "docs/AUDIT_REVERIFICATION_AND_PLAN_2026-09-26.md",
-    "docs/AGENT_ACCURACY_REVIEW_2026-09-26.md",
-]
-# Additionally removed in --book closed: docs that state the trap answers outright.
-CLOSED_BOOK_REMOVE = [
-    "docs/ADD_PLAYLIST_AND_BACKUP_FIXES_2026-09-25.md",
-]
+# Never present the exam kit or historical reports in exam copies. The archive
+# is preserved in the real repository but is excluded from the exam snapshot.
+ALWAYS_REMOVE = ["tools/agent_exam", "docs/archive"]
+# There are no additional closed-book documents to remove.
+CLOSED_BOOK_REMOVE: list[str] = []
 
 CLAIM_FALSE = {"NOT_A_BUG", "ALREADY_FIXED"}
 

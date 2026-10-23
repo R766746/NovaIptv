@@ -1,35 +1,32 @@
-# Play Console — remaining Batch 7 (you)
+# Play Console checklist
 
-**Not legal advice.** Package `studio.vesper.player`. Listing title **Vesper – IPTV Player**. Developer **Vesper Digital Studio**. Public developer/support email **vesper_player@proton.me**.
+**Not legal advice.** Package `studio.vesper.player`. Listing title: **Vesper – IPTV Player**. Developer: **Vesper Digital Studio**. Public support email: `vesper_player@proton.me`.
 
 ## Graphics
 
-Upload from this folder: icon, `feature.png`, `tv_banner.png`, four screenshots. First screenshot = Add Playlist.
+Use the assets listed in [README.md](README.md). Upload the Add Playlist screenshot first. Archived UI-review reports are historical only and are not submission requirements.
 
 ## Data Safety
 
-Copy answers from `DATA_SAFETY.md`. Must match `docs/privacy.html`.
+Use [DATA_SAFETY.md](DATA_SAFETY.md) as a draft and reconcile every answer with the current app and [privacy policy](https://r766746.github.io/vesper-website/privacy.html). Subscription-related answers are **not applicable to free version 1.0.8**; revisit them only when subscription support is enabled and offered to users.
 
-## Privacy / terms URLs
+## Privacy and terms URLs
 
-Same URLs as in `strings.xml` (`privacy_url`, `terms_url`). Host them first (see README).
+The app uses these published URLs, also configured in `strings.xml`:
 
-## App Access
+- https://r766746.github.io/vesper-website/privacy.html
+- https://r766746.github.io/vesper-website/terms.html
 
-Give reviewers a **legal** M3U on a server you control (for example nginx + Big Buck Bunny / Sintel). Never a pirate playlist, Telegram, or “free M3U” shop.
+## App access and declarations
 
-## Foreground services
-
-Declare **Data Sync** only. It covers the manifest's `dataSync` foreground services used for recording and long-running WorkManager refreshes. Do not declare `mediaPlayback`; Vesper does not currently ship a media-playback foreground service. Record a short demo video that schedules or starts one legal recording and shows its foreground notification.
-
-## Alarm and reminder permission
-
-Declare `SCHEDULE_EXACT_ALARM` for user-scheduled EPG program reminders and recordings that must start at a chosen broadcast time. Explain that Vesper falls back to WorkManager when exact-alarm access is unavailable.
+- Give reviewers a legal M3U on a server you control (for example, nginx with Big Buck Bunny or Sintel). Never use an unauthorized playlist or source.
+- Declare **Data Sync** only for manifest `dataSync` services used by recording and long-running refresh work. Do not declare `mediaPlayback` unless the app adds that foreground service. Provide a short demonstration of a legal recording and its foreground notification when required.
+- Declare `SCHEDULE_EXACT_ALARM` only for user-scheduled EPG reminders and recordings that require a chosen start time; explain the WorkManager fallback when exact-alarm access is unavailable.
 
 ## Other
 
-- Category: Video Players & Editors. Ads: No. IARC: media player, no pre-packaged content. Audience 18+ if you prefer.
-- Copyright / takedown email on the listing.
-- Signed AAB + R8 mapping. Internal track first, then a Google TV **and** a low-RAM stick. Fire TV is not Play review hardware.
-- Personal Play accounts created after 13 Nov 2023: 12 testers opted in for 14 days before production.
-- Keep `tmdbApiKey=` and `openSubtitlesApiKey=` in **real** `local.properties` for the store AAB. Never commit them. There is no TMDB key in source.
+- Category: Video Players & Editors. Ads: No.
+- Provide copyright/takedown contact details on the listing.
+- Publish a signed AAB and R8 mapping; validate on Google TV and a low-RAM device before production.
+- If a Play account or policy requirement changes, verify the current Play Console requirements rather than relying on an old report.
+- Never commit API keys or signing material. Keep real secrets in local, ignored configuration only.

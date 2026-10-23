@@ -1,6 +1,8 @@
-# FINAL COPY — Vesper TV Guide: Analysis, Improvement Ideas & Implementation Plan
+# Historical AI analysis — Vesper TV guide
 
-*Analysis only — no repository files were modified. Prepared 2026-09-02 against commit `d86708e` (`main`).*
+> Prepared 2026-09-02 against commit `d86708e`. This is not a current implementation plan: proposed findings and recommendations have not been reconciled against the current source. Verify each item independently before acting.
+
+*Analysis only — no repository files were modified.*
 
 ## 1. Repository verification
 
@@ -102,4 +104,4 @@ Vesper's guide has an unusually strong engineering foundation (streaming ingest,
 
 ---
 
-That's the final copy. It's still analysis-only — nothing has been written to either repository. If you want, I can save it as `GUIDE_IMPROVEMENT_PLAN.md` in the repo, or begin Phase 0 implementation on this session's branch (`arena/01a05836-novaiptv`).
+Historical analysis only. Its findings, priority order, and release procedure were not revalidated against the current tree; use current source, tests, `AGENTS.md`, and `STATUS.md` before treating any point as actionable.

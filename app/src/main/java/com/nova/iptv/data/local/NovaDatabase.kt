@@ -435,8 +435,8 @@ abstract class NovaDatabase : RoomDatabase() {
          * Guide, now/next and per-channel schedule queries all filter on channelId and order or
          * range on startMs. With only channelId indexed SQLite had to sort each channel's rows
          * (`USE TEMP B-TREE FOR ORDER BY`). Measured on a ~1M-programme database: guide window
-         * 121 ms -> 45 ms, next-programme 62 us -> 11 us, +3% file size, no ingest slowdown
-         * (docs/AUDIT_REVERIFICATION_AND_PLAN_2026-09-26.md, C1). Index-only change: no rows are
+         * 121 ms -> 45 ms, next-programme 62 us -> 11 us, +3% file size, no ingest slowdown.
+         * Index-only change: no rows are
          * touched by the index swap, and the build is a one-off cost on the first launch after
          * the update.
          *
