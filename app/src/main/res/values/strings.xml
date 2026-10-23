@@ -114,6 +114,12 @@
     <string name="field_portal">Portal</string>
     <string name="field_username">Username</string>
     <string name="field_password">Password</string>
+    <string name="playlist_validation_url_required">Enter a playlist or provider URL.</string>
+    <string name="playlist_validation_url_invalid">Enter a valid HTTP or HTTPS URL.</string>
+    <string name="playlist_validation_username_required">Enter your provider username.</string>
+    <string name="playlist_validation_password_required">Enter your provider password.</string>
+    <string name="playlist_validation_mac_invalid">Enter a valid MAC address (for example, 00:1A:79:00:11:22).</string>
+    <string name="playlist_validation_epg_invalid">Enter a valid HTTP or HTTPS EPG URL, or leave it blank.</string>
     <string name="action_show_password">Show password</string>
     <string name="action_hide_password">Hide password</string>
     <string name="action_cancel">Cancel</string>
@@ -777,11 +783,11 @@
     <string name="about_terms">Terms of use</string>
     <string name="about_feedback">Send feedback</string>
     <string name="sec_subscription">Subscription</string>
-    <string name="subscription_settings_description">View Premium status, compare plans, restore a purchase, or manage billing through Google Play.</string>
+    <string name="subscription_settings_description">Vesper Premium is coming soon in a future update. This release is free; purchases are not available yet.</string>
     <string name="subscription_open">Vesper Premium</string>
     <string name="subscription_title">Vesper Premium</string>
-    <string name="subscription_value">Premium includes multiview, recording and reminders, catch-up, timeshift, additional playlists, advanced editors, backup and themes. Vesper provides no channels or media.</string>
-    <string name="subscription_not_configured">Purchases are disabled in this development build. Add the RevenueCat Google public SDK key only after Play products and the Premium entitlement are configured.</string>
+    <string name="subscription_value">Premium is planned to include multiview, recording and reminders, catch-up, timeshift, additional playlists, advanced editors, backup and themes. This release is free; purchases are not available yet. Vesper provides no channels or media.</string>
+    <string name="subscription_not_configured">Premium is coming soon in a future update. This release is free, and purchases are not available yet.</string>
     <string name="subscription_loading">Checking Google Play plans…</string>
     <string name="subscription_no_plans">No eligible plans are available. Check Google Play and try again.</string>
     <string name="subscription_disclosure">Any free trial and the recurring price are confirmed by Google Play before purchase. Subscriptions auto-renew until cancelled. Cancel anytime in Google Play.</string>
@@ -890,7 +896,7 @@
     <string name="mobile_parental_pin_title">Enter your PIN</string>
     <string name="mobile_parental_pin_body">This channel is protected by parental controls.</string>
 
-    <string name="mobile_settings_subscription_summary">Premium features, plans and purchase restore</string>
+    <string name="mobile_settings_subscription_summary">Premium is coming soon; this release is free.</string>
 
     <string name="mobile_settings_confirm_delete_source_title">Delete this source?</string>
     <string name="mobile_settings_confirm_delete_source_body">%1$s and every channel, movie and series it imported will be removed from this device. You can add it again later, but it has to be imported from scratch.</string>

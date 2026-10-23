@@ -109,6 +109,7 @@ import com.nova.iptv.ui.mobile.components.MobileLoadingState
 import com.nova.iptv.ui.mobile.parental.MobilePinDialog
 import com.nova.iptv.ui.player.PlayerUiState
 import com.nova.iptv.ui.player.PlayerViewModel
+import com.nova.iptv.ui.player.SleepTimerBadge
 import com.nova.iptv.ui.theme.MobileDimens
 import com.nova.iptv.ui.player.QuickChannelItem
 import com.nova.iptv.ui.player.QuickListState
@@ -360,6 +361,7 @@ fun MobilePlayerScreen(
                     title = displayTitle,
                     vm = vm,
                     clock24h = clock24h,
+                    sleepTimerEndAtMs = sleepTimerEndAtMs,
                     isLive = isLive,
                     onBack = onBack,
                     onChannels = if (isLive) {
@@ -573,6 +575,7 @@ private fun PlayerTopBar(
     title: String,
     vm: PlayerViewModel,
     clock24h: Boolean,
+    sleepTimerEndAtMs: Long,
     isLive: Boolean,
     onBack: () -> Unit,
     onChannels: (() -> Unit)?,
@@ -677,6 +680,12 @@ private fun PlayerTopBar(
                     tint = Color.White,
                 )
             }
+        }
+        if (sleepTimerEndAtMs > System.currentTimeMillis()) {
+            SleepTimerBadge(
+                deadlineMs = sleepTimerEndAtMs,
+                modifier = Modifier.padding(start = 56.dp, top = 2.dp),
+            )
         }
     }
 }

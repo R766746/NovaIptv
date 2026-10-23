@@ -797,6 +797,7 @@ private fun ProgramCell(
 ) {
     val colors = LocalNovaPalette.current
     val past = program.isPast(now)
+    val categoryColor = GuideCategoryPolicy.colorFor(program)
     Box(
         modifier
             .onFocusChanged { if (it.isFocused) onFocused() }
@@ -807,9 +808,20 @@ private fun ProgramCell(
             .dpadClickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Column {
+        Column(Modifier.padding(start = if (categoryColor != null) 6.dp else 0.dp)) {
             Text(program.title, color = colors.onBackground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             Text(TimeFmt.range(program.startMs, program.endMs, clock24h), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+        }
+        categoryColor?.let { color ->
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(3.dp)
+                    .padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color),
+            )
         }
         if (program.isNow(now)) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(program.progress(now)).height(2.dp).background(colors.accent))

@@ -12,7 +12,7 @@ zero discrepancies; see `CONSOLIDATED_PROJECT_AUDIT_VERIFICATION_2026-09-10.md`.
 - Canonical source audited: `origin/main` at `0e85116`.
 - Audit report commit: `1f15895` on `consolidated-project-audit` before promotion.
 - Play identity: `studio.vesper.player`.
-- Current candidate: `1.0.6 (6)`.
+- Current candidate: `1.0.8 (8)` (pending final APK device verification; see the latest release-candidate follow-up).
 - Room schema: 18, with schemas 1–18 committed (18.json hash computed by `tools/room_schema_hash.py`; confirmed by `Migration1To17Test` on CI).
 - Monetization foundation exists; enforcement remains disabled.
 - Baseline and startup profiles are committed and packaged.
@@ -1956,3 +1956,19 @@ download UI belong exclusively in `vesper-website`.
   3. `okOnAnotherActionDeletesNothingAndDeleteNeedsASecondPress` — OK while "Update now" holds focus fires only the refresh (guards against the old invisible 0 dp Delete intercepting a neighbour's OK); OK on a focused "Delete" opens `ConfirmDialog` without deleting; Right + OK inside the dialog (focus starts on "Cancel" per `Components.kt`) is what actually invokes `onDelete`.
 - **Verification:** `python3 tools/static_checks.py` clean for the new file (no findings); bracket/quote balance and import audit pass. Not compiled locally — this sandbox has no JDK/Android SDK (`java` not found), so per AGENTS.md §4 the compile/connected-run verification is **CI pending**: the test will build and run in the `instrumentation` job of the next push to `main` (`:app:connectedTvDebugAndroidTest` on a disposable TV emulator, which is exactly the 960x540 dp viewport class this test forces via `ForcedSize`).
 - **Next:** sync the latest TV release APK to the Stream TV Soundbar (when awake) and confirm the in-flight CI run 39450115638 for 7e80ef2 is green on both `verify` and `instrumentation` before Play Store launch prep.
+
+## Setup, Pairing, Player & Guide Polish (2026-10-20)
+
+- Added input-only HTTP(S) URL normalization for Smart Form playlist/portal/EPG URLs. Scheme-less hosts default to `http://` per project policy; HTTPS and full M3U query/path content are preserved. Added source-specific URL/credential/MAC validation with compact inline feedback; playlist name remains optional.
+- Mobile setup no longer logs the pairing PIN. Payload authorization now fails closed when the pairing code is missing or inactive; added pairing-policy unit cases.
+- Added a minute-boundary sleep countdown badge, scoped to the visible TV player overlay/mobile top bar, without a PlayerViewModel-wide ticker.
+- Added display-only TV Guide category stripes with neutral fallback; no model or Room schema changes.
+- Fixed the Android TV playlist-focus test helper to return the semantics text string. CI now compiles both TV/phone androidTest variants independently of emulator boot, and instrumentation cannot pass when no test-result XML exists.
+- **Verification:** `git diff --check` passed; `strings.xml` parses as valid XML. `python3 tools/static_checks.py` remains nonzero due to an existing hard finding in unchanged `app/src/test/java/com/nova/iptv/catchup/CatchupUrlBuilderTest.kt` (`assertNull` unresolved), alongside existing unused-import findings. Gradle verification is **unverified — CI pending** because this sandbox has no Java/JDK or Android SDK. No APK was assembled or deployed; device verification remains a user gate. Do not merge to `main` before that verification.
+
+## Release Candidate Follow-up (2026-10-22)
+
+- The physical-device smoke-test report from commit `54f3baf` found that the APKs were still **1.0.7 / versionCode 7**, so those checks do not satisfy the requested 1.0.8 release gate. The Motorola razr was offline; phone-variant hardware verification remains outstanding.
+- Bumped the candidate to **1.0.8 / versionCode 8** and updated release metadata / notes.
+- Replaced the developer-build billing message with clear free-release messaging: Premium is coming in a future update, purchases are unavailable, and the unconfigured screen labels the current state as Vesper Free.
+- CI run `39815587512` passed on `54f3baf`; that run predates this version/UI correction. Re-run CI and rebuild/install the new 1.0.8 APKs before considering the release verified. Do not merge before final device checks.

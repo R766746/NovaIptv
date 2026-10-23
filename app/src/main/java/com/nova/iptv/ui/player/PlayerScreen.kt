@@ -815,6 +815,10 @@ fun PlayerScreen(
                             Text(stringResource(R.string.player_recording_badge), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    if (state.sleepTimerEndAtMs > System.currentTimeMillis()) {
+                        Spacer(Modifier.width(8.dp))
+                        SleepTimerBadge(deadlineMs = state.sleepTimerEndAtMs)
+                    }
                     if (state.isLive) {
                         Spacer(Modifier.width(10.dp))
                         FocusButton(

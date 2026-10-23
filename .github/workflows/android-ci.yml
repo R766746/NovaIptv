@@ -12,7 +12,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Cold release-variant assembly can take ~40 minutes; keep optional lint in its own job.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -84,20 +85,73 @@ jobs:
           done < /tmp/unit.errs
           tail -n 40 /tmp/unit.log
           exit $code
-      - name: Run Android lint
-        # Non-blocking for merge while lint findings are triaged; assemble + unit tests are the gate.
-        # Reports still upload below. Flip continue-on-error off once lint is clean on CI.
-        continue-on-error: true
-        run: ./gradlew lintDebug --stacktrace
+      - name: Compile Android instrumentation test variants
+        # Compile the androidTest source set even when the emulator job cannot boot, and surface
+        # Kotlin diagnostics in annotations so a failure is actionable without downloading logs.
+        run: |
+          set +e
+          ./gradlew :app:compileTvDebugAndroidTestKotlin :app:compilePhoneDebugAndroidTestKotlin --no-parallel --stacktrace > /tmp/androidtest-compile.log 2>&1
+          code=$?
+          set -e
+          echo "gradle exit code: $code"
+          grep -nE "^e: |error: |Execution failed for task|FAILURE: |> Task .* FAILED|Unresolved reference|Type mismatch|No parameter with name|Not enough information|Too many arguments" \
+            /tmp/androidtest-compile.log | head -n 40 > /tmp/androidtest-compile.errs || true
+          while IFS= read -r line; do
+            printf '::error ::%s\n' "$line"
+          done < /tmp/androidtest-compile.errs
+          tail -n 40 /tmp/androidtest-compile.log
+          exit $code
       - name: Upload verification reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-verification-reports
           path: |
-            app/build/reports/lint-results-debug.*
             app/build/reports/tests/
             app/build/test-results/
+          if-no-files-found: ignore
+
+  # Lint is informational during release prep. Keep it isolated so a slow lint task cannot
+  # consume the verification job's execution budget after build, unit, and androidTest compilation pass.
+  lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Configure Android SDK
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME must be set on ubuntu-latest}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          rm -rf "$ANDROID_HOME/tools"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n1 || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $ANDROID_HOME" >&2
+            ls -la "$ANDROID_HOME" >&2 || true
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/tmp/sdk-licenses.log 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run TV debug lint
+        run: ./gradlew :app:lintTvDebug --stacktrace
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-report
+          path: app/build/reports/lint-results-tvDebug.*
           if-no-files-found: ignore
 
   instrumentation:
@@ -143,9 +197,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Run instrumentation tests on a disposable emulator
-        # A cold emulator can fail to boot on free runners, so this step never fails the job by
-        # itself. "Summarize instrumentation results" does: failing tests or a broken androidTest
-        # build are real failures; only a run with no build error and no results is tolerated.
+        # Keep the result summary authoritative: a green instrumentation job must contain actual
+        # test results. A boot failure is reported as infrastructure failure, never as a test pass.
         continue-on-error: true
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -168,9 +221,8 @@ jobs:
           import re
           import xml.etree.ElementTree as ET
 
-          # The emulator step keeps continue-on-error because a cold emulator can fail to boot on
-          # free runners. That excuse covers infrastructure only. A failing test or androidTest
-          # code that no longer compiles fails the job here: both hid for weeks behind the flag.
+          # The emulator step keeps continue-on-error so this summary can report its failure with
+          # context. Missing results are always a failed instrumentation check; they are never a pass.
           files = glob.glob("app/build/outputs/androidTest-results/connected/**/TEST-*.xml", recursive=True)
           if not files:
               try:
@@ -187,8 +239,11 @@ jobs:
               if missing:
                   print(f"::error title=instrumentation::Gradle task not found: {missing.group(1)} - no test ran.")
                   raise SystemExit(1)
-              print("::warning title=instrumentation::No result XML and no build failure - emulator/infrastructure problem, not blocking.")
-              raise SystemExit(0)
+              detail = "emulator/infrastructure failure or instrumentation never ran"
+              if log:
+                  detail = "no test result XML was produced; inspect instrumentation.log for the emulator or Gradle failure"
+              print(f"::error title=instrumentation::No result XML - {detail}; this check cannot pass without executed tests.")
+              raise SystemExit(1)
           total = failed = skipped = 0
           failures, classes = [], set()
           for path in files:

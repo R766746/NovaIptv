@@ -1,5 +1,6 @@
 package com.nova.iptv.playlist
 
+import com.nova.iptv.data.network.mobilesetup.MobileSetupPairingPolicy
 import com.nova.iptv.data.network.mobilesetup.MobileSetupPayload
 import com.nova.iptv.data.network.mobilesetup.MobileSourceType
 import org.junit.Assert.assertEquals
@@ -144,5 +145,15 @@ class MobileSetupPayloadTest {
 
         val json3 = """{"type":"M3U","name":"Test","url":"http://test","pairing_code":"987654"}"""
         assertEquals("987654", MobileSetupPayload.fromJson(json3)?.code)
+    }
+
+    @Test
+    fun pairingAuthorizationFailsClosed() {
+        assertEquals(true, MobileSetupPairingPolicy.isAuthorized("123456", "123456"))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", "654321"))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", null))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", ""))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized(null, "123456"))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized("", ""))
     }
 }

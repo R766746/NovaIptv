@@ -2564,7 +2564,7 @@ fun SettingsScreen(
                                         currentHelp = SettingHelp(
                                             title = "Subscription & Pro Features",
                                             category = "Licensing",
-                                            description = "Check your Vesper / Nova subscription status, unlock premium features, and manage active licenses.",
+                                            description = "Preview planned Premium features. Premium is coming in a future update; purchases are not available in this free release.",
                                         )
                                     },
                                 )

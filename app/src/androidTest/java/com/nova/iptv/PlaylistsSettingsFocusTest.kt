@@ -9,11 +9,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -154,10 +157,13 @@ class PlaylistsSettingsFocusTest {
         // ConfirmDialog parks focus on "Cancel" (`Components.kt:969-972`), so confirming takes a
         // deliberate Right + OK; nothing in the card is reachable while the dialog is up.
         rule.awaitFocusedOn("Cancel")
-        rule.pressOnFocused(Key.DirectionRight)
-        // Two "Delete" buttons exist now (card + dialog); exactly one of them holds focus.
-        rule.assertFocusedOn("Delete")
-        rule.pressOnFocused(Key.DirectionCenter)
+        // Target the dialog's focused Cancel button directly: the underlying playlist card remains
+        // composed behind the dialog and may have its own focused semantics node on the emulator.
+        rule.pressKeyOn("Cancel", Key.DirectionRight)
+        // Both the covered card and dialog can retain focused semantics, so scope the assertion
+        // and OK event to the Delete action beneath this dialog's unique title.
+        rule.awaitDialogActionFocused("Delete")
+        rule.pressDialogAction("Delete", Key.DirectionCenter)
         rule.waitForIdle()
         assertEquals(1, deletes)
         rule.onNodeWithText(DELETE_CONFIRM_TITLE).assertDoesNotExist()
@@ -220,10 +226,18 @@ class PlaylistsSettingsFocusTest {
         return probePx / DENSITY_PROBE_DP
     }
 
+    /**
+     * The dialog and the covered settings screen may both expose focused nodes. Bind its button to
+     * an ancestor subtree that contains the dialog's unique title instead of assuming global focus
+     * semantics are exclusive across Compose roots.
+     */
+    private fun dialogActionButton(label: String): SemanticsMatcher =
+        actionButton(label) and hasAnyAncestor(hasAnyDescendant(hasText(DELETE_CONFIRM_TITLE)))
+
     /** Label of whatever holds focus right now, read straight out of the semantics tree. */
     private fun ComposeContentTestRule.focusedLabel(): String? =
         onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()
-            ?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 
     private fun ComposeContentTestRule.assertFocusedOn(label: String) {
         onAllNodes(actionButton(label) and isFocused()).assertCountEquals(1)
@@ -244,10 +258,31 @@ class PlaylistsSettingsFocusTest {
         assertFocusedOn(label)
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.awaitDialogActionFocused(label: String, timeoutMs: Long = 5_000) {
+        val matcher = dialogActionButton(label) and isFocused()
+        waitUntil(timeoutMs) { onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(matcher).assertCountEquals(1)
+    }
+
+    /** Press on the dialog action scoped by its title, like a remote does in the confirmation. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.pressDialogAction(label: String, key: Key) {
+        onNode(dialogActionButton(label) and isFocused()).performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
     /** Press on the node that actually has focus, like a remote does. */
     @OptIn(ExperimentalTestApi::class)
     private fun ComposeContentTestRule.pressOnFocused(key: Key) {
         onAllNodes(isFocused()).onFirst().performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
+    /** Target a named focused action when multiple roots (such as a Dialog and its screen) coexist. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeContentTestRule.pressKeyOn(label: String, key: Key) {
+        onNode(actionButton(label) and isFocused()).performKeyInput { pressKey(key) }
         waitForIdle()
     }
 
