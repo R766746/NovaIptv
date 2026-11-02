@@ -74,6 +74,15 @@ class PlaylistsSettingsFocusTest {
     private var deletes = 0
 
     @Test
+    fun deletingPlaylistShowsInlineProgressAndHidesActions() {
+        rule.setPlaylistsSettings(deletingIds = setOf(playlist.id))
+
+        rule.onNodeWithText("Delete…").assertIsDisplayed()
+        rule.onNode(actionButton("Update now")).assertDoesNotExist()
+        rule.onNodeWithText(DELETE_CONFIRM_TITLE).assertDoesNotExist()
+    }
+
+    @Test
     fun cardActionButtonsStayWideAndVisible() {
         rule.setPlaylistsSettings()
         val pxPerDp = rule.pxPerDp()
@@ -179,7 +188,7 @@ class PlaylistsSettingsFocusTest {
      * so the card is constrained exactly as it is on the TV. `refreshingIds` stays empty, which is
      * what makes the "Update now" branch render instead of the "Updating… / Cancel" pair.
      */
-    private fun ComposeContentTestRule.setPlaylistsSettings() {
+    private fun ComposeContentTestRule.setPlaylistsSettings(deletingIds: Set<String> = emptySet()) {
         setContent {
             TvViewport {
                 Box(Modifier.fillMaxSize()) {
@@ -189,6 +198,7 @@ class PlaylistsSettingsFocusTest {
                             playlists = listOf(playlist),
                             activePlaylistId = playlist.id,
                             groups = emptyList(),
+                            deletingIds = deletingIds,
                             onUpdate = {},
                             onAdd = { addClicks++ },
                             onRefresh = { refreshes++ },

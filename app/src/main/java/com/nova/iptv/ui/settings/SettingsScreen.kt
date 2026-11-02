@@ -356,21 +356,29 @@ class SettingsViewModel @Inject constructor(
     val refreshLabel: StateFlow<String> = importer.lastRefreshLabel
 
     val deletingIds = MutableStateFlow<Set<String>>(emptySet())
+    private val deletionStateLock = Any()
 
-    fun delete(id: String) = viewModelScope.launch {
-        deletingIds.update { it + id }
-        try {
-            importer.cancelRefreshAndJoin(id)
-            playlists.deletePlaylist(id)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            timber.log.Timber.e(error, "Failed to delete playlist %s", id)
-            val message = UserErrorPolicy.safeMessage(error, "Failed to delete playlist")
-            android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
-        } finally {
-            importer.clearDeleting(id)
-            deletingIds.update { it - id }
+    fun delete(id: String) {
+        synchronized(deletionStateLock) {
+            if (id in deletingIds.value) return
+            deletingIds.value = deletingIds.value + id
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                importer.cancelRefreshAndJoin(id)
+                playlists.deletePlaylist(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                timber.log.Timber.e(error, "Failed to delete playlist %s", id)
+                val message = UserErrorPolicy.safeMessage(error, "Failed to delete playlist")
+                android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                importer.clearDeleting(id)
+                synchronized(deletionStateLock) {
+                    deletingIds.value = deletingIds.value - id
+                }
+            }
         }
     }
 

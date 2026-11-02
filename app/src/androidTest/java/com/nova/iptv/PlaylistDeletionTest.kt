@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -258,14 +260,15 @@ class PlaylistDeletionTest {
             importInsidePersistence.await()
 
             // 3. Concurrently invoke deletePlaylist("A") while saveImported is active
-            val deleteStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
             val deleteJob = launch(Dispatchers.Default) {
-                deleteStarted.complete(Unit)
                 repo.deletePlaylist("A")
             }
-            deleteStarted.await()
+            // Wait for the actual deletion reservation, not merely for the coroutine to be launched.
+            withTimeout(5_000) {
+                while (!gate.isDeleting("A")) yield()
+            }
 
-            // 4. Unblock saveImported: it yields, detects gate.isDeleting("A"), and aborts
+            // 4. Unblock saveImported only after deletion has marked A as unavailable.
             allowImportToProceed.complete(Unit)
 
             importJob.join()

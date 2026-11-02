@@ -3,7 +3,6 @@ package com.nova.iptv.data.playlist
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,19 +24,24 @@ class PlaylistOperationGate @Inject constructor() {
 
     private val lockMap = mutableMapOf<String, LockHolder>()
     private val gateLock = Any()
-    private val deletingIds = ConcurrentHashMap.newKeySet<String>()
+    /** Active deletion reservations, reference-counted because importer and repository both reserve. */
+    private val deletionReservations = mutableMapOf<String, Int>()
 
-    fun isDeleting(playlistId: String): Boolean = deletingIds.contains(playlistId)
+    fun isDeleting(playlistId: String): Boolean = synchronized(gateLock) {
+        deletionReservations.containsKey(playlistId)
+    }
 
     fun markDeleting(playlistId: String) {
         synchronized(gateLock) {
-            deletingIds.add(playlistId)
+            deletionReservations[playlistId] = (deletionReservations[playlistId] ?: 0) + 1
         }
     }
 
     fun clearDeleting(playlistId: String) {
         synchronized(gateLock) {
-            deletingIds.remove(playlistId)
+            val reservations = deletionReservations[playlistId] ?: return
+            if (reservations <= 1) deletionReservations.remove(playlistId)
+            else deletionReservations[playlistId] = reservations - 1
         }
     }
 
@@ -63,7 +67,7 @@ class PlaylistOperationGate @Inject constructor() {
      */
     fun <T> reserveDeletion(playlistId: String, block: () -> T): T {
         synchronized(gateLock) {
-            deletingIds.add(playlistId)
+            deletionReservations[playlistId] = (deletionReservations[playlistId] ?: 0) + 1
             return block()
         }
     }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,6 +54,23 @@ class PlaylistOperationGateTest {
     }
 
     @Test
+    fun repositoryDeletionDoesNotClearImporterReservation() = runBlocking {
+        val gate = PlaylistOperationGate()
+
+        // cancelRefreshAndJoin reserves deletion before the repository enters its deletion gate.
+        gate.reserveDeletion("p1") { }
+        assertTrue(gate.isDeleting("p1"))
+
+        gate.withDeletionAdmission("p1") {
+            assertTrue("Deletion stays reserved inside repository admission", gate.isDeleting("p1"))
+        }
+
+        assertTrue("Repository cleanup must not clear the importer's reservation", gate.isDeleting("p1"))
+        gate.clearDeleting("p1")
+        assertFalse("The last owner releases the deleting state", gate.isDeleting("p1"))
+    }
+
+    @Test
     fun withImportAdmissionRejectsWhenDeleting() = runBlocking {
         val gate = PlaylistOperationGate()
         gate.markDeleting("p1")
@@ -95,7 +114,10 @@ class PlaylistOperationGateTest {
             }
         }
 
-        // Verify with explicit barrier check: deletion cannot enter admission while import holds it
+        // Wait until the deletion has reserved the ID and is blocked on the import's mutex.
+        withTimeout(5_000) {
+            while (!gate.isDeleting("p1")) yield()
+        }
         assertFalse("Deletion must not enter admission while import is active", deleteEntered.isCompleted)
         assertFalse("Delete body must not execute before import finishes", deleteExecuted)
 
