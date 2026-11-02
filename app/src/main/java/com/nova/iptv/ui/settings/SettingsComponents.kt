@@ -185,6 +185,7 @@ internal fun PlaylistsPane(
     activePlaylistId: String,
     playlistSync: ImportProgress?,
     refreshingIds: Set<String> = emptySet(),
+    deletingIds: Set<String> = emptySet(),
     refreshLabel: String = "",
     clock24h: Boolean,
     providerConnectionLimits: ProviderConnectionLimits,
@@ -311,33 +312,45 @@ internal fun PlaylistsPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
-                FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
-                if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
-                    FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
-                }
-                if (pl.id in refreshingIds) {
+                if (pl.id in deletingIds) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
                         Text(
-                            stringResource(R.string.playlist_updating),
-                            color = colors.accent,
+                            stringResource(R.string.playlists_delete) + "\u2026",
+                            color = colors.danger,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                        FocusButton(
-                            label = stringResource(R.string.action_cancel),
-                            onClick = { onCancelRefresh(pl.id) },
-                        )
                     }
                 } else {
-                    FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                    FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
+                    FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
+                    if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
+                        FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
+                    }
+                    if (pl.id in refreshingIds) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
+                            Text(
+                                stringResource(R.string.playlist_updating),
+                                color = colors.accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            FocusButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { onCancelRefresh(pl.id) },
+                            )
+                        }
+                    } else {
+                        FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                    }
+                    FocusButton(
+                        label = stringResource(R.string.playlists_delete),
+                        onClick = { pendingDelete = pl },
+                        destructive = true,
+                    )
                 }
-                FocusButton(
-                    label = stringResource(R.string.playlists_delete),
-                    onClick = { pendingDelete = pl },
-                    destructive = true,
-                )
             }
         }
     }

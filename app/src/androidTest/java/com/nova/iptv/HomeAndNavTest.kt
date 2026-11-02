@@ -125,4 +125,42 @@ class HomeAndNavTest {
         rule.waitForIdle()
         rule.onNodeWithText("Leave Vesper?").assertDoesNotExist()
     }
+
+    @Test
+    fun firstRunBackTriggersExit() {
+        var exitCalled = false
+        rule.setContent {
+            NovaTheme(AppSettings(firstRunDone = false)) {
+                HomeScreen(
+                    state = HomeUiState(
+                        settings = AppSettings(firstRunDone = false),
+                    ),
+                    liveItems = flowOf(PagingData.empty<Channel>()).collectAsLazyPagingItems(),
+                    onCategory = {},
+                    onGroup = {},
+                    onChannelFocus = {},
+                    onChannelVisible = {},
+                    onPreviewChannel = {},
+                    onWatch = {},
+                    onCatchup = { _, _ -> },
+                    onRecordProgram = { _, _ -> },
+                    onStopRecording = { _, _ -> },
+                    onRemindProgram = { _, _ -> },
+                    onVod = {},
+                    onToggleFav = {},
+                    onHide = {},
+                    onAssignEpg = { _, _ -> },
+                    onSearchEpg = { _, cb -> cb(emptyList()) },
+                    onAddPlaylist = {},
+                    onExit = { exitCalled = true },
+                    playerManager = FakePlayerManager(),
+                    verifyPin = { true },
+                    syncProgress = null,
+                )
+            }
+        }
+        pressBack()
+        rule.waitForIdle()
+        assertTrue("Expected onExit callback to be invoked on Back press", exitCalled)
+    }
 }

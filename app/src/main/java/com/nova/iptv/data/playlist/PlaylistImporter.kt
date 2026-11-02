@@ -66,6 +66,7 @@ class PlaylistImporter @Inject constructor(
     private val providerAccounts: ProviderAccountRepository,
     private val stalkerClient: StalkerPortalClient,
     private val vault: com.nova.iptv.data.local.PasswordVault,
+    private val gate: PlaylistOperationGate = PlaylistOperationGate(),
 ) {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _syncProgress = MutableStateFlow<ImportProgress?>(null)
@@ -126,40 +127,42 @@ class PlaylistImporter @Inject constructor(
      *   this playlist already has a resync in flight.
      */
     fun startRefresh(playlist: Playlist): Deferred<Result<Playlist>>? {
-        if (isRefreshing(playlist.id)) return null
-        _lastRefreshLabel.value = playlist.name
-        val token = Any()
-        lateinit var deferred: Deferred<Result<Playlist>>
-        deferred = backgroundScope.async {
-            try {
-                refresh(playlist)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                // refresh() only throws before it can publish a stage (a credential lookup failure,
-                // for example); report it rather than failing silently.
-                Timber.w(error, "playlist refresh crashed for %s", playlist.name)
-                val message = UserErrorPolicy.safeMessage(error, "Playlist update failed")
-                _syncProgress.value = ImportProgress(ImportProgress.Stage.ERROR, message = message)
-                Result.failure(error)
-            } finally {
-                release(playlist.id, token)
+        return gate.tryRegisterRefresh(playlist.id) {
+            if (isRefreshing(playlist.id)) return@tryRegisterRefresh null
+            _lastRefreshLabel.value = playlist.name
+            val token = Any()
+            lateinit var deferred: Deferred<Result<Playlist>>
+            deferred = backgroundScope.async {
+                try {
+                    refresh(playlist)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    // refresh() only throws before it can publish a stage (a credential lookup failure,
+                    // for example); report it rather than failing silently.
+                    Timber.w(error, "playlist refresh crashed for %s", playlist.name)
+                    val message = UserErrorPolicy.safeMessage(error, "Playlist update failed")
+                    _syncProgress.value = ImportProgress(ImportProgress.Stage.ERROR, message = message)
+                    Result.failure(error)
+                } finally {
+                    release(playlist.id, token)
+                }
             }
-        }
-        refreshes[playlist.id] = RefreshRun(token, deferred)
-        publishRefreshing()
-        deferred.invokeOnCompletion { cause ->
-            when {
-                cause == null ->
-                    // A returned failure (an expired account, a dead portal, an empty catalogue)
-                    // already published Stage.ERROR; keep a log trail for support queries.
-                    deferred.getCompleted()
-                        .onFailure { error -> Timber.w(error, "playlist refresh failed for %s", playlist.name) }
-                cause !is CancellationException ->
-                    Timber.w(cause, "playlist refresh crashed for %s", playlist.name)
+            refreshes[playlist.id] = RefreshRun(token, deferred)
+            publishRefreshing()
+            deferred.invokeOnCompletion { cause ->
+                when {
+                    cause == null ->
+                        // A returned failure (an expired account, a dead portal, an empty catalogue)
+                        // already published Stage.ERROR; keep a log trail for support queries.
+                        deferred.getCompleted()
+                            .onFailure { error -> Timber.w(error, "playlist refresh failed for %s", playlist.name) }
+                    cause !is CancellationException ->
+                        Timber.w(cause, "playlist refresh crashed for %s", playlist.name)
+                }
             }
+            deferred
         }
-        return deferred
     }
 
     /**
@@ -182,6 +185,23 @@ class PlaylistImporter @Inject constructor(
             run.job.invokeOnCompletion { if (refreshes.isEmpty()) _syncProgress.value = null }
         }
         publishRefreshing()
+    }
+
+    suspend fun cancelRefreshAndJoin(playlistId: String) {
+        val run = gate.reserveDeletion(playlistId) {
+            val r = refreshes.remove(playlistId)
+            publishRefreshing()
+            r
+        }
+        if (run != null) {
+            run.job.cancel()
+            run.job.join()
+            if (refreshes.isEmpty()) _syncProgress.value = null
+        }
+    }
+
+    fun clearDeleting(playlistId: String) {
+        gate.clearDeleting(playlistId)
     }
 
     private class KindProgress(private val emit: (ImportProgress) -> Unit) {
@@ -235,6 +255,7 @@ class PlaylistImporter @Inject constructor(
                     parsed.toDomainChannels(),
                     parsed.toDomainVod(),
                     onProgress,
+                    isNew = existingId == null,
                 )
             }
         }.recoverCatching {
@@ -282,6 +303,7 @@ class PlaylistImporter @Inject constructor(
                     parsed.toDomainChannels(),
                     parsed.toDomainVod(),
                     onProgress,
+                    isNew = existingId == null,
                 )
             } ?: error("Could not open file")
         }.recoverCatching {
@@ -391,7 +413,7 @@ class PlaylistImporter @Inject constructor(
 
             val live = streamResults.first.getOrElse {
                 Timber.w(it, "live streams failed, trying m3u_plus fallback")
-                return@runCatching importM3uPlus(id, name, base, username, password, onProgress, type = type)
+                return@runCatching importM3uPlus(id, name, base, username, password, onProgress, type = type, isNew = existingId == null)
             }
             val moviesOk = streamResults.second.isSuccess
             val seriesOk = streamResults.third.isSuccess
@@ -517,6 +539,7 @@ class PlaylistImporter @Inject constructor(
                 onProgress,
                 password,
                 replaceVod = replaceVod,
+                isNew = existingId == null,
             ).also {
                 providerAccounts.rememberReportedLimit(id, auth)
                 matching.drop(1).forEach { duplicate -> repo.deletePlaylist(duplicate.id) }
@@ -544,6 +567,7 @@ class PlaylistImporter @Inject constructor(
         pass: String,
         onProgress: (ImportProgress) -> Unit,
         type: PlaylistType = PlaylistType.XTREAM,
+        isNew: Boolean = false,
     ): Playlist {
         val url = "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
         val req = Request.Builder().url(url).build()
@@ -560,6 +584,7 @@ class PlaylistImporter @Inject constructor(
                 parsed.toDomainVod(),
                 onProgress,
                 pass,
+                isNew = isNew,
             )
         }
     }
@@ -628,6 +653,7 @@ class PlaylistImporter @Inject constructor(
                 channels,
                 emptyList(),
                 onProgress,
+                isNew = existingId == null,
             )
         }.recoverCatching {
             if (it is CancellationException) {
@@ -685,6 +711,7 @@ class PlaylistImporter @Inject constructor(
         password: String = "",
         episodes: List<Episode> = emptyList(),
         replaceVod: Boolean = true,
+        isNew: Boolean = false,
     ): Playlist {
         if (channels.isEmpty() && vod.isEmpty()) error("empty playlist")
         val unique = channels.distinctBy { it.streamUrl + "|" + it.name }
@@ -703,7 +730,7 @@ class PlaylistImporter @Inject constructor(
                 seriesTotal = seriesTotal,
             ),
         )
-        repo.saveImported(playlist, unique, vod, episodes, password, replaceVod) { live, movies, series, liveT, movieT, seriesT ->
+        repo.saveImported(playlist, unique, vod, episodes, password, replaceVod, isNew) { live, movies, series, liveT, movieT, seriesT ->
             onProgress(
                 ImportProgress(
                     ImportProgress.Stage.SAVING,

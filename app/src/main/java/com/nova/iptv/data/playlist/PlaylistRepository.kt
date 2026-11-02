@@ -186,6 +186,7 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         episodes: List<Episode> = emptyList(),
         plaintextPassword: String = "",
         replaceVod: Boolean = true,
+        isNew: Boolean = false,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)? = null,
     )
     override suspend fun toggleFavorite(channelId: String)
@@ -258,6 +259,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val vault: PasswordVault,
     private val settings: SettingsRepository,
     private val recordingRepository: RecordingRepository,
+    private val gate: PlaylistOperationGate = PlaylistOperationGate(),
 ) : PlaylistRepository {
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
@@ -1236,27 +1238,29 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlaylist(id: String) {
-        credsCache.remove(id)
-        macCache.remove(id)
-        genreIdfCache.keys.removeIf { it.startsWith("$id:") || it.startsWith("${id}_") }
-        val scheduledRecordings = db.recordings().byPlaylist(id)
-        db.deletePlaylistRows(id)
-        vault.deletePassword(id)
-        vault.deleteMac(id)
-        settings.clearProviderConnectionLimits(id)
-        scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
-        val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
-        settings.update { s ->
-            s.copy(
-                lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
-                lastChannelId = if (s.lastPlaylistId == id) "" else s.lastChannelId,
-                lastGroup = if (s.lastPlaylistId == id) "all" else s.lastGroup,
-                multiViewPlaylistId = if (s.multiViewPlaylistId == id) "" else s.multiViewPlaylistId,
-                multiViewChannel1Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel1Id,
-                multiViewChannel2Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel2Id,
-                multiViewChannel3Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel3Id,
-                multiViewChannel4Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel4Id,
-            )
+        gate.withDeletionAdmission(id) {
+            credsCache.remove(id)
+            macCache.remove(id)
+            genreIdfCache.keys.removeIf { it.startsWith("$id:") || it.startsWith("${id}_") }
+            val scheduledRecordings = db.recordings().byPlaylist(id)
+            db.deletePlaylistRows(id)
+            vault.deletePassword(id)
+            vault.deleteMac(id)
+            settings.clearProviderConnectionLimits(id)
+            scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
+            val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
+            settings.update { s ->
+                s.copy(
+                    lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
+                    lastChannelId = if (s.lastPlaylistId == id) "" else s.lastChannelId,
+                    lastGroup = if (s.lastPlaylistId == id) "all" else s.lastGroup,
+                    multiViewPlaylistId = if (s.multiViewPlaylistId == id) "" else s.multiViewPlaylistId,
+                    multiViewChannel1Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel1Id,
+                    multiViewChannel2Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel2Id,
+                    multiViewChannel3Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel3Id,
+                    multiViewChannel4Id = if (s.multiViewPlaylistId == id) "" else s.multiViewChannel4Id,
+                )
+            }
         }
     }
 
@@ -1267,8 +1271,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         episodes: List<Episode>,
         plaintextPassword: String,
         replaceVod: Boolean,
+        isNew: Boolean,
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
+        gate.withImportAdmission(playlist.id) {
+            if (!isNew && db.playlists().byId(playlist.id) == null) {
+                throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} does not exist in database")
+            }
         credsCache.remove(playlist.id)
         macCache.remove(playlist.id)
         genreIdfCache.keys.removeIf { it.startsWith("${playlist.id}:") || it.startsWith("${playlist.id}_") }
@@ -1363,6 +1372,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
         report(0, 0, 0)
         db.withTransaction {
+            if (!isNew && db.playlists().byId(playlist.id) == null) {
+                throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} does not exist in database")
+            }
             db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
             overrideMoves.forEach { (fromId, toId) ->
                 db.channelOverrides().reassign(fromId, toId, playlist.id)
@@ -1373,6 +1385,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
         report(liveTotal, 0, 0)
         kotlinx.coroutines.yield()
+        if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
 
         if (replaceVod) {
             removedSeriesIds.chunked(SAVE_BATCH).forEach { ids ->
@@ -1380,11 +1393,13 @@ class PlaylistRepositoryImpl @Inject constructor(
                     db.episodes().deleteForSeriesIds(ids)
                 }
                 kotlinx.coroutines.yield()
+                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
             db.withTransaction {
                 db.vod().deleteByPlaylist(playlist.id)
             }
             kotlinx.coroutines.yield()
+            if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
 
             movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
                 db.withTransaction {
@@ -1392,6 +1407,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 }
                 report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
                 kotlinx.coroutines.yield()
+                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
             series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
                 db.withTransaction {
@@ -1399,6 +1415,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 }
                 report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
                 kotlinx.coroutines.yield()
+                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
         }
         report(liveTotal, movieTotal, seriesTotal)
@@ -1408,6 +1425,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                     db.episodes().replaceSeriesEpisodes(sid, eps.map { EpisodeEntity.from(it) })
                 }
                 kotlinx.coroutines.yield()
+                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
         }
         db.withTransaction {
@@ -1416,6 +1434,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                     lastPlaylistSize = merged.size,
                 ),
             )
+        }
         }
     }
 

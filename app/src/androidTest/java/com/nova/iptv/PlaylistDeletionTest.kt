@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.deletePlaylistRows
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -93,6 +97,211 @@ class PlaylistDeletionTest {
         )) {
             assertTrue("$expected was not checked; checked=$checked", expected in checked)
         }
+    }
+
+
+    @Test
+    fun deletingTheOnlyPlaylistClearsAllRows() {
+        val tables = userTables()
+        sql.beginTransaction()
+        try {
+            sql.execSQL("PRAGMA defer_foreign_keys = ON")
+            seed(tables, owner = "A", n = 1)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+
+        runBlocking { database.deletePlaylistRows("A") }
+
+        for (table in tables) {
+            val columns = columnsOf(table).map { it.name }
+            if ("playlistId" in columns) {
+                assertEquals("$table rows of deleted playlist", 0, count(table, "playlistId", "A"))
+            }
+            if ("channelId" in columns) {
+                assertEquals("$table rows for deleted channel", 0, count(table, "channelId", "ch-A"))
+            }
+        }
+        assertEquals(0, count("playlists", "id", "A"))
+    }
+
+    @Test
+    fun failureDuringDeletionRollsBackTransaction() {
+        val tables = userTables()
+        sql.beginTransaction()
+        try {
+            sql.execSQL("PRAGMA defer_foreign_keys = ON")
+            seed(tables, owner = "A", n = 1)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+
+        // Install a SQLite trigger that aborts during channels deletion inside deletePlaylistRows()
+        // deletePlaylistRows deletes programs, history, recordings etc. before channels.
+        // Trigger abort forces a complete rollback of deletePlaylistRows() Room transaction.
+        sql.execSQL("""
+            CREATE TRIGGER fail_on_channels_delete
+            BEFORE DELETE ON channels
+            WHEN OLD.playlistId = 'A'
+            BEGIN
+                SELECT RAISE(ABORT, 'Simulated failure during channels deletion');
+            END;
+        """.trimIndent())
+
+        var threw = false
+        try {
+            runBlocking {
+                database.deletePlaylistRows("A")
+            }
+        } catch (e: Exception) {
+            threw = true
+        }
+        assertTrue("deletePlaylistRows must throw when trigger aborts", threw)
+
+        sql.execSQL("DROP TRIGGER IF EXISTS fail_on_channels_delete")
+
+        // Assert atomic rollback: parent playlist and prior deleted child rows are all restored
+        assertEquals("Parent playlist row must be restored", 1, count("playlists", "id", "A"))
+        assertEquals("Channels row must still exist", 1, count("channels", "playlistId", "A"))
+        assertEquals("Programs row (deleted before channels) must be restored by rollback", 1, count("programs", "playlistId", "A"))
+        assertEquals("History row (deleted before channels) must be restored by rollback", 1, count("watch_history", "refId", "ch-A"))
+        assertEquals("Recordings row (deleted before channels) must be restored by rollback", 1, count("recordings", "playlistId", "A"))
+    }
+
+    @Test
+    fun concurrentImportRacingWithDeletionCannotResurrectPlaylist() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vault = com.nova.iptv.data.local.PasswordVault(context)
+        val settings = com.nova.iptv.data.local.SettingsRepository(context, vault)
+        val recordingRepo = com.nova.iptv.data.recordings.RecordingRepository(
+            database,
+            settings,
+            com.nova.iptv.data.recordings.RecordingSessionRegistry(),
+            context,
+        )
+        val gate = com.nova.iptv.data.playlist.PlaylistOperationGate()
+        val repo = com.nova.iptv.data.playlist.PlaylistRepositoryImpl(
+            context,
+            database,
+            vault,
+            settings,
+            recordingRepo,
+            gate,
+        )
+
+        val tables = userTables()
+        sql.beginTransaction()
+        try {
+            sql.execSQL("PRAGMA defer_foreign_keys = ON")
+            seed(tables, owner = "A", n = 1)
+            seed(tables, owner = "B", n = 2)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+
+        val playlistA = com.nova.iptv.domain.model.Playlist(
+            id = "A",
+            name = "Playlist A",
+            type = com.nova.iptv.domain.model.PlaylistType.M3U,
+            url = "http://example.com/a.m3u",
+        )
+        val channelA = com.nova.iptv.domain.model.Channel(
+            id = "ch-A-new",
+            playlistId = "A",
+            number = 1,
+            name = "A Channel",
+            groupName = "Group A",
+            streamUrl = "http://example.com/stream-a",
+        )
+        val playlistB = com.nova.iptv.domain.model.Playlist(
+            id = "B",
+            name = "Playlist B",
+            type = com.nova.iptv.domain.model.PlaylistType.M3U,
+            url = "http://example.com/b.m3u",
+        )
+        val channelB = com.nova.iptv.domain.model.Channel(
+            id = "ch-B-new",
+            playlistId = "B",
+            number = 99,
+            name = "B Channel New",
+            groupName = "Group B",
+            streamUrl = "http://example.com/stream-b",
+        )
+
+        runBlocking {
+            val importInsidePersistence = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val allowImportToProceed = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var importThrewCancellation = false
+
+            // 1. Launch concurrent in-flight saveImported for Playlist A
+            val importJob = launch(Dispatchers.Default) {
+                try {
+                    repo.saveImported(
+                        playlist = playlistA,
+                        channels = listOf(channelA),
+                        vod = emptyList(),
+                        isNew = false,
+                        onKindProgress = { _, _, _, _, _, _ ->
+                            importInsidePersistence.complete(Unit)
+                            kotlinx.coroutines.runBlocking { allowImportToProceed.await() }
+                        },
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    importThrewCancellation = true
+                }
+            }
+
+            // 2. Wait until saveImported has acquired admission and reached persistence
+            importInsidePersistence.await()
+
+            // 3. Concurrently invoke deletePlaylist("A") while saveImported is active
+            val deleteStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val deleteJob = launch(Dispatchers.Default) {
+                deleteStarted.complete(Unit)
+                repo.deletePlaylist("A")
+            }
+            deleteStarted.await()
+
+            // 4. Unblock saveImported: it yields, detects gate.isDeleting("A"), and aborts
+            allowImportToProceed.complete(Unit)
+
+            importJob.join()
+            deleteJob.join()
+
+            assertTrue("In-flight saveImported must be aborted via CancellationException", importThrewCancellation)
+
+            // 5. Verify late import of A is rejected and cannot resurrect A
+            var postDeleteThrew = false
+            try {
+                repo.saveImported(
+                    playlist = playlistA,
+                    channels = listOf(channelA),
+                    vod = emptyList(),
+                    isNew = false,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                postDeleteThrew = true
+            }
+            assertTrue("Late import must throw and not resurrect deleted playlist", postDeleteThrew)
+
+            // 6. Verify import for B succeeds unaffected
+            repo.saveImported(
+                playlist = playlistB,
+                channels = listOf(channelB),
+                vod = emptyList(),
+                isNew = false,
+            )
+        }
+
+        // 7. Verify final database state: A is gone, B is preserved and updated
+        assertEquals("Playlist A must not exist", 0, count("playlists", "id", "A"))
+        assertEquals("Channels of A must not exist", 0, count("channels", "playlistId", "A"))
+        assertEquals("Playlist B must still exist", 1, count("playlists", "id", "B"))
+        assertEquals("Channels of B must exist", 1, count("channels", "id", "ch-B-new"))
+        assertEquals("VOD of B must still exist", 1, count("vod", "playlistId", "B"))
     }
 
     private data class Column(val name: String, val type: String, val isRowIdPk: Boolean)

@@ -156,6 +156,7 @@ fun HomeRoute(
     onPlay: (PlayTarget) -> Unit,
     onDetail: (String, String) -> Unit,
     openFavoritesOnStart: Boolean = false,
+    onExit: () -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
     bridge: HomePlayerBridge = hiltViewModel(),
 ) {
@@ -220,6 +221,7 @@ fun HomeRoute(
         onSearchEpg = vm::searchEpgNames,
         onAddPlaylist = { onNavigate(Routes.AddPlaylist) },
         onMobileSetup = { onNavigate(Routes.AddPlaylist + "?mode=mobile") },
+        onExit = onExit,
         onSetChannelNumber = vm::setChannelNumber,
         virtualGroupActions = HomeVirtualGroupActions(
             groups = vm.virtualGroups.collectAsStateWithLifecycle().value,
@@ -270,6 +272,7 @@ fun HomeScreen(
     onSearchEpg: (String, (List<Pair<String, String>>) -> Unit) -> Unit,
     onAddPlaylist: () -> Unit,
     onMobileSetup: () -> Unit = {},
+    onExit: () -> Unit = {},
     onSetChannelNumber: (String, Int?) -> Unit = { _, _ -> },
     virtualGroupActions: HomeVirtualGroupActions = HomeVirtualGroupActions(),
     playerManager: PlayerManager,
@@ -759,7 +762,7 @@ fun HomeScreen(
         }
 
         if (state.firstRun) {
-            FirstRunCard(onAdd = onAddPlaylist, onMobileSetup = onMobileSetup)
+            FirstRunCard(onAdd = onAddPlaylist, onMobileSetup = onMobileSetup, onExit = onExit)
         }
 
         HomeDialogs(
@@ -1810,13 +1813,18 @@ private fun PagedVodPane(
 }
 
 @Composable
-private fun FirstRunCard(onAdd: () -> Unit, onMobileSetup: () -> Unit) {
+private fun FirstRunCard(
+    onAdd: () -> Unit,
+    onMobileSetup: () -> Unit,
+    onExit: () -> Unit,
+) {
     val colors = LocalNovaPalette.current
     val addFocus = remember { FocusRequester() }
     Dialog(
-        onDismissRequest = { /* A playlist is required to leave first run. */ },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false),
+        onDismissRequest = onExit,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
+        BackHandler(onBack = onExit)
         LaunchedEffect(Unit) {
             withFrameNanos { }
             runCatching { addFocus.requestFocus() }
