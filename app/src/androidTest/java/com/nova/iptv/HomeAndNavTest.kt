@@ -134,6 +134,7 @@ class HomeAndNavTest {
                 HomeScreen(
                     state = HomeUiState(
                         settings = AppSettings(firstRunDone = false),
+                        firstRun = true,
                     ),
                     liveItems = flowOf(PagingData.empty<Channel>()).collectAsLazyPagingItems(),
                     onCategory = {},
@@ -159,6 +160,7 @@ class HomeAndNavTest {
                 )
             }
         }
+        rule.onNodeWithText("Welcome to Vesper").assertIsDisplayed()
         pressBack()
         rule.waitForIdle()
         assertTrue("Expected onExit callback to be invoked on Back press", exitCalled)

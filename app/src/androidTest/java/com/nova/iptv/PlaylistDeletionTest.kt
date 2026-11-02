@@ -167,7 +167,7 @@ class PlaylistDeletionTest {
         // Assert atomic rollback: parent playlist and prior deleted child rows are all restored
         assertEquals("Parent playlist row must be restored", 1, count("playlists", "id", "A"))
         assertEquals("Channels row must still exist", 1, count("channels", "playlistId", "A"))
-        assertEquals("Programs row (deleted before channels) must be restored by rollback", 1, count("programs", "playlistId", "A"))
+        assertEquals("Program row for deleted channel must be restored by rollback", 1, count("programs", "channelId", "ch-A"))
         assertEquals("History row (deleted before channels) must be restored by rollback", 1, count("watch_history", "refId", "ch-A"))
         assertEquals("Recordings row (deleted before channels) must be restored by rollback", 1, count("recordings", "playlistId", "A"))
     }
@@ -232,6 +232,13 @@ class PlaylistDeletionTest {
             groupName = "Group B",
             streamUrl = "http://example.com/stream-b",
         )
+        val vodB = com.nova.iptv.domain.model.VodItem(
+            id = "vod-B-new",
+            playlistId = "B",
+            kind = com.nova.iptv.domain.model.VodKind.MOVIE,
+            title = "B Movie",
+            streamUrl = "http://example.com/vod-b",
+        )
 
         runBlocking {
             val importInsidePersistence = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -294,7 +301,7 @@ class PlaylistDeletionTest {
             repo.saveImported(
                 playlist = playlistB,
                 channels = listOf(channelB),
-                vod = emptyList(),
+                vod = listOf(vodB),
                 isNew = false,
             )
         }
@@ -304,7 +311,7 @@ class PlaylistDeletionTest {
         assertEquals("Channels of A must not exist", 0, count("channels", "playlistId", "A"))
         assertEquals("Playlist B must still exist", 1, count("playlists", "id", "B"))
         assertEquals("Channels of B must exist", 1, count("channels", "id", "ch-B-new"))
-        assertEquals("VOD of B must still exist", 1, count("vod", "playlistId", "B"))
+        assertEquals("B's imported VOD must still exist", 1, count("vod", "id", "vod-B-new"))
     }
 
     private data class Column(val name: String, val type: String, val isRowIdPk: Boolean)
