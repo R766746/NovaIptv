@@ -169,7 +169,7 @@ class PlaylistDeletionTest {
         assertEquals("Channels row must still exist", 1, count("channels", "playlistId", "A"))
         assertEquals("Program row for deleted channel must be restored by rollback", 1, count("programs", "channelId", "ch-A"))
         assertEquals("History row (deleted before channels) must be restored by rollback", 1, count("watch_history", "refId", "ch-A"))
-        assertEquals("Recordings row (deleted before channels) must be restored by rollback", 1, count("recordings", "playlistId", "A"))
+        assertEquals("Recording row for deleted channel must be restored by rollback", 1, count("recordings", "channelId", "ch-A"))
     }
 
     @Test
