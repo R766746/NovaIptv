@@ -138,6 +138,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
@@ -147,6 +148,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
@@ -353,9 +355,31 @@ class SettingsViewModel @Inject constructor(
     /** Source the current/most recent resync belongs to, so progress and errors can name it. */
     val refreshLabel: StateFlow<String> = importer.lastRefreshLabel
 
-    fun delete(id: String) = viewModelScope.launch {
-        importer.cancelRefresh(id)
-        playlists.deletePlaylist(id)
+    val deletingIds = MutableStateFlow<Set<String>>(emptySet())
+    private val deletionStateLock = Any()
+
+    fun delete(id: String) {
+        synchronized(deletionStateLock) {
+            if (id in deletingIds.value) return
+            deletingIds.value = deletingIds.value + id
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                importer.cancelRefreshAndJoin(id)
+                playlists.deletePlaylist(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                timber.log.Timber.e(error, "Failed to delete playlist %s", id)
+                val message = UserErrorPolicy.safeMessage(error, "Failed to delete playlist")
+                android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                importer.clearDeleting(id)
+                synchronized(deletionStateLock) {
+                    deletingIds.value = deletingIds.value - id
+                }
+            }
+        }
     }
 
     fun savePlaylistSource(original: Playlist, draft: PlaylistSourceDraft) {
@@ -859,6 +883,7 @@ fun SettingsRoute(
     val epgRefresh by vm.epgRefresh.collectAsStateWithLifecycle()
     val enrich by vm.enrich.collectAsStateWithLifecycle()
     val playlistSync by vm.playlistSync.collectAsStateWithLifecycle()
+    val deletingIds by vm.deletingIds.collectAsStateWithLifecycle()
     val refreshingIds by vm.refreshingIds.collectAsStateWithLifecycle()
     val refreshLabel by vm.refreshLabel.collectAsStateWithLifecycle()
     val providerConnectionLimits by vm.providerConnectionLimits.collectAsStateWithLifecycle()
@@ -883,6 +908,7 @@ fun SettingsRoute(
         enrich = enrich,
         playlistSync = playlistSync,
         refreshingIds = refreshingIds,
+        deletingIds = deletingIds,
         refreshLabel = refreshLabel,
         providerConnectionLimits = providerConnectionLimits,
         onFillArtwork = vm::fillMissingArtwork,
@@ -1042,6 +1068,7 @@ fun SettingsScreen(
     enrich: ArtworkEnrichStatus = ArtworkEnrichStatus(),
     playlistSync: ImportProgress? = null,
     refreshingIds: Set<String> = emptySet(),
+    deletingIds: Set<String> = emptySet(),
     refreshLabel: String = "",
     providerConnectionLimits: ProviderConnectionLimits = ProviderConnectionLimits(),
     onFillArtwork: () -> Unit = {},
@@ -1246,6 +1273,7 @@ fun SettingsScreen(
                             activePlaylistId = activePlaylistId,
                             playlistSync = playlistSync,
                             refreshingIds = refreshingIds,
+                            deletingIds = deletingIds,
                             refreshLabel = refreshLabel,
                             clock24h = settings.clock24h,
                             providerConnectionLimits = providerConnectionLimits,

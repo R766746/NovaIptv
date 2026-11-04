@@ -1,9 +1,6 @@
 # Vesper
 
-A 10-foot IPTV **player** built for Android TV. It also exposes a landscape
-phone/tablet launcher for compatibility testing, but remains TV-first rather
-than a touch-first mobile redesign. It does not provide channels, movies, or
-series.
+A TV-first IPTV **player** for Android TV, with a landscape phone/tablet experience. It does not provide channels, movies, or series; users supply their own authorised sources.
 
 ```
 applicationId  studio.vesper.player
@@ -12,57 +9,40 @@ targetSdk      36
 compileSdk     36
 ```
 
-Single-activity Compose + `androidx.tv` + Media3 ExoPlayer + Hilt + Room + DataStore.
+Single-activity Compose app using AndroidX TV, Media3 ExoPlayer, Hilt, Room, and DataStore. The current release is **1.0.8 / versionCode 8**. It is free; Premium is coming soon and is not available in this release.
 
-## What you get
+## Features
 
-- TiviMate-style three-pane Home (categories · groups · channels / posters)
-- Refresh-safe channel and group editors for local names, custom groups, bulk favourite/hide/lock, pinning, and D-pad ordering
-- Full-screen EPG grid with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, local PVR
-- TV remote shortcuts for dedicated media keys and configurable red/green/yellow/blue buttons
-- Explicit Picture-in-Picture from fullscreen Options on supported devices; never automatic
-- M3U URL / local file / Xtream Codes import (streaming parse)
-- Movies, series, detail, continue watching, and opt-in Android TV Continue Watching integration
-- 2 / 4 multi-view with a hard decoder budget, optimized alternate feeds, and an optional provider connection limit
-- Parental PIN, backup/restore, four themes, dusk `#08070C` + champagne gold `#C9A36A`
-- First launch is Add Playlist only — the app does not ship sample streams
+- Three-pane TV home for categories, groups, channels, and posters
+- Refresh-safe channel and group editing, favourites, hide/lock, pinning, and D-pad ordering
+- Full-screen EPG with provider, URL, or local XML/XML.GZ sources; catch-up, timeshift, and local PVR
+- TV remote shortcuts, explicit Picture-in-Picture, and 2/4-way multi-view with a hard decoder budget
+- M3U URL/local-file and Xtream Codes import
+- Movies, series, details, continue watching, and optional Android TV integration
+- Parental PIN, backup/restore, and four appearance themes
+- First launch is Add Playlist only; no sample streams or built-in catalogue
 
-## Open in Android Studio
+## Build and verify
 
-1. Android Studio Ladybug+ / AGP 8.7, JDK 17, SDK 36.
-2. Open this folder. Let it generate `gradle/wrapper/gradle-wrapper.jar` if it is missing (`File → Sync` or `gradle wrapper --gradle-version 8.11.1`).
-3. Create an **Android TV** emulator (API 28–36, 1080p, leanback).
-4. Run `app`.
+Open this folder in Android Studio with SDK 36 installed. Use the Gradle wrapper and the flavor-explicit commands in [AGENTS.md](AGENTS.md); see [STATUS.md](STATUS.md) for the latest verified release and CI state.
 
-```
-./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest
+```bash
+./gradlew :app:assembleTvDebug :app:assemblePhoneDebug
+./gradlew :app:testTvDebugUnitTest :app:testPhoneDebugUnitTest
+./gradlew :app:lintTvDebug
 ```
 
-## First run
+## Project references
 
-Splash → Add Playlist. Paste an M3U / Xtream portal you already own. There is no built-in catalogue.
+Historical reports and review artifacts are preserved under [`docs/archive/`](docs/archive/README.md) and are excluded from routine audits and TODO discovery. Use current source, tests, `AGENTS.md`, and `STATUS.md` instead.
 
-## Architecture
-
-```
-ui/          home guide player vod settings search recordings multiview playlist splash
-domain/      model usecase
-data/        playlist epg local remote player recordings backup
-di/  nav/  core/util  core/perf
-```
-
-`PlayerBudget` enforces 1 fullscreen + 1 preview **or** N multi-view decoders, never both. See [PERFORMANCE.md](PERFORMANCE.md).
-
-## Tests & release
-
-- Unit: M3U parser, XMLTV, EPG matcher, catch-up URLs — `app/src/test`
-- Compose: Home panes, settings rail — `app/src/androidTest`
-- AI/project memory: [AGENT_HANDOFF.md](AGENT_HANDOFF.md) — current repositories, release state, signing, website, and repeatable publishing procedure
-- Manual script: [MANUAL_QA.md](MANUAL_QA.md)
-- Play listing draft: [PLAY_LISTING.md](PLAY_LISTING.md)
-- Leftover work: [TODOS.md](TODOS.md)
+- [Current release notes — 1.0.8](docs/RELEASE_NOTES_1.0.8.md)
+- [Play listing copy](store/PLAY_LISTING.md)
+- [Play Console checklist](store/CONSOLE.md)
+- [Data Safety draft](store/DATA_SAFETY.md) — subscription fields apply only after subscription support is enabled
+- [Store asset inventory](store/README.md)
+- [Privacy policy](https://r766746.github.io/vesper-website/privacy.html) · [Terms](https://r766746.github.io/vesper-website/terms.html)
 
 ## Legal
 
-Vesper is a player only and does not provide IPTV content. You are responsible for every stream URL you add.
+Vesper is a player only and does not provide IPTV content. You are responsible for every source you add and the rights to view or record it.

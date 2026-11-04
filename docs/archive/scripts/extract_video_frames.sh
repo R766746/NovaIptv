@@ -7,17 +7,17 @@
 # review actually needs.
 #
 # Usage:
-#   ./scripts/extract_video_frames.sh IMG_6227.MOV                # scene detect (default)
-#   ./scripts/extract_video_frames.sh IMG_6227.MOV --every 3      # one frame every 3 s
-#   ./scripts/extract_video_frames.sh IMG_6227.MOV --every 2 --width 1280
-#   ./scripts/extract_video_frames.sh *.MOV --out docs/ui-review/frames
+#   ./docs/archive/scripts/extract_video_frames.sh IMG_6227.MOV                # scene detect (default)
+#   ./docs/archive/scripts/extract_video_frames.sh IMG_6227.MOV --every 3      # one frame every 3 s
+#   ./docs/archive/scripts/extract_video_frames.sh IMG_6227.MOV --every 2 --width 1280
+#   ./docs/archive/scripts/extract_video_frames.sh *.MOV --out docs/archive/ui-review/frames
 #
 # Output: <out>/<video-name>/frame_0001.png ... plus index.txt with timestamps,
 # so any frame can be cited in a review as "00:14 — Settings > Appearance".
 
 set -euo pipefail
 
-OUT_ROOT="docs/ui-review/frames"
+OUT_ROOT="docs/archive/ui-review/frames"
 EVERY=""
 WIDTH=1280
 SCENE_THRESHOLD=0.12   # 0..1; lower = more sensitive, more frames
@@ -125,8 +125,8 @@ Next: review the frames, or hand them to me. Frames are cheap to commit if they
 stay small (${WIDTH}px PNG ≈ 300–900 KB each; add --width 960 for a lighter set).
 If you are committing them for a review, prefer:
 
-  ./scripts/extract_video_frames.sh "IMG_6227.MOV" --every 2 --width 960 \\
-      --out docs/ui-review/frames
+  ./docs/archive/scripts/extract_video_frames.sh "IMG_6227.MOV" --every 2 --width 960 \\
+      --out docs/archive/ui-review/frames
 
 and keep the frame count in the low hundreds.
 EOF

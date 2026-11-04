@@ -1,43 +1,28 @@
-# Play Console — Data Safety draft (Batch 7)
+# Play Console — Data Safety working draft
 
-**Not legal advice.** Match this form to the code and to `docs/privacy.html`. Do not claim “we collect no credentials” or “network only to hosts you configure.”
+**Not legal advice.** Match every answer to the current release, app behavior, and [published privacy policy](https://r766746.github.io/vesper-website/privacy.html). This draft records optional future subscription disclosures as well as the free release; it is **not** a submission checklist without release-specific review. Archived audits and review findings are excluded from current release decisions unless explicitly requested.
 
-App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads · Google Play subscriptions.
+App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads. Version 1.0.8 is free; subscription support is not available in that release. Do not claim that purchase data is collected for 1.0.8.
 
-## Collected data
+## Data handling
 
-| Type | Collected? | Shared? | Purpose |
-|---|---|---|---|
-| App activity (watch history, favorites) | On device only | No | App functionality |
-| Other user-generated content (playlist URLs, Xtream user) | On device | Sent to **the user’s provider** when they play/import | App functionality |
-| Passwords (Xtream / optional OpenSubtitles) | On device (vault when possible) | Sent to **the user’s provider** / OpenSubtitles if they signed in | App functionality |
-| Financial information — purchase history | Yes, through Google Play Billing and RevenueCat | No; RevenueCat processes it as our service provider | App functionality and analytics |
-| Device or other IDs | Not collected by us | — | — |
-| Crash logs | None in v1 | — | — |
+| Type | Handling | Purpose |
+|---|---|---|
+| Watch history and favorites | On device only; not shared | App functionality |
+| Playlist URLs and Xtream username | On device; sent to the user's provider when they connect/play/import | App functionality |
+| Xtream / optional OpenSubtitles passwords | On device (vault when possible); sent to the relevant provider only when used | App functionality |
+| Purchase history and anonymous app user identifier | Not applicable to free 1.0.8. If subscription support is enabled, review the current Google Play Billing and RevenueCat data flows before submission | Future subscription functionality |
+| Device or other IDs | Not collected by Vesper | — |
+| Crash logs | No third-party crash reporter in v1 | — |
 
-For purchase history, answer **Collected: Yes**, **processed ephemerally: No**,
-**required for subscribers: Yes**, **encrypted in transit: Yes**, and purposes
-**App functionality** plus **Analytics**. Do not mark it shared unless a future
-non-service-provider integration receives it. Vesper does not receive payment-card
-details. RevenueCat uses an anonymous app user identifier to validate entitlement.
+Optional, only when a user uses artwork, trailers, or subtitles, metadata lookups may send titles, TMDB IDs, and IP address to TMDB, iTunes Search, Wikipedia, TVMaze, OMDb, OpenSubtitles, or YouTube. User IPTV hosts may use HTTP; this is disclosed in the privacy policy.
 
-Approximate location is **not** collected. Photos/video are **not** collected. Recordings stay in a folder the user picks.
+Recordings remain in the folder the user selects. In-app backup export omits passwords by default. Android Auto Backup of the library is disabled.
 
-## Data sharing (third parties)
+## Future subscription review
 
-Optional, only if the user uses artwork / trailers / subtitles:
-
-- TMDB, iTunes Search, Wikipedia, TVMaze, OMDb, OpenSubtitles, YouTube
-
-Those receive titles / TMDB ids / IP. User can leave TMDB key blank (lookups skip TMDB).
-
-## Security
-
-- Encrypted in transit: HTTPS to first-party metadata APIs. User IPTV hosts may be HTTP (disclosed).
-- Local data deletion: uninstall Vesper or delete a playlist. Recordings in a user-selected folder remain until the user deletes them.
-- RevenueCat record deletion: email `vesper_player@proton.me`; remove the customer record through RevenueCat after locating it with the supplied purchase or anonymous app user identifier.
-- Google Play purchase records remain subject to Google's retention obligations. Uninstalling the app does not cancel a subscription.
+If subscriptions become available, re-check the live SDK configuration and Play Console form. The privacy policy describes Google Play and RevenueCat processing when subscription support is enabled. Verify collection, sharing/service-provider status, purposes, retention/deletion, and payment-data handling from current integrations; do not reuse old answers without validation.
 
 ## PIN
 
-Household lock (salted hash). Do **not** mark as “encrypted identity.”
+The household lock uses a salted hash. Do not describe it as an encrypted identity.

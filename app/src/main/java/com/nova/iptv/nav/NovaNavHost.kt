@@ -1,6 +1,8 @@
 package com.nova.iptv.nav
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -318,6 +320,7 @@ fun NovaNav(
                         },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
+                        onExit = { exit = true },
                     )
                 }
                 composable(Routes.HomeFavorites) {
@@ -335,6 +338,7 @@ fun NovaNav(
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
                         openFavoritesOnStart = true,
+                        onExit = { exit = true },
                     )
                 }
                 composable(Routes.Guide) {
@@ -481,10 +485,17 @@ fun NovaNav(
             }
             if (exit) {
                 ExitConfirm(
-                    onExit = { (ctx as? Activity)?.finish() },
+                    onExit = { ctx.findActivity()?.finish() },
                     onStay = { exit = false },
                 )
             }
         }
     }
+}
+
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

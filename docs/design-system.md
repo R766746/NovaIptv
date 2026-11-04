@@ -124,11 +124,9 @@ bar: ratio = `bytes / (bytes + freeBytes)` when free is known.
 - No second center-consuming `onPreviewKeyEvent` on `TvTextField`
 - No `action_cancel` on the MultiView warning dialog
 
-## Related docs
+## Audit scope
 
-- `docs/DESIGN_DOCS_REVIEW_2026-09-24.md` — audit of the two root design essays
-- `docs/DESIGN_REPORT_AS_WORLD_BEST_UI_DESIGNER.md` / `docs/DESIGN_VISION_2026.md` —
-  historical; banners mark them as non-authoritative
+This guide and the current theme/source files define active design guidance. Historical design reviews and recommendations are retained under `docs/archive/` and must not be used as current audit findings or task lists.
 
 ## Player options sheet (TV)
 

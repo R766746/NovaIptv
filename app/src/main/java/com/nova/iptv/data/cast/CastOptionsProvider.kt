@@ -12,8 +12,8 @@ import com.google.android.gms.cast.framework.SessionProvider
  *
  * The receiver application id comes from [CastReceiverConfig]: blank `cast_receiver_app_id` means the
  * **Default Media Receiver** (no Google Cast Developer Console registration), and setting it to a
- * registered Web Receiver switches the app over — see `docs/cast-receiver/index.html` for the receiver
- * page Vesper expects and `docs/CASTING_2026-09-22.md` for why it matters.
+ * registered Web Receiver switches the app over. The optional self-hosted page is kept at
+ * `docs/cast-receiver/index.html`.
  */
 class NovaCastOptionsProvider : OptionsProvider {
 

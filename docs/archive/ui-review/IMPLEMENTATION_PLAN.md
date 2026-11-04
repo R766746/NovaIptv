@@ -1,4 +1,7 @@
-# Vesper — UI fix implementation plan & tracker
+# ARCHIVED — Vesper UI review tracker (historical; excluded from current audits)
+
+> This tracker and its checkboxes are preserved only as history. Do not reopen its findings or use them to create tasks; current source, tests, `AGENTS.md`, and `STATUS.md` supersede it. Review only if the user explicitly requests this historical UI audit.
+
 
 **Branch:** `arena/35b7944d-novaiptv` — rebased onto `main` @ `fc05d87` on 2026-10-07 so fixes land on the
 current app code (310 Kotlin files). The rebase also removes the old "unrelated histories" PR blocker.

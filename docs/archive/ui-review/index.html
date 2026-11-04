@@ -141,6 +141,10 @@
   </div>
 </header>
 
+<div class="note" role="note">
+  <b>ARCHIVED REVIEW — NOT CURRENT AUDIT INPUT.</b> This historical page is retained for provenance only. Do not reopen these findings or create tasks from them; the current source, tests, <code>AGENTS.md</code>, and <code>STATUS.md</code> supersede this review.
+</div>
+
 <div class="note">
   <b>Re-checked 2026-10-07 against <code>origin/main</code> @ <code>fc05d87</code>.</b>
   <code>main</code> was force-pushed — rewritten as a single root commit dated 2026-09-29 — and the tree
@@ -491,28 +495,28 @@
 <h2><span class="n">08</span>Stale captures still on the store list</h2>
 <div class="grid two">
   <figure>
-    <img src="../../store/screenshot_01_add_playlist.png" alt="Add playlist first-run screen">
+    <img src="../../../store/screenshot_01_add_playlist.png" alt="Add playlist first-run screen">
     <figcaption><b>First run — F-16/F-17</b>
       The circle-vs-rectangle mix reads as two different control types in one row, and there is no
       explanation of what each option is. This is the conversion screen; it deserves the most design
       attention in the app.</figcaption>
   </figure>
   <figure>
-    <img src="../../store/screenshot_02_empty_home.png" alt="Empty home with three panes">
+    <img src="assets/screenshot_02_empty_home.png" alt="Empty home with three panes">
     <figcaption><b>Home — F-12/F-13</b>
       The three-pane structure reads clearly and the collapsed-rail idea is genuinely good. But the empty
       state is a dead end with nothing focusable, and this centred icon layout does not exist in the code —
       the shipped version is left-aligned with an accent dash.</figcaption>
   </figure>
   <figure>
-    <img src="../../store/screenshot_03_settings.png" alt="Appearance settings">
+    <img src="assets/screenshot_03_settings.png" alt="Appearance settings">
     <figcaption><b>Appearance — F-01/F-02/F-05/F-09</b>
       Note the selected rail row: <em>dark</em> text on gold. The code renders white on gold (2.35:1) —
       your mockup is better than the build. Themes “Obsidian”/“Twilight” and the “Selected:” caption exist
       nowhere in the repo.</figcaption>
   </figure>
   <figure>
-    <img src="../../store/screenshot_04_player.png" alt="Player OSD">
+    <img src="assets/screenshot_04_player.png" alt="Player OSD">
     <figcaption><b>Player — F-10/F-11</b>
       One informative row and a lot of empty space. The progress bar is unmistakably a seek bar, but on
       live it is a programme-progress read-out. The channel number — the thing a viewer actually uses to

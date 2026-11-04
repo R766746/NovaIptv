@@ -1,4 +1,6 @@
-# Verification prompt for Gemini (local, against the real repo)
+# ARCHIVED — Historical Gemini verification prompt (do not run as a current audit)
+
+> This prompt belongs to a retired 2026-10-07 review. Do not execute it or reopen its findings during routine work. The current source and tests supersede this review; use only if the user explicitly requests historical analysis.
 
 Paste everything below into Gemini after pointing it at the repository working copy
 (Android Studio / Antigravity / CLI — it needs **read access to the repo root**).
