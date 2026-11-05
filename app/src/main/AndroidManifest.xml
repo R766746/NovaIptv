@@ -102,7 +102,7 @@
             android:authorities="${applicationId}.search"
             android:exported="true"
             android:grantUriPermissions="true"
-            tools:ignore="ExportedContentProvider" />
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
 
         <service
             android:name=".data.recordings.RecordingService"

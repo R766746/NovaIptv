@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- Android TV global search suggestions are unused on phones; disable the exported provider. -->
+        <provider
+            android:name="com.nova.iptv.data.search.TvSearchProvider"
+            android:authorities="${applicationId}.search"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

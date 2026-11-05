@@ -1,19 +1,18 @@
 package com.nova.iptv.ui.mobile.parental
 
+import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.VodItem
 
 /**
- * What "locked" means on the phone.
+ * What "locked" means on the phone and TV navigation gates.
  *
- * The rule is deliberately the same one the TV applies (`GuideViewModel`), so a group locked on either
- * device means the same thing on both: the channel itself can be flagged, or its whole group can be in
- * [com.nova.iptv.domain.model.AppSettings.lockedGroups].
+ * The rule is deliberately shared across both form factors: a channel itself can be flagged, or a
+ * channel / VOD category can be in [com.nova.iptv.domain.model.AppSettings.lockedGroups].
  *
- * The two screens then use it differently, again matching the TV: a *browsing list* keeps locked
- * channels visible and asks for the PIN when one is tapped (TV Home does this), while a *guide-style
- * list* hides them outright (TV Guide does this). Keeping the decision in one pure function is what
- * lets the phone be consistent with the TV without touching a single TV file.
+ * Browsing lists keep locked items visible and ask for the PIN when one is tapped, while guide-style
+ * and search lists hide them outright.
  */
 object MobileParentalPolicy {
 
@@ -27,6 +26,22 @@ object MobileParentalPolicy {
      */
     fun isLockedWhenEnabled(channel: Channel, lockedGroups: Set<String>): Boolean =
         channel.locked || channel.groupName.isNotBlank() && channel.groupName in lockedGroups
+
+    /** True when this movie or series belongs to a locked provider category/genre. */
+    fun isVodLocked(vod: VodItem, settings: LockSettings): Boolean =
+        !ParentalSearchPolicy.isVodAllowed(
+            parentalEnabled = settings.parentalEnabled,
+            genres = vod.genres,
+            lockedGroups = settings.lockedGroups,
+        )
+
+    /** True when parental controls are already known to be active and [vod] belongs to [lockedGroups]. */
+    fun isVodLockedWhenEnabled(vod: VodItem, lockedGroups: Set<String>): Boolean =
+        !ParentalSearchPolicy.isVodAllowed(
+            parentalEnabled = true,
+            genres = vod.genres,
+            lockedGroups = lockedGroups,
+        )
 
     /** True when this program belongs to a locked channel. Programs carry their channel's group. */
     fun isLockedProgram(channelGroup: String?, settings: LockSettings): Boolean =

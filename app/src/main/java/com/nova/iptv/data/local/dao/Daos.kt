@@ -678,6 +678,9 @@ interface VodDao {
     @RawQuery(observedEntities = [VodEntity::class])
     fun pagingSource(query: SupportSQLiteQuery): PagingSource<Int, VodEntity>
 
+    @RawQuery
+    suspend fun searchRaw(query: SupportSQLiteQuery): List<VodEntity>
+
     @Query(
         """
         SELECT TRIM(genresCsv) AS name, COUNT(*) AS count

@@ -13,8 +13,6 @@ import com.nova.iptv.domain.contract.SettingsAccess
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.player.PlayerManager
-import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.ReminderRepository
 import com.nova.iptv.data.recordings.SeriesRecordingPolicy
 import com.nova.iptv.domain.model.AppSettings
@@ -24,6 +22,8 @@ import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.VirtualGroup
 import com.nova.iptv.domain.monetization.PremiumFeature
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -140,9 +140,15 @@ class GuideViewModel @Inject constructor(
         if (playlistId.isBlank()) flowOf(emptyList()) else playlists.groups(playlistId)
     }
 
-    private val groups = combine(catalogGroups, virtualGroups) { cat, vgs ->
+    private val groups = combine(catalogGroups, virtualGroups, settingsRepo.settings) { cat, vgs, settings ->
+        val visibleCat = if (!settings.parentalEnabled) cat else cat.filterNot { it in settings.lockedGroups }
         val vGroupKeys = vgs.map { "v:${it.id}" }
-        vGroupKeys + cat
+        vGroupKeys + visibleCat
+    }.onEach { visibleGroups ->
+        val current = selectedGroup.value
+        if (current != GUIDE_GROUP_ALL && current != GUIDE_GROUP_FAVORITES && current !in visibleGroups) {
+            selectedGroup.value = GUIDE_GROUP_ALL
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val visibleChannels: Flow<List<Channel>> = combine(activePlaylistId, selectedGroup) { playlistId, group ->
@@ -477,17 +483,33 @@ class GuideViewModel @Inject constructor(
     fun searchPrograms(query: String, onResult: (List<Program>) -> Unit) {
         viewModelScope.launch {
             val clock = System.currentTimeMillis()
-            onResult(
-                if (query.isBlank()) emptyList()
-                else runCatching {
+            val lock = settingsRepo.settings.value.asLockSettings()
+            val hits = if (query.isBlank()) {
+                emptyList()
+            } else {
+                runCatching {
                     epg.searchTitles(query, clock - 7 * DAY_MS, clock + 7 * DAY_MS)
-                }.getOrDefault(emptyList()),
-            )
+                }.getOrDefault(emptyList())
+            }
+            val filtered = if (!lock.parentalEnabled || hits.isEmpty()) {
+                hits
+            } else {
+                val allowedByChannelId = HashMap<String, Boolean>()
+                hits.filter { program ->
+                    allowedByChannelId.getOrPut(program.channelId) {
+                        val channel = playlists.getChannel(program.channelId)
+                        channel != null && !channel.hidden && !MobileParentalPolicy.isLocked(channel, lock)
+                    }
+                }
+            }
+            onResult(filtered)
         }
     }
 
     fun openProgramResult(program: Program) = viewModelScope.launch {
         val channel = playlists.getChannel(program.channelId) ?: return@launch
+        val lock = settingsRepo.settings.value.asLockSettings()
+        if (MobileParentalPolicy.isLocked(channel, lock)) return@launch
         selectedGroup.value = GUIDE_GROUP_ALL
         windowStart.value = TimeFmt.floorToHalfHour(program.startMs) - 30 * 60_000L
         focusedCh.value = channel

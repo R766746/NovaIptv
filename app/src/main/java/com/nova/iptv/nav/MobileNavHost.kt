@@ -25,7 +25,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,12 +88,16 @@ import com.nova.iptv.ui.vod.DetailViewModel
  */
 private fun NavHostController.navigateToSearchHit(hit: SearchHit, gate: MobileParentalGate) {
     when (hit.kind) {
-        // A locked channel still asks for the PIN when it is opened from search.
+        // Locked channels, movies, and series all check the parental gate before opening.
         "channel" -> gate.play(hit.id) {
             navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
         }
-        "movie" -> navigate(MobileScreen.detail("MOVIE", hit.id))
-        "series" -> navigate(MobileScreen.detail("SERIES", hit.id))
+        "movie" -> gate.openVod(hit.id) {
+            navigate(MobileScreen.detail("MOVIE", hit.id))
+        }
+        "series" -> gate.openVod(hit.id) {
+            navigate(MobileScreen.detail("SERIES", hit.id))
+        }
         else -> gate.play(hit.id) {
             navigate(MobileScreen.player(PlayTarget.live(hit.id, hit.title)))
         }
@@ -171,14 +174,28 @@ fun MobileNavHost(
     val context = LocalContext.current
     val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
 
-    // A locked channel asks for the PIN here, once, wherever the tap came from: the Live list, a
-    // search result, or the guide.
+    // A locked channel or VOD category asks for the PIN here, once, wherever the tap came from.
     val parentalGate = rememberMobileParentalGate(
         isLocked = { channelId ->
             val channel = vm.playlists.channelById(channelId)
             channel != null && MobileParentalPolicy.isLocked(channel, vm.settings.settings.value.asLockSettings())
         },
         verifyPin = { pin -> vm.settings.verifyPin(pin) },
+        isVodLocked = { vodId ->
+            val vod = vm.playlists.getVod(vodId)
+            vod != null && MobileParentalPolicy.isVodLocked(vod, vm.settings.settings.value.asLockSettings())
+        },
+        isEpisodeLocked = { targetId ->
+            val lock = vm.settings.settings.value.asLockSettings()
+            val directVod = vm.playlists.getVod(targetId)
+            if (directVod != null) {
+                MobileParentalPolicy.isVodLocked(directVod, lock)
+            } else {
+                val episode = vm.playlists.getEpisode(targetId)
+                val series = episode?.let { vm.playlists.getVod(it.seriesId) }
+                series != null && MobileParentalPolicy.isVodLocked(series, lock)
+            }
+        },
     )
 
     // Premium features requested anywhere on the phone (recording, extra sources, ...) surface here.
@@ -246,12 +263,21 @@ fun MobileNavHost(
             val target = searchLaunch ?: return@LaunchedEffect
             if (playlists == null || currentRoute == MobileScreen.Splash.route) return@LaunchedEffect
             val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
-            if (channelId != null) {
-                parentalGate.play(channelId) {
+            when {
+                channelId != null -> parentalGate.play(channelId) {
                     navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
                 }
-            } else {
-                navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
+                target.kind.equals("MOVIE", true) -> parentalGate.openVod(target.id) {
+                    navController.navigate(MobileScreen.detail("MOVIE", target.id)) { launchSingleTop = true }
+                }
+                target.kind.equals("SERIES", true) -> {
+                    val isSeriesVod = vm.playlists.getVod(target.id) != null
+                    parentalGate.playEpisode(target.id) {
+                        val dest = if (isSeriesVod) MobileScreen.detail("SERIES", target.id) else MobileScreen.player(target)
+                        navController.navigate(dest) { launchSingleTop = true }
+                    }
+                }
+                else -> navController.navigate(MobileScreen.player(target)) { launchSingleTop = true }
             }
             onSearchConsumed()
         }
@@ -425,15 +451,28 @@ fun MobileNavHost(
                                 }
                             },
                             onVodClick = { vod ->
-                                navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                parentalGate.openVod(vod.id) {
+                                    navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                }
                             },
                             onHistoryClick = { history ->
-                                val target = when (history.kind) {
-                                    com.nova.iptv.domain.model.WatchKind.MOVIE -> PlayTarget.vod(id = history.targetId, title = history.title, resumeMs = history.positionMs)
-                                    com.nova.iptv.domain.model.WatchKind.SERIES -> PlayTarget.episode(id = history.targetId, title = history.title, resumeMs = history.positionMs)
-                                    else -> null
+                                when (history.kind) {
+                                    com.nova.iptv.domain.model.WatchKind.MOVIE -> parentalGate.openVod(history.targetId) {
+                                        navController.navigate(
+                                            MobileScreen.player(
+                                                PlayTarget.vod(id = history.targetId, title = history.title, resumeMs = history.positionMs),
+                                            ),
+                                        )
+                                    }
+                                    com.nova.iptv.domain.model.WatchKind.SERIES -> parentalGate.playEpisode(history.targetId) {
+                                        navController.navigate(
+                                            MobileScreen.player(
+                                                PlayTarget.episode(id = history.targetId, title = history.title, resumeMs = history.positionMs),
+                                            ),
+                                        )
+                                    }
+                                    else -> Unit
                                 }
-                                target?.let { navController.navigate(MobileScreen.player(it)) }
                             },
                             onRemoveHistory = { history -> homeViewModel.removeFromContinue(history) },
                             onRailsVisible = { keys -> homeViewModel.requestRails(keys) },
@@ -489,15 +528,17 @@ fun MobileNavHost(
                             onUpNextClick = { upNext ->
                                 // Plays the following episode from the start; the episode id is what
                                 // the player resolves the stream from.
-                                navController.navigate(
-                                    MobileScreen.player(
-                                        PlayTarget.episode(
-                                            id = upNext.episode.id,
-                                            title = upNext.seriesTitle,
-                                            resumeMs = 0L,
+                                parentalGate.playEpisode(upNext.episode.id) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.episode(
+                                                id = upNext.episode.id,
+                                                title = upNext.seriesTitle,
+                                                resumeMs = 0L,
+                                            ),
                                         ),
-                                    ),
-                                )
+                                    )
+                                }
                             },
                             onReviewSync = {
                                 navController.navigate(MobileScreen.Settings.route) {
@@ -571,7 +612,9 @@ fun MobileNavHost(
                             selectedGroupId = state.groupId,
                             onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
                             onVodClick = { vod ->
-                                navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                parentalGate.openVod(vod.id) {
+                                    navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                }
                             },
                             sort = state.settings.movieSort,
                             onSortSelected = { sort -> homeViewModel.updateMovieBrowser(MOVIE_QUERY, sort) },
@@ -592,7 +635,9 @@ fun MobileNavHost(
                             selectedGroupId = state.groupId,
                             onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
                             onVodClick = { vod ->
-                                navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                parentalGate.openVod(vod.id) {
+                                    navController.navigate(MobileScreen.detail(vod.kind.name, vod.id))
+                                }
                             },
                             sort = state.settings.seriesSort,
                             onSortSelected = { sort -> homeViewModel.updateSeriesBrowser(SERIES_QUERY, sort) },
@@ -696,6 +741,7 @@ fun MobileNavHost(
                             refreshingIds = refreshingIds,
                             refreshLabel = refreshLabel,
                             channelGroups = channelGroups,
+                            vaultFallback = settingsViewModel.vaultFallback,
                             onUpdate = { transform ->
                                 settingsViewModel.update(transform)
                                 // Any settings change drops what the PIN already unlocked, so a
@@ -708,7 +754,10 @@ fun MobileNavHost(
                             onDeletePlaylist = { id -> settingsViewModel.delete(id) },
                             onSaveSource = { playlist, draft -> settingsViewModel.savePlaylistSource(playlist, draft) },
                             onSelectPlaylist = { id -> settingsViewModel.selectPlaylist(id) },
-                            onSetPin = { pin -> settingsViewModel.setPin(pin) },
+                            onSetPin = { pin ->
+                                settingsViewModel.setPin(pin)
+                                parentalGate.forgetUnlockedChannels()
+                            },
                             onVerifyPin = { pin -> settingsViewModel.settings.verifyPin(pin) },
                             onClearCaches = { settingsViewModel.clearCaches() },
                             onClearHistory = { settingsViewModel.clearHistory() },

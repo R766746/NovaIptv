@@ -1007,14 +1007,26 @@ class PlaylistRepositoryImpl @Inject constructor(
                 }.flow.map { page -> page.map { row -> channelHit(row, overrides) } }
             } else {
                 val kind = if (category == CATEGORY_MOVIE) VOD_KIND_MOVIE else VOD_KIND_SERIES
+                val s = settings.settings.value
+                val (vodParentalClause, vodParentalArgs) = ParentalSearchPolicy.vodWhereClause(
+                    parentalEnabled = s.parentalEnabled,
+                    lockedGroups = s.lockedGroups,
+                    tableAlias = "v",
+                )
                 val sql = """
                     SELECT v.* FROM vod v
                     WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
                       AND v.playlistId IN ($placeholders)
                       AND v.kind = ?
+                      $vodParentalClause
                     ORDER BY v.title COLLATE NOCASE, v.pk
                 """.trimIndent()
-                val args = arrayOf<Any>(match, *scopeIds.toTypedArray(), kind)
+                val args = arrayOf<Any>(
+                    match,
+                    *scopeIds.toTypedArray(),
+                    kind,
+                    *vodParentalArgs.toTypedArray(),
+                )
                 Pager(config) {
                     db.vod().pagingSource(SimpleSQLiteQuery(sql, args))
                 }.flow.map { page ->
@@ -1077,9 +1089,37 @@ class PlaylistRepositoryImpl @Inject constructor(
         kind: String,
         match: String,
         limit: Int = SEARCH_PREVIEW_LIMIT,
-    ): List<SearchHit> = db.vod()
-        .searchFts(scopeIds, kind, match, limit)
-        .map { row ->
+    ): List<SearchHit> {
+        if (scopeIds.isEmpty()) return emptyList()
+        val s = settings.settings.value
+        val (vodParentalClause, vodParentalArgs) = ParentalSearchPolicy.vodWhereClause(
+            parentalEnabled = s.parentalEnabled,
+            lockedGroups = s.lockedGroups,
+            tableAlias = "v",
+        )
+        val rows = if (vodParentalClause.isEmpty()) {
+            db.vod().searchFts(scopeIds, kind, match, limit)
+        } else {
+            val placeholders = scopeIds.joinToString(",") { "?" }
+            val sql = """
+                SELECT v.* FROM vod v
+                WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
+                  AND v.playlistId IN ($placeholders)
+                  AND v.kind = ?
+                  $vodParentalClause
+                ORDER BY v.title COLLATE NOCASE, v.pk
+                LIMIT ?
+            """.trimIndent()
+            val args = arrayOf<Any>(
+                match,
+                *scopeIds.toTypedArray(),
+                kind,
+                *vodParentalArgs.toTypedArray(),
+                limit,
+            )
+            db.vod().searchRaw(SimpleSQLiteQuery(sql, args))
+        }
+        return rows.map { row ->
             SearchHit(
                 kind.lowercase(),
                 row.id,
@@ -1088,6 +1128,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 row.posterUrl,
             )
         }
+    }
 
     /** Applies the user's local rename/group to a provider row before it becomes a search hit. */
     private fun channelHit(

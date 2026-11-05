@@ -122,4 +122,36 @@ class ParentalSearchPolicyTest {
         assertEquals(" AND c.locked = 0 AND COALESCE(NULLIF(o.customGroupName, ''), c.groupName) NOT IN (?,?)", lockedGroupsSql)
         assertEquals(listOf("Adult", "XXX"), lockedGroupsArgs)
     }
+
+    @Test
+    fun vodParentalFilteringHandlesExactCsvAndAvoidsSubstringFalsePositives() {
+        val locks = linkedSetOf("Adult", "Movies, 18+")
+        assertTrue(ParentalSearchPolicy.isVodAllowed(parentalEnabled = false, genresCsv = "Adult", lockedGroups = locks))
+        assertFalse(ParentalSearchPolicy.isVodAllowed(parentalEnabled = true, genresCsv = "Adult", lockedGroups = locks))
+        assertFalse(ParentalSearchPolicy.isVodAllowed(parentalEnabled = true, genresCsv = "Action, Adult", lockedGroups = locks))
+        assertFalse(ParentalSearchPolicy.isVodAllowed(parentalEnabled = true, genres = listOf("Movies", "18+"), lockedGroups = locks))
+        assertTrue(ParentalSearchPolicy.isVodAllowed(parentalEnabled = true, genresCsv = "Young Adult", lockedGroups = locks))
+        assertTrue(ParentalSearchPolicy.isVodAllowed(parentalEnabled = true, genresCsv = "Action, Comedy", lockedGroups = locks))
+    }
+
+    @Test
+    fun vodWhereClauseSqlGeneration() {
+        val (disabledSql, disabledArgs) = ParentalSearchPolicy.vodWhereClause(
+            parentalEnabled = false,
+            lockedGroups = setOf("Adult"),
+        )
+        assertEquals("", disabledSql)
+        assertTrue(disabledArgs.isEmpty())
+
+        val (sql, args) = ParentalSearchPolicy.vodWhereClause(
+            parentalEnabled = true,
+            lockedGroups = linkedSetOf("Adult", "XXX"),
+            tableAlias = "v",
+        )
+        assertEquals(
+            " AND TRIM(v.genresCsv) NOT IN (?,?) AND INSTR(',' || REPLACE(v.genresCsv, ', ', ',') || ',', ?) = 0 AND INSTR(',' || REPLACE(v.genresCsv, ', ', ',') || ',', ?) = 0",
+            sql,
+        )
+        assertEquals(listOf("Adult", "XXX", ",Adult,", ",XXX,"), args)
+    }
 }

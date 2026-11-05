@@ -1129,4 +1129,13 @@
     <string name="badge_fetch">Fetch</string>
     <string name="badge_running">Running</string>
     <string name="parental_pin_subtitle">Configure your 4-digit security PIN code</string>
+    <string name="reset_settings_confirm_title">Reset all settings?</string>
+    <string name="reset_settings_confirm_body">This restores player, guide, appearance, and parental settings to defaults. Your playlists and favorites will stay.</string>
+    <string name="reset_action">Reset</string>
+    <string name="diag_credential_vault">Credential vault</string>
+    <string name="diag_vault_encrypted">Hardware-backed (AES-256-GCM)</string>
+    <string name="diag_vault_fallback">Unavailable (secret writes disabled)</string>
+    <string name="mobile_settings_vault_fallback_title">Encrypted storage unavailable</string>
+    <string name="mobile_settings_vault_fallback_summary">Android Keystore could not initialize on this device; new password saves are blocked instead of stored in plaintext.</string>
+    <string name="mobile_setup_locked_out">Pairing stopped after too many invalid PIN attempts. Start Mobile Setup again for a new code.</string>
 </resources>

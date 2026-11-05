@@ -30,11 +30,8 @@ import com.nova.iptv.data.cast.CastStreamGateway
 import com.nova.iptv.data.cast.CastStreamUrls
 import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.player.StreamResolver
-import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.recordings.RecordingRepository
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
-import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
@@ -43,7 +40,6 @@ import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.WatchHistory
-import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
@@ -848,7 +844,13 @@ class PlayerViewModel @Inject constructor(
         quickListJob?.cancel()
         quickListJob = viewModelScope.launch {
             val playlistId = initialChannel.playlistId
-            val catalogGroups = runCatching { playlists.channelGroups(playlistId).first() }.getOrDefault(emptyList())
+            val lock = settings.settings.value.asLockSettings()
+            val catalogGroups = runCatching { playlists.channelGroups(playlistId).first() }
+                .getOrDefault(emptyList())
+                .let { raw ->
+                    if (!lock.parentalEnabled) raw
+                    else raw.filterNot { it.name in lock.lockedGroups && !it.name.equals(initialChannel.groupName, ignoreCase = false) }
+                }
             val virtualGroups = runCatching { playlists.virtualGroups().first() }.getOrDefault(emptyList())
 
             val groups = buildList {
@@ -944,16 +946,22 @@ class PlayerViewModel @Inject constructor(
                 toMs = nowMs + 4 * 60 * 60 * 1000L,
             )
 
-            combine(channelsFlow, programsFlow) { rawChannels, rawPrograms ->
+            combine(channelsFlow, programsFlow, settings.settings) { rawChannels, rawPrograms, currentSettings ->
+                val lock = currentSettings.asLockSettings()
+                val activePlayingId = _state.value.channel?.id
                 val programsByChannel = rawPrograms.groupBy { it.channelId }
                 val clock = System.currentTimeMillis()
 
-                rawChannels.filter { !it.hidden }.map { ch ->
-                    val channelPrograms = programsByChannel[ch.id].orEmpty()
-                    val nowProgram = channelPrograms.firstOrNull { it.isNow(clock) }
-                    val nextProgram = channelPrograms.firstOrNull { it.startMs >= (nowProgram?.endMs ?: clock) }
-                    QuickChannelItem(ch, nowProgram, nextProgram)
-                }
+                rawChannels
+                    .filter { ch ->
+                        !ch.hidden && (ch.id == activePlayingId || !MobileParentalPolicy.isLocked(ch, lock))
+                    }
+                    .map { ch ->
+                        val channelPrograms = programsByChannel[ch.id].orEmpty()
+                        val nowProgram = channelPrograms.firstOrNull { it.isNow(clock) }
+                        val nextProgram = channelPrograms.firstOrNull { it.startMs >= (nowProgram?.endMs ?: clock) }
+                        QuickChannelItem(ch, nowProgram, nextProgram)
+                    }
             }.collect { items ->
                 val currentFocused = _state.value.quickList.focusedChannelId
                 val newFocused = when {

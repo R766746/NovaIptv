@@ -5,31 +5,37 @@ import android.net.wifi.WifiManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.io.PrintWriter
+import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.SecureRandom
 import java.util.Locale
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicInteger
 
 class MobileSetupServer(
     private val context: Context,
     private val onPayloadReceived: (MobileSetupPayload) -> Unit,
 ) {
     var onStopped: (() -> Unit)? = null
+    var onLockedOut: (() -> Unit)? = null
+
+    private val secureRandom = SecureRandom()
+    private val failedAttempts = AtomicInteger(0)
+    private val clientPermits = Semaphore(MobileSetupPairingPolicy.MAX_CONCURRENT_CLIENTS)
 
     private var serverJob: Job? = null
     private var serverSocket: ServerSocket? = null
     private var autoStopJob: Job? = null
-    private var scope = CoroutineScope(Dispatchers.IO)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     var serverUrl: String? = null
         private set
@@ -44,11 +50,11 @@ class MobileSetupServer(
         if (isRunning) return serverUrl
 
         if (!scope.isActive) {
-            scope = CoroutineScope(Dispatchers.IO)
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         }
 
-        val code = String.format(Locale.US, "%06d", kotlin.random.Random.nextInt(1000000))
-        pairingCode = code
+        failedAttempts.set(0)
+        pairingCode = MobileSetupPairingPolicy.generateCode(secureRandom)
 
         val ip = getLocalIpAddress(context) ?: return null
         var boundSocket: ServerSocket? = null
@@ -76,6 +82,7 @@ class MobileSetupServer(
                 selectedPort = socket.localPort
             } catch (e: Exception) {
                 Timber.e(e, "Failed to bind to any port for MobileSetupServer")
+                pairingCode = null
                 return null
             }
         }
@@ -83,7 +90,7 @@ class MobileSetupServer(
         serverSocket = boundSocket
         val url = "http://$ip:$selectedPort/"
         serverUrl = url
-        Timber.i("MobileSetupServer started at %s", url)
+        Timber.i("MobileSetupServer started")
 
         autoStopJob?.cancel()
         autoStopJob = scope.launch {
@@ -96,7 +103,17 @@ class MobileSetupServer(
             while (isActive && !boundSocket.isClosed) {
                 try {
                     val client = boundSocket.accept()
-                    launch { handleClient(client) }
+                    if (!clientPermits.tryAcquire()) {
+                        runCatching { client.close() }
+                        continue
+                    }
+                    launch {
+                        try {
+                            handleClient(client)
+                        } finally {
+                            clientPermits.release()
+                        }
+                    }
                 } catch (e: Exception) {
                     if (boundSocket.isClosed) break
                     Timber.d(e, "Error accepting client")
@@ -129,72 +146,67 @@ class MobileSetupServer(
     }
 
     private fun handleClient(client: Socket) {
+        var triggerLockoutStop = false
         try {
-            client.soTimeout = 10000
-            val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.UTF_8))
-            val writer = PrintWriter(OutputStreamWriter(client.getOutputStream(), Charsets.UTF_8))
-
-            val requestLine = reader.readLine() ?: return
-            val parts = requestLine.split(" ")
-            if (parts.size < 2) return
-
-            val method = parts[0].uppercase(Locale.US)
-            val path = parts[1].substringBefore("?")
-
-            var contentLength = 0
-            var headerCode: String? = null
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isEmpty()) break
-                val lower = line.lowercase(Locale.US)
-                if (lower.startsWith("content-length:")) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
-                } else if (lower.startsWith("x-setup-code:")) {
-                    headerCode = line.substringAfter(":").trim()
+            client.soTimeout = 10_000
+            val output = client.getOutputStream()
+            when (val parsed = MobileSetupHttpParser.read(client.getInputStream())) {
+                MobileSetupHttpParser.ParseOutcome.EmptyOrMalformed -> {
+                    sendJsonResponse(output, 400, """{"error":"Bad Request"}""")
                 }
-            }
-
-            if (method == "OPTIONS") {
-                sendCorsOk(writer)
-                return
-            }
-
-            when {
-                method == "GET" && (path == "/" || path == "/index.html") -> {
-                    sendHtmlResponse(writer, HTML_PAGE)
+                MobileSetupHttpParser.ParseOutcome.HeadersTooLarge -> {
+                    sendJsonResponse(output, 431, """{"error":"Request header fields too large"}""")
                 }
-                method == "GET" && path == "/api/status" -> {
-                    sendJsonResponse(writer, 200, """{"status":"ready","app":"Vesper"}""")
+                MobileSetupHttpParser.ParseOutcome.BodyTooLarge -> {
+                    sendJsonResponse(output, 413, """{"error":"Payload too large"}""")
                 }
-                method == "POST" && path == "/api/playlist" -> {
-                    val body = if (contentLength > 0 && contentLength <= 65536) {
-                        val buffer = CharArray(contentLength)
-                        var read = 0
-                        while (read < contentLength) {
-                            val r = reader.read(buffer, read, contentLength - read)
-                            if (r == -1) break
-                            read += r
+                is MobileSetupHttpParser.ParseOutcome.Valid -> {
+                    val req = parsed.request
+                    when {
+                        req.method == "OPTIONS" -> {
+                            sendResponse(output, 405, "Method Not Allowed", "text/plain; charset=UTF-8", "Method Not Allowed")
                         }
-                        String(buffer, 0, read)
-                    } else ""
+                        req.method == "GET" && (req.path == "/" || req.path == "/index.html") -> {
+                            sendHtmlResponse(output, HTML_PAGE)
+                        }
+                        req.method == "GET" && req.path == "/api/status" -> {
+                            sendJsonResponse(output, 200, """{"status":"ready","app":"Vesper"}""")
+                        }
+                        req.method == "POST" && req.path == "/api/playlist" -> {
+                            if (!MobileSetupPairingPolicy.isSameOrigin(req.originHeader, req.hostHeader)) {
+                                Timber.w("MobileSetupServer: cross-origin setup request rejected")
+                                sendJsonResponse(output, 403, """{"error":"Forbidden"}""")
+                                return
+                            }
 
-                    val payload = MobileSetupPayload.fromJson(body)
-                    val expectedCode = pairingCode
-                    val submittedCode = headerCode?.takeIf { it.isNotBlank() }
-                        ?: payload?.code?.takeIf { it.isNotBlank() }
+                            val payload = MobileSetupPayload.fromJson(req.bodyUtf8)
+                            val expectedCode = pairingCode
+                            val submittedCode = req.setupCodeHeader?.takeIf { it.isNotBlank() }
+                                ?: payload?.code?.takeIf { it.isNotBlank() }
 
-                    if (!MobileSetupPairingPolicy.isAuthorized(expectedCode, submittedCode)) {
-                        Timber.w("MobileSetupServer: unauthorized setup request")
-                        sendJsonResponse(writer, 403, """{"error":"Invalid or missing pairing code"}""")
-                    } else if (payload != null) {
-                        onPayloadReceived(payload)
-                        sendJsonResponse(writer, 200, """{"success":true,"message":"Playlist received by Vesper"}""")
-                    } else {
-                        sendJsonResponse(writer, 400, """{"error":"Invalid payload"}""")
+                            if (!MobileSetupPairingPolicy.isAuthorized(expectedCode, submittedCode)) {
+                                val attempts = failedAttempts.incrementAndGet()
+                                val lockedOut = attempts >= MobileSetupPairingPolicy.MAX_FAILED_ATTEMPTS
+                                Timber.w("MobileSetupServer: unauthorized setup request (%d/%d)", attempts, MobileSetupPairingPolicy.MAX_FAILED_ATTEMPTS)
+                                val errorJson = if (lockedOut) {
+                                    """{"error":"Too many failed PIN attempts. Restart Mobile Setup on your TV."}"""
+                                } else {
+                                    """{"error":"Invalid or missing pairing code"}"""
+                                }
+                                sendJsonResponse(output, 403, errorJson)
+                                triggerLockoutStop = lockedOut
+                            } else if (payload != null) {
+                                failedAttempts.set(0)
+                                onPayloadReceived(payload)
+                                sendJsonResponse(output, 200, """{"success":true,"message":"Playlist received by Vesper"}""")
+                            } else {
+                                sendJsonResponse(output, 400, """{"error":"Invalid payload"}""")
+                            }
+                        }
+                        else -> {
+                            sendResponse(output, 404, "Not Found", "text/plain; charset=UTF-8", "Not Found")
+                        }
                     }
-                }
-                else -> {
-                    sendResponse(writer, 404, "Not Found", "text/plain", "Not Found")
                 }
             }
         } catch (e: Exception) {
@@ -203,42 +215,45 @@ class MobileSetupServer(
             try {
                 client.close()
             } catch (_: Exception) {}
+            if (triggerLockoutStop) {
+                onLockedOut?.invoke()
+                stop()
+            }
         }
     }
 
-    private fun sendCorsOk(writer: PrintWriter) {
-        writer.print("HTTP/1.1 200 OK\r\n")
-        writer.print("Access-Control-Allow-Origin: *\r\n")
-        writer.print("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-        writer.print("Access-Control-Allow-Headers: Content-Type, X-Setup-Code\r\n")
-        writer.print("Content-Length: 0\r\n\r\n")
-        writer.flush()
+    private fun sendHtmlResponse(output: OutputStream, html: String) {
+        sendResponse(output, 200, "OK", "text/html; charset=UTF-8", html)
     }
 
-    private fun sendHtmlResponse(writer: PrintWriter, html: String) {
-        sendResponse(writer, 200, "OK", "text/html; charset=UTF-8", html)
-    }
-
-    private fun sendJsonResponse(writer: PrintWriter, code: Int, json: String) {
+    private fun sendJsonResponse(output: OutputStream, code: Int, json: String) {
         val statusText = when (code) {
             200 -> "OK"
             400 -> "Bad Request"
             403 -> "Forbidden"
             404 -> "Not Found"
+            405 -> "Method Not Allowed"
+            413 -> "Payload Too Large"
+            431 -> "Request Header Fields Too Large"
             else -> "Error"
         }
-        sendResponse(writer, code, statusText, "application/json; charset=UTF-8", json)
+        sendResponse(output, code, statusText, "application/json; charset=UTF-8", json)
     }
 
-    private fun sendResponse(writer: PrintWriter, code: Int, statusText: String, contentType: String, content: String) {
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        writer.print("HTTP/1.1 $code $statusText\r\n")
-        writer.print("Content-Type: $contentType\r\n")
-        writer.print("Content-Length: ${bytes.size}\r\n")
-        writer.print("Access-Control-Allow-Origin: *\r\n")
-        writer.print("Connection: close\r\n\r\n")
-        writer.print(content)
-        writer.flush()
+    private fun sendResponse(output: OutputStream, code: Int, statusText: String, contentType: String, content: String) {
+        val bodyBytes = content.toByteArray(Charsets.UTF_8)
+        val headers = buildString {
+            append("HTTP/1.1 ").append(code).append(' ').append(statusText).append("\r\n")
+            append("Content-Type: ").append(contentType).append("\r\n")
+            append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Referrer-Policy: no-referrer\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            append("Connection: close\r\n\r\n")
+        }.toByteArray(Charsets.ISO_8859_1)
+        output.write(headers)
+        output.write(bodyBytes)
+        output.flush()
     }
 
     companion object {

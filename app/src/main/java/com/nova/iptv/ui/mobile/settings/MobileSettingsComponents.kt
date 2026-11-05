@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -50,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.iptv.R
 import com.nova.iptv.core.util.formatBytes
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.ThemeName
 import com.nova.iptv.ui.settings.RecordingSummary
@@ -561,7 +560,7 @@ fun MobileSourcePickerSheet(
                             if (playlist.url.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = playlist.url,
+                                    text = XtreamUrls.safeSourceLabel(playlist.url),
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = colors.muted,
                                     maxLines = 1,

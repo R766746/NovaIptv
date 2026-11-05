@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -166,7 +165,29 @@ fun NovaNav(
                 )
             },
             verifyPin = { pin -> vm.settings.verifyPin(pin) },
+            isVodLocked = { vodId ->
+                val vod = vm.playlists.getVod(vodId)
+                vod != null && com.nova.iptv.ui.mobile.parental.MobileParentalPolicy.isVodLocked(
+                    vod,
+                    vm.settings.settings.value.asLockSettings(),
+                )
+            },
+            isEpisodeLocked = { targetId ->
+                val lock = vm.settings.settings.value.asLockSettings()
+                val directVod = vm.playlists.getVod(targetId)
+                if (directVod != null) {
+                    com.nova.iptv.ui.mobile.parental.MobileParentalPolicy.isVodLocked(directVod, lock)
+                } else {
+                    val episode = vm.playlists.getEpisode(targetId)
+                    val series = episode?.let { vm.playlists.getVod(it.seriesId) }
+                    series != null && com.nova.iptv.ui.mobile.parental.MobileParentalPolicy.isVodLocked(series, lock)
+                }
+            },
         )
+
+        LaunchedEffect(settings.parentalEnabled, settings.lockedGroups, settings.parentalPinHash) {
+            parentalGate.forgetUnlocked()
+        }
 
         LaunchedEffect(reminderLaunch, watchNextLaunch, loadedSettings, playlists, route) {
             if (watchNextLaunch != null) return@LaunchedEffect
@@ -211,12 +232,21 @@ fun NovaNav(
             val target = searchLaunch ?: return@LaunchedEffect
             if (playlists == null || route == Routes.Splash) return@LaunchedEffect
             val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }
-            if (channelId != null) {
-                parentalGate.play(channelId) {
+            when {
+                channelId != null -> parentalGate.play(channelId) {
                     nav.navigate(Routes.player(target)) { launchSingleTop = true }
                 }
-            } else {
-                nav.navigate(Routes.player(target)) { launchSingleTop = true }
+                target.kind.equals("MOVIE", true) -> parentalGate.openVod(target.id) {
+                    nav.navigate(Routes.detail("movie", target.id)) { launchSingleTop = true }
+                }
+                target.kind.equals("SERIES", true) -> {
+                    val isSeriesVod = vm.playlists.getVod(target.id) != null
+                    parentalGate.playEpisode(target.id) {
+                        val dest = if (isSeriesVod) Routes.detail("series", target.id) else Routes.player(target)
+                        nav.navigate(dest) { launchSingleTop = true }
+                    }
+                }
+                else -> nav.navigate(Routes.player(target)) { launchSingleTop = true }
             }
             onSearchConsumed()
         }
@@ -290,7 +320,9 @@ fun NovaNav(
                         val allowedWatchNext = watchNextLaunch?.takeIf {
                             readySettings.tvHomeContinueWatching && !readySettings.parentalEnabled
                         }
-                        val dest = allowedWatchNext?.let(Routes::player) ?: reminderLaunch?.let { reminder ->
+                        val deferPlayReminderToGate = reminderLaunch?.playNow == true && readySettings.parentalEnabled
+                        val directReminder = reminderLaunch?.takeUnless { deferPlayReminderToGate }
+                        val dest = allowedWatchNext?.let(Routes::player) ?: directReminder?.let { reminder ->
                             if (reminder.playNow) Routes.player(PlayTarget.live(reminder.channelId))
                             else reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
                         } ?: when (readySettings.startupMode) {
@@ -303,7 +335,7 @@ fun NovaNav(
                         }
                         nav.navigate(dest) { popUpTo(Routes.Splash) { inclusive = true } }
                         if (watchNextLaunch != null) onWatchNextConsumed()
-                        else if (reminderLaunch != null) onReminderConsumed()
+                        else if (directReminder != null) onReminderConsumed()
                     }
                 }
                 composable(Routes.Home) {
@@ -319,7 +351,9 @@ fun NovaNav(
                             }
                         },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
-                        onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
+                        onDetail = { kind, id ->
+                            parentalGate.openVod(id) { nav.navigate(Routes.detail(kind, id)) }
+                        },
                         onExit = { exit = true },
                     )
                 }
@@ -336,7 +370,9 @@ fun NovaNav(
                             }
                         },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
-                        onDetail = { kind, id -> nav.navigate(Routes.detail(kind, id)) },
+                        onDetail = { kind, id ->
+                            parentalGate.openVod(id) { nav.navigate(Routes.detail(kind, id)) }
+                        },
                         openFavoritesOnStart = true,
                         onExit = { exit = true },
                     )
@@ -386,13 +422,17 @@ fun NovaNav(
                 }
                 composable(Routes.Movies) {
                     MoviesRoute(
-                        onDetail = { nav.navigate(Routes.detail("movie", it)) },
+                        onDetail = { id ->
+                            parentalGate.openVod(id) { nav.navigate(Routes.detail("movie", id)) }
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }
                 composable(Routes.Series) {
                     SeriesRoute(
-                        onDetail = { nav.navigate(Routes.detail("series", it)) },
+                        onDetail = { id ->
+                            parentalGate.openVod(id) { nav.navigate(Routes.detail("series", id)) }
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -407,7 +447,9 @@ fun NovaNav(
                         kind = be.arguments?.getString("kind").orEmpty(),
                         id = be.arguments?.getString("id").orEmpty(),
                         onPlay = { nav.navigate(Routes.player(it)) },
-                        onOpen = { k, i -> nav.navigate(Routes.detail(k, i)) },
+                        onOpen = { k, i ->
+                            parentalGate.openVod(i) { nav.navigate(Routes.detail(k, i)) }
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -427,7 +469,9 @@ fun NovaNav(
                                 nav.navigate(Routes.player(target))
                             }
                         },
-                        onDetail = { k, i -> nav.navigate(Routes.detail(k, i)) },
+                        onDetail = { k, i ->
+                            parentalGate.openVod(i) { nav.navigate(Routes.detail(k, i)) }
+                        },
                         onBack = { nav.popBackStack() },
                     )
                 }

@@ -6,9 +6,6 @@ import android.widget.Toast
 import com.nova.iptv.core.util.formatBytes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,20 +47,16 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.graphics.Color
 import com.nova.iptv.ui.theme.novaColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DividerDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -89,6 +81,8 @@ import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
 import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.local.ParentalSettingsPolicy
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
@@ -120,6 +114,7 @@ fun MobileSettingsScreen(
     refreshingIds: Set<String> = emptySet(),
     // Name of the source being resynced, so progress and errors can name it.
     refreshLabel: String = "",
+    vaultFallback: Boolean = false,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAddPlaylist: () -> Unit = {},
     onRefreshPlaylist: (Playlist) -> Unit = {},
@@ -168,8 +163,8 @@ fun MobileSettingsScreen(
         Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
     }
 
-    val parentalHasPin = settings.parentalPinHash.isNotBlank()
-    val parentalSectionLocked = settings.parentalEnabled && parentalHasPin && !parentalUnlocked
+    val parentalHasPin = ParentalSettingsPolicy.requiresPin(settings)
+    val parentalSectionLocked = parentalHasPin && !parentalUnlocked
     val activeSource = playlists.firstOrNull { it.id == settings.lastPlaylistId }
         ?: playlists.firstOrNull()
     val recordingFolderLauncher = rememberLauncherForActivityResult(
@@ -274,7 +269,7 @@ fun MobileSettingsScreen(
                     onClick = {
                         if (pinInput.isNotBlank()) {
                             onSetPin(pinInput)
-                            onUpdate { s -> s.copy(parentalEnabled = true) }
+                            parentalUnlocked = true
                             showPinDialog = false
                             pinInput = ""
                         }
@@ -540,7 +535,7 @@ fun MobileSettingsScreen(
                                     )
                                 }
                                 val subText = when {
-                                    playlist.url.isNotBlank() -> playlist.url
+                                    playlist.url.isNotBlank() -> XtreamUrls.safeSourceLabel(playlist.url)
                                     else -> playlistTypeLabel(playlist.type)
                                 }
                                 Text(
@@ -860,7 +855,18 @@ fun MobileSettingsScreen(
 
             // --- 5. SECURITY & PARENTAL ---
             item {
+                val vaultFallbackTitle = stringResource(R.string.mobile_settings_vault_fallback_title)
+                val vaultFallbackSummary = stringResource(R.string.mobile_settings_vault_fallback_summary)
                 MobileSettingsGroup(title = stringResource(R.string.sec_parental)) {
+                    if (vaultFallback) {
+                        MobileSettingsRow(
+                            title = vaultFallbackTitle,
+                            summary = vaultFallbackSummary,
+                            icon = Icons.Default.Warning,
+                            iconTint = MaterialTheme.colorScheme.error,
+                        )
+                        MobileSettingsDivider()
+                    }
                     if (parentalSectionLocked) {
                         MobileSettingsRow(
                             title = stringResource(R.string.mobile_settings_parental_locked),

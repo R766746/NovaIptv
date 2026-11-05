@@ -1,6 +1,5 @@
 package com.nova.iptv.ui.settings
 
-import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.SettingsAccess
 
@@ -18,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,11 +85,10 @@ import com.nova.iptv.data.local.media.LocalMediaRepository
 import java.io.File
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
-import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.PasswordVault
-import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.local.ParentalSettingsPolicy
+import com.nova.iptv.data.local.SettingsTransformBuffer
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.XtreamUrls
@@ -229,11 +226,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { artworkEnrichment.fillAll() }
     }
 
-    private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
+    private val updateFlushSignal = Channel<Unit>(Channel.CONFLATED)
+    private val transformBuffer = SettingsTransformBuffer()
     /** In-flight source *edits*, so two saves cannot race on the same playlist. */
     private val saveJobs = mutableMapOf<String, Job>()
-    private val updateLock = Any()
-    private var pendingSettings: AppSettings? = null
+    val vaultFallback: Boolean get() = vault.usingFallback
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val librariesFlow = playlists.libraries().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val _channelEditorPlaylistId = MutableStateFlow("")
@@ -292,8 +289,22 @@ class SettingsViewModel @Inject constructor(
         if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgSourceMessage = MutableStateFlow("")
-    val groups = activePlaylistId.flatMapLatest(playlists::groups)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val groups = activePlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            combine(
+                playlists.groups(playlistId),
+                playlists.vodGroups(playlistId, "MOVIE"),
+                playlists.vodGroups(playlistId, "SERIES"),
+            ) { live, movies, series ->
+                (live + movies.map { it.name } + series.map { it.name })
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinct()
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgRefresh = EpgRefreshWorker.observeNow(appContext).map { work ->
         when (work?.state) {
             WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> EpgRefreshUi(appContext.getString(R.string.epg_refresh_queued_progress), true)
@@ -315,22 +326,26 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            for (snapshot in updateQueue) {
-                settings.update { snapshot }
-                synchronized(updateLock) {
-                    if (pendingSettings == snapshot) pendingSettings = null
-                }
+            for (signal in updateFlushSignal) {
+                val transform = transformBuffer.drain() ?: continue
+                settings.update(transform)
             }
         }
     }
 
     fun update(t: (AppSettings) -> AppSettings) {
         // Settings changes can arrive faster than DataStore fsync on TV flash.
-        // Merge into one newest complete snapshot instead of accumulating jobs.
-        val snapshot = synchronized(updateLock) {
-            t(pendingSettings ?: settings.settings.value).also { pendingSettings = it }
+        // Compose pending transforms rather than snapshotting settings.value so
+        // concurrent writes (e.g. setPin) are never overwritten with stale state.
+        transformBuffer.enqueue(t)
+        updateFlushSignal.trySend(Unit)
+    }
+
+    fun resetAllSettings() {
+        transformBuffer.clear()
+        viewModelScope.launch {
+            settings.update { current -> AppSettings(firstRunDone = current.firstRunDone) }
         }
-        updateQueue.trySend(snapshot)
     }
 
     /**
@@ -942,7 +957,7 @@ fun SettingsRoute(
         onClearHistory = vm::clearHistory,
         onDiagnostics = onDiagnostics,
         onSubscription = onSubscription,
-        onReset = { vm.update { AppSettings() } },
+        onReset = vm::resetAllSettings,
     )
     val activeLeases by vm.activeLeases.collectAsStateWithLifecycle()
     providerStatus.playlist?.let { playlist ->
@@ -1118,11 +1133,14 @@ fun SettingsScreen(
 
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
+    var resetPinGate by remember { mutableStateOf(false) }
+    var resetPinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
     var epgUrl by remember { mutableStateOf("") }
     var epgPickerUnavailable by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var confirmResetSettings by remember { mutableStateOf(false) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -2570,7 +2588,14 @@ fun SettingsScreen(
                                     subtitle = stringResource(R.string.reset_settings_sub),
                                     badge = stringResource(R.string.badge_reset),
                                     isDanger = true,
-                                    onClick = onReset,
+                                    onClick = {
+                                        if (ParentalSettingsPolicy.requiresPin(settings)) {
+                                            resetPinError = false
+                                            resetPinGate = true
+                                        } else {
+                                            confirmResetSettings = true
+                                        }
+                                    },
                                     onFocus = {
                                         currentHelp = SettingHelp(
                                             title = "Reset All Settings",
@@ -2735,6 +2760,39 @@ fun SettingsScreen(
             onDismiss = { pinGate = false },
         )
     }
+    if (resetPinGate) {
+        PinDialog(
+            title = stringResource(R.string.parental_enter_pin),
+            error = resetPinError,
+            onSubmit = { pin ->
+                coroutineScope.launch {
+                    if (verifyPin(pin)) {
+                        resetPinGate = false
+                        resetPinError = false
+                        confirmResetSettings = true
+                    } else {
+                        resetPinError = true
+                    }
+                }
+            },
+            onDismiss = {
+                resetPinGate = false
+                resetPinError = false
+            },
+        )
+    }
+    if (confirmResetSettings) {
+        ConfirmDialog(
+            title = stringResource(R.string.reset_settings_confirm_title),
+            body = stringResource(R.string.reset_settings_confirm_body),
+            confirmLabel = stringResource(R.string.reset_action),
+            onConfirm = {
+                confirmResetSettings = false
+                onReset()
+            },
+            onDismiss = { confirmResetSettings = false },
+        )
+    }
     if (setPinOpen) {
         PinDialog(
             title = stringResource(R.string.parental_set),
@@ -2827,6 +2885,12 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
                         stringResource(R.string.diag_pair_mb_value, s.physicalRamMb, s.heapClassMb),
                     )
                     DiagRow(stringResource(R.string.diag_low_ram), s.lowRam.toString())
+                    DiagRow(
+                        stringResource(R.string.diag_credential_vault),
+                        stringResource(
+                            if (s.vaultFallback) R.string.diag_vault_fallback else R.string.diag_vault_encrypted,
+                        ),
+                    )
                 }
             }
         }

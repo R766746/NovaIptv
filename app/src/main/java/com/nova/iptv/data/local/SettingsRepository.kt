@@ -512,3 +512,31 @@ internal object ParentalSettingsPolicy {
     /** A configured PIN always protects its own configuration from replacement or bypass. */
     fun requiresPin(settings: AppSettings): Boolean = settings.parentalPinHash.isNotBlank()
 }
+
+/**
+ * Coalesces rapid UI settings mutations into a single composed `(AppSettings) -> AppSettings`
+ * transform without ever reading a potentially stale in-memory [AppSettings] snapshot.
+ *
+ * When flushed into [SettingsRepository.update], the composed transform executes against the
+ * authoritative DataStore [Preferences] inside `settingsWriteLock`, preserving concurrent writes
+ * such as [SettingsRepository.setPin].
+ */
+internal class SettingsTransformBuffer {
+    private val lock = Any()
+    private var pending: ((AppSettings) -> AppSettings)? = null
+
+    fun enqueue(transform: (AppSettings) -> AppSettings) {
+        synchronized(lock) {
+            val previous = pending
+            pending = if (previous == null) transform else { current -> transform(previous(current)) }
+        }
+    }
+
+    fun drain(): ((AppSettings) -> AppSettings)? = synchronized(lock) {
+        pending.also { pending = null }
+    }
+
+    fun clear() = synchronized(lock) {
+        pending = null
+    }
+}

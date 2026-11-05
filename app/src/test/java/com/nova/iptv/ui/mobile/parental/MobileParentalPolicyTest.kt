@@ -2,6 +2,8 @@ package com.nova.iptv.ui.mobile.parental
 
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.VodKind
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,8 +76,39 @@ class MobileParentalPolicyTest {
         // The gate is created before any dialog exists and is used by screens that have no PIN host of
         // their own; an action must never be dropped on the floor.
         var played = false
-        MobileParentalGate.open().play("ch-1") { played = true }
+        var openedVod = false
+        var playedEpisode = false
+        val gate = MobileParentalGate.open()
+        gate.play("ch-1") { played = true }
+        gate.openVod("vod-1") { openedVod = true }
+        gate.playEpisode("ep-1") { playedEpisode = true }
         assertTrue(played)
+        assertTrue(openedVod)
+        assertTrue(playedEpisode)
+    }
+
+    @Test
+    fun vodItemsRespectLockedGroupsAndParentalToggle() {
+        val restrictedVod = VodItem(
+            id = "vod-1",
+            playlistId = "pl-1",
+            kind = VodKind.MOVIE,
+            title = "Restricted Title",
+            genres = listOf("Adult"),
+        )
+        val familyVod = VodItem(
+            id = "vod-2",
+            playlistId = "pl-1",
+            kind = VodKind.MOVIE,
+            title = "Family Title",
+            genres = listOf("Young Adult"),
+        )
+        val activeLock = Locked(parentalEnabled = true, lockedGroups = setOf("Adult"))
+        val disabledLock = Locked(parentalEnabled = false, lockedGroups = setOf("Adult"))
+
+        assertTrue(MobileParentalPolicy.isVodLocked(restrictedVod, activeLock))
+        assertFalse(MobileParentalPolicy.isVodLocked(familyVod, activeLock))
+        assertFalse(MobileParentalPolicy.isVodLocked(restrictedVod, disabledLock))
     }
 
     @Test
