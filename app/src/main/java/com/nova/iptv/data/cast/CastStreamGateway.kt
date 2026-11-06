@@ -1,7 +1,6 @@
 package com.nova.iptv.data.cast
 
 import android.content.Context
-import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -13,7 +12,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -22,6 +20,7 @@ import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import timber.log.Timber
 
 /**
  * A tiny HTTP server on the phone that re-serves the provider stream to a Cast receiver.
@@ -49,7 +48,7 @@ class CastStreamGateway @Inject constructor(
         val kind: Kind,
     )
 
-    private val entries = ConcurrentHashMap<String, Entry>()
+    private val entries = CastTokenRegistry<Entry>()
     private val worker = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "cast-gateway").apply { isDaemon = true }
     }
@@ -72,9 +71,29 @@ class CastStreamGateway @Inject constructor(
     @Volatile
     private var port: Int = 0
 
+    @Volatile
+    private var cachedLanAddress: String? = null
+
+    @Volatile
+    private var cachedLanExpiresAtMs: Long = 0L
+
     /** The address the receiver will use, or null when the phone is not on a network it can reach. */
-    fun localAddress(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
+    fun localAddress(): String? {
+        val now = System.currentTimeMillis()
+        cachedLanAddress?.takeIf { now < cachedLanExpiresAtMs }?.let { return it }
+        val resolved = resolveLocalAddress()
+        if (resolved != null) {
+            cachedLanAddress = resolved
+            cachedLanExpiresAtMs = now + LAN_CACHE_TTL_MS
+        } else {
+            cachedLanAddress = null
+            cachedLanExpiresAtMs = 0L
+        }
+        return resolved
+    }
+
+    private fun resolveLocalAddress(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             .filter { it.isUp && !it.isLoopback }
             .sortedByDescending { it.name.startsWith("wlan") }
             .flatMap { it.inetAddresses.toList() }
@@ -90,22 +109,25 @@ class CastStreamGateway @Inject constructor(
      * has no reachable address (or the server could not start).
      */
     fun share(upstreamUrl: String, headers: Map<String, String>, title: String): String? {
+        // Force fresh LAN resolution at share() start so Wi-Fi handoffs pick up the new interface IP.
+        cachedLanExpiresAtMs = 0L
         val address = localAddress() ?: return null
         if (!ensureServer()) return null
         // New root stream: bump generation so leftover progressive bytes on a prior socket cannot
         // confirm the watcher for this load. Segment rewrites under the same share keep the generation.
         serveGeneration.incrementAndGet()
+        entries.unpinAll()
         val kind = if (CastStreamUrls.mimeFor(upstreamUrl) == CastStreamUrls.HLS_MIME) {
             Kind.PLAYLIST
         } else {
             Kind.PROGRESSIVE
         }
-        val token = register(upstreamUrl, headers, kind)
+        val token = register(upstreamUrl, headers, kind, pinned = true)
         CastGatewayService.start(context, title)
         val ext = CastStreamUrls.extension(upstreamUrl)
         val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
         val lanUrl = "http://$address:$port/cast/$token$extSuffix"
-        Log.d(TAG, "Shared stream at $lanUrl (kind=$kind)")
+        Timber.d("CastStreamGateway shared stream (kind=%s, port=%d)", kind, port)
         return lanUrl
     }
 
@@ -135,6 +157,8 @@ class CastStreamGateway @Inject constructor(
     /** Stops serving; the receiver keeps whatever it already buffered. */
     fun stop() {
         entries.clear()
+        cachedLanAddress = null
+        cachedLanExpiresAtMs = 0L
         running.set(false)
         runCatching { server?.close() }
         server = null
@@ -142,9 +166,14 @@ class CastStreamGateway @Inject constructor(
         CastGatewayService.stop(context)
     }
 
-    private fun register(upstreamUrl: String, headers: Map<String, String>, kind: Kind): String {
+    private fun register(
+        upstreamUrl: String,
+        headers: Map<String, String>,
+        kind: Kind,
+        pinned: Boolean = kind == Kind.PLAYLIST,
+    ): String {
         val token = tokenFor(upstreamUrl, headers, kind)
-        entries.putIfAbsent(token, Entry(upstreamUrl, headers.toMap(), kind))
+        entries.put(token, Entry(upstreamUrl, headers.toMap(), kind), pinned = pinned)
         return token
     }
 
@@ -166,12 +195,12 @@ class CastStreamGateway @Inject constructor(
             worker.execute {
                 while (running.get()) {
                     val client = runCatching { socket.accept() }.getOrNull() ?: break
-                    worker.execute { runCatching { handle(client) }.onFailure { Log.w(TAG, "cast request failed", it) } }
+                    worker.execute { runCatching { handle(client) }.onFailure { Timber.w(it, "cast request failed") } }
                 }
             }
             true
         }.getOrElse {
-            Log.w(TAG, "cast gateway could not start", it)
+            Timber.w(it, "cast gateway could not start")
             false
         }
     }
@@ -181,7 +210,6 @@ class CastStreamGateway @Inject constructor(
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
             val requestLine = readLine(input) ?: return
-            Log.d(TAG, "Incoming cast request: $requestLine")
             val headers = LinkedHashMap<String, String>()
             while (true) {
                 val line = readLine(input) ?: break
@@ -202,23 +230,24 @@ class CastStreamGateway @Inject constructor(
             val path = parts.getOrNull(1).orEmpty()
             val tokenWithExt = path.substringAfterLast('/')
             val token = tokenWithExt.substringBefore('.')
-            val entry = entries[token]
+            val entry = entries.get(token)
             if (entry == null) {
                 respond(output, 404, "text/plain", "unknown stream".toByteArray(), null)
                 return
             }
-            serve(entry, headers, output, requestGeneration)
+            serve(token, entry, headers, output, requestGeneration)
         }
     }
 
     private fun serve(
+        token: String,
         entry: Entry,
         requestHeaders: Map<String, String>,
         output: OutputStream,
         requestGeneration: Long,
     ) {
         if (entry.kind == Kind.PROGRESSIVE || entry.kind == Kind.MEDIA) {
-            proxyMedia(entry, requestHeaders, output, requestGeneration)
+            proxyMedia(token, entry, requestHeaders, output, requestGeneration)
             return
         }
         // Manifests are small; segments are a few megabytes. Buffering them keeps this readable and
@@ -236,12 +265,16 @@ class CastStreamGateway @Inject constructor(
             val text = String(bytes, Charsets.UTF_8)
             val upstreamUrl = response.request.url.toString()
             if (CastStreamUrls.isHlsPlaylist(text)) {
-                val rewritten = CastStreamUrls.rewritePlaylist(text, upstreamUrl) { uri ->
-                    val kind = if (CastStreamUrls.mimeFor(uri) == CastStreamUrls.HLS_MIME) Kind.PLAYLIST else Kind.MEDIA
-                    val address = localAddress() ?: return@rewritePlaylist uri
-                    val ext = CastStreamUrls.extension(uri)
-                    val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
-                    "http://$address:$port/cast/${register(uri, entry.headers, kind)}$extSuffix"
+                val address = localAddress()
+                val rewritten = if (address == null) {
+                    text
+                } else {
+                    CastStreamUrls.rewritePlaylist(text, upstreamUrl) { uri ->
+                        val kind = if (CastStreamUrls.mimeFor(uri) == CastStreamUrls.HLS_MIME) Kind.PLAYLIST else Kind.MEDIA
+                        val ext = CastStreamUrls.extension(uri)
+                        val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
+                        "http://$address:$port/cast/${register(uri, entry.headers, kind)}$extSuffix"
+                    }
                 }
                 respond(output, 200, CastStreamUrls.HLS_MIME, rewritten.toByteArray(), null)
             } else {
@@ -252,6 +285,7 @@ class CastStreamGateway @Inject constructor(
     }
 
     private fun proxyMedia(
+        token: String,
         entry: Entry,
         requestHeaders: Map<String, String>,
         output: OutputStream,
@@ -278,12 +312,18 @@ class CastStreamGateway @Inject constructor(
                 // at request open so a later share() cannot re-tag a draining socket as "this load".
                 val input = body.byteStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var lastTouchAtMs = System.currentTimeMillis()
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
                     if (read == 0) continue
                     output.write(buffer, 0, read)
                     markActivity(generation = requestGeneration, countRequest = false)
+                    val now = System.currentTimeMillis()
+                    if (now - lastTouchAtMs >= STREAM_TOUCH_INTERVAL_MS) {
+                        entries.touch(token, now)
+                        lastTouchAtMs = now
+                    }
                 }
                 output.flush()
             }
@@ -369,7 +409,115 @@ class CastStreamGateway @Inject constructor(
     }
 
     private companion object {
-        const val TAG = "CastStreamGateway"
         const val MAX_HEADER_LINE = 8 * 1024
+        const val LAN_CACHE_TTL_MS = 30_000L
+        const val STREAM_TOUCH_INTERVAL_MS = 60_000L
+    }
+}
+
+/**
+ * Bounded sliding-TTL token map for [CastStreamGateway].
+ *
+ * Live HLS broadcasts mint a fresh segment URL every 2–6 seconds (`~7,200+` segments over a 4-hour
+ * match). Non-pinned segment entries expire after [ttlMs] of inactivity and are bounded to
+ * [maxEntries] via access-ordered LRU eviction, while active root/variant playlist tokens stay
+ * pinned for the current cast load so long movies or paused progressive MP4 seeks never 404.
+ */
+internal class CastTokenRegistry<V>(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val ttlMs: Long = DEFAULT_TTL_MS,
+) {
+    private class Slot<V>(
+        var value: V,
+        var lastAccessMs: Long,
+        var pinned: Boolean,
+    )
+
+    private val map = LinkedHashMap<String, Slot<V>>(64, 0.75f, true)
+
+    @Synchronized
+    fun put(
+        token: String,
+        value: V,
+        pinned: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        evictExpiredLocked(nowMs)
+        val existing = map[token]
+        if (existing != null) {
+            existing.value = value
+            existing.lastAccessMs = nowMs
+            existing.pinned = existing.pinned || pinned
+        } else {
+            map[token] = Slot(value = value, lastAccessMs = nowMs, pinned = pinned)
+        }
+        evictOverflowLocked()
+    }
+
+    @Synchronized
+    fun get(token: String, nowMs: Long = System.currentTimeMillis()): V? {
+        val slot = map[token] ?: return null
+        if (!slot.pinned && nowMs - slot.lastAccessMs > ttlMs) {
+            map.remove(token)
+            return null
+        }
+        slot.lastAccessMs = nowMs
+        return slot.value
+    }
+
+    @Synchronized
+    fun touch(token: String, nowMs: Long = System.currentTimeMillis()) {
+        val slot = map[token] ?: return
+        slot.lastAccessMs = nowMs
+    }
+
+    @Synchronized
+    fun unpinAll(nowMs: Long = System.currentTimeMillis()) {
+        val iterator = map.values.iterator()
+        while (iterator.hasNext()) {
+            val slot = iterator.next()
+            if (slot.pinned) {
+                slot.pinned = false
+                slot.lastAccessMs = nowMs
+            }
+        }
+        evictExpiredLocked(nowMs)
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+
+    @Synchronized
+    fun size(nowMs: Long = System.currentTimeMillis()): Int {
+        evictExpiredLocked(nowMs)
+        return map.size
+    }
+
+    private fun evictExpiredLocked(nowMs: Long) {
+        val iterator = map.entries.iterator()
+        while (iterator.hasNext()) {
+            val slot = iterator.next().value
+            if (!slot.pinned && nowMs - slot.lastAccessMs > ttlMs) {
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun evictOverflowLocked() {
+        if (map.size <= maxEntries) return
+        val iterator = map.entries.iterator()
+        while (map.size > maxEntries && iterator.hasNext()) {
+            val slot = iterator.next().value
+            if (!slot.pinned) {
+                iterator.remove()
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 2_048
+        const val DEFAULT_TTL_MS = 15 * 60_000L
     }
 }

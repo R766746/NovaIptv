@@ -2797,6 +2797,13 @@ fun SettingsScreen(
                             color = colors.muted,
                             fontSize = 12.sp,
                         )
+                        if (refreshingIds.isNotEmpty()) {
+                            Spacer(Modifier.height(16.dp))
+                            FocusButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { vm.cancelPlaylistSync() },
+                            )
+                        }
                     }
                 }
             }

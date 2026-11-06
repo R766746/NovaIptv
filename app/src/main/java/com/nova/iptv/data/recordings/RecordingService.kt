@@ -43,7 +43,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import timber.log.Timber
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
@@ -189,6 +188,26 @@ class RecordingService : Service() {
                 }
                 refreshForegroundOrStop()
             }
+        }
+    }
+
+    override fun onTimeout(startId: Int) {
+        Timber.w("RecordingService foreground timeout (startId=%d); finalizing active sessions", startId)
+        handleForegroundTimeout(startId)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Timber.w("RecordingService foreground timeout (startId=%d, fgsType=%d); finalizing active sessions", startId, fgsType)
+        handleForegroundTimeout(startId)
+    }
+
+    private fun handleForegroundTimeout(startId: Int) {
+        val activeIds = sessions.keys.toList()
+        if (activeIds.isEmpty()) {
+            stopSelf(startId)
+        } else {
+            activeIds.forEach { id -> stopAndKeepRecording(id) }
+            stopSelf(startId)
         }
     }
 
@@ -893,7 +912,7 @@ class RecordingService : Service() {
     }
 
     private fun startAsForeground(text: String) {
-        if (Build.VERSION.SDK_INT >= 34) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
                 notif(text),

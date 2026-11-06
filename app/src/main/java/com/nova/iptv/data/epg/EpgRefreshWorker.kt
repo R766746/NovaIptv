@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.nova.iptv.R
+import com.nova.iptv.core.util.trySetForeground
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.XtreamUrls
@@ -47,7 +48,7 @@ class EpgRefreshWorker @AssistedInject constructor(
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
-        setForeground(notification("Refreshing EPG"))
+        trySetForeground(notification("Refreshing EPG"))
         val s = settings.settings.value
         var attempted = 0
         var failed = 0
@@ -104,7 +105,7 @@ class EpgRefreshWorker @AssistedInject constructor(
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setOngoing(true)
             .build()
-        return if (android.os.Build.VERSION.SDK_INT >= 34) {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             ForegroundInfo(71, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             ForegroundInfo(71, n)
