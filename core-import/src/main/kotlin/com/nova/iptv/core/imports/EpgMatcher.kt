@@ -23,39 +23,78 @@ class EpgMatcher {
         xmltv: List<ParsedXmltvChannel>,
         extraTokens: String,
     ): List<ParsedMatchResult> {
-        val byId = xmltv.associateBy { it.id.lowercase() }
-        val byName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+        val byId = xmltv.associateBy { it.id.lowercase(Locale.ROOT) }
+        val byExactName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+        val byQualityName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+        val byNormalizedName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+
         xmltv.forEach { xc ->
-            xc.displayNames.forEach { n ->
-                byName.putIfAbsent(normalize(n, extraTokens), xc)
-                byName.putIfAbsent(n.lowercase(), xc)
+            xc.displayNames.forEach { displayName ->
+                val exact = exactKey(displayName)
+                if (exact.isNotBlank()) byExactName.putIfAbsent(exact, xc)
+
+                val qualityKey = normalize(displayName, extraTokens, stripResolution = false)
+                if (qualityKey.isNotBlank()) byQualityName.putIfAbsent(qualityKey, xc)
+
+                val normKey = normalize(displayName, extraTokens, stripResolution = true)
+                if (normKey.isNotBlank()) byNormalizedName.putIfAbsent(normKey, xc)
             }
-            byName.putIfAbsent(normalize(xc.id, extraTokens), xc)
+            val idQuality = normalize(xc.id, extraTokens, stripResolution = false)
+            if (idQuality.isNotBlank()) byQualityName.putIfAbsent(idQuality, xc)
+
+            val idNorm = normalize(xc.id, extraTokens, stripResolution = true)
+            if (idNorm.isNotBlank()) byNormalizedName.putIfAbsent(idNorm, xc)
         }
+
         val out = ArrayList<ParsedMatchResult>(channels.size)
         channels.forEach { ch ->
-            val exact = ch.epgId.takeIf { it.isNotBlank() }?.let { byId[it.lowercase()] }
-            if (exact != null) {
-                out += ParsedMatchResult(ch.id, exact.id, ParsedMatchResult.Method.EXACT_ID)
+            val exactId = ch.epgId.takeIf { it.isNotBlank() }?.let { byId[it.lowercase(Locale.ROOT)] }
+            if (exactId != null) {
+                out += ParsedMatchResult(ch.id, exactId.id, ParsedMatchResult.Method.EXACT_ID)
                 return@forEach
             }
-            val norm = normalize(ch.name, extraTokens)
-            val named = byName[norm] ?: byName[ch.name.lowercase()]
-            if (named != null) {
-                out += ParsedMatchResult(ch.id, named.id, ParsedMatchResult.Method.NORMALIZED_NAME)
+            val exactKey = exactKey(ch.name)
+            val qualityKey = normalize(ch.name, extraTokens, stripResolution = false)
+            val normKey = normalize(ch.name, extraTokens, stripResolution = true)
+            val matched = (if (exactKey.isNotBlank()) byExactName[exactKey] else null)
+                ?: (if (qualityKey.isNotBlank()) byQualityName[qualityKey] else null)
+                ?: (if (normKey.isNotBlank()) byNormalizedName[normKey] else null)
+            if (matched != null) {
+                out += ParsedMatchResult(ch.id, matched.id, ParsedMatchResult.Method.NORMALIZED_NAME)
             }
         }
         return out
     }
 
-    private fun normalize(name: String, extraTokens: String): String {
+    private fun exactKey(name: String): String =
+        WHITESPACE_RE.replace(name.trim().lowercase(Locale.ROOT), " ")
+
+    private fun normalize(name: String, extraTokens: String, stripResolution: Boolean): String {
         var s = name.uppercase(Locale.US)
-        s = Regex("""[\[(].*?[\])]""").replace(s, " ")
-        val tokens = (listOf("HD", "FHD", "UHD", "4K", "8K", "HEVC", "H265", "H264", "50FPS", "60FPS", "HDR", "SDR", "HQ", "LQ", "BACKUP", "BAK", "VIP") + extraTokens.split(',').map { it.trim() })
-            .filter { it.isNotBlank() }.distinct()
+        s = BRACKET_RE.replace(s, " ")
+        val baseTokens = if (stripResolution) {
+            RESOLUTION_TOKENS + STREAM_TAG_TOKENS
+        } else {
+            STREAM_TAG_TOKENS
+        }
+        val extra = extraTokens.split(',')
+            .map { it.trim() }
+            .filter { it.isNotBlank() && (stripResolution || it.uppercase(Locale.US) !in RESOLUTION_TOKEN_SET) }
+        val tokens = (baseTokens + extra).distinct()
         tokens.forEach { token ->
             s = s.replace(Regex("""(?<![A-Z0-9])${Regex.escape(token.uppercase(Locale.US))}(?![A-Z0-9])"""), " ")
         }
-        return Regex("""\s+""").replace(s, " ").trim()
+        return WHITESPACE_RE.replace(s, " ").trim()
+    }
+
+    companion object {
+        private val BRACKET_RE = Regex("""[\[(].*?[\])]""")
+        private val WHITESPACE_RE = Regex("""\s+""")
+        private val RESOLUTION_TOKENS = listOf("HD", "FHD", "UHD", "4K", "8K")
+        private val RESOLUTION_TOKEN_SET = RESOLUTION_TOKENS.toSet()
+        private val STREAM_TAG_TOKENS = listOf(
+            "HEVC", "H265", "H264", "50FPS", "60FPS",
+            "HDR", "SDR", "HQ", "LQ", "BACKUP", "BAK", "VIP",
+        )
     }
 }

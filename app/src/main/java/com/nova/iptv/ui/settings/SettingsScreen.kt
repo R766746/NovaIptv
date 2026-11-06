@@ -137,9 +137,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -303,6 +305,8 @@ class SettingsViewModel @Inject constructor(
                     .filter(String::isNotBlank)
                     .distinct()
             }
+                .flowOn(Dispatchers.Default)
+                .distinctUntilChanged()
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgRefresh = EpgRefreshWorker.observeNow(appContext).map { work ->
@@ -1136,6 +1140,7 @@ fun SettingsScreen(
     var resetPinGate by remember { mutableStateOf(false) }
     var resetPinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
+    var parentalGroupQuery by remember { mutableStateOf("") }
     var epgUrl by remember { mutableStateOf("") }
     var epgPickerUnavailable by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
@@ -1261,31 +1266,138 @@ fun SettingsScreen(
                     }
                     .onFocusChanged { contentFocused = it.hasFocus }
             ) {
-                // Long sections (Appearance, Player, Parental groups) overflow
-                // the pane; focused rows now bring themselves into view.
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                ) {
-                    Text(
-                        sectionLabel(section),
-                        color = colors.onBackground,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
+                if (section == SettingsSection.PARENTAL) {
+                    val filteredGroups = remember(groups, parentalGroupQuery) {
+                        val q = parentalGroupQuery.trim()
+                        if (q.isEmpty()) groups
+                        else groups.filter { it.contains(q, ignoreCase = true) }
+                    }
+                    // Virtualize Parental Categories via TvLazyColumn so large Xtream catalogs
+                    // (1,000+ Live, Movie, and Series categories) never compose synchronously on Main.
+                    TvLazyColumn(
                         Modifier
-                            .width(26.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(colors.accent),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    when (section) {
-                        SettingsSection.PLAYLISTS -> PlaylistsPane(
+                            .fillMaxSize()
+                            .padding(20.dp),
+                    ) {
+                        item(key = "parental-header", contentType = "parental-header") {
+                            Column {
+                                Text(
+                                    sectionLabel(section),
+                                    color = colors.onBackground,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Box(
+                                    Modifier
+                                        .width(26.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(colors.accent),
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                ToggleRow(
+                                    stringResource(R.string.parental_enable),
+                                    settings.parentalEnabled,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Enable Parental Controls",
+                                            category = "Parental Controls",
+                                            description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
+                                            recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
+                                        )
+                                    },
+                                ) { enabled ->
+                                    if (enabled && settings.parentalPinHash.isBlank()) {
+                                        setPinOpen = true
+                                    } else {
+                                        onUpdate { s -> s.copy(parentalEnabled = enabled) }
+                                    }
+                                }
+                                SettingsActionTile(
+                                    title = stringResource(
+                                        if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
+                                    ),
+                                    subtitle = stringResource(R.string.parental_pin_subtitle),
+                                    badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
+                                    onClick = { setPinOpen = true },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Parental Security PIN",
+                                            category = "Security",
+                                            description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
+                                            recommendation = "Choose a memorable 4-digit numeric code.",
+                                        )
+                                    },
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                                Spacer(Modifier.height(4.dp))
+                                if (groups.size > 15) {
+                                    KeyRow(
+                                        label = stringResource(R.string.parental_filter_groups),
+                                        value = parentalGroupQuery,
+                                        onChange = { parentalGroupQuery = it },
+                                        onFocus = {
+                                            currentHelp = SettingHelp(
+                                                title = "Filter Categories",
+                                                category = "Locked Categories",
+                                                description = "Narrow Live, Movie, and Series categories by name.",
+                                            )
+                                        },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                            }
+                        }
+                        items(
+                            filteredGroups,
+                            key = { "parental-group:$it" },
+                            contentType = { "parental-group-toggle" },
+                        ) { group ->
+                            ToggleRow(
+                                group,
+                                group in settings.lockedGroups,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Lock Group: $group",
+                                        category = "Locked Categories",
+                                        description = "When locked, opening channels or VOD titles in this category requires entering your parental PIN.",
+                                    )
+                                },
+                            ) { locked ->
+                                onUpdate { s ->
+                                    s.copy(lockedGroups = if (locked) s.lockedGroups + group else s.lockedGroups - group)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Long sections (Appearance, Player, General) overflow
+                    // the pane; focused rows now bring themselves into view.
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                    ) {
+                        Text(
+                            sectionLabel(section),
+                            color = colors.onBackground,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            Modifier
+                                .width(26.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(colors.accent),
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        when (section) {
+                            SettingsSection.PLAYLISTS -> PlaylistsPane(
                             playlists = playlists,
                             libraries = libraries,
                             activePlaylistId = activePlaylistId,
@@ -2297,62 +2409,7 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                         }
-                        SettingsSection.PARENTAL -> {
-                            ToggleRow(
-                                stringResource(R.string.parental_enable),
-                                settings.parentalEnabled,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Enable Parental Controls",
-                                        category = "Parental Controls",
-                                        description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
-                                        recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
-                                    )
-                                },
-                            ) { enabled ->
-                                if (enabled && settings.parentalPinHash.isBlank()) {
-                                    setPinOpen = true
-                                } else {
-                                    onUpdate { s -> s.copy(parentalEnabled = enabled) }
-                                }
-                            }
-                            SettingsActionTile(
-                                title = stringResource(
-                                    if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
-                                ),
-                                subtitle = stringResource(R.string.parental_pin_subtitle),
-                                badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
-                                onClick = { setPinOpen = true },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Parental Security PIN",
-                                        category = "Security",
-                                        description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
-                                        recommendation = "Choose a memorable 4-digit numeric code.",
-                                    )
-                                },
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                            Spacer(Modifier.height(4.dp))
-                            groups.forEach { group ->
-                                ToggleRow(
-                                    group,
-                                    group in settings.lockedGroups,
-                                    onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Lock Group: $group",
-                                            category = "Locked Categories",
-                                            description = "When locked, opening channels in this category requires entering your parental PIN.",
-                                        )
-                                    },
-                                ) { locked ->
-                                    onUpdate { s ->
-                                        s.copy(lockedGroups = if (locked) s.lockedGroups + group else s.lockedGroups - group)
-                                    }
-                                }
-                            }
-                        }
+                        SettingsSection.PARENTAL -> Unit
                         SettingsSection.RECORDINGS -> {
                             SettingsActionTile(
                                 title = stringResource(if (hasFolderPicker) R.string.rec_pick_folder else R.string.rec_use_app_folder),
@@ -2687,6 +2744,7 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
                 }
             }
             SettingsInspectorPane(

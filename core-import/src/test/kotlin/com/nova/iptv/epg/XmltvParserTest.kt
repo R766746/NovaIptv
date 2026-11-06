@@ -113,4 +113,31 @@ class EpgMatcherTest {
         assertEquals("bbc.uk", matches.first { it.channelId == "c2" }.xmltvId)
         assertEquals(ParsedMatchResult.Method.NORMALIZED_NAME, matches.first { it.channelId == "c2" }.method)
     }
+
+    @Test
+    fun distinguishes4kAndHdWhenXmltvProvidesSeparateFeedsWhileStillFallingBack() {
+        data class TestChannel(override val id: String, override val name: String, override val epgId: String) : MatchableChannel
+        val xml = listOf(
+            ParsedXmltvChannel("sky.hd", listOf("Sky Sports HD"), ""),
+            ParsedXmltvChannel("sky.4k", listOf("Sky Sports 4K"), ""),
+            ParsedXmltvChannel("bbc1.uk", listOf("BBC One"), ""),
+        )
+        val channels = listOf(
+            TestChannel("ch-4k", "Sky Sports 4K", ""),
+            TestChannel("ch-4k-hevc", "[VIP] Sky Sports 4K HEVC 50FPS", ""),
+            TestChannel("ch-hd", "Sky Sports HD", ""),
+            TestChannel("ch-bbc", "BBC One FHD [Backup]", ""),
+        )
+
+        val matches = EpgMatcher().match(
+            channels = channels,
+            xmltv = xml,
+            extraTokens = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",
+        ).associateBy { it.channelId }
+
+        assertEquals("sky.4k", matches.getValue("ch-4k").xmltvId)
+        assertEquals("sky.4k", matches.getValue("ch-4k-hevc").xmltvId)
+        assertEquals("sky.hd", matches.getValue("ch-hd").xmltvId)
+        assertEquals("bbc1.uk", matches.getValue("ch-bbc").xmltvId)
+    }
 }

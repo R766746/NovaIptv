@@ -641,6 +641,9 @@ interface ProgramDao {
         limit: Int = 40,
     ): List<ProgramEntity>
 
+    @RawQuery(observedEntities = [ProgramEntity::class, ChannelEntity::class, ChannelOverrideEntity::class])
+    suspend fun searchTitlesRaw(query: SupportSQLiteQuery): List<ProgramEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ProgramEntity>)
 

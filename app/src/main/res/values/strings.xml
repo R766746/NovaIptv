@@ -1138,4 +1138,7 @@
     <string name="mobile_settings_vault_fallback_title">Encrypted storage unavailable</string>
     <string name="mobile_settings_vault_fallback_summary">Android Keystore could not initialize on this device; new password saves are blocked instead of stored in plaintext.</string>
     <string name="mobile_setup_locked_out">Pairing stopped after too many invalid PIN attempts. Start Mobile Setup again for a new code.</string>
+    <string name="parental_filter_groups">Filter categories</string>
+    <string name="parental_manage_categories">Manage locked categories</string>
+    <string name="parental_manage_categories_summary">%1$d locked of %2$d categories</string>
 </resources>

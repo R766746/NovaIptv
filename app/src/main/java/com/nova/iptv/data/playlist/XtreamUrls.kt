@@ -2,6 +2,7 @@ package com.nova.iptv.data.playlist
 
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Episode
+import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
 import com.nova.iptv.domain.model.VodItem
@@ -38,6 +39,20 @@ object XtreamUrls {
     fun xmltv(base: String, user: String, pass: String): String {
         val root = base.substringBefore("xmltv.php", base).trimEnd('/', '?', '&')
         return "$root/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
+    }
+
+    /** Canonical, credential-free EPG URL key so EPG storage IDs stay stable across auth/refreshes. */
+    fun canonicalEpgUrl(url: String): String = redact(url, "", "")
+
+    /** Builds the authenticated XMLTV fetch URL for [playlist] without persisting credentials. */
+    fun playableEpgUrl(playlist: Playlist, password: String): String = when {
+        playlist.epgUrl.isNotBlank() -> inject(
+            playlist.epgUrl,
+            creds(playlist.type.name, playlist.username, password, playlist.url),
+        )
+        playlist.type.isXtreamLike && password.isNotBlank() ->
+            xmltv(playlist.url, playlist.username, password)
+        else -> ""
     }
 
     fun redact(url: String, user: String, pass: String): String {

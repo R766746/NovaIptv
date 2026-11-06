@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -165,6 +167,8 @@ fun MobileSettingsScreen(
 
     val parentalHasPin = ParentalSettingsPolicy.requiresPin(settings)
     val parentalSectionLocked = parentalHasPin && !parentalUnlocked
+    var showParentalCategoriesDialog by remember { mutableStateOf(false) }
+    var parentalCategoriesQuery by remember { mutableStateOf("") }
     val activeSource = playlists.firstOrNull { it.id == settings.lastPlaylistId }
         ?: playlists.firstOrNull()
     val recordingFolderLauncher = rememberLauncherForActivityResult(
@@ -193,6 +197,56 @@ fun MobileSettingsScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let { onImportBackup(it) }
+    }
+
+    if (showParentalCategoriesDialog) {
+        val filteredCategories = remember(channelGroups, parentalCategoriesQuery) {
+            val q = parentalCategoriesQuery.trim()
+            if (q.isEmpty()) channelGroups
+            else channelGroups.filter { it.contains(q, ignoreCase = true) }
+        }
+        AlertDialog(
+            onDismissRequest = { showParentalCategoriesDialog = false },
+            title = { Text(stringResource(R.string.parental_manage_categories)) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = parentalCategoriesQuery,
+                        onValueChange = { parentalCategoriesQuery = it },
+                        label = { Text(stringResource(R.string.parental_filter_groups)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                        items(filteredCategories, key = { "dlg_cat:$it" }) { group ->
+                            val groupLocked = group in settings.lockedGroups
+                            MobileSettingsRow(
+                                title = group,
+                                trailing = {
+                                    Switch(
+                                        checked = groupLocked,
+                                        onCheckedChange = { lock ->
+                                            onUpdate { current ->
+                                                current.copy(
+                                                    lockedGroups = if (lock) current.lockedGroups + group
+                                                    else current.lockedGroups - group,
+                                                )
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showParentalCategoriesDialog = false }) {
+                    Text(stringResource(R.string.action_done))
+                }
+            },
+        )
     }
 
     if (confirmDeleteRecordings) {
@@ -935,27 +989,61 @@ fun MobileSettingsScreen(
                                         color = novaColors().muted,
                                     )
                                 }
-                                channelGroups.forEach { group ->
-                                    val groupLocked = group in settings.lockedGroups
+                                if (channelGroups.size <= 25) {
+                                    channelGroups.forEach { group ->
+                                        val groupLocked = group in settings.lockedGroups
+                                        MobileSettingsRow(
+                                            title = group,
+                                            trailing = {
+                                                Switch(
+                                                    checked = groupLocked,
+                                                    onCheckedChange = { lock ->
+                                                        onUpdate { current ->
+                                                            current.copy(
+                                                                lockedGroups = if (lock) {
+                                                                    current.lockedGroups + group
+                                                                } else {
+                                                                    current.lockedGroups - group
+                                                                },
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    val lockedInScope = remember(channelGroups, settings.lockedGroups) {
+                                        channelGroups.filter { it in settings.lockedGroups }
+                                    }
                                     MobileSettingsRow(
-                                        title = group,
-                                        trailing = {
-                                            Switch(
-                                                checked = groupLocked,
-                                                onCheckedChange = { lock ->
-                                                    onUpdate { current ->
-                                                        current.copy(
-                                                            lockedGroups = if (lock) {
-                                                                current.lockedGroups + group
-                                                            } else {
-                                                                current.lockedGroups - group
-                                                            },
-                                                        )
-                                                    }
-                                                },
-                                            )
-                                        },
+                                        title = stringResource(R.string.parental_manage_categories),
+                                        summary = stringResource(
+                                            R.string.parental_manage_categories_summary,
+                                            lockedInScope.size,
+                                            channelGroups.size,
+                                        ),
+                                        icon = Icons.Default.Lock,
+                                        iconTint = novaColors().accent,
+                                        onClick = { showParentalCategoriesDialog = true },
                                     )
+                                    lockedInScope.take(8).forEach { group ->
+                                        MobileSettingsRow(
+                                            title = group,
+                                            trailing = {
+                                                Switch(
+                                                    checked = true,
+                                                    onCheckedChange = { lock ->
+                                                        if (!lock) {
+                                                            onUpdate { current ->
+                                                                current.copy(lockedGroups = current.lockedGroups - group)
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

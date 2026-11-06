@@ -1,8 +1,12 @@
 package com.nova.iptv.data.backup
 
+import com.nova.iptv.data.local.PendingPlaylistRestoreFlags
+import com.nova.iptv.data.local.PendingRestoreFlagsCodec
+import com.nova.iptv.domain.model.PlaylistType
 import com.squareup.moshi.Moshi
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -170,5 +174,106 @@ class BackupPayloadCompatibilityTest {
 
         assertEquals(setOf("add"), changes.enable)
         assertTrue(changes.disable.isEmpty())
+    }
+
+    @Test
+    fun credentialPreCheckCoversXtreamOneStreamAndStalker() {
+        assertTrue(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.XTREAM,
+                inlinePassword = null,
+                vaultPassword = "",
+                vaultMac = "",
+                username = "alice",
+            ),
+        )
+        assertTrue(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.ONE_STREAM,
+                inlinePassword = null,
+                vaultPassword = "",
+                vaultMac = "",
+                username = "alice",
+            ),
+        )
+        assertTrue(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.STALKER,
+                inlinePassword = null,
+                vaultPassword = "",
+                vaultMac = "",
+                username = "",
+            ),
+        )
+        assertFalse(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.ONE_STREAM,
+                inlinePassword = null,
+                vaultPassword = "stored-secret",
+                vaultMac = "",
+                username = "alice",
+            ),
+        )
+        assertFalse(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.STALKER,
+                inlinePassword = null,
+                vaultPassword = "",
+                vaultMac = "00:1A:79:AA:BB:CC",
+                username = "",
+            ),
+        )
+        assertFalse(
+            BackupRestorePolicy.requiresCredentials(
+                type = PlaylistType.M3U,
+                inlinePassword = null,
+                vaultPassword = "",
+                vaultMac = "",
+                username = "",
+            ),
+        )
+    }
+
+    @Test
+    fun pendingRestoreFlagsPartitionAndCodecRoundTripLosslessly() {
+        val payload = BackupPayload(
+            version = 8,
+            playlists = listOf(
+                BackupPlaylist("xt1", "Main Xtream", "XTREAM", "http://xt.test", "alice", null, "", ""),
+                BackupPlaylist("stk1", "Portal", "STALKER", "http://stk.test", "", null, "", ""),
+            ),
+            favorites = listOf("xt1:live:101", "stk1:stk:7", "m3u1:abc"),
+            watchlist = listOf("xt1:vod:500", "xt1:series:900"),
+            channelStates = listOf(
+                BackupChannelState("xt1:live:102", "xt1", hidden = true, locked = false),
+                BackupChannelState("stk1:stk:8", "stk1", hidden = false, locked = true),
+            ),
+        )
+
+        val partitioned = BackupRestorePolicy.buildPendingFlags(
+            payload = payload,
+            unsyncedPlaylistIds = setOf("xt1", "stk1"),
+        )
+        val encoded = PendingRestoreFlagsCodec.encode(partitioned)
+        val decoded = PendingRestoreFlagsCodec.decode(encoded)
+
+        assertEquals(
+            PendingPlaylistRestoreFlags(
+                favoriteChannelIds = setOf("xt1:live:101"),
+                hiddenChannelIds = setOf("xt1:live:102"),
+                lockedChannelIds = emptySet(),
+                watchlistVodIds = setOf("xt1:vod:500", "xt1:series:900"),
+            ),
+            decoded["xt1"],
+        )
+        assertEquals(
+            PendingPlaylistRestoreFlags(
+                favoriteChannelIds = setOf("stk1:stk:7"),
+                hiddenChannelIds = emptySet(),
+                lockedChannelIds = setOf("stk1:stk:8"),
+                watchlistVodIds = emptySet(),
+            ),
+            decoded["stk1"],
+        )
     }
 }

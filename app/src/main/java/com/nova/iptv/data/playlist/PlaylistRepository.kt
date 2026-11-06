@@ -228,6 +228,7 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun snapshotChannelStates(playlistId: String): List<ChannelLocalState>
     suspend fun snapshotChannelPositions(playlistId: String): List<ChannelGroupPositionEntity>
     suspend fun snapshotVirtualGroups(): List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>>
+    suspend fun restoreChannelOverrides(overrides: List<ChannelOverrideEntity>)
     suspend fun restoreChannelPositions(positions: List<ChannelGroupPositionEntity>)
     suspend fun restoreVirtualGroups(groups: List<Pair<VirtualGroupEntity, List<VirtualGroupChannelEntity>>>)
     suspend fun setWatchlist(id: String, flag: Boolean)
@@ -1288,6 +1289,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             vault.deletePassword(id)
             vault.deleteMac(id)
             settings.clearProviderConnectionLimits(id)
+            settings.clearPendingRestoreFlags(id)
             scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
             val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
             settings.update { s ->
@@ -1356,23 +1358,35 @@ class PlaylistRepositoryImpl @Inject constructor(
             playlist.copy(username = "", resolvedMac = mac)
         } else playlist
         val storedPlaylist = PlaylistImportSettingsPolicy.preserve(importedPlaylist, existingPlaylist)
+        val pendingRestore = settings.getPendingRestoreFlags(playlist.id)
+        val pendingFavorites = pendingRestore?.favoriteChannelIds.orEmpty()
+        val pendingHidden = pendingRestore?.hiddenChannelIds.orEmpty()
+        val pendingLocked = pendingRestore?.lockedChannelIds.orEmpty()
+        val pendingWatchlist = pendingRestore?.watchlistVodIds.orEmpty()
         val byId = existing.associateBy { it.id }
         val byKey = existing.associateBy { XtreamUrls.redact(it.streamUrl, playlist.username, pass) + "|" + it.name }
         val overrideMoves = linkedSetOf<Pair<String, String>>()
         val merged = storedChannels.map { ch ->
             val prev = byId[ch.id] ?: byKey[ch.streamUrl + "|" + ch.name]
+            val fav = (prev?.favorite == true) || (ch.id in pendingFavorites)
+            val hid = (prev?.hidden == true) || (ch.id in pendingHidden)
+            val lck = (prev?.locked == true) || (ch.id in pendingLocked)
             if (prev != null) {
                 if (prev.id != ch.id) overrideMoves += prev.id to ch.id
                 ChannelEntity.from(ch).copy(
                     pk = prev.pk,
-                    favorite = prev.favorite,
-                    hidden = prev.hidden,
+                    favorite = fav,
+                    hidden = hid,
                     userOrder = ch.userOrder,
-                    locked = prev.locked,
+                    locked = lck,
                     epgId = ch.epgId.ifBlank { prev.epgId },
                 )
             } else {
-                ChannelEntity.from(ch)
+                ChannelEntity.from(ch).copy(
+                    favorite = fav,
+                    hidden = hid,
+                    locked = lck,
+                )
             }
         }
         // Providers routinely return duplicate rows (same stream repeated).
@@ -1387,7 +1401,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             val p = keep[v.id]
             VodEntity.from(v).copy(
                 pk = p?.pk ?: 0,
-                watchlist = p?.watchlist == true,
+                watchlist = (p?.watchlist == true) || (v.id in pendingWatchlist),
                 localRating = p?.localRating ?: 0f,
                 addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
                 releaseMs = v.releaseMs.takeIf { it > 0 } ?: p?.releaseMs ?: 0L,
@@ -1475,6 +1489,9 @@ class PlaylistRepositoryImpl @Inject constructor(
                     lastPlaylistSize = merged.size,
                 ),
             )
+        }
+        if (pendingRestore != null && !pendingRestore.isEmpty) {
+            settings.clearPendingRestoreFlags(playlist.id, keepWatchlist = !replaceVod)
         }
         }
     }
@@ -1748,6 +1765,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         return groups.map { g ->
             g to db.virtualGroups().channelsByGroup(g.id)
         }
+    }
+
+    override suspend fun restoreChannelOverrides(overrides: List<ChannelOverrideEntity>) {
+        if (overrides.isEmpty()) return
+        overrides.filterNot { it.isEmpty }
+            .chunked(SAVE_BATCH)
+            .forEach { db.channelOverrides().upsertAll(it) }
     }
 
     override suspend fun restoreChannelPositions(positions: List<ChannelGroupPositionEntity>) {
