@@ -4,10 +4,11 @@ Last verified: **2026-11-07**. This is the current snapshot; inspect source and 
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
-## Release & Active Branch Verification (`arena/c75e8cc5-novaiptv`)
+## Release
 
-- **Baseline Release on `main`:** **Vesper 1.0.8**, `versionCode 8`, package `studio.vesper.player` (`6eb9768` / PR #8 `df14578`). Free release; Premium is coming soon.
-- **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22` on `arena/c75e8cc5-novaiptv`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
+- **Vesper 1.0.9**, `versionCode 9`, package `studio.vesper.player` (upgraded from `1.0.8` / `versionCode 8` at `6eb9768`).
+- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.0.9.
+- **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
   - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
   - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.
   - Physical hardware testing on **Onn 4K Android TV** (`GUSA2329011748`) and **Samsung Galaxy S22** (`R5CT63BSE3J`, Android 14).
