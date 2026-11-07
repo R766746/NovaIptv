@@ -154,4 +154,25 @@ class XtreamUrlsTest {
             XtreamUrls.playable(stored, withPortal).streamUrl,
         )
     }
+
+    @Test
+    fun playableEpgUrlInjectsCredentialsWhileCanonicalEpgUrlMatchesRedactedStoredKey() {
+        val playlist = com.nova.iptv.domain.model.Playlist(
+            id = "pl-1",
+            name = "My Xtream",
+            type = com.nova.iptv.domain.model.PlaylistType.XTREAM,
+            url = "http://portal.test:8080",
+            username = "alice",
+            epgUrl = XtreamUrls.xmltvStored("http://portal.test:8080"),
+        )
+        val playable = XtreamUrls.playableEpgUrl(playlist, "s3cret!@#")
+        assertEquals(
+            "http://portal.test:8080/xmltv.php?username=alice&password=s3cret%21%40%23",
+            playable,
+        )
+        // Canonical storage key stays identical before/after credential injection and password rotation.
+        val rotatedPlayable = XtreamUrls.playableEpgUrl(playlist, "newPass999")
+        assertEquals(playlist.epgUrl, XtreamUrls.canonicalEpgUrl(playable))
+        assertEquals(playlist.epgUrl, XtreamUrls.canonicalEpgUrl(rotatedPlayable))
+    }
 }

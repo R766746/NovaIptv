@@ -43,7 +43,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import timber.log.Timber
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
@@ -192,6 +191,25 @@ class RecordingService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int) {
+        Timber.w("RecordingService foreground timeout (startId=%d); finalizing active sessions", startId)
+        handleForegroundTimeout(startId)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Timber.w("RecordingService foreground timeout (startId=%d, fgsType=%d); finalizing active sessions", startId, fgsType)
+        handleForegroundTimeout(startId)
+    }
+
+    private fun handleForegroundTimeout(startId: Int) {
+        val activeIds = sessions.keys.toList()
+        if (activeIds.isEmpty()) {
+            stopSelf(startId)
+        } else {
+            activeIds.forEach(::stopAndKeepRecording)
+        }
+    }
+
     override fun onDestroy() {
         sessions.values.forEach { it.activeCall?.cancel() }
         if (networkCallbackRegistered) {
@@ -201,12 +219,6 @@ class RecordingService : Service() {
         }
         scope.cancel()
         super.onDestroy()
-    }
-
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        val ids = sessions.keys.toList()
-        Timber.w("Recording foreground-service time limit reached count=%d type=%d", ids.size, fgsType)
-        if (ids.isEmpty()) stopSelf(startId) else ids.forEach(::stopAndKeepRecording)
     }
 
     private fun shouldStop(id: String): Boolean = endRequests.containsKey(id)
@@ -893,7 +905,7 @@ class RecordingService : Service() {
     }
 
     private fun startAsForeground(text: String) {
-        if (Build.VERSION.SDK_INT >= 34) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
                 notif(text),

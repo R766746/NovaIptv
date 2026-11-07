@@ -594,10 +594,61 @@ fun MultiViewRoute(
                         }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
                         FocusButton(stringResource(R.string.multiview_retry), onClick = {
                             val player = players.getOrNull(tile)
-                            if (player != null && channel != null) {
-                                vm.playerManager.playMultiView(player, channel.streamUrl, channel.name, headersFor(channel.userAgent, channel.referrer))
-                            }
                             actionsFor = -1
+                            if (player != null && channel != null) {
+                                scope.launch {
+                                    val loadingStates = tilePlaybackStates.toMutableList()
+                                    if (tile in loadingStates.indices) {
+                                        loadingStates[tile] = TilePlaybackState.LOADING
+                                        tilePlaybackStates = loadingStates
+                                    }
+                                    val playbackChannel = try {
+                                        vm.retryPlaybackChannel(channel)
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    if (playbackChannel == null) {
+                                        val errStates = tilePlaybackStates.toMutableList()
+                                        if (tile in errStates.indices) {
+                                            errStates[tile] = TilePlaybackState.ERROR
+                                            tilePlaybackStates = errStates
+                                        }
+                                        vm.releaseTileLease(tile)
+                                        return@launch
+                                    }
+                                    val leaseResult = vm.acquireTileLease(tile, playbackChannel)
+                                    if (leaseResult is LeaseAcquireResult.Denied) {
+                                        val errStates = tilePlaybackStates.toMutableList()
+                                        if (tile in errStates.indices) {
+                                            errStates[tile] = TilePlaybackState.ERROR
+                                            tilePlaybackStates = errStates
+                                        }
+                                        return@launch
+                                    }
+                                    val qualityFlags = lowerQualityFeeds.toMutableList()
+                                    if (tile in qualityFlags.indices) {
+                                        qualityFlags[tile] = playbackChannel.id != channel.id
+                                        lowerQualityFeeds = qualityFlags
+                                    }
+                                    runCatching {
+                                        vm.playerManager.playMultiView(
+                                            player = player,
+                                            url = playbackChannel.streamUrl,
+                                            title = playbackChannel.name,
+                                            headers = headersFor(playbackChannel.userAgent, playbackChannel.referrer),
+                                        )
+                                    }.onFailure {
+                                        val errStates = tilePlaybackStates.toMutableList()
+                                        if (tile in errStates.indices) {
+                                            errStates[tile] = TilePlaybackState.ERROR
+                                            tilePlaybackStates = errStates
+                                        }
+                                        vm.releaseTileLease(tile)
+                                    }
+                                }
+                            }
                         }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
                         FocusButton(stringResource(R.string.multiview_swap), onClick = {
                             vm.swapTile(tile)

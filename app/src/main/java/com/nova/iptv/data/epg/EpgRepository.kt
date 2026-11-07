@@ -2,15 +2,21 @@ package com.nova.iptv.data.epg
 
 import android.content.Context
 import android.net.Uri
+import androidx.sqlite.db.SimpleSQLiteQuery
+import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.SqlLike
+import com.nova.iptv.core.util.cancellableRunCatching
 import com.nova.iptv.core.util.newId
+import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.local.entity.DiagnosticsEntity
 import com.nova.iptv.data.local.entity.EpgSourceEntity
 import com.nova.iptv.data.local.entity.ProgramEntity
 import com.nova.iptv.data.local.entity.XmltvChannelEntity
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.data.recordings.RecordingRepository
+import com.nova.iptv.domain.model.BrowsingScopeId
 import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Playlist
@@ -98,9 +104,71 @@ class EpgRepositoryImpl @Inject constructor(
         .observeGuideWindow(playlistId, group, favoritesOnly, fromMs, toMs)
         .map { rows -> rows.map { it.toModel() } }
 
+    override fun observeGuideWindowForChannels(
+        playlistId: String,
+        channelIds: List<String>,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>> {
+        if (channelIds.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        val bounded = if (channelIds.size <= 450) channelIds else channelIds.take(450)
+        return db.programs()
+            .observeGuideWindowForChannels(bounded, fromMs, toMs)
+            .map { rows -> rows.map { it.toModel() } }
+    }
+
+    override fun observeGuideMatchedChannelCount(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<Int> = db.programs()
+        .observeGuideMatchedChannelCount(playlistId, group, favoritesOnly, fromMs, toMs)
+
     override suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program> {
-        val q = query.trim().replace("\"", "") + "*"
-        return db.programs().searchTitles(q, fromMs, toMs).map { it.toModel() }
+        val fts = FtsSearchQuery.prefix(query)
+        if (fts.isBlank()) return emptyList()
+        val s = settings.settings.value
+        val enabledIds = db.playlists().enabledIds()
+        if (enabledIds.isEmpty()) return emptyList()
+        val activeScope = s.lastPlaylistId
+        val scopeIds = when {
+            activeScope.isBlank() || activeScope == "all" -> enabledIds
+            else -> {
+                val libraryId = BrowsingScopeId.libraryId(activeScope)
+                val resolved = if (libraryId != null) {
+                    db.playlistLibraries().enabledSourceIds(libraryId)
+                } else {
+                    enabledIds.filter { it == activeScope }
+                }
+                resolved.ifEmpty { enabledIds }
+            }
+        }
+        val (parentalSql, parentalArgs) = ParentalSearchPolicy.channelWhereClause(
+            parentalEnabled = s.parentalEnabled,
+            lockedGroups = s.lockedGroups,
+        )
+        val scopePlaceholders = scopeIds.joinToString(",") { "?" }
+        val sql = """
+            SELECT p.* FROM programs p
+            INNER JOIN channels c ON c.id = p.channelId
+            LEFT JOIN channel_overrides o ON o.channelId = c.id
+            WHERE p.pk IN (SELECT rowid FROM program_fts WHERE title MATCH ?)
+              AND c.playlistId IN ($scopePlaceholders)
+              AND c.hidden = 0
+              AND p.startMs < ? AND p.endMs > ?$parentalSql
+            LIMIT ?
+        """.trimIndent()
+        val args = buildList<Any> {
+            add(fts)
+            addAll(scopeIds)
+            add(toMs)
+            add(fromMs)
+            addAll(parentalArgs)
+            add(40)
+        }
+        return db.programs().searchTitlesRaw(SimpleSQLiteQuery(sql, args.toTypedArray())).map { it.toModel() }
     }
 
     override suspend fun ingestUrl(
@@ -111,8 +179,9 @@ class EpgRepositoryImpl @Inject constructor(
     ): Result<Int> = withContext(Dispatchers.IO) {
         ingestMutex.withLock {
             val started = System.currentTimeMillis()
-            runCatching {
-                // A display-name rename must not create a second logical feed.
+            cancellableRunCatching {
+                // Hash the canonical redacted URL so authenticated fetches, refreshes,
+                // password rotations, and playlist deletion all resolve to the same sourceId.
                 val sourceId = sourceStorageId(playlistId, url)
                 val syncToken = newId()
                 val channels = db.channels().byPlaylist(playlistId)
@@ -239,10 +308,10 @@ class EpgRepositoryImpl @Inject constructor(
                         lastPlaylistSize = channels.size,
                     ),
                 )
-                runCatching { recordings.reconcileSeriesRules() }
+                cancellableRunCatching { recordings.reconcileSeriesRules() }
                     .onFailure { Timber.w(it, "Unable to match series recording rules after EPG ingest") }
                 inserted
-            }.onFailure { Timber.e(it, "EPG ingest failed for %s", com.nova.iptv.data.playlist.XtreamUrls.logSafe(url)) }
+            }.onFailure { Timber.e(it, "EPG ingest failed for %s", XtreamUrls.logSafe(url)) }
         }
     }
 
@@ -251,7 +320,7 @@ class EpgRepositoryImpl @Inject constructor(
             db.programs().upsertAll(chunk.map { ProgramEntity.from(it) })
             yield()
         }
-        runCatching { recordings.reconcileSeriesRules() }
+        cancellableRunCatching { recordings.reconcileSeriesRules() }
             .onFailure { Timber.w(it, "Unable to match series recording rules after programme ingest") }
         programs.size
     }
@@ -295,9 +364,12 @@ class EpgRepositoryImpl @Inject constructor(
 
     override suspend fun deleteSource(id: String) = withContext(Dispatchers.IO) {
         db.epgSources().byId(id)?.let { source ->
-            val sourceId = sourceStorageId(source.playlistId, source.url)
-            db.programs().deleteBySource(sourceId)
-            db.xmltvChannels().deleteBySource(sourceId)
+            val canonicalId = sourceStorageId(source.playlistId, source.url)
+            val legacyRawId = "${source.playlistId}\u0000${source.url}".hashCode().toString()
+            setOf(canonicalId, legacyRawId).forEach { sid ->
+                db.programs().deleteBySource(sid)
+                db.xmltvChannels().deleteBySource(sid)
+            }
         }
         db.epgSources().delete(id)
     }
@@ -322,7 +394,7 @@ class EpgRepositoryImpl @Inject constructor(
     }
 
     private fun sourceStorageId(playlistId: String, url: String): String =
-        "$playlistId\u0000$url".hashCode().toString()
+        "$playlistId\u0000${XtreamUrls.canonicalEpgUrl(url)}".hashCode().toString()
 }
 
 class FakeEpgRepository : EpgRepository {

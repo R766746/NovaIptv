@@ -13,26 +13,26 @@ import kotlinx.coroutines.launch
 /**
  * "Ask for the PIN, then do the thing", for the phone.
  *
- * The TV checks locks at the point of the tap (Home) and hides the rows in the Guide. The phone does
- * both through one handle so the two behaviours cannot drift apart:
- *
- * - callers hand over the *channel id* and the action they wanted to run, and the gate decides
- *   whether it can run now ([MobileParentalGate.play]);
- * - the gate is created once for the whole phone app, so a channel unlocked for one screen does not
- *   ask again when the same channel is opened full screen seconds later;
+ * Enforces parental PIN verification across live channels, VOD movies/series, and episodes:
+ * - callers hand over the target id and the action they wanted to run;
+ * - the gate is created once for the whole phone app, so an item unlocked for one screen does not
+ *   ask again when opened full screen seconds later;
  * - that memory is dropped the moment any setting changes, so locking a group takes effect at once
  *   rather than after a restart.
- *
- * The PIN itself is verified by [com.nova.iptv.domain.contract.SettingsAccess.verifyPin], the same
- * hash the TV checks, so a PIN set on either device works on both.
  */
 class MobileParentalGate {
-    internal var ask: (channelId: String, action: () -> Unit) -> Unit = { _, action -> action() }
+    internal var ask: (targetKey: String, action: () -> Unit) -> Unit = { _, action -> action() }
 
     internal var forgetUnlocked: () -> Unit = {}
 
     /** Runs [action] straight away when the channel is not locked, otherwise after the PIN. */
-    fun play(channelId: String, action: () -> Unit) = ask(channelId, action)
+    fun play(channelId: String, action: () -> Unit) = ask("channel:$channelId", action)
+
+    /** Runs [action] straight away when the movie or series is not locked, otherwise after the PIN. */
+    fun openVod(vodId: String, action: () -> Unit) = ask("vod:$vodId", action)
+
+    /** Runs [action] straight away when the episode's series is not locked, otherwise after the PIN. */
+    fun playEpisode(episodeId: String, action: () -> Unit) = ask("episode:$episodeId", action)
 
     /** Called when settings change so nothing stays unlocked behind the user's back. */
     fun forgetUnlockedChannels() = forgetUnlocked()
@@ -46,18 +46,17 @@ class MobileParentalGate {
     }
 }
 
-private class PendingPlay(val channelId: String, val action: () -> Unit)
+private class PendingPlay(val targetKey: String, val action: () -> Unit)
 
 /**
  * Builds the gate and renders its PIN dialog.
- *
- * [isLocked] is a suspend lambda because answering it needs the channel (locked flag and group) and
- * the current settings; both live in repositories, not in the composition.
  */
 @Composable
 fun rememberMobileParentalGate(
     isLocked: suspend (String) -> Boolean,
     verifyPin: suspend (String) -> Boolean,
+    isVodLocked: suspend (String) -> Boolean = { false },
+    isEpisodeLocked: suspend (String) -> Boolean = { false },
 ): MobileParentalGate {
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PendingPlay?>(null) }
@@ -66,16 +65,23 @@ fun rememberMobileParentalGate(
 
     val gate = remember {
         MobileParentalGate().apply {
-            ask = { channelId, action ->
+            ask = { targetKey, action ->
                 scope.launch {
                     // One prompt at a time: a second tap while the dialog is up must not replace the
                     // action the user is already being asked about.
                     if (pending != null) return@launch
-                    if (channelId in unlocked || !isLocked(channelId)) {
+                    val locked = when {
+                        targetKey in unlocked -> false
+                        targetKey.startsWith("vod:") -> isVodLocked(targetKey.removePrefix("vod:"))
+                        targetKey.startsWith("episode:") -> isEpisodeLocked(targetKey.removePrefix("episode:"))
+                        targetKey.startsWith("channel:") -> isLocked(targetKey.removePrefix("channel:"))
+                        else -> isLocked(targetKey)
+                    }
+                    if (!locked) {
                         action()
                     } else {
                         wrongPin = false
-                        pending = PendingPlay(channelId, action)
+                        pending = PendingPlay(targetKey, action)
                     }
                 }
             }
@@ -91,7 +97,7 @@ fun rememberMobileParentalGate(
             onSubmit = { pin ->
                 scope.launch {
                     if (verifyPin(pin)) {
-                        unlocked = unlocked + waiting.channelId
+                        unlocked = unlocked + waiting.targetKey
                         pending = null
                         wrongPin = false
                         waiting.action()

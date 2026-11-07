@@ -6,14 +6,12 @@ import android.widget.Toast
 import com.nova.iptv.core.util.formatBytes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,20 +49,16 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.graphics.Color
 import com.nova.iptv.ui.theme.novaColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DividerDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,8 +81,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
+import com.nova.iptv.core.network.CellularStreamingPolicy
 import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.TimeFmt
+import com.nova.iptv.data.local.ParentalSettingsPolicy
+import com.nova.iptv.data.playlist.XtreamUrls
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.domain.model.Playlist
@@ -120,6 +117,7 @@ fun MobileSettingsScreen(
     refreshingIds: Set<String> = emptySet(),
     // Name of the source being resynced, so progress and errors can name it.
     refreshLabel: String = "",
+    vaultFallback: Boolean = false,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onAddPlaylist: () -> Unit = {},
     onRefreshPlaylist: (Playlist) -> Unit = {},
@@ -168,8 +166,10 @@ fun MobileSettingsScreen(
         Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
     }
 
-    val parentalHasPin = settings.parentalPinHash.isNotBlank()
-    val parentalSectionLocked = settings.parentalEnabled && parentalHasPin && !parentalUnlocked
+    val parentalHasPin = ParentalSettingsPolicy.requiresPin(settings)
+    val parentalSectionLocked = parentalHasPin && !parentalUnlocked
+    var showParentalCategoriesDialog by remember { mutableStateOf(false) }
+    var parentalCategoriesQuery by remember { mutableStateOf("") }
     val activeSource = playlists.firstOrNull { it.id == settings.lastPlaylistId }
         ?: playlists.firstOrNull()
     val recordingFolderLauncher = rememberLauncherForActivityResult(
@@ -198,6 +198,56 @@ fun MobileSettingsScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let { onImportBackup(it) }
+    }
+
+    if (showParentalCategoriesDialog) {
+        val filteredCategories = remember(channelGroups, parentalCategoriesQuery) {
+            val q = parentalCategoriesQuery.trim()
+            if (q.isEmpty()) channelGroups
+            else channelGroups.filter { it.contains(q, ignoreCase = true) }
+        }
+        AlertDialog(
+            onDismissRequest = { showParentalCategoriesDialog = false },
+            title = { Text(stringResource(R.string.parental_manage_categories)) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = parentalCategoriesQuery,
+                        onValueChange = { parentalCategoriesQuery = it },
+                        label = { Text(stringResource(R.string.parental_filter_groups)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                        items(filteredCategories, key = { "dlg_cat:$it" }) { group ->
+                            val groupLocked = group in settings.lockedGroups
+                            MobileSettingsRow(
+                                title = group,
+                                trailing = {
+                                    Switch(
+                                        checked = groupLocked,
+                                        onCheckedChange = { lock ->
+                                            onUpdate { current ->
+                                                current.copy(
+                                                    lockedGroups = if (lock) current.lockedGroups + group
+                                                    else current.lockedGroups - group,
+                                                )
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showParentalCategoriesDialog = false }) {
+                    Text(stringResource(R.string.action_done))
+                }
+            },
+        )
     }
 
     if (confirmDeleteRecordings) {
@@ -274,7 +324,7 @@ fun MobileSettingsScreen(
                     onClick = {
                         if (pinInput.isNotBlank()) {
                             onSetPin(pinInput)
-                            onUpdate { s -> s.copy(parentalEnabled = true) }
+                            parentalUnlocked = true
                             showPinDialog = false
                             pinInput = ""
                         }
@@ -540,7 +590,7 @@ fun MobileSettingsScreen(
                                     )
                                 }
                                 val subText = when {
-                                    playlist.url.isNotBlank() -> playlist.url
+                                    playlist.url.isNotBlank() -> XtreamUrls.safeSourceLabel(playlist.url)
                                     else -> playlistTypeLabel(playlist.type)
                                 }
                                 Text(
@@ -732,6 +782,47 @@ fun MobileSettingsScreen(
                             )
                         },
                     )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_cellular_warn),
+                        summary = stringResource(R.string.mobile_settings_cellular_warn_summary),
+                        icon = Icons.Default.Warning,
+                        iconTint = Color(0xFFFFB020),
+                        trailing = {
+                            Switch(
+                                checked = settings.warnOnCellular,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(warnOnCellular = checked) }
+                                },
+                            )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    val cellularQualityLabel = when (CellularStreamingPolicy.normalizeBitrateKbps(settings.cellularMaxBitrateKbps)) {
+                        CellularStreamingPolicy.BITRATE_DATA_SAVER_720P_KBPS -> stringResource(R.string.mobile_cellular_quality_720p)
+                        CellularStreamingPolicy.BITRATE_BALANCED_1080P_KBPS -> stringResource(R.string.mobile_cellular_quality_1080p)
+                        else -> stringResource(R.string.mobile_cellular_quality_unlimited)
+                    }
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_cellular_quality),
+                        summary = stringResource(R.string.mobile_settings_cellular_quality_summary),
+                        icon = Icons.Default.Dns,
+                        iconTint = Color(0xFF00D2A0),
+                        onClick = {
+                            onUpdate { s ->
+                                s.copy(
+                                    cellularMaxBitrateKbps = CellularStreamingPolicy.nextBitrateChoiceKbps(
+                                        s.cellularMaxBitrateKbps,
+                                    ),
+                                )
+                            }
+                        },
+                        trailing = {
+                            MobileSettingsValueBadge(text = cellularQualityLabel)
+                        },
+                    )
                 }
             }
 
@@ -860,7 +951,18 @@ fun MobileSettingsScreen(
 
             // --- 5. SECURITY & PARENTAL ---
             item {
+                val vaultFallbackTitle = stringResource(R.string.mobile_settings_vault_fallback_title)
+                val vaultFallbackSummary = stringResource(R.string.mobile_settings_vault_fallback_summary)
                 MobileSettingsGroup(title = stringResource(R.string.sec_parental)) {
+                    if (vaultFallback) {
+                        MobileSettingsRow(
+                            title = vaultFallbackTitle,
+                            summary = vaultFallbackSummary,
+                            icon = Icons.Default.Warning,
+                            iconTint = MaterialTheme.colorScheme.error,
+                        )
+                        MobileSettingsDivider()
+                    }
                     if (parentalSectionLocked) {
                         MobileSettingsRow(
                             title = stringResource(R.string.mobile_settings_parental_locked),
@@ -929,27 +1031,61 @@ fun MobileSettingsScreen(
                                         color = novaColors().muted,
                                     )
                                 }
-                                channelGroups.forEach { group ->
-                                    val groupLocked = group in settings.lockedGroups
+                                if (channelGroups.size <= 25) {
+                                    channelGroups.forEach { group ->
+                                        val groupLocked = group in settings.lockedGroups
+                                        MobileSettingsRow(
+                                            title = group,
+                                            trailing = {
+                                                Switch(
+                                                    checked = groupLocked,
+                                                    onCheckedChange = { lock ->
+                                                        onUpdate { current ->
+                                                            current.copy(
+                                                                lockedGroups = if (lock) {
+                                                                    current.lockedGroups + group
+                                                                } else {
+                                                                    current.lockedGroups - group
+                                                                },
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    val lockedInScope = remember(channelGroups, settings.lockedGroups) {
+                                        channelGroups.filter { it in settings.lockedGroups }
+                                    }
                                     MobileSettingsRow(
-                                        title = group,
-                                        trailing = {
-                                            Switch(
-                                                checked = groupLocked,
-                                                onCheckedChange = { lock ->
-                                                    onUpdate { current ->
-                                                        current.copy(
-                                                            lockedGroups = if (lock) {
-                                                                current.lockedGroups + group
-                                                            } else {
-                                                                current.lockedGroups - group
-                                                            },
-                                                        )
-                                                    }
-                                                },
-                                            )
-                                        },
+                                        title = stringResource(R.string.parental_manage_categories),
+                                        summary = stringResource(
+                                            R.string.parental_manage_categories_summary,
+                                            lockedInScope.size,
+                                            channelGroups.size,
+                                        ),
+                                        icon = Icons.Default.Lock,
+                                        iconTint = novaColors().accent,
+                                        onClick = { showParentalCategoriesDialog = true },
                                     )
+                                    lockedInScope.take(8).forEach { group ->
+                                        MobileSettingsRow(
+                                            title = group,
+                                            trailing = {
+                                                Switch(
+                                                    checked = true,
+                                                    onCheckedChange = { lock ->
+                                                        if (!lock) {
+                                                            onUpdate { current ->
+                                                                current.copy(lockedGroups = current.lockedGroups - group)
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

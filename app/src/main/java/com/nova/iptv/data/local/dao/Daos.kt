@@ -600,6 +600,42 @@ interface ProgramDao {
     @Query(
         """
         SELECT * FROM programs
+        WHERE channelId IN (:channelIds)
+          AND startMs < :toMs
+          AND endMs > :fromMs
+        ORDER BY channelId, startMs
+        """,
+    )
+    fun observeGuideWindowForChannels(
+        channelIds: List<String>,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<ProgramEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT p.channelId) FROM programs p
+        INNER JOIN channels c ON c.id = p.channelId
+        LEFT JOIN channel_overrides o ON o.channelId = c.id
+        WHERE c.playlistId = :playlistId
+          AND c.hidden = 0
+          AND (:group = '' OR COALESCE(NULLIF(o.customGroupName, ''), c.groupName) = :group)
+          AND (:favoritesOnly = 0 OR c.favorite = 1)
+          AND p.startMs < :toMs
+          AND p.endMs > :fromMs
+        """,
+    )
+    fun observeGuideMatchedChannelCount(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<Int>
+
+    @Query(
+        """
+        SELECT * FROM programs
         WHERE channelId = :channelId AND startMs <= :now AND endMs > :now
         LIMIT 1
         """,
@@ -641,6 +677,9 @@ interface ProgramDao {
         limit: Int = 40,
     ): List<ProgramEntity>
 
+    @RawQuery(observedEntities = [ProgramEntity::class, ChannelEntity::class, ChannelOverrideEntity::class])
+    suspend fun searchTitlesRaw(query: SupportSQLiteQuery): List<ProgramEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ProgramEntity>)
 
@@ -677,6 +716,9 @@ interface VodDao {
 
     @RawQuery(observedEntities = [VodEntity::class])
     fun pagingSource(query: SupportSQLiteQuery): PagingSource<Int, VodEntity>
+
+    @RawQuery
+    suspend fun searchRaw(query: SupportSQLiteQuery): List<VodEntity>
 
     @Query(
         """

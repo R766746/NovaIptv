@@ -1,6 +1,7 @@
 package com.nova.iptv.ui.playlist
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,17 +27,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -62,7 +59,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import com.nova.iptv.data.network.mobilesetup.MobileSetupPayload
 import com.nova.iptv.data.network.mobilesetup.MobileSetupServer
 import com.nova.iptv.data.network.mobilesetup.MobileSourceType
 import com.nova.iptv.data.network.mobilesetup.QrCodeGenerator
@@ -328,9 +324,16 @@ class AddPlaylistViewModel @Inject constructor(
                 }
             }
         }
+        var lockedOut = false
+        server.onLockedOut = {
+            lockedOut = true
+            viewModelScope.launch {
+                mobileSetupMessage = context.getString(R.string.mobile_setup_locked_out)
+            }
+        }
         server.onStopped = {
             viewModelScope.launch {
-                stopMobileSetup()
+                stopMobileSetup(keepMessage = lockedOut)
             }
         }
         val url = server.start()
@@ -351,14 +354,18 @@ class AddPlaylistViewModel @Inject constructor(
         }
     }
 
-    fun stopMobileSetup() {
-        mobileServer?.stop()
+    fun stopMobileSetup(keepMessage: Boolean = false) {
+        val currentServer = mobileServer
         mobileServer = null
+        currentServer?.onStopped = null
+        currentServer?.stop()
         mobileServerUrl = null
         mobileServerCode = null
         mobileServerQr = null
         isMobileServerRunning = false
-        mobileSetupMessage = null
+        if (!keepMessage) {
+            mobileSetupMessage = null
+        }
     }
 
     override fun onCleared() {
@@ -391,6 +398,27 @@ fun AddPlaylistRoute(
     val colors = LocalNovaPalette.current
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
+
+    val busy = vm.isRestoring || vm.progress?.active == true
+    val backAction = AddPlaylistBackPolicy.resolve(
+        currentMode = mode,
+        initialMode = initialMode,
+        isInSubfolder = vm.currentFolderPath != null,
+        isBusy = busy,
+    )
+    BackHandler(enabled = backAction != AddPlaylistBackAction.DELEGATE_OUTER_BACK) {
+        when (backAction) {
+            AddPlaylistBackAction.NAVIGATE_UP_FOLDER -> vm.navigateUpFolder()
+            AddPlaylistBackAction.RETURN_TO_CHOOSER -> {
+                if (mode == AddMode.MOBILE_LOGIN) {
+                    vm.stopMobileSetup()
+                }
+                vm.error = null
+                mode = AddMode.PICK
+            }
+            AddPlaylistBackAction.DELEGATE_OUTER_BACK -> onBack()
+        }
+    }
 
     Box(
         Modifier
@@ -602,6 +630,11 @@ private fun ChooserGrid(
     onRestoreBackup: () -> Unit,
     onMobileLogin: () -> Unit,
 ) {
+    val firstTileRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { firstTileRequester.requestFocus() }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val isCompact = maxWidth < 760.dp
         if (isCompact) {
@@ -614,7 +647,7 @@ private fun ChooserGrid(
                         label = stringResource(R.string.add_playlist),
                         subtitle = stringResource(R.string.playlist_desc_smart),
                         icon = Icons.Default.Dns,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(firstTileRequester),
                         onClick = onSmart,
                     )
                     ModeTile(
@@ -654,7 +687,7 @@ private fun ChooserGrid(
                     label = stringResource(R.string.add_playlist),
                     subtitle = stringResource(R.string.playlist_desc_smart),
                     icon = Icons.Default.Dns,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(firstTileRequester),
                     onClick = onSmart,
                 )
                 ModeTile(
@@ -1223,8 +1256,8 @@ private fun MobileLoginForm(
                     )
                 }
                 Text(
-                    stringResource(R.string.mobile_setup_wifi_required),
-                    color = colors.muted,
+                    vm.mobileSetupMessage ?: stringResource(R.string.mobile_setup_wifi_required),
+                    color = if (vm.mobileSetupMessage != null) colors.danger else colors.muted,
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 24.dp),
@@ -1325,6 +1358,26 @@ private fun Field(
                 }
             }
         }
+    }
+}
+
+internal enum class AddPlaylistBackAction {
+    NAVIGATE_UP_FOLDER,
+    RETURN_TO_CHOOSER,
+    DELEGATE_OUTER_BACK,
+}
+
+internal object AddPlaylistBackPolicy {
+    fun resolve(
+        currentMode: AddMode,
+        initialMode: AddMode,
+        isInSubfolder: Boolean,
+        isBusy: Boolean,
+    ): AddPlaylistBackAction = when {
+        isBusy -> AddPlaylistBackAction.DELEGATE_OUTER_BACK
+        currentMode == AddMode.LOCAL_MEDIA && isInSubfolder -> AddPlaylistBackAction.NAVIGATE_UP_FOLDER
+        currentMode != AddMode.PICK && initialMode == AddMode.PICK -> AddPlaylistBackAction.RETURN_TO_CHOOSER
+        else -> AddPlaylistBackAction.DELEGATE_OUTER_BACK
     }
 }
 

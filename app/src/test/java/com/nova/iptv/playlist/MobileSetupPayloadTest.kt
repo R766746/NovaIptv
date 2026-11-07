@@ -1,12 +1,16 @@
 package com.nova.iptv.playlist
 
+import com.nova.iptv.data.network.mobilesetup.MobileSetupHttpParser
 import com.nova.iptv.data.network.mobilesetup.MobileSetupPairingPolicy
 import com.nova.iptv.data.network.mobilesetup.MobileSetupPayload
 import com.nova.iptv.data.network.mobilesetup.MobileSourceType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 
 class MobileSetupPayloadTest {
 
@@ -151,9 +155,72 @@ class MobileSetupPayloadTest {
     fun pairingAuthorizationFailsClosed() {
         assertEquals(true, MobileSetupPairingPolicy.isAuthorized("123456", "123456"))
         assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", "654321"))
+        assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", "12345"))
         assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", null))
         assertEquals(false, MobileSetupPairingPolicy.isAuthorized("123456", ""))
         assertEquals(false, MobileSetupPairingPolicy.isAuthorized(null, "123456"))
         assertEquals(false, MobileSetupPairingPolicy.isAuthorized("", ""))
+    }
+
+    @Test
+    fun pairingCodeGeneratorProducesSixDigits() {
+        val code = MobileSetupPairingPolicy.generateCode()
+        assertEquals(6, code.length)
+        assertTrue(code.all(Char::isDigit))
+    }
+
+    @Test
+    fun sameOriginPolicyRejectsCrossOriginAndNullOrigins() {
+        assertTrue(MobileSetupPairingPolicy.isSameOrigin(null, "192.168.1.50:8080"))
+        assertTrue(MobileSetupPairingPolicy.isSameOrigin("http://192.168.1.50:8080", "192.168.1.50:8080"))
+        assertTrue(MobileSetupPairingPolicy.isSameOrigin("http://192.168.1.50:8080/", "192.168.1.50:8080"))
+        assertFalse(MobileSetupPairingPolicy.isSameOrigin("null", "192.168.1.50:8080"))
+        assertFalse(MobileSetupPairingPolicy.isSameOrigin("https://evil.example", "192.168.1.50:8080"))
+        assertFalse(MobileSetupPairingPolicy.isSameOrigin("http://192.168.1.99:8080", "192.168.1.50:8080"))
+    }
+
+    @Test
+    fun httpParserReadsMultibyteUtf8BodyByExactByteLengthWithoutHanging() {
+        val jsonBody = """{"type":"XTREAM","name":"Café Münchner 📺","server":"http://tv.test:8080","username":"üser","password":"пароль密码","code":"042918"}"""
+        val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
+        // Sanity check: UTF-8 byte count strictly exceeds UTF-16 Char count, which caused the old BufferedReader hang.
+        assertTrue(bodyBytes.size > jsonBody.length)
+
+        val rawRequest = buildString {
+            append("POST /api/playlist?lang=de HTTP/1.1\r\n")
+            append("Host: 192.168.1.20:8080\r\n")
+            append("Origin: http://192.168.1.20:8080\r\n")
+            append("Content-Type: application/json\r\n")
+            append("X-Setup-Code: 042918\r\n")
+            append("Content-Length: ${bodyBytes.size}\r\n\r\n")
+        }.toByteArray(Charsets.ISO_8859_1) + bodyBytes
+
+        val outcome = MobileSetupHttpParser.read(ByteArrayInputStream(rawRequest))
+        assertTrue(outcome is MobileSetupHttpParser.ParseOutcome.Valid)
+        val req = (outcome as MobileSetupHttpParser.ParseOutcome.Valid).request
+        assertEquals("POST", req.method)
+        assertEquals("/api/playlist", req.path)
+        assertEquals("042918", req.setupCodeHeader)
+        assertEquals("http://192.168.1.20:8080", req.originHeader)
+        assertEquals("192.168.1.20:8080", req.hostHeader)
+
+        val payload = MobileSetupPayload.fromJson(req.bodyUtf8)
+        assertNotNull(payload)
+        assertEquals("Café Münchner 📺", payload!!.name)
+        assertEquals("üser", payload.username)
+        assertEquals("пароль密码", payload.password)
+        assertEquals("042918", payload.code)
+    }
+
+    @Test
+    fun httpParserRejectsOversizedBodyLength() {
+        val rawRequest = (
+            "POST /api/playlist HTTP/1.1\r\n" +
+                "Host: 192.168.1.20:8080\r\n" +
+                "Content-Length: ${MobileSetupPairingPolicy.MAX_BODY_BYTES + 1}\r\n\r\n"
+            ).toByteArray(Charsets.ISO_8859_1)
+
+        val outcome = MobileSetupHttpParser.read(ByteArrayInputStream(rawRequest))
+        assertEquals(MobileSetupHttpParser.ParseOutcome.BodyTooLarge, outcome)
     }
 }

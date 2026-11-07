@@ -6,12 +6,11 @@ import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.core.util.GenreSimilarity
 import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.UserErrorPolicy
+import com.nova.iptv.core.util.cancellableRunCatching
 import com.nova.iptv.core.util.colorFromName
 import com.nova.iptv.core.util.logoInitials
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.imports.M3uParser
-import com.nova.iptv.core.imports.ParsedChannel
-import com.nova.iptv.core.imports.ParsedVod
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
@@ -32,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +52,8 @@ import okio.buffer
 import okio.source
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -85,6 +87,7 @@ class PlaylistImporter @Inject constructor(
     private class RefreshRun(val token: Any, val job: Deferred<Result<Playlist>>)
 
     private val refreshes = ConcurrentHashMap<String, RefreshRun>()
+    private val epgJobs = ConcurrentHashMap<String, Job>()
     private val _refreshingIds = MutableStateFlow<Set<String>>(emptySet())
     private val _lastRefreshLabel = MutableStateFlow("")
 
@@ -180,6 +183,7 @@ class PlaylistImporter @Inject constructor(
      * cleared once nothing else is running.
      */
     fun cancelRefresh(playlistId: String) {
+        epgJobs.remove(playlistId)?.cancel()
         refreshes.remove(playlistId)?.let { run ->
             run.job.cancel()
             run.job.invokeOnCompletion { if (refreshes.isEmpty()) _syncProgress.value = null }
@@ -188,16 +192,19 @@ class PlaylistImporter @Inject constructor(
     }
 
     suspend fun cancelRefreshAndJoin(playlistId: String) {
-        val run = gate.reserveDeletion(playlistId) {
+        val (run, epgJob) = gate.reserveDeletion(playlistId) {
             val r = refreshes.remove(playlistId)
+            val e = epgJobs.remove(playlistId)
             publishRefreshing()
-            r
+            r to e
         }
+        epgJob?.cancel()
         if (run != null) {
             run.job.cancel()
             run.job.join()
             if (refreshes.isEmpty()) _syncProgress.value = null
         }
+        epgJob?.join()
     }
 
     fun clearDeleting(playlistId: String) {
@@ -226,7 +233,7 @@ class PlaylistImporter @Inject constructor(
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
         val id = existingId ?: newId()
-        runCatching {
+        cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
             val ua = userAgent.ifBlank { Playlist.DEFAULT_UA }
             val req = Request.Builder().url(url).header("User-Agent", ua).build()
@@ -281,7 +288,7 @@ class PlaylistImporter @Inject constructor(
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
         val id = existingId ?: newId()
-        runCatching {
+        cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
             val parsedUri = Uri.parse(uri)
             context.contentResolver.openInputStream(parsedUri)?.source()?.buffer().use { src ->
@@ -340,7 +347,7 @@ class PlaylistImporter @Inject constructor(
             }
         } else emptyList()
         val id = existingId ?: matching.firstOrNull()?.id ?: newId()
-        runCatching {
+        cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
             val base = normalizedPortal
             val api = "$base/player_api.php"
@@ -353,11 +360,11 @@ class PlaylistImporter @Inject constructor(
             val kinds = KindProgress(onProgress)
             kinds.update { copy(stage = ImportProgress.Stage.DOWNLOADING, message = "live") }
             val (categoryResults, streamResults) = coroutineScope {
-                val liveCats = async { runCatching { xtreamApi.liveCategories(api, username, password) } }
-                val vodCats = async { runCatching { xtreamApi.vodCategories(api, username, password) } }
-                val seriesCats = async { runCatching { xtreamApi.seriesCategories(api, username, password) } }
+                val liveCats = async { cancellableRunCatching { xtreamApi.liveCategories(api, username, password) } }
+                val vodCats = async { cancellableRunCatching { xtreamApi.vodCategories(api, username, password) } }
+                val seriesCats = async { cancellableRunCatching { xtreamApi.seriesCategories(api, username, password) } }
                 val live = async {
-                    runCatching { xtreamApi.liveStreams(api, username, password) }.also { result ->
+                    cancellableRunCatching { xtreamApi.liveStreams(api, username, password) }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -371,7 +378,7 @@ class PlaylistImporter @Inject constructor(
                     }
                 }
                 val vod = async {
-                    runCatching { xtreamApi.vodStreams(api, username, password) }.also { result ->
+                    cancellableRunCatching { xtreamApi.vodStreams(api, username, password) }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -385,7 +392,7 @@ class PlaylistImporter @Inject constructor(
                     }
                 }
                 val series = async {
-                    runCatching { xtreamApi.series(api, username, password) }.also { result ->
+                    cancellableRunCatching { xtreamApi.series(api, username, password) }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -412,8 +419,9 @@ class PlaylistImporter @Inject constructor(
             val seriesOrder = seriesCats.mapIndexed { index, category -> category.categoryId.orEmpty() to index }.toMap()
 
             val live = streamResults.first.getOrElse {
+                if (it is CancellationException) throw it
                 Timber.w(it, "live streams failed, trying m3u_plus fallback")
-                return@runCatching importM3uPlus(id, name, base, username, password, onProgress, type = type, isNew = existingId == null)
+                return@cancellableRunCatching importM3uPlus(id, name, base, username, password, onProgress, type = type, isNew = existingId == null)
             }
             val moviesOk = streamResults.second.isSuccess
             val seriesOk = streamResults.third.isSuccess
@@ -579,7 +587,14 @@ class PlaylistImporter @Inject constructor(
                 onProgress(ImportProgress(ImportProgress.Stage.PARSING, parsed = n))
                 }, { isActive })
             persist(
-                Playlist(id = id, name = name, type = type, url = base, username = user),
+                Playlist(
+                    id = id,
+                    name = name,
+                    type = type,
+                    url = base,
+                    username = user,
+                    epgUrl = XtreamUrls.xmltvStored(base),
+                ),
                 parsed.toDomainChannels(),
                 parsed.toDomainVod(),
                 onProgress,
@@ -611,7 +626,7 @@ class PlaylistImporter @Inject constructor(
         val endpoint = StalkerPortalClient.resolvePortalEndpoint(portal)
         val mac = StalkerPortalClient.normalizeMac(macAddress)
         val id = existingId ?: newId()
-        runCatching {
+        cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
             val session = stalkerClient.authenticate(endpoint, mac).getOrThrow()
             onProgress(ImportProgress(ImportProgress.Stage.DOWNLOADING))
@@ -761,19 +776,34 @@ class PlaylistImporter @Inject constructor(
         )
         // The saved catalog is usable immediately. XMLTV parsing can be much
         // slower than the channel import and must not hold the UI on "Saving".
-        if (playlist.epgUrl.isNotBlank() && settings.settings.value.updateEpgOnPlaylistChange) {
+        val fetchEpgUrl = XtreamUrls.playableEpgUrl(playlist, password).ifBlank { playlist.epgUrl }
+        if (fetchEpgUrl.isNotBlank() && settings.settings.value.updateEpgOnPlaylistChange) {
             val shiftHours = settings.settings.value.epgTimeShiftHours
-            backgroundScope.launch {
-                val xmltv = epg.ingestUrl(playlist.id, playlist.epgUrl, shiftHours)
-                xmltv.onFailure { failure ->
-                    Timber.w(failure, "XMLTV background ingest failed")
-                    if (playlist.type.isXtreamLike && password.isNotBlank()) {
-                        val api = "${playlist.url.trimEnd('/')}/player_api.php"
-                        runCatching { ingestXtreamEpg(api, playlist.username, password, unique) }
-                            .onFailure { Timber.w(it, "Xtream short EPG fallback failed") }
+            val epgJob = backgroundScope.launch {
+                try {
+                    if (gate.isDeleting(playlist.id)) return@launch
+                    val xmltv = epg.ingestUrl(playlist.id, fetchEpgUrl, shiftHours)
+                    xmltv.onFailure { failure ->
+                        if (failure is CancellationException || gate.isDeleting(playlist.id)) return@onFailure
+                        Timber.w(failure, "XMLTV background ingest failed")
+                        if (playlist.type.isXtreamLike && password.isNotBlank()) {
+                            val api = "${playlist.url.trimEnd('/')}/player_api.php"
+                            val favoriteIds = cancellableRunCatching {
+                                repo.favoriteIdsIncludingHidden(playlist.id).toSet()
+                            }.getOrDefault(emptySet())
+                            cancellableRunCatching {
+                                ingestXtreamEpg(api, playlist.username, password, unique, favoriteIds)
+                            }.onFailure { Timber.w(it, "Xtream short EPG fallback failed") }
+                        }
+                    }
+                } finally {
+                    val activeJob = coroutineContext[Job]
+                    if (activeJob != null && epgJobs[playlist.id] === activeJob) {
+                        epgJobs.remove(playlist.id)
                     }
                 }
             }
+            epgJobs.put(playlist.id, epgJob)?.cancel()
         }
         return playlist
     }
@@ -795,40 +825,63 @@ class PlaylistImporter @Inject constructor(
         }
     }
 
-    private suspend fun ingestXtreamEpg(
+    internal suspend fun ingestXtreamEpg(
         api: String,
         username: String,
         password: String,
         channels: List<Channel>,
-    ) = coroutineScope {
-        val permits = Semaphore(8)
-        val programs = channels.map { channel ->
-            async(Dispatchers.IO) {
-                permits.withPermit {
-                    val sid = channel.xtreamStreamId.takeIf { it.isNotBlank() } ?: return@withPermit emptyList()
-                    val response = runCatching { xtreamApi.simpleEpg(api, username, password, streamId = sid) }
-                        .getOrElse {
-                            runCatching { xtreamApi.shortEpg(api, username, password, streamId = sid) }.getOrNull()
-                                ?: return@withPermit emptyList()
+        favoriteIds: Set<String> = emptySet(),
+    ) {
+        val prioritized = XtreamEpgFallbackPolicy.prioritizeChannels(channels, favoriteIds)
+        if (prioritized.isEmpty()) return
+        val permits = Semaphore(XtreamEpgFallbackPolicy.MAX_CONCURRENCY)
+        val consecutiveFailures = AtomicInteger(0)
+        val circuitTripped = AtomicBoolean(false)
+
+        for (chunk in prioritized.chunked(XtreamEpgFallbackPolicy.CHUNK_SIZE)) {
+            if (circuitTripped.get()) break
+            val chunkPrograms = coroutineScope {
+                chunk.map { channel ->
+                    async(Dispatchers.IO) {
+                        permits.withPermit {
+                            if (circuitTripped.get()) return@withPermit emptyList()
+                            val sid = channel.xtreamStreamId.takeIf { it.isNotBlank() } ?: return@withPermit emptyList()
+                            val response = cancellableRunCatching {
+                                xtreamApi.simpleEpg(api, username, password, streamId = sid)
+                            }.getOrElse {
+                                if (circuitTripped.get()) return@withPermit emptyList()
+                                cancellableRunCatching {
+                                    xtreamApi.shortEpg(api, username, password, streamId = sid)
+                                }.getOrNull() ?: run {
+                                    if (consecutiveFailures.incrementAndGet() >= XtreamEpgFallbackPolicy.CIRCUIT_BREAKER_CONSECUTIVE_FAILURES) {
+                                        circuitTripped.set(true)
+                                    }
+                                    return@withPermit emptyList()
+                                }
+                            }
+                            consecutiveFailures.set(0)
+                            response.listings.orEmpty().mapNotNull { listing ->
+                                val start = XtreamEpgTime.parse(listing.startTs, listing.start)
+                                val end = XtreamEpgTime.parse(listing.stopTs, listing.end ?: listing.stop)
+                                if (start <= 0L || end <= start) return@mapNotNull null
+                                Program(
+                                    id = "xtream:${channel.id}:$start",
+                                    channelId = channel.id,
+                                    title = decodeXtreamText(listing.title).ifBlank { "Programme" },
+                                    description = decodeXtreamText(listing.description),
+                                    startMs = start,
+                                    endMs = end,
+                                    catchup = channel.catchup && end < System.currentTimeMillis(),
+                                )
+                            }
                         }
-                    response.listings.orEmpty().mapNotNull { listing ->
-                        val start = XtreamEpgTime.parse(listing.startTs, listing.start)
-                        val end = XtreamEpgTime.parse(listing.stopTs, listing.end ?: listing.stop)
-                        if (start <= 0L || end <= start) return@mapNotNull null
-                        Program(
-                            id = "xtream:${channel.id}:$start",
-                            channelId = channel.id,
-                            title = decodeXtreamText(listing.title).ifBlank { "Programme" },
-                            description = decodeXtreamText(listing.description),
-                            startMs = start,
-                            endMs = end,
-                            catchup = channel.catchup && end < System.currentTimeMillis(),
-                        )
                     }
-                }
+                }.awaitAll().flatten()
             }
-        }.awaitAll().flatten()
-        if (programs.isNotEmpty()) epg.ingestPrograms(programs)
+            if (chunkPrograms.isNotEmpty()) {
+                epg.ingestPrograms(chunkPrograms)
+            }
+        }
     }
 
     private fun decodeXtreamText(value: String?): String {
@@ -838,6 +891,27 @@ class PlaylistImporter @Inject constructor(
             val decoded = android.util.Base64.decode(raw, android.util.Base64.DEFAULT).decodeToString()
             decoded.takeIf { it.all { c -> !c.isISOControl() || c == '\n' || c == '\r' || c == '\t' } } ?: raw
         }.getOrDefault(raw)
+    }
+}
+
+internal object XtreamEpgFallbackPolicy {
+    const val MAX_FALLBACK_CHANNELS = 100
+    const val MAX_CONCURRENCY = 4
+    const val CHUNK_SIZE = 25
+    const val CIRCUIT_BREAKER_CONSECUTIVE_FAILURES = 8
+
+    fun prioritizeChannels(
+        channels: List<Channel>,
+        favoriteIds: Set<String> = emptySet(),
+        maxChannels: Int = MAX_FALLBACK_CHANNELS,
+    ): List<Channel> {
+        if (maxChannels <= 0 || channels.isEmpty()) return emptyList()
+        return channels
+            .asSequence()
+            .filter { it.xtreamStreamId.isNotBlank() }
+            .sortedByDescending { it.favorite || it.id in favoriteIds }
+            .take(maxChannels)
+            .toList()
     }
 }
 

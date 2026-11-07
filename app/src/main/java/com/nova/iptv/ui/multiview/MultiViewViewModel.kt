@@ -3,6 +3,7 @@ package com.nova.iptv.ui.multiview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
+import androidx.paging.filter
 import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
@@ -15,14 +16,16 @@ import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.domain.contract.SettingsAccess
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -44,8 +47,12 @@ class MultiViewViewModel @Inject constructor(
     val pickerQueryState = pickerQuery
     private val pickerGroup = MutableStateFlow("all")
     val pickerGroupState = pickerGroup
-    val favorites = playlistId.flatMapLatest {
-        playlists.favorites(it)
+    val favorites = combine(
+        playlistId.flatMapLatest(playlists::favorites),
+        settings.settings,
+    ) { list, current ->
+        val lock = current.asLockSettings()
+        list.filterNot { MobileParentalPolicy.isLocked(it, lock) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val _tileChannels = MutableStateFlow<List<Channel?>>(List(4) { null })
     val tileChannels = _tileChannels
@@ -59,18 +66,30 @@ class MultiViewViewModel @Inject constructor(
     val providerEnforcedLimit = combine(playlistId, settings.providerConnectionLimits) { id, limits ->
         limits.enforcedFor(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), null)
-    val channelGroups = playlistId
-        .flatMapLatest(playlists::channelGroups)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-    val allChannels = combine(playlistId, pickerGroup, pickerQuery) { id, group, query -> Triple(id, group, query) }
-        .flatMapLatest { (id, group, query) -> playlists.pagedChannels(id, group, query) }
-        .cachedIn(viewModelScope)
+    val channelGroups = combine(
+        playlistId.flatMapLatest(playlists::channelGroups),
+        settings.settings,
+    ) { groups, current ->
+        if (!current.parentalEnabled) groups
+        else groups.filterNot { it.name in current.lockedGroups }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val allChannels = combine(playlistId, pickerGroup, pickerQuery, settings.settings) { id, group, query, current ->
+        val safeGroup = if (current.parentalEnabled && group in current.lockedGroups) "all" else group
+        Triple(id, safeGroup, query) to current.asLockSettings()
+    }.flatMapLatest { (params, lock) ->
+        val (id, group, query) = params
+        playlists.pagedChannels(id, group, query).map { page ->
+            if (!lock.parentalEnabled) page
+            else page.filter { ch -> !MobileParentalPolicy.isLocked(ch, lock) }
+        }
+    }.cachedIn(viewModelScope)
     val clock24h = settings.settings
 
     init {
         viewModelScope.launch {
             val saved = settings.settings.first()
-            val activeId = playlistId.first()
+            val lock = saved.asLockSettings()
+            val activeId = playlistId.first { it.isNotBlank() }
             _layout.value = ProviderConnectionPolicy.layoutFor(
                 requested = saved.multiViewLayout,
                 enforcedLimit = settings.providerConnectionLimits.value.enforcedFor(activeId),
@@ -83,13 +102,32 @@ class MultiViewViewModel @Inject constructor(
                     saved.multiViewChannel4Id,
                 )
             } else emptyList()
-            val restored = savedIds.map { id -> id.takeIf(String::isNotBlank)?.let { playlists.getChannel(it) } }
+            val restored = savedIds.map { id ->
+                id.takeIf(String::isNotBlank)
+                    ?.let { playlists.getChannel(it) }
+                    ?.takeUnless { MobileParentalPolicy.isLocked(it, lock) }
+            }
             if (restored.any { it != null }) {
-                _tileChannels.value = List(4) { restored.getOrNull(it) }
+                _tileChannels.value = MultiViewInitialTilesPolicy.selectInitialTiles(
+                    restored = restored,
+                    favorites = emptyList(),
+                    fallbackChannels = emptyList(),
+                )
             } else {
-                val initial = favorites.filter { it.isNotEmpty() }.first().take(4)
+                val favs = playlists.favorites(activeId).first()
+                    .filterNot { MobileParentalPolicy.isLocked(it, lock) }
+                val fallback = if (favs.isNotEmpty()) {
+                    emptyList()
+                } else {
+                    playlists.snapshotChannelsLimited(activeId, 24)
+                        .filterNot { MobileParentalPolicy.isLocked(it, lock) }
+                }
                 if (_tileChannels.value.all { it == null }) {
-                    _tileChannels.value = List(4) { initial.getOrNull(it) }
+                    _tileChannels.value = MultiViewInitialTilesPolicy.selectInitialTiles(
+                        restored = emptyList(),
+                        favorites = favs,
+                        fallbackChannels = fallback,
+                    )
                 }
             }
         }
@@ -129,6 +167,17 @@ class MultiViewViewModel @Inject constructor(
         if (playlist.type == PlaylistType.STALKER) {
             streamResolver.invalidateStalkerCaches(playlist)
         }
+    }
+
+    /**
+     * Invalidates any stale Stalker portal session/token for [channel] and resolves a fresh
+     * playable [Channel] via [resolvePlaybackChannel] (including Multi-View lower-bitrate sibling
+     * resolution and Stalker `create_link`). Throws if Stalker link creation fails so callers fail
+     * closed instead of passing raw `ffrt` CMD strings to ExoPlayer.
+     */
+    suspend fun retryPlaybackChannel(channel: Channel): Channel {
+        invalidateStalkerCaches(channel)
+        return resolvePlaybackChannel(channel)
     }
 
     fun selectTile(index: Int, channel: Channel) {
@@ -209,6 +258,21 @@ class MultiViewViewModel @Inject constructor(
         kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             leases.forEach { coordinator.release(it) }
         }
+    }
+}
+
+internal object MultiViewInitialTilesPolicy {
+    fun selectInitialTiles(
+        restored: List<Channel?>,
+        favorites: List<Channel>,
+        fallbackChannels: List<Channel>,
+        tileCount: Int = 4,
+    ): List<Channel?> {
+        if (restored.any { it != null }) {
+            return List(tileCount) { restored.getOrNull(it) }
+        }
+        val source = if (favorites.isNotEmpty()) favorites else fallbackChannels
+        return List(tileCount) { source.getOrNull(it) }
     }
 }
 

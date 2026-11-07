@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
@@ -121,6 +122,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.subtitleSize] = next.subtitleSize
             p[Keys.autoPlayNextEpisode] = next.autoPlayNextEpisode
             p[Keys.tvHomeContinueWatching] = next.tvHomeContinueWatching
+            p[Keys.quickZapBrowseMode] = next.quickZapBrowseMode
             p[Keys.vodTunneling] = next.vodTunneling
             p[Keys.externalPlayer] = next.externalPlayerPackage
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
@@ -177,6 +179,8 @@ class SettingsRepository @Inject constructor(
             p[Keys.groupOrder] = next.groupOrderJson
             p[Keys.strip] = next.nameStripTokens
             p[Keys.debugEpg] = next.debugEpgTimes
+            p[Keys.warnOnCellular] = next.warnOnCellular
+            p[Keys.cellularMaxBitrateKbps] = next.cellularMaxBitrateKbps
         }
         Unit
     }
@@ -216,6 +220,43 @@ class SettingsRepository @Inject constructor(
                 val updated = decodeProviderLimits(preferences[key]) - playlistId
                 if (updated.isEmpty()) preferences.remove(key) else preferences[key] = encodeProviderLimits(updated)
             }
+        }
+    }
+
+    suspend fun getPendingRestoreFlags(playlistId: String): PendingPlaylistRestoreFlags? {
+        if (playlistId.isBlank()) return null
+        val raw = store.data.first()[Keys.pendingRestoreFlags]
+        return PendingRestoreFlagsCodec.decode(raw)[playlistId]
+    }
+
+    suspend fun savePendingRestoreFlags(flagsByPlaylist: Map<String, PendingPlaylistRestoreFlags>) {
+        if (flagsByPlaylist.isEmpty()) return
+        store.edit { preferences ->
+            val merged = PendingRestoreFlagsCodec.decode(preferences[Keys.pendingRestoreFlags]).toMutableMap()
+            flagsByPlaylist.forEach { (playlistId, flags) ->
+                if (playlistId.isBlank()) return@forEach
+                if (flags.isEmpty) merged.remove(playlistId) else merged[playlistId] = flags
+            }
+            val encoded = PendingRestoreFlagsCodec.encode(merged)
+            if (encoded.isBlank()) preferences.remove(Keys.pendingRestoreFlags)
+            else preferences[Keys.pendingRestoreFlags] = encoded
+        }
+    }
+
+    suspend fun clearPendingRestoreFlags(playlistId: String, keepWatchlist: Boolean = false) {
+        if (playlistId.isBlank()) return
+        store.edit { preferences ->
+            val current = PendingRestoreFlagsCodec.decode(preferences[Keys.pendingRestoreFlags]).toMutableMap()
+            val existing = current[playlistId] ?: return@edit
+            val updated = if (keepWatchlist && existing.watchlistVodIds.isNotEmpty()) {
+                PendingPlaylistRestoreFlags(watchlistVodIds = existing.watchlistVodIds)
+            } else {
+                null
+            }
+            if (updated == null) current.remove(playlistId) else current[playlistId] = updated
+            val encoded = PendingRestoreFlagsCodec.encode(current)
+            if (encoded.isBlank()) preferences.remove(Keys.pendingRestoreFlags)
+            else preferences[Keys.pendingRestoreFlags] = encoded
         }
     }
 
@@ -299,6 +340,7 @@ class SettingsRepository @Inject constructor(
             subtitleSize = getOr(Keys.subtitleSize, 18),
             autoPlayNextEpisode = getOr(Keys.autoPlayNextEpisode, true),
             tvHomeContinueWatching = getOr(Keys.tvHomeContinueWatching, false),
+            quickZapBrowseMode = getOr(Keys.quickZapBrowseMode, false),
             vodTunneling = getOr(Keys.vodTunneling, false),
             externalPlayerPackage = getOr(Keys.externalPlayer, ""),
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
@@ -352,6 +394,8 @@ class SettingsRepository @Inject constructor(
             groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
             debugEpgTimes = getOr(Keys.debugEpg, false),
+            warnOnCellular = getOr(Keys.warnOnCellular, true),
+            cellularMaxBitrateKbps = getOr(Keys.cellularMaxBitrateKbps, 0),
         )
     }
 
@@ -402,6 +446,7 @@ class SettingsRepository @Inject constructor(
         val subtitleSize = intPreferencesKey("subtitleSize")
         val autoPlayNextEpisode = booleanPreferencesKey("autoPlayNextEpisode")
         val tvHomeContinueWatching = booleanPreferencesKey("tvHomeContinueWatching")
+        val quickZapBrowseMode = booleanPreferencesKey("quickZapBrowseMode")
         val vodTunneling = booleanPreferencesKey("vodTunneling")
         val externalPlayer = stringPreferencesKey("externalPlayer")
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")
@@ -458,10 +503,100 @@ class SettingsRepository @Inject constructor(
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")
+        val warnOnCellular = booleanPreferencesKey("warnOnCellular")
+        val cellularMaxBitrateKbps = intPreferencesKey("cellularMaxBitrateKbps")
         val providerReportedLimits = stringPreferencesKey("providerReportedConnectionLimits")
         val providerManualLimits = stringPreferencesKey("providerManualConnectionLimits")
+        val pendingRestoreFlags = stringPreferencesKey("pendingRestoreFlags")
     }
 
+}
+
+data class PendingPlaylistRestoreFlags(
+    val favoriteChannelIds: Set<String> = emptySet(),
+    val hiddenChannelIds: Set<String> = emptySet(),
+    val lockedChannelIds: Set<String> = emptySet(),
+    val watchlistVodIds: Set<String> = emptySet(),
+) {
+    val isEmpty: Boolean
+        get() = favoriteChannelIds.isEmpty() &&
+            hiddenChannelIds.isEmpty() &&
+            lockedChannelIds.isEmpty() &&
+            watchlistVodIds.isEmpty()
+}
+
+internal object PendingRestoreFlagsCodec {
+    private fun sanitize(token: String): String =
+        token.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+
+    fun encode(byPlaylist: Map<String, PendingPlaylistRestoreFlags>): String = buildList {
+        byPlaylist.entries.sortedBy { it.key }.forEach { (rawPlaylistId, flags) ->
+            val playlistId = sanitize(rawPlaylistId)
+            if (playlistId.isBlank() || flags.isEmpty) return@forEach
+            flags.favoriteChannelIds.sorted().forEach { id ->
+                val clean = sanitize(id)
+                if (clean.isNotBlank()) add("$playlistId\tF\t$clean")
+            }
+            flags.hiddenChannelIds.sorted().forEach { id ->
+                val clean = sanitize(id)
+                if (clean.isNotBlank()) add("$playlistId\tH\t$clean")
+            }
+            flags.lockedChannelIds.sorted().forEach { id ->
+                val clean = sanitize(id)
+                if (clean.isNotBlank()) add("$playlistId\tL\t$clean")
+            }
+            flags.watchlistVodIds.sorted().forEach { id ->
+                val clean = sanitize(id)
+                if (clean.isNotBlank()) add("$playlistId\tW\t$clean")
+            }
+        }
+    }.joinToString("\n")
+
+    fun decode(raw: String?): Map<String, PendingPlaylistRestoreFlags> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val favs = mutableMapOf<String, LinkedHashSet<String>>()
+        val hidden = mutableMapOf<String, LinkedHashSet<String>>()
+        val locked = mutableMapOf<String, LinkedHashSet<String>>()
+        val watchlist = mutableMapOf<String, LinkedHashSet<String>>()
+        val playlists = linkedSetOf<String>()
+
+        raw.lineSequence().forEach { line ->
+            val firstTab = line.indexOf('\t')
+            if (firstTab <= 0) return@forEach
+            val secondTab = line.indexOf('\t', firstTab + 1)
+            if (secondTab <= firstTab + 1) return@forEach
+            val playlistId = line.substring(0, firstTab).trim()
+            val kind = line.substring(firstTab + 1, secondTab).trim()
+            val itemId = line.substring(secondTab + 1).trim()
+            if (playlistId.isBlank() || itemId.isBlank()) return@forEach
+            when (kind) {
+                "F" -> {
+                    playlists += playlistId
+                    favs.getOrPut(playlistId) { linkedSetOf() } += itemId
+                }
+                "H" -> {
+                    playlists += playlistId
+                    hidden.getOrPut(playlistId) { linkedSetOf() } += itemId
+                }
+                "L" -> {
+                    playlists += playlistId
+                    locked.getOrPut(playlistId) { linkedSetOf() } += itemId
+                }
+                "W" -> {
+                    playlists += playlistId
+                    watchlist.getOrPut(playlistId) { linkedSetOf() } += itemId
+                }
+            }
+        }
+        return playlists.associateWith { pid ->
+            PendingPlaylistRestoreFlags(
+                favoriteChannelIds = favs[pid].orEmpty(),
+                hiddenChannelIds = hidden[pid].orEmpty(),
+                lockedChannelIds = locked[pid].orEmpty(),
+                watchlistVodIds = watchlist[pid].orEmpty(),
+            )
+        }.filterValues { !it.isEmpty }
+    }
 }
 
 internal fun encodeProviderLimits(values: Map<String, Int>): String = values.entries
@@ -511,4 +646,32 @@ internal object PinGuardPolicy {
 internal object ParentalSettingsPolicy {
     /** A configured PIN always protects its own configuration from replacement or bypass. */
     fun requiresPin(settings: AppSettings): Boolean = settings.parentalPinHash.isNotBlank()
+}
+
+/**
+ * Coalesces rapid UI settings mutations into a single composed `(AppSettings) -> AppSettings`
+ * transform without ever reading a potentially stale in-memory [AppSettings] snapshot.
+ *
+ * When flushed into [SettingsRepository.update], the composed transform executes against the
+ * authoritative DataStore [Preferences] inside `settingsWriteLock`, preserving concurrent writes
+ * such as [SettingsRepository.setPin].
+ */
+internal class SettingsTransformBuffer {
+    private val lock = Any()
+    private var pending: ((AppSettings) -> AppSettings)? = null
+
+    fun enqueue(transform: (AppSettings) -> AppSettings) {
+        synchronized(lock) {
+            val previous = pending
+            pending = if (previous == null) transform else { current -> transform(previous(current)) }
+        }
+    }
+
+    fun drain(): ((AppSettings) -> AppSettings)? = synchronized(lock) {
+        pending.also { pending = null }
+    }
+
+    fun clear() = synchronized(lock) {
+        pending = null
+    }
 }

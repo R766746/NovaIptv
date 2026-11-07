@@ -485,6 +485,10 @@ fun HomeScreen(
         chrome = "main"
         runCatching { catFocus.requestFocus() }
     }
+    BackHandler(enabled = chrome == "content" || contentPaneHasFocus) {
+        chrome = "folders"
+        restoreGroupRequest++
+    }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {

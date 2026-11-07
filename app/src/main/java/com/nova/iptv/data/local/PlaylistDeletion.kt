@@ -1,6 +1,7 @@
 package com.nova.iptv.data.local
 
 import androidx.room.withTransaction
+import com.nova.iptv.data.playlist.XtreamUrls
 
 /**
  * Deletes every database row that belongs to playlist [playlistId], atomically.
@@ -33,12 +34,19 @@ suspend fun NovaDatabase.deletePlaylistRows(playlistId: String) {
         seriesRecordingRules().byPlaylist(playlistId).forEach { rule -> seriesRecordingRules().delete(rule.id) }
         reminders().deleteByPlaylist(playlistId)
 
-        // XMLTV channel lists are keyed by a hash of (playlist, EPG url).
+        // XMLTV channel lists are keyed by a hash of (playlist, canonical redacted EPG url).
+        // Also delete the raw URL hash so rows written by older app versions are cleaned up.
+        val epgSourceIds = linkedSetOf<String>()
         epgSources.forEach { src ->
-            xmltvChannels().deleteBySource("$playlistId\u0000${src.url}".hashCode().toString())
+            epgSourceIds += "$playlistId\u0000${src.url}".hashCode().toString()
+            epgSourceIds += "$playlistId\u0000${XtreamUrls.canonicalEpgUrl(src.url)}".hashCode().toString()
         }
         playlist?.epgUrl?.takeIf { it.isNotBlank() }?.let { epgUrl ->
-            xmltvChannels().deleteBySource("$playlistId\u0000$epgUrl".hashCode().toString())
+            epgSourceIds += "$playlistId\u0000$epgUrl".hashCode().toString()
+            epgSourceIds += "$playlistId\u0000${XtreamUrls.canonicalEpgUrl(epgUrl)}".hashCode().toString()
+        }
+        epgSourceIds.forEach { sourceId ->
+            xmltvChannels().deleteBySource(sourceId)
         }
         epgSources().deleteByPlaylist(playlistId)
 

@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import androidx.core.app.NotificationCompat
 import com.nova.iptv.R
+import com.nova.iptv.core.util.trySetForeground
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
@@ -51,7 +52,7 @@ class PlaylistUpdateWorker @AssistedInject constructor(
         }
         if (due.isEmpty()) return Result.success()
 
-        setForeground(notification("Updating playlists"))
+        trySetForeground(notification("Updating playlists"))
         var failures = 0
         due.forEach { playlist ->
             // Single-flight with Settings' manual resync: if the user already started this source
@@ -88,7 +89,7 @@ class PlaylistUpdateWorker @AssistedInject constructor(
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .build()
-        return if (android.os.Build.VERSION.SDK_INT >= 34) {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             ForegroundInfo(id, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             ForegroundInfo(id, n)

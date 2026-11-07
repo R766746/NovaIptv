@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.BorderStroke
@@ -44,12 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -181,11 +179,16 @@ fun MobileDetailScreen(
                             color = Color(0x66000000),
                             border = BorderStroke(1.dp, Color(0x2AFFFFFF)),
                             modifier = Modifier
-                                .padding(start = 16.dp, top = 16.dp)
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(start = 16.dp, top = 12.dp)
                                 .align(Alignment.TopStart)
-                                .size(40.dp)
+                                .size(48.dp)
                         ) {
-                            IconButton(onClick = onBack) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.cd_back),
@@ -200,11 +203,16 @@ fun MobileDetailScreen(
                             color = Color(0x66000000),
                             border = BorderStroke(1.dp, Color(0x2AFFFFFF)),
                             modifier = Modifier
-                                .padding(end = 16.dp, top = 16.dp)
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(end = 16.dp, top = 12.dp)
                                 .align(Alignment.TopEnd)
-                                .size(40.dp)
+                                .size(48.dp)
                         ) {
-                            IconButton(onClick = { vm.toggleWatchlist() }) {
+                            IconButton(
+                                onClick = { vm.toggleWatchlist() },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
                                 Icon(
                                     imageVector = if (item.watchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                                     contentDescription = stringResource(if (item.watchlist) R.string.watchlist_added else R.string.watchlist),

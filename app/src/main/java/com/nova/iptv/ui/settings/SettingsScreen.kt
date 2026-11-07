@@ -1,6 +1,5 @@
 package com.nova.iptv.ui.settings
 
-import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.SettingsAccess
 
@@ -18,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,11 +85,10 @@ import com.nova.iptv.data.local.media.LocalMediaRepository
 import java.io.File
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
-import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.local.PasswordVault
-import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.local.ParentalSettingsPolicy
+import com.nova.iptv.data.local.SettingsTransformBuffer
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.XtreamUrls
@@ -140,9 +137,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -229,11 +228,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { artworkEnrichment.fillAll() }
     }
 
-    private val updateQueue = Channel<AppSettings>(Channel.CONFLATED)
+    private val updateFlushSignal = Channel<Unit>(Channel.CONFLATED)
+    private val transformBuffer = SettingsTransformBuffer()
     /** In-flight source *edits*, so two saves cannot race on the same playlist. */
     private val saveJobs = mutableMapOf<String, Job>()
-    private val updateLock = Any()
-    private var pendingSettings: AppSettings? = null
+    val vaultFallback: Boolean get() = vault.usingFallback
     val playlistsFlow = playlists.playlists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val librariesFlow = playlists.libraries().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     private val _channelEditorPlaylistId = MutableStateFlow("")
@@ -292,8 +291,24 @@ class SettingsViewModel @Inject constructor(
         if (playlistId.isBlank()) flowOf(emptyList()) else epg.sources(playlistId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgSourceMessage = MutableStateFlow("")
-    val groups = activePlaylistId.flatMapLatest(playlists::groups)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
+    val groups = activePlaylistId.flatMapLatest { playlistId ->
+        if (playlistId.isBlank()) {
+            flowOf(emptyList())
+        } else {
+            combine(
+                playlists.groups(playlistId),
+                playlists.vodGroups(playlistId, "MOVIE"),
+                playlists.vodGroups(playlistId, "SERIES"),
+            ) { live, movies, series ->
+                (live + movies.map { it.name } + series.map { it.name })
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinct()
+            }
+                .flowOn(Dispatchers.Default)
+                .distinctUntilChanged()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
     val epgRefresh = EpgRefreshWorker.observeNow(appContext).map { work ->
         when (work?.state) {
             WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> EpgRefreshUi(appContext.getString(R.string.epg_refresh_queued_progress), true)
@@ -315,22 +330,26 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            for (snapshot in updateQueue) {
-                settings.update { snapshot }
-                synchronized(updateLock) {
-                    if (pendingSettings == snapshot) pendingSettings = null
-                }
+            for (signal in updateFlushSignal) {
+                val transform = transformBuffer.drain() ?: continue
+                settings.update(transform)
             }
         }
     }
 
     fun update(t: (AppSettings) -> AppSettings) {
         // Settings changes can arrive faster than DataStore fsync on TV flash.
-        // Merge into one newest complete snapshot instead of accumulating jobs.
-        val snapshot = synchronized(updateLock) {
-            t(pendingSettings ?: settings.settings.value).also { pendingSettings = it }
+        // Compose pending transforms rather than snapshotting settings.value so
+        // concurrent writes (e.g. setPin) are never overwritten with stale state.
+        transformBuffer.enqueue(t)
+        updateFlushSignal.trySend(Unit)
+    }
+
+    fun resetAllSettings() {
+        transformBuffer.clear()
+        viewModelScope.launch {
+            settings.update { current -> AppSettings(firstRunDone = current.firstRunDone) }
         }
-        updateQueue.trySend(snapshot)
     }
 
     /**
@@ -942,7 +961,7 @@ fun SettingsRoute(
         onClearHistory = vm::clearHistory,
         onDiagnostics = onDiagnostics,
         onSubscription = onSubscription,
-        onReset = { vm.update { AppSettings() } },
+        onReset = vm::resetAllSettings,
     )
     val activeLeases by vm.activeLeases.collectAsStateWithLifecycle()
     providerStatus.playlist?.let { playlist ->
@@ -1118,11 +1137,15 @@ fun SettingsScreen(
 
     var pinGate by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf(false) }
+    var resetPinGate by remember { mutableStateOf(false) }
+    var resetPinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
+    var parentalGroupQuery by remember { mutableStateOf("") }
     var epgUrl by remember { mutableStateOf("") }
     var epgPickerUnavailable by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var confirmResetSettings by remember { mutableStateOf(false) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -1243,31 +1266,138 @@ fun SettingsScreen(
                     }
                     .onFocusChanged { contentFocused = it.hasFocus }
             ) {
-                // Long sections (Appearance, Player, Parental groups) overflow
-                // the pane; focused rows now bring themselves into view.
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                ) {
-                    Text(
-                        sectionLabel(section),
-                        color = colors.onBackground,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(
+                if (section == SettingsSection.PARENTAL) {
+                    val filteredGroups = remember(groups, parentalGroupQuery) {
+                        val q = parentalGroupQuery.trim()
+                        if (q.isEmpty()) groups
+                        else groups.filter { it.contains(q, ignoreCase = true) }
+                    }
+                    // Virtualize Parental Categories via TvLazyColumn so large Xtream catalogs
+                    // (1,000+ Live, Movie, and Series categories) never compose synchronously on Main.
+                    TvLazyColumn(
                         Modifier
-                            .width(26.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(colors.accent),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    when (section) {
-                        SettingsSection.PLAYLISTS -> PlaylistsPane(
+                            .fillMaxSize()
+                            .padding(20.dp),
+                    ) {
+                        item(key = "parental-header", contentType = "parental-header") {
+                            Column {
+                                Text(
+                                    sectionLabel(section),
+                                    color = colors.onBackground,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Box(
+                                    Modifier
+                                        .width(26.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(colors.accent),
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                ToggleRow(
+                                    stringResource(R.string.parental_enable),
+                                    settings.parentalEnabled,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Enable Parental Controls",
+                                            category = "Parental Controls",
+                                            description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
+                                            recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
+                                        )
+                                    },
+                                ) { enabled ->
+                                    if (enabled && settings.parentalPinHash.isBlank()) {
+                                        setPinOpen = true
+                                    } else {
+                                        onUpdate { s -> s.copy(parentalEnabled = enabled) }
+                                    }
+                                }
+                                SettingsActionTile(
+                                    title = stringResource(
+                                        if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
+                                    ),
+                                    subtitle = stringResource(R.string.parental_pin_subtitle),
+                                    badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
+                                    onClick = { setPinOpen = true },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Parental Security PIN",
+                                            category = "Security",
+                                            description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
+                                            recommendation = "Choose a memorable 4-digit numeric code.",
+                                        )
+                                    },
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                                Spacer(Modifier.height(4.dp))
+                                if (groups.size > 15) {
+                                    KeyRow(
+                                        label = stringResource(R.string.parental_filter_groups),
+                                        value = parentalGroupQuery,
+                                        onChange = { parentalGroupQuery = it },
+                                        onFocus = {
+                                            currentHelp = SettingHelp(
+                                                title = "Filter Categories",
+                                                category = "Locked Categories",
+                                                description = "Narrow Live, Movie, and Series categories by name.",
+                                            )
+                                        },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                            }
+                        }
+                        items(
+                            filteredGroups,
+                            key = { "parental-group:$it" },
+                            contentType = { "parental-group-toggle" },
+                        ) { group ->
+                            ToggleRow(
+                                group,
+                                group in settings.lockedGroups,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Lock Group: $group",
+                                        category = "Locked Categories",
+                                        description = "When locked, opening channels or VOD titles in this category requires entering your parental PIN.",
+                                    )
+                                },
+                            ) { locked ->
+                                onUpdate { s ->
+                                    s.copy(lockedGroups = if (locked) s.lockedGroups + group else s.lockedGroups - group)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Long sections (Appearance, Player, General) overflow
+                    // the pane; focused rows now bring themselves into view.
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                    ) {
+                        Text(
+                            sectionLabel(section),
+                            color = colors.onBackground,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            Modifier
+                                .width(26.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(colors.accent),
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        when (section) {
+                            SettingsSection.PLAYLISTS -> PlaylistsPane(
                             playlists = playlists,
                             libraries = libraries,
                             activePlaylistId = activePlaylistId,
@@ -2279,62 +2409,7 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                         }
-                        SettingsSection.PARENTAL -> {
-                            ToggleRow(
-                                stringResource(R.string.parental_enable),
-                                settings.parentalEnabled,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Enable Parental Controls",
-                                        category = "Parental Controls",
-                                        description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
-                                        recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
-                                    )
-                                },
-                            ) { enabled ->
-                                if (enabled && settings.parentalPinHash.isBlank()) {
-                                    setPinOpen = true
-                                } else {
-                                    onUpdate { s -> s.copy(parentalEnabled = enabled) }
-                                }
-                            }
-                            SettingsActionTile(
-                                title = stringResource(
-                                    if (settings.parentalPinHash.isBlank()) R.string.parental_set else R.string.parental_change,
-                                ),
-                                subtitle = stringResource(R.string.parental_pin_subtitle),
-                                badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
-                                onClick = { setPinOpen = true },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Parental Security PIN",
-                                        category = "Security",
-                                        description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
-                                        recommendation = "Choose a memorable 4-digit numeric code.",
-                                    )
-                                },
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                            Spacer(Modifier.height(4.dp))
-                            groups.forEach { group ->
-                                ToggleRow(
-                                    group,
-                                    group in settings.lockedGroups,
-                                    onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Lock Group: $group",
-                                            category = "Locked Categories",
-                                            description = "When locked, opening channels in this category requires entering your parental PIN.",
-                                        )
-                                    },
-                                ) { locked ->
-                                    onUpdate { s ->
-                                        s.copy(lockedGroups = if (locked) s.lockedGroups + group else s.lockedGroups - group)
-                                    }
-                                }
-                            }
-                        }
+                        SettingsSection.PARENTAL -> Unit
                         SettingsSection.RECORDINGS -> {
                             SettingsActionTile(
                                 title = stringResource(if (hasFolderPicker) R.string.rec_pick_folder else R.string.rec_use_app_folder),
@@ -2570,7 +2645,14 @@ fun SettingsScreen(
                                     subtitle = stringResource(R.string.reset_settings_sub),
                                     badge = stringResource(R.string.badge_reset),
                                     isDanger = true,
-                                    onClick = onReset,
+                                    onClick = {
+                                        if (ParentalSettingsPolicy.requiresPin(settings)) {
+                                            resetPinError = false
+                                            resetPinGate = true
+                                        } else {
+                                            confirmResetSettings = true
+                                        }
+                                    },
                                     onFocus = {
                                         currentHelp = SettingHelp(
                                             title = "Reset All Settings",
@@ -2663,6 +2745,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
             SettingsInspectorPane(
                 help = currentHelp,
@@ -2714,6 +2797,13 @@ fun SettingsScreen(
                             color = colors.muted,
                             fontSize = 12.sp,
                         )
+                        if (refreshingIds.isNotEmpty()) {
+                            Spacer(Modifier.height(16.dp))
+                            FocusButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { refreshingIds.forEach(onCancelRefresh) },
+                            )
+                        }
                     }
                 }
             }
@@ -2733,6 +2823,39 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { pinGate = false },
+        )
+    }
+    if (resetPinGate) {
+        PinDialog(
+            title = stringResource(R.string.parental_enter_pin),
+            error = resetPinError,
+            onSubmit = { pin ->
+                coroutineScope.launch {
+                    if (verifyPin(pin)) {
+                        resetPinGate = false
+                        resetPinError = false
+                        confirmResetSettings = true
+                    } else {
+                        resetPinError = true
+                    }
+                }
+            },
+            onDismiss = {
+                resetPinGate = false
+                resetPinError = false
+            },
+        )
+    }
+    if (confirmResetSettings) {
+        ConfirmDialog(
+            title = stringResource(R.string.reset_settings_confirm_title),
+            body = stringResource(R.string.reset_settings_confirm_body),
+            confirmLabel = stringResource(R.string.reset_action),
+            onConfirm = {
+                confirmResetSettings = false
+                onReset()
+            },
+            onDismiss = { confirmResetSettings = false },
         )
     }
     if (setPinOpen) {
@@ -2827,6 +2950,12 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
                         stringResource(R.string.diag_pair_mb_value, s.physicalRamMb, s.heapClassMb),
                     )
                     DiagRow(stringResource(R.string.diag_low_ram), s.lowRam.toString())
+                    DiagRow(
+                        stringResource(R.string.diag_credential_vault),
+                        stringResource(
+                            if (s.vaultFallback) R.string.diag_vault_fallback else R.string.diag_vault_encrypted,
+                        ),
+                    )
                 }
             }
         }

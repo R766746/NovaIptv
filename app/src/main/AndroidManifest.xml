@@ -58,6 +58,7 @@
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
@@ -102,20 +103,19 @@
             android:authorities="${applicationId}.search"
             android:exported="true"
             android:grantUriPermissions="true"
-            tools:ignore="ExportedContentProvider" />
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
 
         <service
             android:name=".data.recordings.RecordingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- Casting: the phone proxies the provider stream to the receiver, so the socket must outlive
-             the player screen (and the phone's screen). dataSync is the honest type: the phone is
-             forwarding another device's stream, not playing its own. -->
+        <!-- Casting: the phone proxies the provider stream to the receiver while the phone screen is
+             off. mediaPlayback avoids Android 14+'s 6-hour dataSync cap during long live broadcasts. -->
         <service
             android:name=".data.cast.CastGatewayService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="mediaPlayback" />
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"

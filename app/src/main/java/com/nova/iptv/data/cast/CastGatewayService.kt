@@ -7,18 +7,21 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.nova.iptv.R
 import dagger.hilt.android.AndroidEntryPoint
+import timber.log.Timber
 import javax.inject.Inject
 
 /**
  * Keeps the cast gateway alive while the phone screen is off — which is exactly when casting is used.
  *
  * The service is a plain holder for the notification and the "Stop casting" action; the socket itself
- * belongs to [CastStreamGateway]. `dataSync` is the declared type: the phone is forwarding another
- * device's stream, not playing media of its own.
+ * belongs to [CastStreamGateway]. `mediaPlayback` is used so long live TV / sports casts are not
+ * terminated by Android 14+'s 6-hour `dataSync` foreground-service limit.
  */
 @AndroidEntryPoint
 class CastGatewayService : Service() {
@@ -32,8 +35,25 @@ class CastGatewayService : Service() {
             return START_NOT_STICKY
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
-        startForeground(NOTIFICATION_ID, notification(title))
+        val notif = notification(title)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notif)
+        }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int) {
+        Timber.w("CastGatewayService foreground timeout (startId=%d); stopping stream", startId)
+        streams.stop()
+        stopSelf(startId)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Timber.w("CastGatewayService foreground timeout (startId=%d, fgsType=%d); stopping stream", startId, fgsType)
+        streams.stop()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -76,7 +96,7 @@ class CastGatewayService : Service() {
                 context.startForegroundService(
                     Intent(context, CastGatewayService::class.java).putExtra(EXTRA_TITLE, title),
                 )
-            }
+            }.onFailure { Timber.w(it, "Unable to start CastGatewayService") }
         }
 
         fun stop(context: Context) {

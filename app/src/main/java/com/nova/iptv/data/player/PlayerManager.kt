@@ -25,6 +25,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.nova.iptv.core.network.CellularNetworkObserver
+import com.nova.iptv.core.network.CellularStreamingPolicy
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
@@ -45,6 +47,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import timber.log.Timber
@@ -62,6 +67,7 @@ class PlayerManager @Inject constructor(
     private val coordinator: ProviderConnectionCoordinator,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val cellularObserver = CellularNetworkObserver(context)
     private var previewLease: ConnectionLease? = null
     private var main: ExoPlayer? = null
     private var engineKind: EngineKind? = null
@@ -94,6 +100,20 @@ class PlayerManager @Inject constructor(
     private val _target = MutableStateFlow<PlayTarget?>(null)
     val target: StateFlow<PlayTarget?> = _target
 
+    private val _miniPlayerTarget = MutableStateFlow<PlayTarget?>(null)
+    val miniPlayerTarget: StateFlow<PlayTarget?> = _miniPlayerTarget
+
+    fun enterMiniPlayer(target: PlayTarget) {
+        _miniPlayerTarget.value = target
+    }
+
+    fun exitMiniPlayer(stopPlayback: Boolean) {
+        _miniPlayerTarget.value = null
+        if (stopPlayback) {
+            releaseMain()
+        }
+    }
+
     private val _preferredDisplayModeId = MutableStateFlow(0)
     val preferredDisplayModeId: StateFlow<Int> = _preferredDisplayModeId
 
@@ -106,6 +126,16 @@ class PlayerManager @Inject constructor(
 
     val currentAudioDelayMs = MutableStateFlow(0L)
     val currentSubtitleDelayMs = MutableStateFlow(0L)
+
+    init {
+        scope.launch {
+            combine(
+                cellularObserver.isOnCellular,
+                settings.settings.map { it.cellularMaxBitrateKbps }.distinctUntilChanged(),
+            ) { onCellular, capKbps -> onCellular to capKbps }
+                .collect { main?.let(::applyCellularBitrateCap) }
+        }
+    }
 
     fun mainPlayer(): ExoPlayer = mainPlayer(engineKind ?: EngineKind.VOD)
 
@@ -147,6 +177,21 @@ class PlayerManager @Inject constructor(
     /** Player currently decoded, without creating a new one. */
     fun attachablePlayer(): ExoPlayer? = main ?: preview
 
+    /**
+     * Returns `true` when [main] is already actively decoding [target] without error, allowing a
+     * minimized mini-player -> full-screen player transition to re-attach seamlessly without
+     * resetting or re-preparing the ExoPlayer pipeline.
+     */
+    fun isActivelyPlaying(target: PlayTarget): Boolean {
+        val p = main ?: return false
+        val current = _target.value ?: return false
+        if (_error.value != null) return false
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) return false
+        if (!current.kind.equals(target.kind, ignoreCase = true) || current.id != target.id) return false
+        val nextUrl = target.url.orEmpty()
+        return nextUrl.isBlank() || sameStream(current.url, nextUrl)
+    }
+
     fun play(target: PlayTarget, headers: Map<String, String>) {
         cancelLiveRetry()
         cancelVodRetry()
@@ -157,7 +202,10 @@ class PlayerManager @Inject constructor(
         lastKnownVodPositionMs = target.resumeMs ?: 0L
         if (tryPromotePreview(target, headers)) {
             engineKind = EngineKind.LIVE
-            main?.let { applyTunneling(it, EngineKind.LIVE) }
+            main?.let {
+                applyTunneling(it, EngineKind.LIVE)
+                applyCellularBitrateCap(it)
+            }
             return
         }
         discardUnusedPreview()
@@ -183,6 +231,7 @@ class PlayerManager @Inject constructor(
             player.setMediaItem(item)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
             applyTunneling(player, kind)
+            applyCellularBitrateCap(player)
             target.resumeMs?.takeIf { it > 0L }?.let { resume ->
                 player.seekTo(resume)
             }
@@ -909,6 +958,7 @@ class PlayerManager @Inject constructor(
         engineKind = null
         _isPlaying.value = false
         _target.value = null
+        _miniPlayerTarget.value = null
         _isLiveSeekable.value = false
         _preferredDisplayModeId.value = 0
         budget.releaseFullscreen()
@@ -926,6 +976,7 @@ class PlayerManager @Inject constructor(
             clearMediaItems()
         }
         _isPlaying.value = false
+        _miniPlayerTarget.value = null
     }
 
     fun retry() {
@@ -1253,6 +1304,20 @@ class PlayerManager @Inject constructor(
             }
             player.trackSelectionParameters = next
         }.onFailure { Timber.w(it, "tunneling apply failed") }
+    }
+
+    private fun applyCellularBitrateCap(player: ExoPlayer) {
+        val onCellular = cellularObserver.isOnCellular.value
+        val capBps = CellularStreamingPolicy.effectiveMaxVideoBitrateBps(
+            hasCellularTransport = onCellular,
+            hasWifiOrEthernetTransport = !onCellular,
+            configuredKbps = settings.settings.value.cellularMaxBitrateKbps,
+        )
+        runCatching {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoBitrate(capBps ?: Int.MAX_VALUE)
+                .build()
+        }.onFailure { Timber.w(it, "cellular bitrate cap apply failed") }
     }
 
     private fun rememberHeaders(headers: Map<String, String>) {

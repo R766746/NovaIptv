@@ -13,51 +13,68 @@ import kotlinx.coroutines.launch
 
 /**
  * TV Parental Gate.
- * Enforces PIN authentication for locked channels across all TV navigation play paths
- * before initiating playback.
+ * Enforces PIN authentication for locked channels, movies, series, and episodes across TV
+ * navigation paths before opening detail screens or initiating playback.
  */
 class TvParentalGate {
-    internal var ask: (channelId: String, action: () -> Unit) -> Unit = { _, action -> action() }
+    internal var ask: (targetKey: String, action: () -> Unit) -> Unit = { _, action -> action() }
+    internal var forget: () -> Unit = {}
 
-    fun play(channelId: String, action: () -> Unit) = ask(channelId, action)
+    fun play(channelId: String, action: () -> Unit) = ask("channel:$channelId", action)
+    fun openVod(vodId: String, action: () -> Unit) = ask("vod:$vodId", action)
+    fun playEpisode(episodeId: String, action: () -> Unit) = ask("episode:$episodeId", action)
+    fun forgetUnlocked() = forget()
 }
+
+private class PendingTvAction(val targetKey: String, val action: () -> Unit)
 
 @Composable
 fun rememberTvParentalGate(
     isLocked: suspend (String) -> Boolean,
     verifyPin: suspend (String) -> Boolean,
+    isVodLocked: suspend (String) -> Boolean = { false },
+    isEpisodeLocked: suspend (String) -> Boolean = { false },
 ): TvParentalGate {
     val scope = rememberCoroutineScope()
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pending by remember { mutableStateOf<PendingTvAction?>(null) }
     var pinError by remember { mutableStateOf(false) }
+    var unlocked by remember { mutableStateOf(emptySet<String>()) }
 
     val gate = remember {
         TvParentalGate().apply {
-            ask = { channelId, action ->
+            ask = { targetKey, action ->
                 scope.launch {
-                    if (pendingAction != null) return@launch
-                    if (!isLocked(channelId)) {
+                    if (pending != null) return@launch
+                    val locked = when {
+                        targetKey in unlocked -> false
+                        targetKey.startsWith("vod:") -> isVodLocked(targetKey.removePrefix("vod:"))
+                        targetKey.startsWith("episode:") -> isEpisodeLocked(targetKey.removePrefix("episode:"))
+                        targetKey.startsWith("channel:") -> isLocked(targetKey.removePrefix("channel:"))
+                        else -> isLocked(targetKey)
+                    }
+                    if (!locked) {
                         action()
                     } else {
                         pinError = false
-                        pendingAction = action
+                        pending = PendingTvAction(targetKey, action)
                     }
                 }
             }
+            forget = { unlocked = emptySet() }
         }
     }
 
-    pendingAction?.let { action ->
+    pending?.let { waiting ->
         PinDialog(
             title = stringResource(R.string.parental_enter_pin),
             error = pinError,
             onSubmit = { pin ->
                 scope.launch {
                     if (verifyPin(pin)) {
+                        unlocked = unlocked + waiting.targetKey
                         pinError = false
-                        val act = pendingAction
-                        pendingAction = null
-                        act?.invoke()
+                        pending = null
+                        waiting.action()
                     } else {
                         pinError = true
                     }
@@ -65,7 +82,7 @@ fun rememberTvParentalGate(
             },
             onDismiss = {
                 pinError = false
-                pendingAction = null
+                pending = null
             },
         )
     }

@@ -4,6 +4,7 @@ import com.nova.iptv.domain.model.EpgSource
 import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Program
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface EpgCatalog {
     suspend fun nowAndNext(channelId: String, nowMs: Long = System.currentTimeMillis()): NowNext
@@ -15,6 +16,24 @@ interface EpgCatalog {
         fromMs: Long,
         toMs: Long,
     ): Flow<List<Program>>
+    fun observeGuideWindowForChannels(
+        playlistId: String,
+        channelIds: List<String>,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>> {
+        val idSet = channelIds.toHashSet()
+        return observeGuideWindow(playlistId, "", false, fromMs, toMs).map { list ->
+            list.filter { it.channelId in idSet }
+        }
+    }
+    fun observeGuideMatchedChannelCount(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<Int>? = null
     suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program>
     suspend fun ingestUrl(playlistId: String, url: String, timeShiftHours: Int, sourceName: String = ""): Result<Int>
     suspend fun ingestPrograms(programs: List<Program>): Int

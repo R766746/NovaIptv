@@ -67,6 +67,7 @@ data class AppSettings(
     val subtitleSize: Int = 18,
     val autoPlayNextEpisode: Boolean = true,
     val tvHomeContinueWatching: Boolean = false,
+    val quickZapBrowseMode: Boolean = false,
     val vodTunneling: Boolean = false,
     val externalPlayerPackage: String = "",
     val externalPlayerVodOnly: Boolean = false,
@@ -124,6 +125,8 @@ data class AppSettings(
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",
     val debugEpgTimes: Boolean = false,
+    val warnOnCellular: Boolean = true,
+    val cellularMaxBitrateKbps: Int = 0,
 ) {
     val previewAllowed: Boolean get() = preview
 }

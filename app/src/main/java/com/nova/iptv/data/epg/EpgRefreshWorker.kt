@@ -17,11 +17,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.nova.iptv.R
+import com.nova.iptv.core.util.trySetForeground
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.XtreamUrls
-import com.nova.iptv.domain.model.Playlist
-import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.isXtreamLike
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -49,7 +48,7 @@ class EpgRefreshWorker @AssistedInject constructor(
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
-        setForeground(notification("Refreshing EPG"))
+        trySetForeground(notification("Refreshing EPG"))
         val s = settings.settings.value
         var attempted = 0
         var failed = 0
@@ -57,15 +56,7 @@ class EpgRefreshWorker @AssistedInject constructor(
         playlists.enabledPlaylists().first().forEach { pl ->
             val sources = epg.sources(pl.id).first()
             val password = playlists.resolvedPassword(pl)
-            val defaultUrl = when {
-                pl.epgUrl.isNotBlank() -> XtreamUrls.inject(
-                    pl.epgUrl,
-                    XtreamUrls.creds(pl.type.name, pl.username, password),
-                )
-                pl.type.isXtreamLike && password.isNotBlank() ->
-                    XtreamUrls.xmltv(pl.url, pl.username, password)
-                else -> ""
-            }
+            val defaultUrl = XtreamUrls.playableEpgUrl(pl, password)
             if (sources.isEmpty() && defaultUrl.isNotBlank()) {
                 attempted++
                 setProgress(workDataOf(KEY_MESSAGE to "Syncing ${pl.name}", KEY_ATTEMPTED to attempted))
@@ -114,7 +105,7 @@ class EpgRefreshWorker @AssistedInject constructor(
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setOngoing(true)
             .build()
-        return if (android.os.Build.VERSION.SDK_INT >= 34) {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             ForegroundInfo(71, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             ForegroundInfo(71, n)

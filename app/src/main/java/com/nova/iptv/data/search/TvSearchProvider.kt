@@ -75,6 +75,11 @@ class TvSearchProvider : ContentProvider() {
             parentalEnabled = appSettings.parentalEnabled,
             lockedGroups = appSettings.lockedGroups,
         )
+        val (vodParentalClause, vodParentalArgs) = ParentalSearchPolicy.vodWhereClause(
+            parentalEnabled = appSettings.parentalEnabled,
+            lockedGroups = appSettings.lockedGroups,
+            tableAlias = "v",
+        )
 
         val sql = """
             SELECT c.id, c.name AS title, COALESCE(NULLIF(o.customGroupName, ''), c.groupName) AS subtitle, c.logoUrl AS image, 'channel' AS itemType
@@ -82,15 +87,20 @@ class TvSearchProvider : ContentProvider() {
             LEFT JOIN channel_overrides o ON o.channelId = c.id
             WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND c.hidden = 0 $parentalClause
             UNION ALL
-            SELECT id, title,
-                   CASE WHEN kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
-                   posterUrl,
-                   CASE WHEN kind = 'SERIES' THEN 'series' ELSE 'movie' END
-            FROM vod
-            WHERE pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)
+            SELECT v.id, v.title,
+                   CASE WHEN v.kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
+                   v.posterUrl,
+                   CASE WHEN v.kind = 'SERIES' THEN 'series' ELSE 'movie' END
+            FROM vod v
+            WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?) $vodParentalClause
             LIMIT 30
         """.trimIndent()
-        val args = arrayOf<Any>(match, *parentalArgs.toTypedArray(), match)
+        val args = arrayOf<Any>(
+            match,
+            *parentalArgs.toTypedArray(),
+            match,
+            *vodParentalArgs.toTypedArray(),
+        )
         val cursor = db.channels().searchCursor(SimpleSQLiteQuery(sql, args))
 
         cursor.use { c ->

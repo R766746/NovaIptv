@@ -18,6 +18,8 @@ class FtsSearchQueryTest {
     fun `operators and punctuation cannot alter the match expression`() {
         assertEquals("or* news*", FtsSearchQuery.prefix("\" OR -news:*"))
         assertEquals("", FtsSearchQuery.prefix("--- :::"))
+        assertEquals("m* a* s* h* 1972* pilot*", FtsSearchQuery.prefix("M*A*S*H: (1972) - \"Pilot\""))
+        assertEquals("spider* man* csi* miami*", FtsSearchQuery.prefix("Spider-Man / CSI: Miami"))
     }
 
     @Test

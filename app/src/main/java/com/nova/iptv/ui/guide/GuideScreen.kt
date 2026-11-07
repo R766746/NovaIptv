@@ -5,6 +5,7 @@ package com.nova.iptv.ui.guide
 import com.nova.iptv.core.util.CategoryNames
 
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +97,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.nova.iptv.nav.digitFromKey
+import com.nova.iptv.ui.player.NumericChannelJumpPolicy
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -153,6 +156,7 @@ fun GuideRoute(
         channelVirtualGroupIds = vm::channelVirtualGroupIds,
         onToggleChannelInVirtualGroup = vm::toggleChannelInVirtualGroup,
         onCreateVirtualGroup = vm::createVirtualGroup,
+        onViewportChanged = vm::onViewportChanged,
         onBack = onBack,
     )
 }
@@ -187,6 +191,7 @@ fun GuideScreen(
     channelVirtualGroupIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
     onToggleChannelInVirtualGroup: (groupId: String, channelId: String, playlistId: String, isMember: Boolean) -> Unit = { _, _, _, _ -> },
     onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
+    onViewportChanged: (Int) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -209,6 +214,11 @@ fun GuideScreen(
     var digitJob by remember { mutableStateOf<Job?>(null) }
     val windowEnd = state.windowStart + state.hours * 3_600_000L
     val nowFraction = guideNowFraction(state.now, state.windowStart, windowEnd)
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { index -> onViewportChanged(index) }
+    }
 
     fun stepChannel(delta: Int) {
         if (state.rows.isEmpty()) return
@@ -253,6 +263,11 @@ fun GuideScreen(
         }
     }
 
+    BackHandler(enabled = digitBuffer.isNotEmpty()) {
+        digitJob?.cancel()
+        digitBuffer = ""
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -267,7 +282,7 @@ fun GuideScreen(
                             digitBuffer = ""
                             return@onPreviewKeyEvent true
                         }
-                        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                        if (NumericChannelJumpPolicy.isCommitKey(code)) {
                             digitJob?.cancel()
                             jumpToChannelNumber(digitBuffer)
                             digitBuffer = ""
@@ -294,7 +309,7 @@ fun GuideScreen(
                                     digitBuffer = next
                                     digitJob?.cancel()
                                     digitJob = scope.launch {
-                                        delay(1200)
+                                        delay(NumericChannelJumpPolicy.AUTO_COMMIT_DELAY_MS)
                                         jumpToChannelNumber(next)
                                         digitBuffer = ""
                                     }
@@ -330,6 +345,15 @@ fun GuideScreen(
             else -> Box(Modifier.weight(1f)) {
                 TvLazyColumn(Modifier.fillMaxSize(), state = listState) {
                     itemsIndexed(state.rows, key = { _, row -> row.channel.id }, contentType = { _, _ -> "guide-row" }) { _, row ->
+                        val rowRequester = remember { FocusRequester() }
+                        DisposableEffect(row.channel.id, rowRequester) {
+                            rowFocusRequesters[row.channel.id] = rowRequester
+                            onDispose {
+                                if (rowFocusRequesters[row.channel.id] === rowRequester) {
+                                    rowFocusRequesters.remove(row.channel.id)
+                                }
+                            }
+                        }
                         GuideRowView(
                             row = row,
                             windowStart = state.windowStart,
@@ -338,7 +362,7 @@ fun GuideScreen(
                             rowHeight = rowHeight,
                             grid = state.settings.epgGridLines,
                             clock24h = state.settings.clock24h,
-                            channelFocusRequester = rowFocusRequesters.getOrPut(row.channel.id) { FocusRequester() },
+                            channelFocusRequester = rowRequester,
                             returnFocusProgramId = state.focusedProgramId,
                             programReturnFocus = programReturnFocus,
                             onFocused = { onFocusChannel(row.channel) },
@@ -354,6 +378,10 @@ fun GuideScreen(
         }
     }
         if (digitBuffer.isNotEmpty()) {
+            val candidateName = digitBuffer.toIntOrNull()?.let { targetNum ->
+                val idx = findGuideRowIndexByNumber(state.rows, targetNum)
+                if (idx >= 0) state.rows[idx].channel.name else null
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -369,16 +397,11 @@ fun GuideScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "#",
-                            color = colors.accent,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = digitBuffer,
-                            color = colors.onBackground,
-                            fontSize = 26.sp,
+                            text = NumericChannelJumpPolicy.formatPreviewLabel(digitBuffer, candidateName),
+                            color = if (candidateName != null) colors.accent else colors.onBackground,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
                         )
                     }
                 }
