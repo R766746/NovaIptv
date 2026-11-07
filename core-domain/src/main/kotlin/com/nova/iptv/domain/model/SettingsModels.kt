@@ -67,6 +67,7 @@ data class AppSettings(
     val subtitleSize: Int = 18,
     val autoPlayNextEpisode: Boolean = true,
     val tvHomeContinueWatching: Boolean = false,
+    val quickZapBrowseMode: Boolean = false,
     val vodTunneling: Boolean = false,
     val externalPlayerPackage: String = "",
     val externalPlayerVodOnly: Boolean = false,

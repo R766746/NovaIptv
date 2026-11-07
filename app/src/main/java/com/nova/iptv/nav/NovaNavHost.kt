@@ -101,7 +101,16 @@ class RootViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val entitlement = billingGateway.entitlement
+    val activeMiniTarget: StateFlow<PlayTarget?> = playerManager.miniPlayerTarget
     private var billingRefreshJob: kotlinx.coroutines.Job? = null
+
+    fun minimizeToMiniPlayer(target: PlayTarget) {
+        playerManager.enterMiniPlayer(target)
+    }
+
+    fun dismissMiniPlayer(stopPlayback: Boolean) {
+        playerManager.exitMiniPlayer(stopPlayback)
+    }
 
     fun refreshBilling() {
         if (billingRefreshJob?.isActive == true) return

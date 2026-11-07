@@ -122,6 +122,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.subtitleSize] = next.subtitleSize
             p[Keys.autoPlayNextEpisode] = next.autoPlayNextEpisode
             p[Keys.tvHomeContinueWatching] = next.tvHomeContinueWatching
+            p[Keys.quickZapBrowseMode] = next.quickZapBrowseMode
             p[Keys.vodTunneling] = next.vodTunneling
             p[Keys.externalPlayer] = next.externalPlayerPackage
             p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
@@ -339,6 +340,7 @@ class SettingsRepository @Inject constructor(
             subtitleSize = getOr(Keys.subtitleSize, 18),
             autoPlayNextEpisode = getOr(Keys.autoPlayNextEpisode, true),
             tvHomeContinueWatching = getOr(Keys.tvHomeContinueWatching, false),
+            quickZapBrowseMode = getOr(Keys.quickZapBrowseMode, false),
             vodTunneling = getOr(Keys.vodTunneling, false),
             externalPlayerPackage = getOr(Keys.externalPlayer, ""),
             externalPlayerVodOnly = getOr(Keys.externalPlayerVodOnly, false),
@@ -444,6 +446,7 @@ class SettingsRepository @Inject constructor(
         val subtitleSize = intPreferencesKey("subtitleSize")
         val autoPlayNextEpisode = booleanPreferencesKey("autoPlayNextEpisode")
         val tvHomeContinueWatching = booleanPreferencesKey("tvHomeContinueWatching")
+        val quickZapBrowseMode = booleanPreferencesKey("quickZapBrowseMode")
         val vodTunneling = booleanPreferencesKey("vodTunneling")
         val externalPlayer = stringPreferencesKey("externalPlayer")
         val externalPlayerVodOnly = booleanPreferencesKey("externalPlayerVodOnly")

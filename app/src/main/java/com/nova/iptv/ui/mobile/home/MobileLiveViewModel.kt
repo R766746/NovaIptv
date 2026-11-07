@@ -85,6 +85,9 @@ class MobileLiveViewModel @Inject constructor(
 
     /** Starts (or re-targets) the shared preview decoder for [channel]. */
     suspend fun startPreview(channel: Channel): ExoPlayer? = runCatching {
+        if (playerManager.miniPlayerTarget.value != null) {
+            playerManager.exitMiniPlayer(stopPlayback = true)
+        }
         boundChannelId = channel.id
         playerManager.previewPlayer(
             url = channel.streamUrl,
@@ -107,6 +110,9 @@ class MobileLiveViewModel @Inject constructor(
      * restarts a selection whose preview was already released.
      */
     suspend fun bindPreview(channel: Channel?): ExoPlayer? {
+        if (playerManager.miniPlayerTarget.value != null) {
+            return null
+        }
         if (channel == null) {
             boundChannelId = null
             return null

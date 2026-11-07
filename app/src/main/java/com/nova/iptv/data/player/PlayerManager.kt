@@ -100,6 +100,20 @@ class PlayerManager @Inject constructor(
     private val _target = MutableStateFlow<PlayTarget?>(null)
     val target: StateFlow<PlayTarget?> = _target
 
+    private val _miniPlayerTarget = MutableStateFlow<PlayTarget?>(null)
+    val miniPlayerTarget: StateFlow<PlayTarget?> = _miniPlayerTarget
+
+    fun enterMiniPlayer(target: PlayTarget) {
+        _miniPlayerTarget.value = target
+    }
+
+    fun exitMiniPlayer(stopPlayback: Boolean) {
+        _miniPlayerTarget.value = null
+        if (stopPlayback) {
+            releaseMain()
+        }
+    }
+
     private val _preferredDisplayModeId = MutableStateFlow(0)
     val preferredDisplayModeId: StateFlow<Int> = _preferredDisplayModeId
 
@@ -162,6 +176,21 @@ class PlayerManager @Inject constructor(
 
     /** Player currently decoded, without creating a new one. */
     fun attachablePlayer(): ExoPlayer? = main ?: preview
+
+    /**
+     * Returns `true` when [main] is already actively decoding [target] without error, allowing a
+     * minimized mini-player -> full-screen player transition to re-attach seamlessly without
+     * resetting or re-preparing the ExoPlayer pipeline.
+     */
+    fun isActivelyPlaying(target: PlayTarget): Boolean {
+        val p = main ?: return false
+        val current = _target.value ?: return false
+        if (_error.value != null) return false
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) return false
+        if (!current.kind.equals(target.kind, ignoreCase = true) || current.id != target.id) return false
+        val nextUrl = target.url.orEmpty()
+        return nextUrl.isBlank() || sameStream(current.url, nextUrl)
+    }
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
         cancelLiveRetry()
@@ -929,6 +958,7 @@ class PlayerManager @Inject constructor(
         engineKind = null
         _isPlaying.value = false
         _target.value = null
+        _miniPlayerTarget.value = null
         _isLiveSeekable.value = false
         _preferredDisplayModeId.value = 0
         budget.releaseFullscreen()
@@ -946,6 +976,7 @@ class PlayerManager @Inject constructor(
             clearMediaItems()
         }
         _isPlaying.value = false
+        _miniPlayerTarget.value = null
     }
 
     fun retry() {

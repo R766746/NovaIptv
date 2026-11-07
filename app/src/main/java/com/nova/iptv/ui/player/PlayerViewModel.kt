@@ -59,8 +59,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -128,6 +130,10 @@ data class PlayerUiState(
     val message: String? = null,
     val zapTransition: Long = 0,
     val quickZapVisible: Boolean = false,
+    val quickZapBrowseMode: Boolean = false,
+    val quickZapChannel: Channel? = null,
+    val quickZapNowNext: NowNext = NowNext(null, null),
+    val quickZapGroupLabel: String = "",
     val activeRecordingId: String? = null,
     val recordingActionPending: Boolean = false,
     val scrubbing: Boolean = false,
@@ -273,9 +279,20 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            settings.settings.collect {
-                unlockedChannels.clear()
-            }
+            settings.settings
+                .map { Triple(it.parentalEnabled, it.parentalPinHash, it.lockedGroups) }
+                .distinctUntilChanged()
+                .collect {
+                    unlockedChannels.clear()
+                }
+        }
+        viewModelScope.launch {
+            settings.settings
+                .map { it.quickZapBrowseMode }
+                .distinctUntilChanged()
+                .collect { browseMode ->
+                    _state.value = _state.value.copy(quickZapBrowseMode = browseMode)
+                }
         }
         viewModelScope.launch {
             playerManager.error.collect { err ->
@@ -472,6 +489,10 @@ class PlayerViewModel @Inject constructor(
                 nowNext = nn,
                 overlay = play.kind.equals("LIVE", true) && !fromZap,
                 quickZapVisible = fromZap,
+                quickZapBrowseMode = s.quickZapBrowseMode,
+                quickZapChannel = channel,
+                quickZapNowNext = nn,
+                quickZapGroupLabel = channel?.groupName.orEmpty(),
                 isLive = play.kind.equals("LIVE", true),
                 isCatchup = play.kind.equals("CATCHUP", true),
                 clock24h = s.clock24h,
@@ -542,6 +563,8 @@ class PlayerViewModel @Inject constructor(
                         val baseline = castStreams.loadBaseline()
                         if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness(baseline)
                     }
+                } else if (!fromZap && playerManager.isActivelyPlaying(play)) {
+                    playerManager.attachablePlayer()?.playWhenReady = true
                 } else {
                     playerManager.play(play, headers)
                 }
@@ -678,21 +701,101 @@ class PlayerViewModel @Inject constructor(
             delay(100)
             val jump = pendingZapDelta
             pendingZapDelta = 0
-            val current = zapCursorChannel ?: _state.value.channel ?: return@launch
-            val groupId = _state.value.target?.groupId
+            val browseMode = settings.settings.value.quickZapBrowseMode
+            val current = (if (browseMode && _state.value.quickZapVisible) _state.value.quickZapChannel else null)
+                ?: zapCursorChannel
+                ?: _state.value.channel
+                ?: return@launch
+            val activeGroupLabel = _state.value.quickZapGroupLabel
+            val groupId = when {
+                browseMode && _state.value.quickZapVisible && activeGroupLabel.isNotBlank() -> "g:$activeGroupLabel"
+                else -> _state.value.target?.groupId
+            }
             val next = zapUseCase.next(current.playlistId, current.id, jump, groupId) ?: return@launch
-            gateChannel(next) {
-                zapCursorChannel = next
-                _state.value = _state.value.copy(zapTransition = System.nanoTime())
-                bind(PlayTarget.live(next.id, next.name, next.number, next.streamUrl, groupId), fromZap = true)
+            if (browseMode) {
+                val previewNn = epg.nowAndNext(next.id)
+                _state.value = _state.value.copy(
+                    overlay = false,
+                    quickZapVisible = true,
+                    quickZapBrowseMode = true,
+                    quickZapChannel = next,
+                    quickZapNowNext = previewNn,
+                    quickZapGroupLabel = next.groupName,
+                )
+                scheduleQuickZapHide(4_500L)
+            } else {
+                gateChannel(next) {
+                    zapCursorChannel = next
+                    _state.value = _state.value.copy(zapTransition = System.nanoTime())
+                    bind(PlayTarget.live(next.id, next.name, next.number, next.streamUrl, groupId), fromZap = true)
+                    scheduleQuickZapHide(3_000L)
+                }
             }
         }
     }
 
-    private fun scheduleQuickZapHide() {
+    fun stepQuickZapGroup(delta: Int) {
+        if (!_state.value.isLive) return
+        val baseChannel = _state.value.quickZapChannel ?: _state.value.channel ?: return
+        viewModelScope.launch {
+            val lock = settings.settings.value.asLockSettings()
+            val all = playlists.snapshotChannels(baseChannel.playlistId)
+                .filter { !it.hidden && !MobileParentalPolicy.isLocked(it, lock) }
+            if (all.isEmpty()) return@launch
+            val groups = all.map { it.groupName }.distinct()
+            if (groups.isEmpty()) return@launch
+            val currentGroup = _state.value.quickZapGroupLabel.ifBlank { baseChannel.groupName }
+            val currentIdx = groups.indexOf(currentGroup).coerceAtLeast(0)
+            val nextIdx = QuickZapEpgMath.stepGroupIndex(currentIdx, delta, groups.size)
+            val nextGroup = groups[nextIdx]
+            val firstInGroup = all.firstOrNull { it.groupName == nextGroup } ?: return@launch
+            val previewNn = epg.nowAndNext(firstInGroup.id)
+            _state.value = _state.value.copy(
+                overlay = false,
+                quickZapVisible = true,
+                quickZapChannel = firstInGroup,
+                quickZapNowNext = previewNn,
+                quickZapGroupLabel = nextGroup,
+            )
+            scheduleQuickZapHide(4_500L)
+        }
+    }
+
+    fun commitQuickZapPreview() {
+        val candidate = _state.value.quickZapChannel ?: return
+        quickZapJob?.cancel()
+        if (_state.value.channel?.id == candidate.id) {
+            _state.value = _state.value.copy(quickZapVisible = false)
+            return
+        }
+        val groupId = candidate.groupName.takeIf { it.isNotBlank() }?.let { "g:$it" }
+        gateChannel(candidate) {
+            zapCursorChannel = candidate
+            _state.value = _state.value.copy(quickZapVisible = false, zapTransition = System.nanoTime())
+            bind(PlayTarget.live(candidate.id, candidate.name, candidate.number, candidate.streamUrl, groupId), fromZap = true)
+        }
+    }
+
+    fun dismissQuickZap() {
+        quickZapJob?.cancel()
+        _state.value = _state.value.copy(
+            quickZapVisible = false,
+            quickZapChannel = _state.value.channel,
+            quickZapNowNext = _state.value.nowNext,
+            quickZapGroupLabel = _state.value.channel?.groupName.orEmpty(),
+        )
+    }
+
+    fun toggleQuickZapBrowseMode() {
+        viewModelScope.launch {
+            settings.update { current -> current.copy(quickZapBrowseMode = !current.quickZapBrowseMode) }
+        }
+    }
+
+    private fun scheduleQuickZapHide(delayMs: Long = 2_500L) {
         quickZapJob?.cancel()
         quickZapJob = viewModelScope.launch {
-            delay(2_500)
+            delay(delayMs)
             _state.value = _state.value.copy(quickZapVisible = false)
         }
     }
@@ -1686,7 +1789,7 @@ class PlayerViewModel @Inject constructor(
         val next = appendDigitBuffer(_state.value.zapDigits, d, maxDigits = 4)
         val pid = _state.value.channel?.playlistId ?: settings.settings.value.lastPlaylistId
         val num = next.toIntOrNull()
-        _state.value = _state.value.copy(zapDigits = next, zapChannelName = null, overlay = true)
+        _state.value = _state.value.copy(zapDigits = next, zapChannelName = null)
         zapJob?.cancel()
         zapJob = viewModelScope.launch {
             if (num != null) {
@@ -1695,7 +1798,7 @@ class PlayerViewModel @Inject constructor(
                     _state.value = _state.value.copy(zapChannelName = candidate.name)
                 }
             }
-            delay(1200)
+            delay(NumericChannelJumpPolicy.AUTO_COMMIT_DELAY_MS)
             val finalNum = _state.value.zapDigits.toIntOrNull() ?: return@launch
             val ch = zapUseCase.byNumber(pid, finalNum)
             _state.value = _state.value.copy(zapDigits = "", zapChannelName = null)

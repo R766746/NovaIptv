@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
@@ -153,6 +154,7 @@ fun MobilePlayerScreen(
     target: PlayTarget,
     onBack: () -> Unit,
     vm: PlayerViewModel,
+    onMinimize: ((PlayTarget) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -213,6 +215,7 @@ fun MobilePlayerScreen(
     var seekBadge by remember { mutableStateOf<Int?>(null) }
     var gestureIndicator by remember { mutableStateOf<PlayerGestureIndicator?>(null) }
     var zapCardVisible by remember { mutableStateOf(false) }
+    var minimizedToBar by remember { mutableStateOf(false) }
     val gestureVolume = remember(audioManager) { audioManager?.let { VolumeGesture(it) } }
     val gestureBrightness = remember(activity) { BrightnessGesture(activity) }
 
@@ -275,9 +278,9 @@ fun MobilePlayerScreen(
             gestureBrightness.restore()
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             // Live decoders are adopted back into the mini preview by the Live screen itself
-            // (MobileLiveViewModel.bindPreview) when that screen returns; landing anywhere else
-            // must release, otherwise a stream would keep playing with no UI attached.
-            if (vm.playerManager.currentPreviewPlayer() == null) {
+            // (MobileLiveViewModel.bindPreview) when that screen returns; when minimized to the
+            // docked mini-player bar, keep `main` decoding across browsing tabs.
+            if (!minimizedToBar && vm.playerManager.currentPreviewPlayer() == null) {
                 vm.playerManager.releaseMain()
             }
         }
@@ -508,6 +511,13 @@ fun MobilePlayerScreen(
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                val handleMinimize: (() -> Unit)? = if (onMinimize != null) {
+                    {
+                        val active = (vm.state.value.target ?: target).copy(title = displayTitle)
+                        minimizedToBar = true
+                        onMinimize(active)
+                    }
+                } else null
                 Column(modifier = Modifier.fillMaxSize()) {
                     PlayerTopBar(
                         title = displayTitle,
@@ -516,6 +526,7 @@ fun MobilePlayerScreen(
                         sleepTimerEndAtMs = sleepTimerEndAtMs,
                         isLive = isLive,
                         onBack = onBack,
+                        onMinimize = handleMinimize,
                         onChannels = if (isLive) {
                             {
                                 vm.openQuickChannelList()
@@ -795,6 +806,7 @@ private fun PlayerTopBar(
     sleepTimerEndAtMs: Long,
     isLive: Boolean,
     onBack: () -> Unit,
+    onMinimize: (() -> Unit)? = null,
     onChannels: (() -> Unit)?,
     onPictureInPicture: (() -> Unit)?,
     onOptions: () -> Unit,
@@ -825,6 +837,18 @@ private fun PlayerTopBar(
                     contentDescription = stringResource(R.string.cd_back),
                     tint = Color.White,
                 )
+            }
+            if (onMinimize != null) {
+                IconButton(
+                    onClick = onMinimize,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = stringResource(R.string.player_minimize),
+                        tint = Color.White,
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

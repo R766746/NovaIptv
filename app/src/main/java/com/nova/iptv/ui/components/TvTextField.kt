@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -101,6 +102,11 @@ fun TvTextField(
                 keyboardActions.onSend?.invoke(this)
             },
         )
+    }
+
+    BackHandler(enabled = isTv && isEditing) {
+        isEditing = false
+        keyboard?.hide()
     }
 
     BasicTextField(

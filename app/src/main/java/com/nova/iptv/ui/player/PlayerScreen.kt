@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.util.TypedValue
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -257,8 +258,23 @@ fun PlayerRoute(
                     if (down) vm.cancelZapDigits()
                     return@PlayerScreen true
                 }
-                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (NumericChannelJumpPolicy.isCommitKey(code)) {
                     if (down) vm.commitZapDigitsNow()
+                    return@PlayerScreen true
+                }
+            }
+
+            // Quick-zap channel surfer keys (group switch on Left/Right, tune preview on OK)
+            if (state.quickZapVisible && state.isLive && !state.overlay && !state.sheet && !state.quickList.visible) {
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (down) vm.stepQuickZapGroup(if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
+                    return@PlayerScreen true
+                }
+                if (NumericChannelJumpPolicy.isCommitKey(code) &&
+                    state.quickZapChannel != null &&
+                    state.quickZapChannel.id != state.channel?.id
+                ) {
+                    if (down) vm.commitQuickZapPreview()
                     return@PlayerScreen true
                 }
             }
@@ -460,6 +476,9 @@ fun PlayerRoute(
         onCreateVirtualGroup = vm::createVirtualGroup,
         onSubmitPin = vm::submitPin,
         onDismissPin = vm::dismissPin,
+        onCancelZapDigits = vm::cancelZapDigits,
+        onDismissQuickZap = vm::dismissQuickZap,
+        onToggleQuickZapBrowseMode = vm::toggleQuickZapBrowseMode,
     )
 }
 
@@ -526,6 +545,9 @@ fun PlayerScreen(
     onCreateVirtualGroup: (name: String, channelId: String, playlistId: String) -> Unit = { _, _, _ -> },
     onSubmitPin: (String) -> Unit = {},
     onDismissPin: () -> Unit = {},
+    onCancelZapDigits: () -> Unit = {},
+    onDismissQuickZap: () -> Unit = {},
+    onToggleQuickZapBrowseMode: () -> Unit = {},
 ) {
     val audioDelayMs by playerManager.currentAudioDelayMs.collectAsStateWithLifecycle()
     val subtitleDelayMs by playerManager.currentSubtitleDelayMs.collectAsStateWithLifecycle()
@@ -638,6 +660,29 @@ fun PlayerScreen(
         }
     }
 
+    val internalBackAction = PlayerBackPolicy.resolveInternalBack(state, subMenu)
+    fun dispatchInternalBack(action: PlayerBackAction) {
+        when (action) {
+            PlayerBackAction.CANCEL_ZAP_DIGITS -> onCancelZapDigits()
+            PlayerBackAction.CANCEL_SCRUB -> onCancelScrub()
+            PlayerBackAction.DISMISS_QUICK_CONTEXT -> onDismissQuickListContext()
+            PlayerBackAction.CLOSE_ARCHIVE -> onCloseChannelArchive()
+            PlayerBackAction.DISMISS_QUICK_LIST -> onDismissQuickList()
+            PlayerBackAction.DISMISS_QUICK_ZAP -> onDismissQuickZap()
+            PlayerBackAction.SHEET_TO_PICTURE -> subMenu = "picture"
+            PlayerBackAction.SHEET_TO_TOOLS -> subMenu = "tools"
+            PlayerBackAction.CLOSE_SHEET -> {
+                subMenu = null
+                onCloseSheet()
+            }
+            PlayerBackAction.HIDE_OVERLAY -> onHideOverlay()
+        }
+    }
+
+    BackHandler(enabled = internalBackAction != null) {
+        internalBackAction?.let(::dispatchInternalBack)
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -647,18 +692,8 @@ fun PlayerScreen(
             .onPreviewKeyEvent { ev ->
                 if (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     if (ev.type == KeyEventType.KeyDown) {
-                        when {
-                            state.scrubbing || state.seekHolding -> onCancelScrub()
-                            state.quickList.contextChannel != null -> onDismissQuickListContext()
-                            state.quickList.mode == QuickListMode.ARCHIVE -> onCloseChannelArchive()
-                            state.quickList.visible -> onDismissQuickList()
-                            state.sheet && subMenu in setOf("audio", "video", "sub") -> subMenu = "picture"
-                            state.sheet && subMenu == "sleep" -> subMenu = "tools"
-                            state.sheet && subMenu != null -> onCloseSheet()
-                            state.sheet -> onCloseSheet()
-                            state.overlay -> onHideOverlay()
-                            else -> onBack()
-                        }
+                        val action = PlayerBackPolicy.resolveInternalBack(state, subMenu)
+                        if (action != null) dispatchInternalBack(action) else onBack()
                     }
                     true
                 } else if (ev.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
@@ -986,41 +1021,102 @@ fun PlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 30.dp),
         ) {
-            Row(
+            val surferChannel = state.quickZapChannel ?: state.channel
+            val surferNowNext = if (state.quickZapChannel != null) state.quickZapNowNext else state.nowNext
+            val isPreviewingOther = surferChannel != null && surferChannel.id != state.channel?.id
+            val groupLabel = state.quickZapGroupLabel.ifBlank { surferChannel?.groupName.orEmpty() }
+            val epgProgress = QuickZapEpgMath.programProgressFraction(
+                nowMs = System.currentTimeMillis(),
+                startMs = surferNowNext.now?.startMs,
+                endMs = surferNowNext.now?.endMs,
+            )
+
+            Column(
                 Modifier
-                    .width(560.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.82f))
+                    .width(600.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.86f))
                     .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                state.channel?.let { channel ->
-                    LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, 58.dp)
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        state.channel?.number?.takeIf { it > 0 }?.let { number ->
-                            Text(number.toString(), color = colors.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.width(10.dp))
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (groupLabel.isNotBlank()) {
                         Text(
-                            state.channel?.name ?: state.target?.title.orEmpty(),
-                            color = Color.White,
-                            fontSize = 19.sp,
+                            text = "◀  $groupLabel  ▶",
+                            color = colors.accent,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
+                    } else {
+                        Spacer(Modifier.width(4.dp))
                     }
-                    Spacer(Modifier.height(5.dp))
                     Text(
-                        state.nowNext.now?.title ?: stringResource(R.string.guide_no_information),
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 14.sp,
+                        text = stringResource(
+                            if (isPreviewingOther) R.string.player_surfer_tune_hint
+                            else R.string.player_surfer_group_hint,
+                        ),
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 11.sp,
                         maxLines = 1,
                     )
-                    state.nowNext.next?.title?.takeIf { it.isNotBlank() }?.let { next ->
-                        Text(stringResource(R.string.next_program, next), color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    surferChannel?.let { channel ->
+                        LogoTile(channel.name, channel.logoUrl, channel.logoText, channel.logoColor, 58.dp)
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            surferChannel?.number?.takeIf { it > 0 }?.let { number ->
+                                Text(number.toString(), color = colors.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(
+                                surferChannel?.name ?: state.target?.title.orEmpty(),
+                                color = Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            surferNowNext.now?.title ?: stringResource(R.string.guide_no_information),
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                        )
+                        epgProgress?.let { progress ->
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.White.copy(alpha = 0.18f)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(progress)
+                                        .height(4.dp)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
+                        surferNowNext.next?.title?.takeIf { it.isNotBlank() }?.let { next ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.next_program, next),
+                                color = Color.White.copy(alpha = 0.64f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1029,29 +1125,20 @@ fun PlayerScreen(
         if (state.zapDigits.isNotBlank()) {
             Box(
                 Modifier
-                    .align(Alignment.Center)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 36.dp, end = 36.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(0.78f))
-                    .padding(horizontal = 32.dp, vertical = 20.dp),
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "# ${state.zapDigits}",
-                        color = Color.White,
-                        fontSize = 48.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    state.zapChannelName?.let { name ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            name,
-                            color = colors.accent,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
+                Text(
+                    text = NumericChannelJumpPolicy.formatPreviewLabel(state.zapDigits, state.zapChannelName),
+                    color = if (state.zapChannelName != null) colors.accent else Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
             }
         }
 
@@ -1282,6 +1369,14 @@ fun PlayerScreen(
                             FocusButton(label = stringResource(R.string.overlay_favorite), onClick = onFavorite, modifier = Modifier.fillMaxWidth())
                             if (state.isLive) {
                                 FocusButton(label = stringResource(R.string.overlay_multiview), onClick = onMulti, modifier = Modifier.fillMaxWidth())
+                                FocusButton(
+                                    label = stringResource(
+                                        if (state.quickZapBrowseMode) R.string.player_surfer_browse_on
+                                        else R.string.player_surfer_browse_off,
+                                    ),
+                                    onClick = onToggleQuickZapBrowseMode,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                             if (pictureInPictureSupported) {
                                 FocusButton(

@@ -3,6 +3,7 @@ package com.nova.iptv.nav
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +64,8 @@ import com.nova.iptv.ui.mobile.parental.MobileParentalGate
 import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
 import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.ui.mobile.parental.rememberMobileParentalGate
+import com.nova.iptv.ui.mobile.player.MiniPlayerVisibilityPolicy
+import com.nova.iptv.ui.mobile.player.MobileMiniPlayerBar
 import com.nova.iptv.ui.mobile.player.MobilePlayerScreen
 import com.nova.iptv.domain.model.SearchHit
 import com.nova.iptv.domain.model.fraction
@@ -225,6 +228,21 @@ fun MobileNavHost(
     val mobileHaptics = rememberMobileHaptics()
 
     val isNavigationVisible = currentRoute in MobileTabs.map { it.route }
+    val activeMiniTarget by vm.activeMiniTarget.collectAsStateWithLifecycle()
+    val isMiniPlaying by vm.playerManager.isPlaying.collectAsStateWithLifecycle()
+    val showMiniPlayer = MiniPlayerVisibilityPolicy.shouldShow(activeMiniTarget, currentRoute)
+
+    val onToggleMiniPlayPause: () -> Unit = {
+        vm.playerManager.attachablePlayer()?.let { player ->
+            if (player.isPlaying) player.pause() else player.play()
+        }
+    }
+    val onExpandMiniPlayer: (PlayTarget) -> Unit = { miniTarget ->
+        navController.navigate(MobileScreen.player(miniTarget)) { launchSingleTop = true }
+    }
+    val onCloseMiniPlayer: () -> Unit = {
+        vm.dismissMiniPlayer(stopPlayback = true)
+    }
 
     com.nova.iptv.ui.theme.NovaMobileTheme(settings = vm.settings.settings.collectAsStateWithLifecycle().value) {
 
@@ -284,31 +302,45 @@ fun MobileNavHost(
 
         Scaffold(
             bottomBar = {
-                // Render NavigationBar on Phone when on a primary tab
-                if (!isTablet && isNavigationVisible) {
-                    NavigationBar(
-                        containerColor = com.nova.iptv.ui.theme.novaColors().surface,
-                        contentColor = Color.White,
-                    ) {
-                        MobileTabs.forEach { screen ->
-                            val selected = currentRoute == screen.route
-                            NavigationBarItem(
-                                icon = { Icon(screen.icon, contentDescription = screen.title) },
-                                label = { Text(screen.title) },
-                                selected = selected,
-                                onClick = {
-                                    if (currentRoute != screen.route) {
-                                        mobileHaptics.tick()
-                                        navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                },
+                if (!isTablet && (showMiniPlayer || isNavigationVisible)) {
+                    Column {
+                        val miniTarget = activeMiniTarget
+                        if (showMiniPlayer && miniTarget != null) {
+                            MobileMiniPlayerBar(
+                                target = miniTarget,
+                                isPlaying = isMiniPlaying,
+                                playerManager = vm.playerManager,
+                                onExpand = onExpandMiniPlayer,
+                                onTogglePlayPause = onToggleMiniPlayPause,
+                                onClose = onCloseMiniPlayer,
                             )
+                        }
+                        if (isNavigationVisible) {
+                            NavigationBar(
+                                containerColor = com.nova.iptv.ui.theme.novaColors().surface,
+                                contentColor = Color.White,
+                            ) {
+                                MobileTabs.forEach { screen ->
+                                    val selected = currentRoute == screen.route
+                                    NavigationBarItem(
+                                        icon = { Icon(screen.icon, contentDescription = screen.title) },
+                                        label = { Text(screen.title) },
+                                        selected = selected,
+                                        onClick = {
+                                            if (currentRoute != screen.route) {
+                                                mobileHaptics.tick()
+                                                navController.navigate(screen.route) {
+                                                    popUpTo(navController.graph.findStartDestination().id) {
+                                                        saveState = true
+                                                    }
+                                                    launchSingleTop = true
+                                                    restoreState = true
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -356,13 +388,18 @@ fun MobileNavHost(
                     }
                 }
 
-                NavHost(
-                    navController = navController,
-                    startDestination = MobileScreen.Splash.route,
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f),
                 ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = MobileScreen.Splash.route,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                    ) {
                     composable(MobileScreen.Splash.route) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -873,10 +910,30 @@ fun MobileNavHost(
                         val target = PlayTarget.parse(targetJson)
                         val playerViewModel: PlayerViewModel = hiltViewModel()
 
+                        LaunchedEffect(target.id, target.kind) {
+                            vm.dismissMiniPlayer(stopPlayback = false)
+                        }
+
                         MobilePlayerScreen(
                             target = target,
                             onBack = { navController.popBackStack() },
                             vm = playerViewModel,
+                            onMinimize = { miniTarget ->
+                                vm.minimizeToMiniPlayer(miniTarget)
+                                navController.popBackStack()
+                            },
+                        )
+                    }
+                    }
+                    val tabletMiniTarget = activeMiniTarget
+                    if (isTablet && showMiniPlayer && tabletMiniTarget != null) {
+                        MobileMiniPlayerBar(
+                            target = tabletMiniTarget,
+                            isPlaying = isMiniPlaying,
+                            playerManager = vm.playerManager,
+                            onExpand = onExpandMiniPlayer,
+                            onTogglePlayPause = onToggleMiniPlayPause,
+                            onClose = onCloseMiniPlayer,
                         )
                     }
                 }

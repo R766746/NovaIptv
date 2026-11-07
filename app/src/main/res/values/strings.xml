@@ -1157,4 +1157,16 @@
     <string name="mobile_guide_schedule_recording">Schedule recording</string>
     <string name="mobile_guide_watch_channel_live">Watch channel live now</string>
     <string name="mobile_guide_now_badge">NOW</string>
+    <string name="player_minimize">Minimize player</string>
+    <string name="mini_player_close">Close mini player</string>
+    <string name="mini_player_expand">Expand player</string>
+    <string name="mini_player_play">Play</string>
+    <string name="mini_player_pause">Pause</string>
+    <string name="mini_player_live">LIVE</string>
+    <string name="mini_player_playing">Playing</string>
+    <string name="mini_player_paused">Paused</string>
+    <string name="player_surfer_browse_on">Channel surfer: Browse before tuning</string>
+    <string name="player_surfer_browse_off">Channel surfer: Instant zap</string>
+    <string name="player_surfer_tune_hint">Press OK to tune · ◀ ▶ Group</string>
+    <string name="player_surfer_group_hint">◀ ▶ Switch group</string>
 </resources>
