@@ -1,6 +1,7 @@
 package com.nova.iptv.ui.playlist
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -398,6 +399,27 @@ fun AddPlaylistRoute(
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
 
+    val busy = vm.isRestoring || vm.progress?.active == true
+    val backAction = AddPlaylistBackPolicy.resolve(
+        currentMode = mode,
+        initialMode = initialMode,
+        isInSubfolder = vm.currentFolderPath != null,
+        isBusy = busy,
+    )
+    BackHandler(enabled = backAction != AddPlaylistBackAction.DELEGATE_OUTER_BACK) {
+        when (backAction) {
+            AddPlaylistBackAction.NAVIGATE_UP_FOLDER -> vm.navigateUpFolder()
+            AddPlaylistBackAction.RETURN_TO_CHOOSER -> {
+                if (mode == AddMode.MOBILE_LOGIN) {
+                    vm.stopMobileSetup()
+                }
+                vm.error = null
+                mode = AddMode.PICK
+            }
+            AddPlaylistBackAction.DELEGATE_OUTER_BACK -> onBack()
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -608,6 +630,11 @@ private fun ChooserGrid(
     onRestoreBackup: () -> Unit,
     onMobileLogin: () -> Unit,
 ) {
+    val firstTileRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { firstTileRequester.requestFocus() }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val isCompact = maxWidth < 760.dp
         if (isCompact) {
@@ -620,7 +647,7 @@ private fun ChooserGrid(
                         label = stringResource(R.string.add_playlist),
                         subtitle = stringResource(R.string.playlist_desc_smart),
                         icon = Icons.Default.Dns,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(firstTileRequester),
                         onClick = onSmart,
                     )
                     ModeTile(
@@ -660,7 +687,7 @@ private fun ChooserGrid(
                     label = stringResource(R.string.add_playlist),
                     subtitle = stringResource(R.string.playlist_desc_smart),
                     icon = Icons.Default.Dns,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(firstTileRequester),
                     onClick = onSmart,
                 )
                 ModeTile(
@@ -1331,6 +1358,26 @@ private fun Field(
                 }
             }
         }
+    }
+}
+
+internal enum class AddPlaylistBackAction {
+    NAVIGATE_UP_FOLDER,
+    RETURN_TO_CHOOSER,
+    DELEGATE_OUTER_BACK,
+}
+
+internal object AddPlaylistBackPolicy {
+    fun resolve(
+        currentMode: AddMode,
+        initialMode: AddMode,
+        isInSubfolder: Boolean,
+        isBusy: Boolean,
+    ): AddPlaylistBackAction = when {
+        isBusy -> AddPlaylistBackAction.DELEGATE_OUTER_BACK
+        currentMode == AddMode.LOCAL_MEDIA && isInSubfolder -> AddPlaylistBackAction.NAVIGATE_UP_FOLDER
+        currentMode != AddMode.PICK && initialMode == AddMode.PICK -> AddPlaylistBackAction.RETURN_TO_CHOOSER
+        else -> AddPlaylistBackAction.DELEGATE_OUTER_BACK
     }
 }
 

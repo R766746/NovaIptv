@@ -76,7 +76,14 @@ data class PlayTarget(
         fun episode(id: String, title: String? = null, url: String? = null, resumeMs: Long? = null) =
             PlayTarget(kind = "SERIES", id = id, title = title, url = url, resumeMs = resumeMs)
 
-        fun catchup(channelId: String, programId: String, start: Long, end: Long, title: String?, url: String?) =
+        fun catchup(
+            channelId: String,
+            programId: String,
+            start: Long,
+            end: Long,
+            title: String? = null,
+            url: String? = null,
+        ) =
             PlayTarget(
                 kind = "CATCHUP",
                 id = programId,

@@ -104,6 +104,28 @@ class EpgRepositoryImpl @Inject constructor(
         .observeGuideWindow(playlistId, group, favoritesOnly, fromMs, toMs)
         .map { rows -> rows.map { it.toModel() } }
 
+    override fun observeGuideWindowForChannels(
+        playlistId: String,
+        channelIds: List<String>,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<List<Program>> {
+        if (channelIds.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        val bounded = if (channelIds.size <= 450) channelIds else channelIds.take(450)
+        return db.programs()
+            .observeGuideWindowForChannels(bounded, fromMs, toMs)
+            .map { rows -> rows.map { it.toModel() } }
+    }
+
+    override fun observeGuideMatchedChannelCount(
+        playlistId: String,
+        group: String,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+    ): Flow<Int> = db.programs()
+        .observeGuideMatchedChannelCount(playlistId, group, favoritesOnly, fromMs, toMs)
+
     override suspend fun searchTitles(query: String, fromMs: Long, toMs: Long): List<Program> {
         val fts = FtsSearchQuery.prefix(query)
         if (fts.isBlank()) return emptyList()

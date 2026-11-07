@@ -39,8 +39,10 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,6 +127,7 @@ class GuideViewModel @Inject constructor(
     private val focusedCh = MutableStateFlow<Channel?>(null)
     private val focusedProgramId = MutableStateFlow<String?>(null)
     private val lastEpgAt = MutableStateFlow(0L)
+    private val viewportBucket = MutableStateFlow(0)
 
     private val activePlaylistId = combine(settingsRepo.settings, playlists.browsingScopes()) { settings, list ->
         list.firstOrNull { it.id == settings.lastPlaylistId }?.id ?: list.firstOrNull()?.id.orEmpty()
@@ -165,7 +168,7 @@ class GuideViewModel @Inject constructor(
         if (!settings.parentalEnabled) channels else channels.filterNot {
             it.locked || it.groupName in settings.lockedGroups
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     private val guideQuery = combine(
         activePlaylistId,
@@ -176,9 +179,23 @@ class GuideViewModel @Inject constructor(
         GuideQuery(playlistId, group, from, from + hours * HOUR_MS)
     }.distinctUntilChanged()
 
-    private val programsByChannel = guideQuery.flatMapLatest { query ->
-        if (query.playlistId.isBlank()) {
+    private val programsByChannel: Flow<Map<String, List<Program>>> = combine(
+        guideQuery,
+        visibleChannels,
+        viewportBucket,
+    ) { query, channels, bucket ->
+        val windowedIds = GuideViewportPolicy.windowedChannelIdsOrNull(channels, bucket)
+        Triple(query, windowedIds, channels.isEmpty())
+    }.distinctUntilChanged().flatMapLatest { (query, windowedIds, emptyChannels) ->
+        if (query.playlistId.isBlank() || emptyChannels) {
             flowOf(emptyList())
+        } else if (windowedIds != null) {
+            epg.observeGuideWindowForChannels(
+                playlistId = query.playlistId,
+                channelIds = windowedIds,
+                fromMs = query.fromMs,
+                toMs = query.toMs,
+            )
         } else {
             epg.observeGuideWindow(
                 playlistId = query.playlistId,
@@ -189,14 +206,15 @@ class GuideViewModel @Inject constructor(
             )
         }
     }.map { programs -> programs.groupBy(Program::channelId) }
+        .flowOn(Dispatchers.Default)
 
     private val rows: StateFlow<List<GuideRow>?> = combine(visibleChannels, programsByChannel, now) { channels, byChannel, clock ->
-        channels.map { channel ->
-            val programs = byChannel[channel.id].orEmpty()
-            GuideRow(channel, programs, programs.firstOrNull { it.isNow(clock) })
-        }
-    }.distinctUntilChanged()
-        .map<List<GuideRow>, List<GuideRow>?> { it }
+        Triple(channels, byChannel, clock)
+    }.runningFold<Triple<List<Channel>, Map<String, List<Program>>, Long>, GuideRowSnapshot?>(null) { prev, (channels, byChannel, clock) ->
+        GuideRowAssembler.assemble(prev, channels, byChannel, clock)
+    }.map { it?.rows }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val activeRecordingProgramIds = recordings.observe().map { recordings ->
@@ -228,12 +246,26 @@ class GuideViewModel @Inject constructor(
         )
     }
 
-    private val health = combine(rows, lastEpgAt) { currentRows, refreshedAt ->
+    private val matchedChannelCount: Flow<Int?> = guideQuery.flatMapLatest { query ->
+        if (query.playlistId.isBlank()) {
+            flowOf(0)
+        } else {
+            epg.observeGuideMatchedChannelCount(
+                playlistId = query.playlistId,
+                group = query.group.takeUnless { it == GUIDE_GROUP_ALL || it == GUIDE_GROUP_FAVORITES || it.startsWith("v:") }.orEmpty(),
+                favoritesOnly = query.group == GUIDE_GROUP_FAVORITES,
+                fromMs = query.fromMs,
+                toMs = query.toMs,
+            ) ?: flowOf(null)
+        }
+    }.distinctUntilChanged()
+
+    private val health = combine(rows, matchedChannelCount, lastEpgAt) { currentRows, dbMatched, refreshedAt ->
         GuideHealth(
-            matchedChannels = currentRows?.count { it.programs.isNotEmpty() } ?: 0,
+            matchedChannels = dbMatched ?: (currentRows?.count { it.programs.isNotEmpty() } ?: 0),
             lastEpgAtMs = refreshedAt,
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     private val refresh = EpgRefreshWorker.observeNow(context).onEach { work ->
         if (work?.state == WorkInfo.State.SUCCEEDED) lastEpgAt.value = epg.lastIngestAtMs()
@@ -312,7 +344,11 @@ class GuideViewModel @Inject constructor(
                     selectedGroup.value = GUIDE_GROUP_ALL
                 }
                 if (focusedCh.value?.id !in channels.mapTo(HashSet(channels.size)) { it.id }) {
-                    focusedCh.value = channels.firstOrNull()
+                    val initial = channels.firstOrNull()
+                    focusedCh.value = initial
+                    if (initial != null) {
+                        resolvePreviewUrl(initial)
+                    }
                 }
             }
         }
@@ -334,11 +370,19 @@ class GuideViewModel @Inject constructor(
     fun chooseGroup(group: String) {
         if (selectedGroup.value == group) return
         selectedGroup.value = group
+        viewportBucket.value = 0
         selected.value = null
         selectedCh.value = null
         focusedCh.value = null
         focusedProgramId.value = null
         viewModelScope.launch { settingsRepo.update { it.copy(lastGroup = group) } }
+    }
+
+    fun onViewportChanged(firstVisibleIndex: Int) {
+        val bucket = GuideViewportPolicy.bucketForIndex(firstVisibleIndex)
+        if (viewportBucket.value != bucket) {
+            viewportBucket.value = bucket
+        }
     }
 
     fun focusChannel(channel: Channel) {
@@ -567,5 +611,83 @@ class GuideViewModel @Inject constructor(
 
         private fun initialWindowStart(now: Long = System.currentTimeMillis()): Long =
             TimeFmt.floorToHalfHour(now) - 30 * 60_000L
+    }
+}
+
+internal data class GuideRowSnapshot(
+    val channels: List<Channel>,
+    val byChannel: Map<String, List<Program>>,
+    val rows: List<GuideRow>,
+)
+
+internal object GuideViewportPolicy {
+    const val UNWINDOWED_CHANNEL_THRESHOLD = 400
+    const val BUCKET_STRIDE = 40
+    private const val PREFETCH_BEHIND = 80
+    private const val PREFETCH_AHEAD = 140
+
+    fun bucketForIndex(firstVisibleIndex: Int): Int =
+        (firstVisibleIndex.coerceAtLeast(0)) / BUCKET_STRIDE
+
+    /**
+     * Returns `null` when [channels] is small enough (`<= 400`) to hydrate all EPG programs in one
+     * SQLite query; otherwise returns the bounded slice of channel IDs (`<= 220` rows) around
+     * [bucket] so 15,000+ channel playlists keep flat RAM usage on 1.5 GB TV boxes.
+     */
+    fun windowedChannelIdsOrNull(channels: List<Channel>, bucket: Int): List<String>? {
+        if (channels.size <= UNWINDOWED_CHANNEL_THRESHOLD) return null
+        val anchor = (bucket.coerceAtLeast(0) * BUCKET_STRIDE).coerceAtMost(channels.lastIndex)
+        val start = (anchor - PREFETCH_BEHIND).coerceAtLeast(0)
+        val endExclusive = (anchor + PREFETCH_AHEAD).coerceAtMost(channels.size)
+        return channels.subList(start, endExclusive).map(Channel::id)
+    }
+}
+
+internal object GuideRowAssembler {
+    /**
+     * Builds or incrementally updates [GuideRow]s off the main thread.
+     *
+     * When only `nowMs` advances (every 15 seconds) and no program crossed its `startMs`/`endMs`
+     * boundary, the exact previous [GuideRowSnapshot.rows] list instance is returned with **zero**
+     * `GuideRow` or `ArrayList` allocations.
+     */
+    fun assemble(
+        previous: GuideRowSnapshot?,
+        channels: List<Channel>,
+        byChannel: Map<String, List<Program>>,
+        nowMs: Long,
+    ): GuideRowSnapshot {
+        if (previous != null && previous.channels === channels && previous.byChannel === byChannel) {
+            var changedIndices: MutableList<Int>? = null
+            val prevRows = previous.rows
+            for (i in prevRows.indices) {
+                val row = prevRows[i]
+                val nextNow = row.programs.firstOrNull { it.isNow(nowMs) }
+                if (nextNow != row.now) {
+                    if (changedIndices == null) changedIndices = ArrayList(4)
+                    changedIndices.add(i)
+                }
+            }
+            if (changedIndices == null) {
+                return previous
+            }
+            val updated = prevRows.toMutableList()
+            for (idx in changedIndices) {
+                val row = updated[idx]
+                updated[idx] = GuideRow(
+                    channel = row.channel,
+                    programs = row.programs,
+                    now = row.programs.firstOrNull { it.isNow(nowMs) },
+                )
+            }
+            return GuideRowSnapshot(channels = channels, byChannel = byChannel, rows = updated)
+        }
+
+        val fresh = ArrayList<GuideRow>(channels.size)
+        for (channel in channels) {
+            val programs = byChannel[channel.id].orEmpty()
+            fresh.add(GuideRow(channel, programs, programs.firstOrNull { it.isNow(nowMs) }))
+        }
+        return GuideRowSnapshot(channels = channels, byChannel = byChannel, rows = fresh)
     }
 }

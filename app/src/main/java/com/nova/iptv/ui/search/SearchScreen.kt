@@ -17,8 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
@@ -130,6 +132,10 @@ fun SearchRoute(
     val text by vm.query.collectAsStateWithLifecycle()
     val colors = LocalNovaPalette.current
     val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { focus.requestFocus() }
+    }
     val ctx = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val clearSearchDescription = stringResource(R.string.clear_search)
