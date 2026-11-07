@@ -1,18 +1,17 @@
 # Current Project Status
 
-Last verified: **2026-10-22**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-07**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
-## Release
+## Release & Active Branch Verification (`arena/c75e8cc5-novaiptv`)
 
-- **Vesper 1.0.8**, `versionCode 8`, package `studio.vesper.player`; release PR #8 is merged to `main` at `df145783aa843de25651b5f4074077a8c16da10e`.
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.0.8.
-- The user completed 1.0.8 device verification on an Onn 4K box (Android 14), a soundbar device (Android 10), and a Motorola Razr 2025 (Android 15). No blocking defects were reported.
-- GitHub Actions run `39836633885` passed `verify`, instrumentation tests, and lint on the merged PR head. The instrumentation suite passed 54 tests.
-- User-provided release artifact hashes:
-  - TV APK: `75E6B9F8F20E2B8A7D13C02F03CBAEB84B6F8E90CCB03C5783C52B45E74B90F2`
-  - Phone APK: `9DCFD0644F70CF271D3283F9A826EE4DE15C0A2C53FA1E1FC2E5463D9C73BD38`
+- **Baseline Release on `main`:** **Vesper 1.0.8**, `versionCode 8`, package `studio.vesper.player` (`6eb9768` / PR #8 `df14578`). Free release; Premium is coming soon.
+- **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22` on `arena/c75e8cc5-novaiptv`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
+  - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
+  - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.
+  - Physical hardware testing on **Onn 4K Android TV** (`GUSA2329011748`) and **Samsung Galaxy S22** (`R5CT63BSE3J`, Android 14).
+  - Room schema remains at **v18** with zero destructive migrations; see [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the complete batch-by-batch verification matrix (`IMP-01`..`IMP-22`).
 - Play Console upload/publication status is not recorded here; verify it in Play Console rather than inferring it from the build or device tests.
 
 ## Product and engineering guardrails

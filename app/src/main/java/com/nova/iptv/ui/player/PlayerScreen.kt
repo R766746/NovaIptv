@@ -270,9 +270,10 @@ fun PlayerRoute(
                     if (down) vm.stepQuickZapGroup(if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
                     return@PlayerScreen true
                 }
+                val qzChannel = state.quickZapChannel
                 if (NumericChannelJumpPolicy.isCommitKey(code) &&
-                    state.quickZapChannel != null &&
-                    state.quickZapChannel.id != state.channel?.id
+                    qzChannel != null &&
+                    qzChannel.id != state.channel?.id
                 ) {
                     if (down) vm.commitQuickZapPreview()
                     return@PlayerScreen true

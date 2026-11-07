@@ -739,7 +739,8 @@ class PlayerViewModel @Inject constructor(
         val baseChannel = _state.value.quickZapChannel ?: _state.value.channel ?: return
         viewModelScope.launch {
             val lock = settings.settings.value.asLockSettings()
-            val all = playlists.snapshotChannels(baseChannel.playlistId)
+            val all = runCatching { playlists.channels(baseChannel.playlistId).first() }
+                .getOrDefault(emptyList())
                 .filter { !it.hidden && !MobileParentalPolicy.isLocked(it, lock) }
             if (all.isEmpty()) return@launch
             val groups = all.map { it.groupName }.distinct()
