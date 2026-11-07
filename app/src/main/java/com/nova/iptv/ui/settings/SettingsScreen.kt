@@ -2801,7 +2801,7 @@ fun SettingsScreen(
                             Spacer(Modifier.height(16.dp))
                             FocusButton(
                                 label = stringResource(R.string.action_cancel),
-                                onClick = { vm.cancelPlaylistSync() },
+                                onClick = { refreshingIds.forEach(onCancelRefresh) },
                             )
                         }
                     }

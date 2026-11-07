@@ -1141,4 +1141,20 @@
     <string name="parental_filter_groups">Filter categories</string>
     <string name="parental_manage_categories">Manage locked categories</string>
     <string name="parental_manage_categories_summary">%1$d locked of %2$d categories</string>
+    <string name="mobile_cellular_warn_title">Streaming on mobile data</string>
+    <string name="mobile_cellular_warn_body">Live TV and HD movies can use several GB per hour on cellular networks.</string>
+    <string name="mobile_cellular_play_saver">Play with Data Saver (720p)</string>
+    <string name="mobile_cellular_play_once">Play once</string>
+    <string name="mobile_cellular_always_allow">Always allow on mobile data</string>
+    <string name="mobile_settings_cellular_warn">Warn on mobile data</string>
+    <string name="mobile_settings_cellular_warn_summary">Ask before starting streams over a cellular connection</string>
+    <string name="mobile_settings_cellular_quality">Mobile data quality</string>
+    <string name="mobile_settings_cellular_quality_summary">Cap video bitrate automatically on cellular networks</string>
+    <string name="mobile_cellular_quality_unlimited">Unlimited</string>
+    <string name="mobile_cellular_quality_720p">Data Saver (720p)</string>
+    <string name="mobile_cellular_quality_1080p">Balanced (1080p)</string>
+    <string name="mobile_guide_set_reminder">Set reminder</string>
+    <string name="mobile_guide_schedule_recording">Schedule recording</string>
+    <string name="mobile_guide_watch_channel_live">Watch channel live now</string>
+    <string name="mobile_guide_now_badge">NOW</string>
 </resources>

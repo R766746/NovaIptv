@@ -666,6 +666,30 @@ fun MobileNavHost(
                                     )
                                 }
                             },
+                            onCatchupProgramClick = { channel, program ->
+                                if (guideViewModel.allowCatchup()) {
+                                    parentalGate.play(channel.id) {
+                                        navController.navigate(
+                                            MobileScreen.player(
+                                                PlayTarget.catchup(
+                                                    channelId = channel.id,
+                                                    programId = program.id,
+                                                    start = program.startMs,
+                                                    end = program.endMs,
+                                                    title = program.title,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            onRemindProgram = { channel, program ->
+                                guideViewModel.remind(channel, program)
+                            },
+                            onRecordProgram = { channel, program ->
+                                guideViewModel.select(channel, program)
+                                guideViewModel.recordSelected()
+                            },
                             onChannelClick = { channel ->
                                 parentalGate.play(channel.id) {
                                     navController.navigate(

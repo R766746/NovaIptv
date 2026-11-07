@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.iptv.BuildConfig
 import com.nova.iptv.R
+import com.nova.iptv.core.network.CellularStreamingPolicy
 import com.nova.iptv.core.util.RecordingSettingsPolicy
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.local.ParentalSettingsPolicy
@@ -779,6 +780,47 @@ fun MobileSettingsScreen(
                                     onUpdate { s -> s.copy(heroTrailers = checked) }
                                 },
                             )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_cellular_warn),
+                        summary = stringResource(R.string.mobile_settings_cellular_warn_summary),
+                        icon = Icons.Default.Warning,
+                        iconTint = Color(0xFFFFB020),
+                        trailing = {
+                            Switch(
+                                checked = settings.warnOnCellular,
+                                onCheckedChange = { checked ->
+                                    onUpdate { s -> s.copy(warnOnCellular = checked) }
+                                },
+                            )
+                        },
+                    )
+                    MobileSettingsDivider()
+
+                    val cellularQualityLabel = when (CellularStreamingPolicy.normalizeBitrateKbps(settings.cellularMaxBitrateKbps)) {
+                        CellularStreamingPolicy.BITRATE_DATA_SAVER_720P_KBPS -> stringResource(R.string.mobile_cellular_quality_720p)
+                        CellularStreamingPolicy.BITRATE_BALANCED_1080P_KBPS -> stringResource(R.string.mobile_cellular_quality_1080p)
+                        else -> stringResource(R.string.mobile_cellular_quality_unlimited)
+                    }
+                    MobileSettingsRow(
+                        title = stringResource(R.string.mobile_settings_cellular_quality),
+                        summary = stringResource(R.string.mobile_settings_cellular_quality_summary),
+                        icon = Icons.Default.Dns,
+                        iconTint = Color(0xFF00D2A0),
+                        onClick = {
+                            onUpdate { s ->
+                                s.copy(
+                                    cellularMaxBitrateKbps = CellularStreamingPolicy.nextBitrateChoiceKbps(
+                                        s.cellularMaxBitrateKbps,
+                                    ),
+                                )
+                            }
+                        },
+                        trailing = {
+                            MobileSettingsValueBadge(text = cellularQualityLabel)
                         },
                     )
                 }

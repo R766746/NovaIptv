@@ -206,8 +206,7 @@ class RecordingService : Service() {
         if (activeIds.isEmpty()) {
             stopSelf(startId)
         } else {
-            activeIds.forEach { id -> stopAndKeepRecording(id) }
-            stopSelf(startId)
+            activeIds.forEach(::stopAndKeepRecording)
         }
     }
 
@@ -220,12 +219,6 @@ class RecordingService : Service() {
         }
         scope.cancel()
         super.onDestroy()
-    }
-
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        val ids = sessions.keys.toList()
-        Timber.w("Recording foreground-service time limit reached count=%d type=%d", ids.size, fgsType)
-        if (ids.isEmpty()) stopSelf(startId) else ids.forEach(::stopAndKeepRecording)
     }
 
     private fun shouldStop(id: String): Boolean = endRequests.containsKey(id)

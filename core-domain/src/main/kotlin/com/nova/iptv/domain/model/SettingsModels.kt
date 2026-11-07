@@ -124,6 +124,8 @@ data class AppSettings(
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",
     val debugEpgTimes: Boolean = false,
+    val warnOnCellular: Boolean = true,
+    val cellularMaxBitrateKbps: Int = 0,
 ) {
     val previewAllowed: Boolean get() = preview
 }

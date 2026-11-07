@@ -178,6 +178,8 @@ class SettingsRepository @Inject constructor(
             p[Keys.groupOrder] = next.groupOrderJson
             p[Keys.strip] = next.nameStripTokens
             p[Keys.debugEpg] = next.debugEpgTimes
+            p[Keys.warnOnCellular] = next.warnOnCellular
+            p[Keys.cellularMaxBitrateKbps] = next.cellularMaxBitrateKbps
         }
         Unit
     }
@@ -390,6 +392,8 @@ class SettingsRepository @Inject constructor(
             groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
             debugEpgTimes = getOr(Keys.debugEpg, false),
+            warnOnCellular = getOr(Keys.warnOnCellular, true),
+            cellularMaxBitrateKbps = getOr(Keys.cellularMaxBitrateKbps, 0),
         )
     }
 
@@ -496,6 +500,8 @@ class SettingsRepository @Inject constructor(
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")
         val debugEpg = booleanPreferencesKey("debugEpg")
+        val warnOnCellular = booleanPreferencesKey("warnOnCellular")
+        val cellularMaxBitrateKbps = intPreferencesKey("cellularMaxBitrateKbps")
         val providerReportedLimits = stringPreferencesKey("providerReportedConnectionLimits")
         val providerManualLimits = stringPreferencesKey("providerManualConnectionLimits")
         val pendingRestoreFlags = stringPreferencesKey("pendingRestoreFlags")

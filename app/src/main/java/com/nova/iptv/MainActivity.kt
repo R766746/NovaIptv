@@ -1,32 +1,39 @@
 package com.nova.iptv
 
 import android.Manifest
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
-import android.content.res.Configuration
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.os.Build
-import android.view.WindowManager
-import android.os.Bundle
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.core.util.isTvDevice
 import com.nova.iptv.data.discovery.TvWatchNextContract
 import com.nova.iptv.data.discovery.TvWatchNextLaunchPolicy
+import com.nova.iptv.data.local.SettingsRepository
+import com.nova.iptv.data.player.PipPolicy
+import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.PlayerMediaSessionController
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.data.recordings.ReminderNotifier
 import com.nova.iptv.data.recordings.ReminderRepository
@@ -34,14 +41,15 @@ import com.nova.iptv.nav.NovaNav
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var playerManager: PlayerManager
+    @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var reminderNotifier: ReminderNotifier
     @Inject lateinit var reminderRepository: ReminderRepository
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
@@ -49,6 +57,38 @@ class MainActivity : ComponentActivity() {
     private val searchLaunch = MutableStateFlow<PlayTarget?>(null)
     private val _pictureInPictureMode = MutableStateFlow(false)
     internal val pictureInPictureMode = _pictureInPictureMode.asStateFlow()
+
+    private var mediaSessionController: PlayerMediaSessionController? = null
+    private var pipReceiverRegistered = false
+    private var pipPlayerScreenActive = false
+    private var pipPlaying = false
+    private var pipBuffering = false
+    private var pipTitle: String = ""
+    private var pipAspect: Rational = Rational(16, 9)
+
+    private val pipControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_PIP_TOGGLE_PLAY) return
+            val player = playerManager.attachablePlayer() ?: return
+            val nextPlaying = if (player.isPlaying) {
+                player.pause()
+                false
+            } else {
+                player.play()
+                true
+            }
+            pipPlaying = nextPlaying
+            mediaSessionController?.update(
+                active = pipPlayerScreenActive || isInPictureInPictureMode,
+                playing = nextPlaying,
+                buffering = pipBuffering,
+                title = pipTitle,
+                positionMs = runCatching { player.currentPosition }.getOrDefault(0L),
+            )
+            refreshPictureInPictureParams()
+        }
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -61,8 +101,27 @@ class MainActivity : ComponentActivity() {
         watchNextLaunch.value = intent.toWatchNextTarget()
         searchLaunch.value = intent.toSearchTarget()
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
+        if (isTvDevice(this)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            hideSystemBars()
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            showSystemBars()
+        }
+        mediaSessionController = PlayerMediaSessionController(
+            context = this,
+            playerManager = playerManager,
+            seekStepMsProvider = { settingsRepository.settings.value.seekStepSec.coerceIn(5, 120) * 1_000L },
+        )
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                pipControlReceiver,
+                IntentFilter(ACTION_PIP_TOGGLE_PLAY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            pipReceiverRegistered = true
+        }
         lifecycleScope.launch {
             playerManager.preferredDisplayModeId.collect { modeId ->
                 if (Build.VERSION.SDK_INT >= 23 && window.attributes.preferredDisplayModeId != modeId) {
@@ -95,6 +154,20 @@ class MainActivity : ComponentActivity() {
         searchLaunch.value = intent.toSearchTarget()
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            PipPolicy.shouldAutoEnterPip(
+                supportsPip = supportsPlayerPictureInPicture(),
+                isTv = isTvDevice(this),
+                playerScreenActive = pipPlayerScreenActive,
+                isPlaying = pipPlaying,
+            )
+        ) {
+            enterPlayerPictureInPicture(pipTitle)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         // Entering explicit PiP also stops the Activity on some TV firmware.
@@ -106,12 +179,64 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            runCatching { unregisterReceiver(pipControlReceiver) }
+            pipReceiverRegistered = false
+        }
+        mediaSessionController?.release()
+        mediaSessionController = null
+        super.onDestroy()
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         _pictureInPictureMode.value = isInPictureInPictureMode
+        if (!isInPictureInPictureMode && !isTvDevice(this)) {
+            if (pipPlayerScreenActive) hideSystemBars() else showSystemBars()
+        }
+    }
+
+    internal fun setPlayerImmersiveMode(immersive: Boolean) {
+        if (isTvDevice(this)) return
+        if (immersive) hideSystemBars() else showSystemBars()
+    }
+
+    internal fun setPlayerKeepScreenOn(keepOn: Boolean) {
+        if (isTvDevice(this)) return
+        if (keepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    internal fun updatePlayerSessionAndPip(
+        active: Boolean,
+        playing: Boolean,
+        buffering: Boolean,
+        title: String,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0,
+        positionMs: Long = 0L,
+    ) {
+        pipPlayerScreenActive = active
+        pipPlaying = playing
+        pipBuffering = buffering
+        pipTitle = title
+        val (num, den) = PipPolicy.clampedRationalComponents(videoWidth, videoHeight)
+        pipAspect = Rational(num, den)
+        mediaSessionController?.update(
+            active = active || isInPictureInPictureMode,
+            playing = playing,
+            buffering = buffering,
+            title = title,
+            positionMs = positionMs,
+        )
+        refreshPictureInPictureParams()
     }
 
     internal fun supportsPlayerPictureInPicture(): Boolean =
@@ -119,19 +244,52 @@ class MainActivity : ComponentActivity() {
 
     internal fun enterPlayerPictureInPicture(title: String): Boolean {
         if (!supportsPlayerPictureInPicture() || isInPictureInPictureMode) return false
+        if (title.isNotBlank()) pipTitle = title
+        val params = buildPictureInPictureParams(pipTitle)
+        return runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
+    }
+
+    private fun refreshPictureInPictureParams() {
+        if (!supportsPlayerPictureInPicture()) return
+        runCatching { setPictureInPictureParams(buildPictureInPictureParams(pipTitle)) }
+    }
+
+    private fun buildPictureInPictureParams(title: String): PictureInPictureParams {
         val sourceRect = Rect().also(window.decorView::getGlobalVisibleRect)
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
+        val actionLabel = getString(if (pipPlaying) R.string.player_pause else R.string.play)
+        val iconRes = if (pipPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleIntent = PendingIntent.getBroadcast(
+            this,
+            REQUEST_PIP_TOGGLE_PLAY,
+            Intent(ACTION_PIP_TOGGLE_PLAY).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val playPauseAction = RemoteAction(
+            Icon.createWithResource(this, iconRes),
+            actionLabel,
+            actionLabel,
+            toggleIntent,
+        )
+        val autoEnter = PipPolicy.shouldAutoEnterPip(
+            supportsPip = supportsPlayerPictureInPicture(),
+            isTv = isTvDevice(this),
+            playerScreenActive = pipPlayerScreenActive,
+            isPlaying = pipPlaying,
+        )
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(pipAspect)
             .setSourceRectHint(sourceRect)
+            .setActions(listOf(playPauseAction))
             .apply {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    setAutoEnterEnabled(false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setAutoEnterEnabled(autoEnter)
                     setSeamlessResizeEnabled(true)
                 }
-                if (Build.VERSION.SDK_INT >= 33 && title.isNotBlank()) setTitle(title)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && title.isNotBlank()) {
+                    setTitle(title)
+                }
             }
             .build()
-        return runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
     }
 
     private fun hideSystemBars() {
@@ -140,6 +298,11 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+    }
+
+    private fun showSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -157,6 +320,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PERMISSION_PREFERENCES = "runtime_permission_prompts"
         private const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        private const val ACTION_PIP_TOGGLE_PLAY = "com.nova.iptv.action.PIP_TOGGLE_PLAY"
+        private const val REQUEST_PIP_TOGGLE_PLAY = 4108
     }
 }
 
@@ -207,7 +372,7 @@ fun NovaApp(
     onSearchConsumed: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val isTv = androidx.compose.runtime.remember(context) { com.nova.iptv.core.util.isTvDevice(context) }
+    val isTv = androidx.compose.runtime.remember(context) { isTvDevice(context) }
     if (isTv) {
         NovaNav(
             reminderLaunch = reminderLaunch,

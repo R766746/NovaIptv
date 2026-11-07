@@ -2,7 +2,6 @@
 
 package com.nova.iptv.ui.mobile.player
 
-import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -16,20 +15,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -55,6 +59,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +80,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +104,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nova.iptv.MainActivity
 import com.nova.iptv.R
+import com.nova.iptv.core.network.CellularStreamingPolicy
 import com.nova.iptv.data.cast.CastDevice
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.PlayerManager
@@ -107,6 +114,7 @@ import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
 import com.nova.iptv.ui.mobile.parental.MobilePinDialog
+import com.nova.iptv.ui.mobile.rememberMobileHaptics
 import com.nova.iptv.ui.player.PlayerUiState
 import com.nova.iptv.ui.player.PlayerViewModel
 import com.nova.iptv.ui.player.SleepTimerBadge
@@ -116,13 +124,8 @@ import com.nova.iptv.ui.player.QuickListState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-
-/** Double tap left/right of this fraction of the width seeks backwards/forwards. */
-private const val SEEK_ZONE_FRACTION = 1f / 3f
-
-/** How far a single double-tap or button press jumps, matching the TV rewind/forward buttons. */
-private const val SEEK_STEP_MS = 10_000L
 
 /** Controls disappear after this long without interaction while playback is running. */
 private const val CONTROLS_TIMEOUT_MS = 4_000L
@@ -158,9 +161,23 @@ fun MobilePlayerScreen(
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
+    val mobileHaptics = rememberMobileHaptics()
+    val coroutineScope = rememberCoroutineScope()
+    val appSettings by vm.settings.settings.collectAsStateWithLifecycle()
+    val seekStepSec = remember(appSettings.seekStepSec) {
+        PlayerTouchGestureMath.clampSeekStepSec(appSettings.seekStepSec)
+    }
+    val seekStepMs = seekStepSec * 1_000L
+    val inPipMode = if (activity != null) {
+        activity.pictureInPictureMode.collectAsStateWithLifecycle().value
+    } else {
+        false
+    }
 
     val playing by playerField(vm, false) { it.isPlaying }
     val buffering by playerField(vm, false) { it.isBuffering }
+    val seekable by playerField(vm, false) { it.seekable }
+    val duration by playerField(vm, 0L) { it.duration }
     val error by playerField(vm, null as String?) { it.error }
     val message by playerField(vm, null as String?) { it.message }
     val isLive by playerField(vm, false) { it.isLive }
@@ -174,6 +191,16 @@ fun MobilePlayerScreen(
     val castAvailable by playerField(vm, false) { it.castAvailable }
     val castDeviceName by playerField(vm, "") { it.castDeviceName }
     val castDevices by playerField(vm, emptyList<CastDevice>()) { it.castDevices }
+
+    val onCellular by vm.playerManager.cellularObserver.isOnCellular.collectAsStateWithLifecycle()
+    val cellularSessionApproved by vm.playerManager.cellularObserver.sessionApproved.collectAsStateWithLifecycle()
+    val showCellularPrompt = !inPipMode && CellularStreamingPolicy.shouldWarnOnCellular(
+        isTv = false,
+        hasCellularTransport = onCellular,
+        hasWifiOrEthernetTransport = !onCellular,
+        warnEnabled = appSettings.warnOnCellular,
+        sessionApproved = cellularSessionApproved,
+    )
 
     val displayTitle = channelName?.takeIf { it.isNotBlank() }
         ?: target.title?.takeIf { it.isNotBlank() }
@@ -191,6 +218,55 @@ fun MobilePlayerScreen(
 
     LaunchedEffect(target.id, target.kind, target.url) {
         vm.bind(target)
+    }
+
+    DisposableEffect(activity) {
+        activity?.setPlayerImmersiveMode(true)
+        onDispose {
+            activity?.setPlayerImmersiveMode(false)
+            activity?.setPlayerKeepScreenOn(false)
+            activity?.updatePlayerSessionAndPip(
+                active = false,
+                playing = false,
+                buffering = false,
+                title = "",
+            )
+        }
+    }
+
+    LaunchedEffect(activity, playing, buffering) {
+        activity?.setPlayerKeepScreenOn(playing || buffering)
+    }
+
+    LaunchedEffect(activity, playing, buffering, displayTitle) {
+        val player = vm.playerManager.attachablePlayer()
+        val videoSize = player?.videoSize
+        activity?.updatePlayerSessionAndPip(
+            active = true,
+            playing = playing,
+            buffering = buffering,
+            title = displayTitle,
+            videoWidth = videoSize?.width ?: 0,
+            videoHeight = videoSize?.height ?: 0,
+            positionMs = runCatching { player?.currentPosition ?: 0L }.getOrDefault(0L),
+        )
+    }
+
+    LaunchedEffect(inPipMode) {
+        if (inPipMode) {
+            optionsOpen = false
+            channelsOpen = false
+            castOpen = false
+            controlsVisible = false
+            gestureIndicator = null
+            seekBadge = null
+        }
+    }
+
+    LaunchedEffect(showCellularPrompt, playing) {
+        if (showCellularPrompt && playing) {
+            vm.playerManager.attachablePlayer()?.pause()
+        }
     }
 
     DisposableEffect(vm.playerManager) {
@@ -242,179 +318,320 @@ fun MobilePlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Touch layer: taps toggle, double taps seek/play, vertical swipes set volume/brightness.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (optionsOpen) {
-                                optionsOpen = false
-                            } else {
-                                controlsVisible = !controlsVisible
-                            }
-                        },
-                        onDoubleTap = { offset ->
-                            val width = size.width.toFloat()
-                            when {
-                                offset.x < width * SEEK_ZONE_FRACTION -> flashSeek(-SEEK_STEP_MS)
-                                offset.x > width * (1f - SEEK_ZONE_FRACTION) -> flashSeek(SEEK_STEP_MS)
-                                else -> vm.togglePlayback()
-                            }
-                        },
-                    )
-                }
-                .pointerInput(Unit) {
-                    var leftSide = true
-                    detectVerticalDragGestures(
-                        onDragStart = { offset -> leftSide = offset.x < size.width / 2f },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            val span = size.height.toFloat().coerceAtLeast(1f)
-                            val delta = -dragAmount / span
-                            val volume = gestureVolume
-                            if (leftSide || volume == null) {
-                                val value = gestureBrightness.adjust(delta)
-                                gestureIndicator = PlayerGestureIndicator.Brightness(value)
-                            } else {
-                                val level = volume.adjust(delta)
-                                gestureIndicator = PlayerGestureIndicator.Volume(level, volume.max)
-                            }
-                        },
-                        onDragEnd = { gestureIndicator = null },
-                        onDragCancel = { gestureIndicator = null },
-                    )
-                },
-        )
-
-        if (buffering) {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-
-        gestureIndicator?.let { indicator ->
-            PlayerGestureBadge(
-                indicator = indicator,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
-
-        seekBadge?.let { seconds ->
-            PlayerSeekBadge(
-                seconds = seconds,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            LaunchedEffect(seconds) {
-                delay(600)
-                seekBadge = null
+        if (inPipMode) {
+            if (buffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(24.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
-        }
-
-        if (zapCardVisible && isLive) {
-            PlayerZapCard(
-                vm = vm,
+        } else {
+            // Unified touch layer: taps toggle, double taps seek/play with haptics,
+            // horizontal swipes scrub VOD/catchup, vertical swipes adjust brightness/volume immediately.
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 72.dp),
-            )
-        }
-
-        PlayerNextEpisodeCard(vm = vm, countdown = nextCountdown, modifier = Modifier.align(Alignment.BottomEnd))
-
-        error?.let { text ->
-            PlayerErrorCard(
-                message = text,
-                onRetry = { vm.retry() },
-                onExternal = {
-                    val url = vm.state.value.target?.url.orEmpty()
-                    val opened = vm.playerManager.openExternal(
-                        url,
-                        vm.settings.settings.value.externalPlayerPackage.ifBlank { null },
-                    )
-                    if (!opened) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.player_external_unavailable),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                    .fillMaxSize()
+                    .pointerInput(seekStepMs, optionsOpen) {
+                        detectTapGestures(
+                            onTap = {
+                                if (optionsOpen) {
+                                    optionsOpen = false
+                                } else {
+                                    controlsVisible = !controlsVisible
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                when (PlayerTouchGestureMath.doubleTapZone(offset.x, size.width.toFloat())) {
+                                    DoubleTapZone.BACKWARD -> {
+                                        mobileHaptics.tick()
+                                        flashSeek(-seekStepMs)
+                                    }
+                                    DoubleTapZone.FORWARD -> {
+                                        mobileHaptics.tick()
+                                        flashSeek(seekStepMs)
+                                    }
+                                    DoubleTapZone.CENTER -> {
+                                        mobileHaptics.confirm()
+                                        vm.togglePlayback()
+                                    }
+                                }
+                            },
+                        )
                     }
-                },
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
+                    .pointerInput(seekable, duration) {
+                        val slop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val leftSide = down.position.x < size.width / 2f
+                            var axis = DragAxis.NONE
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var prevPos = down.position
+                            var scrubStartMs = 0L
+                            var scrubTargetMs: Long? = null
 
-        message?.let { text ->
-            PlayerMessageBadge(text = text, modifier = Modifier.align(Alignment.BottomCenter))
-        }
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val stepDx = change.position.x - prevPos.x
+                                val stepDy = change.position.y - prevPos.y
+                                prevPos = change.position
+                                totalDx += stepDx
+                                totalDy += stepDy
 
-        AnimatedVisibility(
-            visible = controlsVisible && !optionsOpen && !channelsOpen,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                PlayerTopBar(
-                    title = displayTitle,
-                    vm = vm,
-                    clock24h = clock24h,
-                    sleepTimerEndAtMs = sleepTimerEndAtMs,
-                    isLive = isLive,
-                    onBack = onBack,
-                    onChannels = if (isLive) {
-                        {
-                            vm.openQuickChannelList()
-                            channelsOpen = true
-                        }
-                    } else null,
-                    onPictureInPicture = activity?.let { host ->
-                        if (host.supportsPlayerPictureInPicture()) {
-                            {
-                                vm.prepareForPictureInPicture()
-                                if (!host.enterPlayerPictureInPicture(displayTitle)) {
-                                    vm.showPictureInPictureUnavailable(
-                                        context.getString(R.string.player_picture_in_picture_unavailable),
+                                if (axis == DragAxis.NONE) {
+                                    axis = PlayerTouchGestureMath.classifyDragAxis(
+                                        dxPx = totalDx,
+                                        dyPx = totalDy,
+                                        touchSlopPx = slop,
+                                        seekable = seekable && duration > 0L,
                                     )
+                                    if (axis == DragAxis.HORIZONTAL) {
+                                        scrubStartMs = vm.state.value.position.coerceAtLeast(0L)
+                                        mobileHaptics.tick()
+                                    }
+                                }
+
+                                when (axis) {
+                                    DragAxis.HORIZONTAL -> {
+                                        change.consume()
+                                        val targetMs = PlayerTouchGestureMath.computeHorizontalScrubTargetMs(
+                                            startPositionMs = scrubStartMs,
+                                            totalDxPx = totalDx,
+                                            widthPx = size.width.toFloat(),
+                                            durationMs = duration,
+                                        )
+                                        scrubTargetMs = targetMs
+                                        gestureIndicator = PlayerGestureIndicator.Scrub(
+                                            targetMs = targetMs,
+                                            deltaMs = targetMs - scrubStartMs,
+                                            durationMs = duration,
+                                        )
+                                    }
+                                    DragAxis.VERTICAL -> {
+                                        change.consume()
+                                        val span = size.height.toFloat().coerceAtLeast(1f)
+                                        val delta = -stepDy / span
+                                        val volume = gestureVolume
+                                        if (leftSide || volume == null) {
+                                            val value = gestureBrightness.adjust(delta)
+                                            gestureIndicator = PlayerGestureIndicator.Brightness(value)
+                                        } else {
+                                            val level = volume.adjust(delta)
+                                            gestureIndicator = PlayerGestureIndicator.Volume(level, volume.max)
+                                        }
+                                    }
+                                    DragAxis.NONE -> Unit
                                 }
                             }
-                        } else null
-                    },
-                    onOptions = { optionsOpen = true },
-                    onCast = if (castAvailable) {
-                        {
-                            vm.openCastSheet()
-                            castOpen = true
-                        }
-                    } else null,
-                    castDeviceName = castDeviceName,
-                    isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
-                    onToggleOrientation = {
-                        activity?.let { act ->
-                            val current = act.resources.configuration.orientation
-                            act.requestedOrientation = if (current == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+                            if (axis == DragAxis.HORIZONTAL) {
+                                scrubTargetMs?.let { targetMs ->
+                                    vm.playerManager.seekTo(targetMs)
+                                    mobileHaptics.tick()
+                                }
                             }
+                            gestureIndicator = null
                         }
                     },
-                )
+            )
 
-                Spacer(modifier = Modifier.weight(1f))
-
-                PlayerBottomControls(
-                    vm = vm,
-                    isLive = isLive,
-                    clock24h = clock24h,
-                    onSeekBack = { flashSeek(-SEEK_STEP_MS) },
-                    onSeekForward = { flashSeek(SEEK_STEP_MS) },
-                    landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+            if (buffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
+
+            gestureIndicator?.let { indicator ->
+                PlayerGestureBadge(
+                    indicator = indicator,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            seekBadge?.let { seconds ->
+                PlayerSeekBadge(
+                    seconds = seconds,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                LaunchedEffect(seconds) {
+                    delay(600)
+                    seekBadge = null
+                }
+            }
+
+            if (zapCardVisible && isLive) {
+                PlayerZapCard(
+                    vm = vm,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 72.dp),
+                )
+            }
+
+            PlayerNextEpisodeCard(vm = vm, countdown = nextCountdown, modifier = Modifier.align(Alignment.BottomEnd))
+
+            error?.let { text ->
+                PlayerErrorCard(
+                    message = text,
+                    onRetry = { vm.retry() },
+                    onExternal = {
+                        val url = vm.state.value.target?.url.orEmpty()
+                        val opened = vm.playerManager.openExternal(
+                            url,
+                            vm.settings.settings.value.externalPlayerPackage.ifBlank { null },
+                        )
+                        if (!opened) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.player_external_unavailable),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            message?.let { text ->
+                PlayerMessageBadge(text = text, modifier = Modifier.align(Alignment.BottomCenter))
+            }
+
+            AnimatedVisibility(
+                visible = controlsVisible && !optionsOpen && !channelsOpen,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PlayerTopBar(
+                        title = displayTitle,
+                        vm = vm,
+                        clock24h = clock24h,
+                        sleepTimerEndAtMs = sleepTimerEndAtMs,
+                        isLive = isLive,
+                        onBack = onBack,
+                        onChannels = if (isLive) {
+                            {
+                                vm.openQuickChannelList()
+                                channelsOpen = true
+                            }
+                        } else null,
+                        onPictureInPicture = activity?.let { host ->
+                            if (host.supportsPlayerPictureInPicture()) {
+                                {
+                                    vm.prepareForPictureInPicture()
+                                    if (!host.enterPlayerPictureInPicture(displayTitle)) {
+                                        vm.showPictureInPictureUnavailable(
+                                            context.getString(R.string.player_picture_in_picture_unavailable),
+                                        )
+                                    }
+                                }
+                            } else null
+                        },
+                        onOptions = { optionsOpen = true },
+                        onCast = if (castAvailable) {
+                            {
+                                vm.openCastSheet()
+                                castOpen = true
+                            }
+                        } else null,
+                        castDeviceName = castDeviceName,
+                        isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+                        onToggleOrientation = {
+                            activity?.let { act ->
+                                val current = act.resources.configuration.orientation
+                                act.requestedOrientation = if (current == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                }
+                            }
+                        },
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    PlayerBottomControls(
+                        vm = vm,
+                        isLive = isLive,
+                        clock24h = clock24h,
+                        seekStepSec = seekStepSec,
+                        onSeekBack = {
+                            mobileHaptics.tick()
+                            flashSeek(-seekStepMs)
+                        },
+                        onSeekForward = {
+                            mobileHaptics.tick()
+                            flashSeek(seekStepMs)
+                        },
+                        landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+                    )
+                }
+            }
         }
+    }
+
+    if (showCellularPrompt) {
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text(stringResource(R.string.mobile_cellular_warn_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.mobile_cellular_warn_body))
+                    TextButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                vm.settings.update {
+                                    it.copy(cellularMaxBitrateKbps = CellularStreamingPolicy.BITRATE_DATA_SAVER_720P_KBPS)
+                                }
+                            }
+                            vm.playerManager.cellularObserver.approveForSession()
+                            vm.playerManager.attachablePlayer()?.play()
+                        },
+                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.mobile_cellular_play_saver))
+                    }
+                    TextButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                vm.settings.update { it.copy(warnOnCellular = false) }
+                            }
+                            vm.playerManager.cellularObserver.approveForSession()
+                            vm.playerManager.attachablePlayer()?.play()
+                        },
+                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.mobile_cellular_always_allow))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.playerManager.cellularObserver.approveForSession()
+                        vm.playerManager.attachablePlayer()?.play()
+                    },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.mobile_cellular_play_once))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     if (castOpen) {
@@ -595,10 +812,14 @@ private fun PlayerTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.cd_back),
@@ -631,7 +852,10 @@ private fun PlayerTopBar(
                 }
             }
             if (isLive && onChannels != null) {
-                IconButton(onClick = onChannels) {
+                IconButton(
+                    onClick = onChannels,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Default.List,
                         contentDescription = stringResource(R.string.mobile_player_channel_list),
@@ -640,7 +864,10 @@ private fun PlayerTopBar(
                 }
             }
             if (onPictureInPicture != null) {
-                IconButton(onClick = onPictureInPicture) {
+                IconButton(
+                    onClick = onPictureInPicture,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Default.Videocam,
                         contentDescription = stringResource(R.string.player_picture_in_picture),
@@ -650,7 +877,10 @@ private fun PlayerTopBar(
             }
             // Only where Cast exists and the phone has a LAN address the TV can reach.
             if (onCast != null) {
-                IconButton(onClick = onCast) {
+                IconButton(
+                    onClick = onCast,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Default.Cast,
                         contentDescription = if (castDeviceName.isBlank()) {
@@ -663,7 +893,10 @@ private fun PlayerTopBar(
                 }
             }
             if (onToggleOrientation != null) {
-                IconButton(onClick = onToggleOrientation) {
+                IconButton(
+                    onClick = onToggleOrientation,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Icon(
                         imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                         contentDescription = stringResource(
@@ -673,7 +906,10 @@ private fun PlayerTopBar(
                     )
                 }
             }
-            IconButton(onClick = onOptions) {
+            IconButton(
+                onClick = onOptions,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.remote_action_options),
@@ -695,6 +931,7 @@ private fun PlayerBottomControls(
     vm: PlayerViewModel,
     isLive: Boolean,
     clock24h: Boolean,
+    seekStepSec: Int,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
     landscape: Boolean,
@@ -709,6 +946,7 @@ private fun PlayerBottomControls(
         modifier = Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(horizontal = 12.dp, vertical = if (landscape) 12.dp else 20.dp),
     ) {
         PlayerProgressRow(vm = vm, isLive = isLive, clock24h = clock24h)
@@ -741,7 +979,7 @@ private fun PlayerBottomControls(
                 icon = Icons.Default.FastRewind,
                 label = stringResource(R.string.player_rewind),
                 enabled = seekable,
-                badge = "10",
+                badge = seekStepSec.toString(),
                 onClick = onSeekBack,
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -765,7 +1003,7 @@ private fun PlayerBottomControls(
                 icon = Icons.Default.FastForward,
                 label = stringResource(R.string.player_forward),
                 enabled = seekable,
-                badge = "10",
+                badge = seekStepSec.toString(),
                 onClick = onSeekForward,
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -841,7 +1079,7 @@ private fun PlayerProgressRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .height(48.dp)
                     .pointerInput(duration) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
@@ -950,7 +1188,11 @@ private fun PlayerActionIcon(
     badge: String? = null,
 ) {
     Box(contentAlignment = Alignment.Center) {
-        IconButton(onClick = onClick, enabled = enabled) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
@@ -1003,7 +1245,11 @@ private fun PlayerGestureBadge(indicator: PlayerGestureIndicator, modifier: Modi
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (indicator is PlayerGestureIndicator.Volume) Icons.Default.VolumeUp else Icons.Default.Tv,
+                    imageVector = when (indicator) {
+                        is PlayerGestureIndicator.Volume -> Icons.Default.VolumeUp
+                        is PlayerGestureIndicator.Brightness -> Icons.Default.Tv
+                        is PlayerGestureIndicator.Scrub -> if (indicator.deltaMs >= 0L) Icons.Default.FastForward else Icons.Default.FastRewind
+                    },
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
@@ -1013,6 +1259,11 @@ private fun PlayerGestureBadge(indicator: PlayerGestureIndicator, modifier: Modi
                     text = when (indicator) {
                         is PlayerGestureIndicator.Volume -> "${indicator.level * 100 / indicator.max}%"
                         is PlayerGestureIndicator.Brightness -> "${(indicator.value * 100).roundToInt()}%"
+                        is PlayerGestureIndicator.Scrub -> {
+                            val deltaSec = (indicator.deltaMs / 1_000L).toInt()
+                            val deltaLabel = if (deltaSec >= 0) "+${deltaSec}s" else "${deltaSec}s"
+                            "${TimeFmt.duration(indicator.targetMs)} ($deltaLabel)"
+                        }
                     },
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
@@ -1022,6 +1273,10 @@ private fun PlayerGestureBadge(indicator: PlayerGestureIndicator, modifier: Modi
             val progress = when (indicator) {
                 is PlayerGestureIndicator.Volume -> indicator.level.toFloat() / indicator.max
                 is PlayerGestureIndicator.Brightness -> indicator.value
+                is PlayerGestureIndicator.Scrub ->
+                    if (indicator.durationMs > 0L) {
+                        (indicator.targetMs.toFloat() / indicator.durationMs).coerceIn(0f, 1f)
+                    } else 0f
             }
             LinearProgressIndicator(
                 progress = { progress },
@@ -1702,6 +1957,7 @@ private fun SheetRow(
 private sealed interface PlayerGestureIndicator {
     data class Volume(val level: Int, val max: Int) : PlayerGestureIndicator
     data class Brightness(val value: Float) : PlayerGestureIndicator
+    data class Scrub(val targetMs: Long, val deltaMs: Long, val durationMs: Long) : PlayerGestureIndicator
 }
 
 /**
