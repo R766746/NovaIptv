@@ -96,7 +96,7 @@ Last verified: **2026-11-11**. This is the current snapshot; inspect source and 
     - Next episode (S01E02): previous results and status cleared; download returned S01E02 releases only and attached ("On · English").
     - Not exercised on device: switching titles during a download (covered by unit tests), quota / rate-limit / invalid-file messages.
   - Found while testing (not subtitle work, not fixed): on the Add playlist form, Down from Password focuses Cancel instead of Add playlist; a failed Xtream login (401) followed by a corrected retry left the "Updating playlist" dialog stuck (process idle, nothing saved) until a force-stop; after import the TV Guide showed "No channels in this guide".
-  - Next: P5 Media3 upgrade evaluation (separate branch).
+  - P5 (Media3 upgrade evaluation) done — not upgraded. Latest stable is 1.11.1 (10 Sep 2026; 1.12.0 is beta). Its notes list no fix for the `replaceMediaItem` subtitle limitation and nothing for Amlogic, so both workarounds stay; 1.11.0/1.11.1 do touch video-surface handling (relevant to the Onn hand-off stall) and remove APIs the app does not use. Trial build on a throwaway branch failed: Media3 1.11.1 brings `kotlin-stdlib` 2.2.10 while the project compiles with Kotlin 2.0.21 / KSP 2.0.21-1.0.28 (`kspTvDebugKotlin`: "metadata 2.2.0, expected 2.0.0"). Upgrading Media3 therefore needs a Kotlin 2.2 toolchain migration (Kotlin, KSP, Compose compiler, Hilt) first — a separate task, after which the 20-cycle Onn hand-off test and the subtitle device checks must be repeated.
 - Play Console upload/publication status is not recorded here; verify it in Play Console rather than inferring it from the build or device tests.
 
 ## Product and engineering guardrails
