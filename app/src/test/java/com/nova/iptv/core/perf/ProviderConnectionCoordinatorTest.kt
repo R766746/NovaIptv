@@ -121,4 +121,36 @@ class ProviderConnectionCoordinatorTest {
         assertEquals(0, coordinator.activeCount("pl-1"))
         assertEquals(1, coordinator.activeCount("pl-2"))
     }
+
+    @Test
+    fun demotedPreviewRetainsLeaseAndTriggersWarningOnConcurrentRecording() = runBlocking {
+        limitsFlow.value = ProviderConnectionLimits(
+            reported = mapOf("pl-1" to 1),
+        )
+
+        // 1. Home preview acquires lease
+        val previewResult = coordinator.acquire("pl-1", ConnectionSource.PREVIEW, "ch1", "Preview Ch 1")
+        assertTrue(previewResult is LeaseAcquireResult.Granted)
+        assertEquals(1, coordinator.activeCount("pl-1"))
+
+        // 2. Fullscreen promotes preview: releases preview lease, acquires fullscreen lease
+        coordinator.release(previewResult.lease)
+        val fullResult = coordinator.acquire("pl-1", ConnectionSource.FULLSCREEN_PLAYBACK, "ch1", "Ch 1")
+        assertTrue(fullResult is LeaseAcquireResult.Granted)
+        assertEquals(1, coordinator.activeCount("pl-1"))
+
+        // 3. Back pressed: fullscreen leaves, live player demoted to preview (re-acquires lease with force=true)
+        coordinator.release(fullResult.lease)
+        val demotedResult = coordinator.acquire("pl-1", ConnectionSource.PREVIEW, "ch1", "Preview Ch 1", force = true)
+        assertTrue(demotedResult is LeaseAcquireResult.Granted)
+        assertEquals(1, coordinator.activeCount("pl-1"))
+
+        // 4. Recording scheduled on another channel on the same 1-connection playlist
+        val recordResult = coordinator.acquire("pl-1", ConnectionSource.BACKGROUND_RECORDING, "ch2", "Record Ch 2")
+        assertTrue(recordResult is LeaseAcquireResult.Warning)
+        val warning = recordResult as LeaseAcquireResult.Warning
+        assertEquals(1, warning.limit)
+        assertEquals(2, warning.activeCount)
+        assertEquals(2, coordinator.activeCount("pl-1"))
+    }
 }

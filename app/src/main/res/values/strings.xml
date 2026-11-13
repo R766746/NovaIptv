@@ -189,6 +189,7 @@
     <string name="player_video_format">%1$dp</string>
     <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
     <string name="player_no_playable_url">No playable URL</string>
+    <string name="player_live_disconnected">Live stream disconnected. Press Retry to reconnect.</string>
     <string name="player_error_stalker_resolution">Could not open this portal stream. Check the portal and MAC, then retry.</string>
     <string name="player_archive_unavailable">Archive unavailable for this channel</string>
     <string name="player_previous_channel_unavailable">Previous channel is no longer available</string>
@@ -1169,4 +1170,6 @@
     <string name="player_surfer_browse_off">Channel surfer: Instant zap</string>
     <string name="player_surfer_tune_hint">Press OK to tune · ◀ ▶ Group</string>
     <string name="player_surfer_group_hint">◀ ▶ Switch group</string>
+    <string name="rating_label">Rating:</string>
+    <string name="mobile_settings_tagline">Vesper Luxe · Studio Player</string>
 </resources>

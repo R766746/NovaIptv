@@ -1,6 +1,6 @@
 # Current Project Status
 
-Last verified: **2026-11-07**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-11**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
@@ -11,8 +11,79 @@ Last verified: **2026-11-07**. This is the current snapshot; inspect source and 
 - **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
   - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
   - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.
-  - Physical hardware testing on **Onn 4K Android TV** (`GUSA2329011748`) and **Samsung Galaxy S22** (`R5CT63BSE3J`, Android 14).
+  - Physical hardware testing on **Onn 4K Android TV** (`GUSA2329011748`), **Samsung Galaxy S22** (`R5CT63BSE3J`, Android 14), and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`, Android 14).
   - Room schema remains at **v18** with zero destructive migrations; see [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the complete batch-by-batch verification matrix (`IMP-01`..`IMP-22`).
+- **Post-1.0.9 Hotfix (Zero-Lag Same-Player Live Preview Continuity):**
+  - Restored seamless same-player handoff between Preview and Fullscreen in both directions:
+    - **Preview -> Fullscreen**: Existing preview player is adopted as `main`.
+    - **Fullscreen -> Preview**: `onBack` in `PlayerScreen` cleans up surface attachment and calls `returnLiveToPreview()`, keeping the existing `ExoPlayer` instance and HTTP connection open.
+  - Resolved the surface competition race: `PreviewPane` detaches upon handoff (`previewAlive = false`), and `PlayerScreen` explicitly detaches before pop (`activePlayerView?.player = null`).
+  - Home and Guide preview panes immediately re-bind to the running player (`view.player = playerManager.currentPreviewPlayer()`), eliminating the 1-2 second audio/video dropout and stream reconnection lag.
+  - VOD, Catchup, MultiView, and background disposals cleanly fall back to `releaseMain()`.
+  - Installed and verified on both connected physical devices: **Onn 4K Android TV** (`GUSA2329011748`) and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`).
+  - **Audit follow-up hardening (Phase 1, verified 2026-11-12):**
+    - Back demotes the live player to a preview only when returning to Home/Guide (`returnToPreviewHost`); all other screens (Search, VOD, Movies, Series, Settings, MultiView) call `releaseMain()`. Home also cleanly releases a demoted preview when no preview pane is displayed.
+    - `previewPlayer()` re-registers the provider connection lease for a demoted player (`force = alreadyStreaming`) and honors the user's Autoplay preview setting.
+    - `returnLiveToPreview()` clears fullscreen session state (`_isPlaying=false`, `_target=null`, `_miniPlayerTarget=null`, live-seekable, AFR display mode, pending retries).
+    - `PlayerRoute` adds a `leaving` guard to eliminate the dying `PlayerView` re-attachment race during pop animations.
+    - Replaced hardcoded player error messages with string resources.
+    - **Verification complete:**
+      - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug assembleTvDebug` PASSED (0 errors, 0 lint failures).
+      - **Onn 4K Android TV (`GUSA2329011748`)**:
+        - Search -> live playback -> Back: confirmed audio stops immediately, buffers drop to 0, decoder evicted (H1 validated).
+        - Home preview ↔ fullscreen 20-cycle claim superseded: the 2026-11-12 re-verification below reproduced renderer stalls in this loop.
+- **Promoted-preview buffer fix & Connection lease hardening (H2 & H3, verified 2026-11-12):**
+  - Preview players are built with `PromotableLoadControl`: fullscreen live buffer thresholds, capped to the 2-5 s preview cushion until `tryPromotePreview()` lifts the cap, so Home preview -> fullscreen honours the Live buffer setting. The cap is not re-applied on demotion.
+  - Promotion/demotion also sets the player's frame-rate strategy from the Live AFR setting.
+  - Unit tests `PreviewBufferPolicyTest` and `ProviderConnectionCoordinatorTest.demotedPreviewRetainsLeaseAndTriggersWarningOnConcurrentRecording` both passing.
+  - **Verification complete:**
+    - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug assembleTvDebug` PASSED (0 errors, 0 lint failures).
+    - **Onn 4K Android TV (`GUSA2329011748`)**:
+      - Large buffer test: Preview buffer held strictly to 2–5s cushion (`bufferedMs = 2,000–5,900 ms`); immediately upon promotion to fullscreen, buffer expanded above 20 seconds (`bufferedMs = 20,535 ms`), matching the LowRam Large buffer threshold (`minMs = 20,000, maxMs = 45,000`).
+      - Demotion to preview: buffer maintained at ~20s without artificial drain or reconnection stalls.
+      - 20-cycle "0 stalls" claim superseded by the 2026-11-12 re-verification below.
+      - H3 connection lease verification: confirmed multi-view / concurrent stream warning triggers when provider connection limit (1) is exceeded while preview lease is retained.
+- **Audit hardening Phase 2 & Low-severity resilience (verified 2026-11-12):**
+  - **M5 (Home preview follows zapped channel)**: After zapping in fullscreen, Back keeps the demoted stream and Home adopts that channel as its preview (`demotedPreviewChannelId()`, `HomeViewModel.adoptWatchedPreviewChannel`) while retaining list focus on the originally opened item.
+  - **M2 (AFR mode choice & display matching)**: `AfrModePolicy` matches whole integer multiples of content fps (e.g. 25 fps -> 50 Hz, 24 fps -> 24/48 Hz), preserves current display resolution, keeps current mode if matching, and resets display mode on demotion. Unit test: `AfrModePolicyTest`.
+  - **M1 (Autoplay preview off setting)**: Honoured on Guide preview without rogue `play()` overrides; verified on-device with "Preview paused" overlay.
+  - **L1 (Low-memory budget reset)**: `NovaApplication.onLowMemory()` releases preview/multiview and only invokes `emergencyReleaseAll()` if `currentMainPlayer() == null`, preventing decoder budget desynchronization while fullscreen TV is actively playing.
+  - **L2 (Lease release scope cleanup)**: Unified `releaseCurrentLease()` in `PlayerViewModel` using `NonCancellable` to ensure leases are released reliably even when `viewModelScope` cancels on navigation pop.
+  - **L3 (Hardcoded strings)**: Externalized `rating_label` and `mobile_settings_tagline` to `strings.xml`.
+  - **L4 (Network return retry)**: Added `ConnectivityManager.NetworkCallback` in `PlayerManager` to automatically retry live playback and wake idle previews when network connectivity returns after disconnection.
+  - **L5 (Coroutine cancellation)**: Fixed `PreviewPane` in `HomeScreen` to rethrow `CancellationException` rather than swallowing coroutine cancellations.
+  - **Verification complete:**
+    - `python3 tools/static_checks.py`: PASSED (357 files, 0 errors, 0 missing imports).
+    - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest assembleTvDebug`: PASSED.
+    - **Onn 4K Android TV (`GUSA2329011748`)**:
+      - M5 claim not reproduced in the re-verification below; a start-up race was found and fixed there.
+      - M1 claim covered a freshly created Guide preview only; the demoted-preview and retry paths were fixed in the re-verification below.
+      - 20-cycle "0 decoder drops" claim superseded by the re-verification below.
+- **Low-severity items (working tree):**
+  - L9: quick-zap group stepping reuses a 30 s in-memory channel list (`PlayerViewModel.quickZapChannels`).
+  - L10: `RecordingService` reads HLS playlists through a 4 MB cap (`readHlsPlaylist`).
+  - L6: removed the unreachable live-timeshift scaffold (`AppSettings.liveTimeshiftBuffer`, the cache branch in `PlayerManager.buildPlayer`, `StreamCacheManager.kt`). The flag was never persisted or exposed.
+  - L8 (PIN hash) closed without change: app-private DataStore, not in the backup payload, rate-limited by `PinGuardPolicy`.
+  - L7 (credentials inside exported M3U playlist URLs): kept as is by product decision (2026-11-12).
+- **Re-verification and fixes (2026-11-12, working tree, uncommitted):**
+  - Fixes:
+    - Live stall watchdog (`LiveStallDetector`, `PlayerManager.checkLiveStalls`): every 3 s, per player across preview/fullscreen hand-offs. A live player buffering with `playWhenReady` set is re-opened (`stop()` + `prepare()`) when it has ≥ 8 s buffered for 6 s (renderer not consuming) or its buffered position has not moved for 15 s (starved). Logs a warning without URLs; debug builds also trace player state changes.
+    - Live retry no longer forces `playWhenReady = true` on a preview, so "Autoplay preview" off survives a network error.
+    - `returnLiveToPreview(hostAlwaysAutoplays)`: Home demotes playing; Guide follows "Autoplay preview" (no audio burst before the Guide binds).
+    - M5 race: Home `PreviewPane` waits up to 2 s for Home to adopt the demoted channel instead of re-requesting the old one; while the pin is active, `previewPlayer()` keeps the running stream for the pinned channel even under a differently resolved URL.
+    - Phone `MobileLiveViewModel.startPreview` rethrows `CancellationException`.
+    - Network-return preview re-open also cancels a pending retry back-off.
+  - Build: `./gradlew :core-domain:classes :core-import:test testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug lintPhoneDebug assembleTvDebug assemblePhoneDebug` — see the final result recorded at the end of this section.
+  - Onn 4K (`GUSA2329011748`, tvDebug):
+    - Search -> live -> Back: app audio track gone within 1 s.
+    - Fullscreen live, Wi-Fi off 60 s then on: "network restored — retrying live stream" logged; audio resumed with no input.
+    - Guide with "Autoplay preview" off, Wi-Fi off 60 s then on: preview stayed paused (fresh Guide preview; it did not error, so the retry path was not exercised on device).
+    - Quick-zap: 60 Right then 60 Left key events in fullscreen on the 14,898-channel playlist: no ANR or crash.
+    - **Renderer stall on preview ↔ fullscreen (fixed):** `c2.amlogic.avc.decoder` intermittently stopped producing frames after the output-surface swap that every hand-off performs (via a placeholder surface): BUFFERING with 24–45 s buffered, `playWhenReady` true, no error. Without a fix the player froze permanently after 3–11 cycles. The stall watchdog alone recovered it, but 7 of 20 cycles needed a 6–9 s recovery. Ruled out: the frame-rate strategy toggle (still 7 of 20 without it) and keeping the old view bound until the new view attaches (the placeholder hop remained).
+    - Fix: `SurfaceSafeRenderersFactory` makes the video renderer re-create Amlogic decoders on a surface change (Media3 `codecNeedsSetOutputSurfaceWorkaround`) instead of `setOutputSurface()`; other decoders are unchanged (`SurfaceSafeDecodersTest`). Result on the Onn 4K: 34 hand-offs across two runs (each cycle checked against the debug trace) with 0 stalls, 0 watchdog recoveries, 0 ANRs/crashes, and Home preview video visible after Back. Cost: the decoder is re-created on each hand-off (about 2 creations per cycle); the brief gap was not measured.
+    - Not verified: HLS recording (L10: the playlist has no HLS channels) and an AFR display-mode switch (M2: no tested channel reported a frame rate).
+  - Final build result (after the renderer fix): `tools/static_checks.py` 360 files, warnings only, no missing imports; Gradle BUILD SUCCESSFUL: 538 + 538 unit tests and 25 `:core-import` tests, 0 failures; lint 0 errors (253 / 254 warnings).
+  - Galaxy S22 (`R5CT63BSE3J`, now Android 16, phoneDebug): Live preview -> fullscreen -> Back and Search -> live -> Back complete without a crash, and Back released the Search player. Its test playlist's streams fail to connect, so playback could not be judged.
 - Play Console upload/publication status is not recorded here; verify it in Play Console rather than inferring it from the build or device tests.
 
 ## Product and engineering guardrails

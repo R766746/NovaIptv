@@ -520,7 +520,7 @@ fun MobileSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Vesper Luxe · Studio Player",
+                        text = stringResource(R.string.mobile_settings_tagline),
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,

@@ -3,7 +3,8 @@ package com.nova.iptv.data.player
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
-import android.os.Build
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
@@ -21,6 +22,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -74,10 +76,26 @@ class PlayerManager @Inject constructor(
     private var preview: ExoPlayer? = null
     @Volatile private var previewUrl: String? = null
     @Volatile private var previewHandoff = false
+    // Channel still playing in a preview that was demoted from fullscreen. The user may have
+    // zapped away from the channel the host screen last previewed.
+    @Volatile private var demotedChannelId: String? = null
+    private var demotedPinPending = false
     private var mainListener: Player.Listener? = null
     private var previewListener: Player.Listener? = null
     private var previewListenerPlayer: ExoPlayer? = null
     private val retryHandler = Handler(Looper.getMainLooper())
+    // Live players that buffer forever without an error (provider keeps the socket open but sends
+    // nothing, or loading never resumes) are invisible to the error-driven retry. Sampled on
+    // retryHandler, i.e. the main thread, like every other player access here.
+    // Keyed by player, not role: one ExoPlayer moves between main and preview on every
+    // promotion/demotion, and the stall must be timed across those hand-offs.
+    private val stallDetectors = IdentityHashMap<ExoPlayer, LiveStallDetector>()
+    private val stallTick = object : Runnable {
+        override fun run() {
+            checkLiveStalls()
+            retryHandler.postDelayed(this, STALL_TICK_MS)
+        }
+    }
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private var lastKnownVodPositionMs: Long = 0L
@@ -87,6 +105,8 @@ class PlayerManager @Inject constructor(
     private val multi = mutableListOf<ExoPlayer>()
     private val multiListeners = IdentityHashMap<ExoPlayer, Player.Listener>()
     private val httpByPlayer = IdentityHashMap<ExoPlayer, OkHttpDataSource.Factory>()
+    // Preview players whose buffer can be widened to the Live buffer setting on promotion.
+    private val promotableLoadControls = IdentityHashMap<ExoPlayer, PromotableLoadControl>()
     @Volatile private var lastHeaders: Map<String, String> = emptyMap()
     private val _previewAlive = MutableStateFlow(false)
     val previewAlive: StateFlow<Boolean> = _previewAlive
@@ -127,6 +147,37 @@ class PlayerManager @Inject constructor(
     val currentAudioDelayMs = MutableStateFlow(0L)
     val currentSubtitleDelayMs = MutableStateFlow(0L)
 
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            retryHandler.post {
+                val mainPlayer = main
+                val previewPlayer = preview
+                val isLive = _target.value?.kind.equals("LIVE", true) == true
+                if (isLive && mainPlayer != null && _error.value != null && mainPlayer.playWhenReady) {
+                    // Only while the viewer is still on the stream: onActivityStop() clears
+                    // playWhenReady, and a reconnect must not start audio in the background.
+                    Timber.i("PlayerManager: network restored — retrying live stream")
+                    retry()
+                } else if (previewPlayer != null && previewUrl != null &&
+                    previewPlayer.playbackState == Player.STATE_IDLE
+                ) {
+                    // IDLE means the preview failed: either a retry is waiting out its back-off or
+                    // the retries were exhausted. Re-open now that the network is back and drop
+                    // the pending back-off. A preview that is buffering or deliberately paused is
+                    // healthy and must not be restarted, and playWhenReady is left alone so
+                    // "Autoplay preview" off stays off. This callback also fires once at
+                    // registration and on every default-network change.
+                    Timber.i("PlayerManager: network restored — re-opening preview stream")
+                    cancelLiveRetry(previewPlayer)
+                    runCatching {
+                        previewPlayer.seekToDefaultPosition()
+                        previewPlayer.prepare()
+                    }
+                }
+            }
+        }
+    }
+
     init {
         scope.launch {
             combine(
@@ -135,6 +186,71 @@ class PlayerManager @Inject constructor(
             ) { onCellular, capKbps -> onCellular to capKbps }
                 .collect { main?.let(::applyCellularBitrateCap) }
         }
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.registerDefaultNetworkCallback(networkCallback)
+        }
+        retryHandler.postDelayed(stallTick, STALL_TICK_MS)
+    }
+
+    private fun checkLiveStalls() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val m = main?.takeIf { _target.value?.kind.equals("LIVE", true) }
+        val p = preview?.takeIf { !previewHandoff }
+        stallDetectors.keys.retainAll { it === m || it === p }
+        if (m != null && sampleStall(stallDetectors.getOrPut(m) { LiveStallDetector() }, m, now)) {
+            recoverStalledLive(m, "fullscreen")
+        }
+        if (p != null && p !== m &&
+            sampleStall(stallDetectors.getOrPut(p) { LiveStallDetector() }, p, now)
+        ) {
+            recoverStalledLive(p, "preview")
+        }
+        if (com.nova.iptv.BuildConfig.DEBUG) runCatching { traceLiveState(m, p) }
+    }
+
+    private var lastStateSummary: String? = null
+
+    /** Debug trace of live player state, logged only when it changes. Never includes URLs. */
+    private fun traceLiveState(m: ExoPlayer?, p: ExoPlayer?) {
+        fun describe(player: ExoPlayer?): String = player?.let {
+            "state=${it.playbackState} pwr=${it.playWhenReady} playing=${it.isPlaying} " +
+                "supp=${it.playbackSuppressionReason} loading=${it.isLoading} " +
+                "buf=${it.totalBufferedDuration / 1000}s vol=${it.volume}"
+        } ?: "none"
+        val summary = "main[${describe(m)}] preview[${describe(p)}]"
+        if (summary != lastStateSummary) {
+            lastStateSummary = summary
+            Timber.d("PlayerManager live: %s", summary)
+        }
+    }
+
+    private fun sampleStall(detector: LiveStallDetector, player: ExoPlayer, now: Long): Boolean =
+        runCatching {
+            detector.onSample(
+                nowMs = now,
+                buffering = player.playbackState == Player.STATE_BUFFERING,
+                wantsToPlay = player.playWhenReady,
+                bufferedPositionMs = player.bufferedPosition,
+                bufferedDurationMs = player.totalBufferedDuration,
+            )
+        }.getOrDefault(false)
+
+    private fun recoverStalledLive(player: ExoPlayer, role: String) {
+        // Never log the stream URL. State and buffer figures are enough to tell a provider that
+        // stopped sending (isLoading=true) from a load that was never resumed (isLoading=false).
+        Timber.w(
+            "PlayerManager: %s live stalled (loading=%b, buffered=%d ms) — reopening",
+            role,
+            player.isLoading,
+            player.totalBufferedDuration,
+        )
+        runCatching {
+            // stop() closes the stuck connection; the media item and playWhenReady are kept.
+            player.stop()
+            player.seekToDefaultPosition()
+            player.prepare()
+        }.onFailure { Timber.w(it, "PlayerManager: %s stall recovery failed", role) }
     }
 
     fun mainPlayer(): ExoPlayer = mainPlayer(engineKind ?: EngineKind.VOD)
@@ -217,7 +333,7 @@ class PlayerManager @Inject constructor(
         queuedTarget = null
         val url = target.url.orEmpty()
         if (url.isBlank()) {
-            _error.value = "No playable URL"
+            _error.value = context.getString(com.nova.iptv.R.string.player_no_playable_url)
             return
         }
         runCatching {
@@ -305,19 +421,48 @@ class PlayerManager @Inject constructor(
     /**
      * Back from live fullscreen: keep the same decoder running in the mini
      * preview instead of stopping the stream.
+     *
+     * [hostAlwaysAutoplays] is true for a host whose preview always plays (Home); otherwise the
+     * "Autoplay preview" setting decides, so a paused-preview host (Guide) never gets a burst of
+     * audio before it binds.
      */
-    fun returnLiveToPreview(): Boolean {
+    fun returnLiveToPreview(hostAlwaysAutoplays: Boolean = true): Boolean {
         val p = main ?: return false
         if (_target.value?.kind.equals("LIVE", true) != true) return false
         if (!settings.settings.value.preview) return false
         previewUrl = _target.value?.url ?: previewUrl
+        demotedChannelId = _target.value?.let { it.channelId ?: it.id }
+        demotedPinPending = demotedChannelId != null
         preview = p
         main = null
         engineKind = null
         previewHandoff = false
+        mainListener?.let { p.removeListener(it) }
+        mainListener = null
+        // A retry queued for the MAIN role would block the preview role from scheduling its own.
+        cancelLiveRetry(p)
+        cancelVodRetry()
+        attachPreviewListener(p)
         applyTunneling(p, kind = null)
-        p.volume = 1f
-        p.playWhenReady = true
+        p.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+        p.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ false,
+        )
+        val autoPlay = hostAlwaysAutoplays || settings.settings.value.autoplayPreview
+        p.volume = if (autoPlay) 1f else 0f
+        p.playWhenReady = autoPlay
+        // The fullscreen session is over: clear its published state exactly as releaseMain()
+        // does, so the media session, PiP policy and AFR do not keep describing it.
+        _isPlaying.value = false
+        _target.value = null
+        _miniPlayerTarget.value = null
+        _isLiveSeekable.value = false
+        _preferredDisplayModeId.value = 0
+        _error.value = null
         _previewAlive.value = true
         budget.adoptPreviewFromFullscreen()
         return true
@@ -348,9 +493,17 @@ class PlayerManager @Inject constructor(
             /* handleAudioFocus = */ true,
         )
         attachMainListener(p)
+        // This player was built for the preview role: lift its 2-5 s buffer cap to the user's
+        // Live buffer setting and give it the fullscreen frame-rate strategy.
+        promotableLoadControls[p]?.promoted = true
+        p.videoChangeFrameRateStrategy =
+            if (settings.settings.value.liveAfr) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+            else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         main = p
         preview = null
         previewHandoff = false
+        demotedChannelId = null
+        demotedPinPending = false
         _previewAlive.value = false
         budget.releasePreview()
         // `acquireFullscreen` deliberately refuses while MultiView holds the decoders. That refusal
@@ -380,6 +533,8 @@ class PlayerManager @Inject constructor(
         val p = preview
         preview = null
         previewUrl = null
+        demotedChannelId = null
+        demotedPinPending = false
         _previewAlive.value = false
         cancelLiveRetry(p)
         detachPreviewListener(p)
@@ -447,6 +602,12 @@ class PlayerManager @Inject constructor(
             override fun onTracksChanged(tracks: Tracks) {
                 applyAfr(player)
             }
+            override fun onRenderedFirstFrame() {
+                applyAfr(player)
+            }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                applyAfr(player)
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (player === main && _target.value?.kind.equals("LIVE", true) == false) {
                     if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
@@ -460,6 +621,7 @@ class PlayerManager @Inject constructor(
                 val target = _target.value
                 val isLive = target?.kind.equals("LIVE", true)
                 if (playbackState == Player.STATE_READY) {
+                    applyAfr(player)
                     if (isLive && player === main) {
                         livePlayerReady(player)
                         _isLiveSeekable.value = player.isCurrentMediaItemSeekable
@@ -552,7 +714,7 @@ class PlayerManager @Inject constructor(
         if (attempt > 5) {
             liveRetryAttempts.remove(player)
             if (role == LivePlayerRole.MAIN) {
-                _error.value = "Live stream disconnected. Press Retry to reconnect."
+                _error.value = context.getString(com.nova.iptv.R.string.player_live_disconnected)
             }
             return
         }
@@ -575,7 +737,9 @@ class PlayerManager @Inject constructor(
                 // old position can repeatedly fail with BehindLiveWindow.
                 player.seekToDefaultPosition()
                 player.prepare()
-                player.playWhenReady = true
+                // A preview keeps the play/pause state its host chose ("Autoplay preview" off
+                // means paused); only fullscreen and MultiView resume on their own.
+                if (role != LivePlayerRole.PREVIEW) player.playWhenReady = true
             }.onFailure {
                 Timber.w(it, "live reconnect attempt %d failed", attempt)
                 scheduleLiveRetry(player, role)
@@ -768,14 +932,32 @@ class PlayerManager @Inject constructor(
         // while the player screen is open (Home can stay composed underneath).
         if (main != null) return null
         if (previewHandoff) return preview
+        val existing = preview
+        // A player demoted from fullscreen is already streaming this URL, but its fullscreen
+        // lease was released when the player screen closed. Re-register that live connection
+        // (forced: it exists whether or not the limit allows it) so the coordinator's count
+        // stays true; the same-URL branch below then keeps the decoder and honours autoPlay.
+        val sameUrl = existing != null && sameStream(previewUrl, url)
+        // First bind after a demotion: the host may still be asking for the channel it showed
+        // before the user zapped in fullscreen. Keep the running stream for this one call so the
+        // host can catch up (Home does, via demotedPreviewChannelId()) instead of reconnecting
+        // to the old channel and then back again.
+        val pinnedId = demotedChannelId.takeIf { demotedPinPending }
+        demotedPinPending = false
+        // Also covers the host asking for the pinned channel itself under a differently resolved
+        // URL string: it is the same channel, so keep the connection rather than reconnect.
+        val keepDemoted = existing != null && !sameUrl && pinnedId != null
+        val alreadyStreaming = sameUrl || keepDemoted
+        val leaseChannelId = if (keepDemoted) pinnedId else channelId
         if (!playlistId.isNullOrBlank()) {
-            if (previewLease?.channelId != channelId || previewLease?.playlistId != playlistId) {
+            if (previewLease?.channelId != leaseChannelId || previewLease?.playlistId != playlistId) {
                 releasePreviewLease()
                 val result = coordinator.acquire(
                     playlistId = playlistId,
                     source = ConnectionSource.PREVIEW,
-                    channelId = channelId.orEmpty(),
+                    channelId = leaseChannelId.orEmpty(),
                     label = label ?: "Preview",
+                    force = alreadyStreaming,
                 )
                 if (result is LeaseAcquireResult.Denied) {
                     releasePreview()
@@ -788,7 +970,15 @@ class PlayerManager @Inject constructor(
                 }
             }
         }
-        val existing = preview
+        if (keepDemoted && existing != null) {
+            // The host now asks for this very channel: remember its URL string so its later
+            // requests match the same-URL branch instead of reconnecting.
+            if (channelId == pinnedId) previewUrl = url
+            existing.volume = if (autoPlay) 1f else 0f
+            existing.playWhenReady = autoPlay
+            _previewAlive.value = true
+            return existing
+        }
         if (existing != null) {
             existing.volume = if (autoPlay) 1f else 0f
             rememberHeaders(headers)
@@ -801,6 +991,7 @@ class PlayerManager @Inject constructor(
                 }.isSuccess
                 if (!switched) return existing
                 previewUrl = url
+                demotedChannelId = null
             } else if (existing.playbackState == Player.STATE_IDLE) {
                 // A previous live request may have exhausted its retries. A
                 // later preview request should be able to re-open that same URL.
@@ -858,6 +1049,8 @@ class PlayerManager @Inject constructor(
         forgetHttp(dying)
         preview = null
         previewUrl = null
+        demotedChannelId = null
+        demotedPinPending = false
         _previewAlive.value = false
         budget.releasePreview()
     }
@@ -964,7 +1157,10 @@ class PlayerManager @Inject constructor(
         budget.releaseFullscreen()
     }
 
-    fun currentPreviewPlayer(): ExoPlayer? = preview
+    fun currentPreviewPlayer(): ExoPlayer? = preview    fun currentMainPlayer(): ExoPlayer? = main
+
+    /** Channel a player demoted from fullscreen is still showing, or null when there is none. */
+    fun demotedPreviewChannelId(): String? = demotedChannelId.takeIf { preview != null }
 
     /** Frees decoder/buffer pressure immediately while navigation disposes the view. */
     fun stopMain() {
@@ -1170,20 +1366,31 @@ class PlayerManager @Inject constructor(
             // less than the requested time cushion.
             loadControlBuilder.setPrioritizeTimeOverSizeThresholds(true)
         }
-        val loadControl = loadControlBuilder.build()
+        // A preview can be adopted as the fullscreen player, and a LoadControl cannot be swapped
+        // after build. Give previews the fullscreen live thresholds up front, capped to the small
+        // preview cushion until tryPromotePreview() lifts the cap.
+        val promotable = if (role == PlayerRole.PREVIEW) {
+            val (fullMin, fullMax, fullPlay, fullRebuffer) = loadControlFor(
+                size = s.liveBufferSize,
+                role = PlayerRole.FULLSCREEN,
+                live = true,
+                multiViewCount = 0,
+            )
+            PromotableLoadControl(
+                full = DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(fullMin, fullMax, fullPlay, fullRebuffer)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build(),
+                preview = PreviewBufferPolicy(minMs = min, maxMs = max, playMs = play, rebufferMs = rebuffer),
+            )
+        } else {
+            null
+        }
+        val loadControl: LoadControl = promotable ?: loadControlBuilder.build()
         val http = OkHttpDataSource.Factory(okHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
-        val defaultDataSourceFactory = DefaultDataSource.Factory(context, http)
-        
-        val finalDataSourceFactory = if (role == PlayerRole.FULLSCREEN && kind == EngineKind.LIVE && s.liveTimeshiftBuffer) {
-            androidx.media3.datasource.cache.CacheDataSource.Factory()
-                .setCache(StreamCacheManager.getCache(context))
-                .setUpstreamDataSourceFactory(defaultDataSourceFactory)
-                .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        } else {
-            defaultDataSourceFactory
-        }
+        val finalDataSourceFactory = DefaultDataSource.Factory(context, http)
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setTsExtractorFlags(
@@ -1207,7 +1414,7 @@ class PlayerManager @Inject constructor(
             kind == EngineKind.LIVE -> s.liveAfr
             else -> s.afr
         }
-        val builder = ExoPlayer.Builder(context)
+        val builder = ExoPlayer.Builder(context, SurfaceSafeRenderersFactory(context))
             .setLoadControl(loadControl)
             .setMediaSourceFactory(syncMediaSourceFactory)
             .setAudioAttributes(
@@ -1223,6 +1430,7 @@ class PlayerManager @Inject constructor(
         return builder.build()
             .also { player ->
                 synchronized(httpByPlayer) { httpByPlayer[player] = http }
+                if (promotable != null) promotableLoadControls[player] = promotable
                 // Media3 1.5: playlist preload is a player property, not a Builder method.
                 if (role == PlayerRole.FULLSCREEN && kind == EngineKind.VOD) {
                     player.preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
@@ -1335,26 +1543,50 @@ class PlayerManager @Inject constructor(
     private fun forgetHttp(player: ExoPlayer?) {
         if (player == null) return
         synchronized(httpByPlayer) { httpByPlayer.remove(player) }
+        promotableLoadControls.remove(player)
+    }
+
+    private fun videoFrameRate(player: ExoPlayer): Float {
+        val direct = player.videoFormat?.frameRate ?: -1f
+        if (direct > 0f) return direct
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until group.length) {
+                if (group.isTrackSelected(i)) {
+                    val rate = group.getTrackFormat(i).frameRate
+                    if (rate > 0f) return rate
+                }
+            }
+        }
+        return -1f
+    }
+
+    fun reapplyAfr() {
+        main?.let { applyAfr(it) }
     }
 
     private fun applyAfr(player: ExoPlayer) {
-        val live = _target.value?.kind.equals("LIVE", true) == true
-        val enabled = if (live) settings.settings.value.liveAfr else settings.settings.value.afr
+        val target = _target.value
+        val live = target?.kind.equals("LIVE", true) == true
+        val s = settings.settings.value
+        val enabled = if (live) s.liveAfr else s.afr
+        val rate = videoFrameRate(player)
         if (!enabled) {
             _preferredDisplayModeId.value = 0
             return
         }
-        val fmt = player.videoFormat ?: return
-        val rate = fmt.frameRate
         if (rate <= 0f) return
         runCatching {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return
-            if (Build.VERSION.SDK_INT >= 23) {
-                val mode = display.supportedModes.minByOrNull { kotlin.math.abs(it.refreshRate - rate) }
-                Timber.d("AFR prefer mode %s for %.2f fps", mode?.modeId, rate)
-                _preferredDisplayModeId.value = mode?.modeId ?: 0
+            val modes = display.supportedModes.map {
+                DisplayModeSpec(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate)
             }
+            val modeId = AfrModePolicy.pick(modes, display.mode.modeId, rate)
+            Timber.d("AFR prefer mode %d for %.2f fps", modeId, rate)
+            _preferredDisplayModeId.value = modeId
+        }.onFailure {
+            Timber.w(it, "AFR display mode resolution failed")
         }
     }
 
@@ -1409,6 +1641,7 @@ class PlayerManager @Inject constructor(
     private enum class EngineKind { LIVE, VOD }
 
     companion object {
+        private const val STALL_TICK_MS = 3_000L
         const val DUMMY_SUBTITLE_URI = "asset:///dummy.srt"
 
         fun isDummySubtitle(id: String?, label: String?, language: String?): Boolean {

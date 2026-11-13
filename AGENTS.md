@@ -10,7 +10,7 @@ Compact instructions for coding agents. Read this file and `STATUS.md` first, th
 
 ## Current project facts
 
-- App ID: `studio.vesper.player`; release candidate: **1.0.8 / versionCode 8** (`app/build.gradle.kts`).
+- App ID: `studio.vesper.player`; release: **1.0.9 / versionCode 9** (`app/build.gradle.kts`).
 - Android SDK 36; min SDK 26; Kotlin 2.0.21.
 - Flavors: `tv` and `phone`, dimension `formFactor`.
 - Modules: `:app`, `:baselineprofile`, `:core-import`, `:core-domain`.

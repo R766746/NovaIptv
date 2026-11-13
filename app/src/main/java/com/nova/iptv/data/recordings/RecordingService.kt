@@ -370,7 +370,7 @@ class RecordingService : Service() {
                         response.header("Content-Type").orEmpty().contains("mpegurl", ignoreCase = true)
                     sourceAccepted = true
                     if (isHls) {
-                        val playlist = body.string()
+                        val playlist = body.readHlsPlaylist()
                         if (RecordingStorage.isEncryptedHls(playlist)) error("encrypted")
                         recordHls(id, session, response.request.url, playlist, output, deadline, onProgress)
                     } else {
@@ -592,10 +592,21 @@ class RecordingService : Service() {
         }
     }
 
+    /**
+     * Reads an HLS playlist with a size cap. A server that answers a playlist request with an
+     * endless or very large body would otherwise be buffered whole into memory by `string()`.
+     */
+    private fun ResponseBody.readHlsPlaylist(): String {
+        val source = source()
+        // request() buffers up to the asked size and reports whether that many bytes exist.
+        if (source.request(MAX_HLS_PLAYLIST_BYTES + 1)) error("HLS playlist too large")
+        return source.readUtf8().removePrefix("\uFEFF")
+    }
+
     private suspend fun fetchText(session: RecordingSession, url: okhttp3.HttpUrl): String {
         return executeWithActive(session, streamRequest(session, url.toString())) { response ->
             if (!response.isSuccessful) throw RecordingHttpException(response.code)
-            response.body?.string() ?: error("empty HLS playlist")
+            response.body?.readHlsPlaylist() ?: error("empty HLS playlist")
         }
     }
 
@@ -926,6 +937,7 @@ class RecordingService : Service() {
         private const val ACTION_STOP = "com.nova.iptv.action.STOP_RECORDING"
         private const val PROGRESS_BYTES = 2L * 1024L * 1024L
         private const val PROGRESS_MS = 5_000L
+        private const val MAX_HLS_PLAYLIST_BYTES = 4L * 1024L * 1024L
         private const val DIRECT_RECONNECT_MS = 1_000L
         private const val RETRY_STOP_POLL_MS = 250L
         private const val RECOVERY_RESUMED_NOTICE_MS = 8_000L

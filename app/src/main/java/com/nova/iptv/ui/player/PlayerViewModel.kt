@@ -565,6 +565,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 } else if (!fromZap && playerManager.isActivelyPlaying(play)) {
                     playerManager.attachablePlayer()?.playWhenReady = true
+                    playerManager.reapplyAfr()
                 } else {
                     playerManager.play(play, headers)
                 }
@@ -734,13 +735,42 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private class QuickZapChannelCache(
+        val playlistId: String,
+        val loadedAtNanos: Long,
+        val channels: List<Channel>,
+    )
+
+    private var quickZapChannelCache: QuickZapChannelCache? = null
+
+    /**
+     * Whole-playlist channel list for group stepping. A held Left/Right key used to reload every
+     * channel from Room on each repeat; a short-lived cache covers a burst of presses and still
+     * picks up edits made elsewhere soon after. Hidden/locked filtering stays with the caller so
+     * a parental change applies immediately.
+     */
+    private suspend fun quickZapChannels(playlistId: String): List<Channel> {
+        val now = System.nanoTime()
+        quickZapChannelCache
+            ?.takeIf { it.playlistId == playlistId && now - it.loadedAtNanos < QUICK_ZAP_CACHE_NANOS }
+            ?.let { return it.channels }
+        val loaded = try {
+            playlists.channels(playlistId).first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            emptyList()
+        }
+        if (loaded.isNotEmpty()) quickZapChannelCache = QuickZapChannelCache(playlistId, now, loaded)
+        return loaded
+    }
+
     fun stepQuickZapGroup(delta: Int) {
         if (!_state.value.isLive) return
         val baseChannel = _state.value.quickZapChannel ?: _state.value.channel ?: return
         viewModelScope.launch {
             val lock = settings.settings.value.asLockSettings()
-            val all = runCatching { playlists.channels(baseChannel.playlistId).first() }
-                .getOrDefault(emptyList())
+            val all = quickZapChannels(baseChannel.playlistId)
                 .filter { !it.hidden && !MobileParentalPolicy.isLocked(it, lock) }
             if (all.isEmpty()) return@launch
             val groups = all.map { it.groupName }.distinct()
@@ -1705,13 +1735,18 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun releaseCurrentLease() {
+        val lease = currentPlaybackLease ?: return
+        currentPlaybackLease = null
+        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            providerCoordinator.release(lease)
+        }
+    }
+
     fun onLeavePlayer() {
         persistWatchProgress()
-        currentPlaybackLease?.let { lease ->
-            val toRelease = lease
-            currentPlaybackLease = null
-            viewModelScope.launch { providerCoordinator.release(toRelease) }
-        }
+        releaseCurrentLease()
         cancelZapDigits()
         positionJob?.cancel()
         positionJob = null
@@ -1845,6 +1880,7 @@ class PlayerViewModel @Inject constructor(
     fun hideCurrentChannel(onDone: () -> Unit = {}) = viewModelScope.launch {
         val ch = _state.value.channel ?: return@launch
         playlists.hideChannel(ch.id)
+        quickZapChannelCache = null
         zap(1)
         onDone()
     }
@@ -2119,16 +2155,11 @@ class PlayerViewModel @Inject constructor(
         super.onCleared()
         cancelZapDigits()
         channelZapJob?.cancel()
-        currentPlaybackLease?.let { lease ->
-            val toRelease = lease
-            currentPlaybackLease = null
-            @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-                providerCoordinator.release(toRelease)
-            }
-        }
+        releaseCurrentLease()
     }
 }
+
+private const val QUICK_ZAP_CACHE_NANOS = 30_000_000_000L
 
 private fun AppSettings.multiViewIds(playlistId: String): List<String> {
     if (multiViewPlaylistId != playlistId) return List(4) { "" }

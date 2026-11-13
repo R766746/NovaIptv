@@ -1299,6 +1299,22 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Back from fullscreen after a zap: the demoted player is still showing [id]. Point the
+     * preview at it directly. Unlike [selectPreviewChannel] this does not depend on which row
+     * has focus, because focus is restored to the row the user originally opened.
+     */
+    fun adoptWatchedPreviewChannel(id: String) {
+        if (previewChannel.value?.id == id) return
+        previewResolveJob?.cancel()
+        previewResolveJob = viewModelScope.launch {
+            val ch = playlists.getChannel(id) ?: return@launch
+            val pl = playlists.getPlaylist(ch.playlistId)
+            val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, ch.streamUrl) }.getOrNull() ?: ch.streamUrl
+            previewChannel.value = ch.copy(streamUrl = resolvedUrl)
+        }
+    }
+
     fun toggleFavorite(id: String) = viewModelScope.launch { playlists.toggleFavorite(id) }
 
     fun hideChannel(id: String) = viewModelScope.launch { playlists.hideChannel(id) }
