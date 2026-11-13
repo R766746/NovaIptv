@@ -1376,13 +1376,7 @@ class PlayerManager @Inject constructor(
         player.addListener(listener)
         try {
             val replaced = runCatching {
-                // replaceMediaItem keeps the video pipeline intact — no position reset, no blackout.
-                // The dummy asset:///dummy.srt pre-seeded in mediaItem() ensures the MergingMediaSource
-                // already exists, so this is a true hot-swap and not a full re-prepare.
-                player.replaceMediaItem(
-                    player.currentMediaItemIndex,
-                    original.buildUpon().setSubtitleConfigurations(listOf(config)).build(),
-                )
+                reloadCurrentItem(player, original.buildUpon().setSubtitleConfigurations(listOf(config)).build())
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -1398,7 +1392,7 @@ class PlayerManager @Inject constructor(
             if (result == SideloadResult.ERROR && player === main) {
                 // The subtitle broke playback: put the item back as it was so the video continues.
                 runCatching {
-                    player.replaceMediaItem(player.currentMediaItemIndex, original)
+                    reloadCurrentItem(player, original)
                     player.prepare()
                     player.playWhenReady = true
                 }
@@ -1408,6 +1402,23 @@ class PlayerManager @Inject constructor(
         } finally {
             player.removeListener(listener)
         }
+    }
+
+    /**
+     * Replaces the playing item with [item] and reloads it at the current position, keeping the
+     * rest of the playlist (e.g. a queued next episode).
+     *
+     * replaceMediaItem() cannot add a subtitle: ProgressiveMediaSource.canUpdateMediaItem() only
+     * compares the URI, cache key and image duration (MergingMediaSource asks its first child), so
+     * the player updates the item in place and the new subtitle source is never created.
+     * setMediaItems() builds new sources, which costs a short rebuffer but actually loads it.
+     */
+    private fun reloadCurrentItem(player: ExoPlayer, item: MediaItem) {
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        val items = List(player.mediaItemCount) { i -> if (i == index) item else player.getMediaItemAt(i) }
+        player.setMediaItems(items, index, position)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
     }
 
     /**
@@ -1581,10 +1592,10 @@ class PlayerManager @Inject constructor(
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             .setRequestMetadata(request)
         if (!live && !title.equals("preview", true)) {
-            // Pre-seed a silent dummy subtitle so VOD starts with a MergingMediaSource.
-            // When the user sideloads a real subtitle via replaceMediaItem(), ExoPlayer recognises
-            // the video URI is unchanged and performs a hot-swap of the subtitle sidecar — no
-            // pipeline teardown, no position reset, no blackout. URI must use "asset:///" scheme
+            // Pre-seed a silent dummy subtitle so VOD starts with a MergingMediaSource (the subtitle
+            // menu filters it out). Note it does NOT let replaceMediaItem() hot-swap a real
+            // subtitle in: that only updates the item in place, so attachSideloadedSubtitle()
+            // reloads the item instead (see reloadCurrentItem). URI must use "asset:///" scheme
             // (resolved by DefaultDataSource → AssetDataSource); "file:///android_asset/" is not resolvable.
             builder.setSubtitleConfigurations(listOf(
                 MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(DUMMY_SUBTITLE_URI))
