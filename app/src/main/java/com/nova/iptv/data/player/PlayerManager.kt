@@ -1300,9 +1300,23 @@ class PlayerManager @Inject constructor(
     }
 
     /** Sideload an SRT/VTT file without rebuilding the decoder from scratch. */
-    fun setSideloadedSubtitle(uri: android.net.Uri, language: String, label: String): Boolean {
+    /**
+     * Attaches a downloaded subtitle to the playing item, but only if that item is still
+     * [expectedMediaId]: a download that finishes after the user moved to another movie or
+     * episode must never attach there.
+     */
+    fun setSideloadedSubtitle(
+        uri: android.net.Uri,
+        language: String,
+        label: String,
+        expectedMediaId: String,
+    ): Boolean {
         val player = main ?: return false
         val current = player.currentMediaItem ?: return false
+        if (!SideloadTarget.matches(current.mediaId, expectedMediaId)) {
+            Timber.w("sideload subtitle skipped: playback moved to another item")
+            return false
+        }
         val mime = when {
             uri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
             else -> MimeTypes.APPLICATION_SUBRIP

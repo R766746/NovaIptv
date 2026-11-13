@@ -84,6 +84,9 @@ Last verified: **2026-11-11**. This is the current snapshot; inspect source and 
     - Not verified: HLS recording (L10: the playlist has no HLS channels) and an AFR display-mode switch (M2: no tested channel reported a frame rate).
   - Final build result (after the renderer fix): `tools/static_checks.py` 360 files, warnings only, no missing imports; Gradle BUILD SUCCESSFUL: 538 + 538 unit tests and 25 `:core-import` tests, 0 failures; lint 0 errors (253 / 254 warnings).
   - Galaxy S22 (`R5CT63BSE3J`, now Android 16, phoneDebug): Live preview -> fullscreen -> Back and Search -> live -> Back complete without a crash, and Back released the Search player. Its test playlist's streams fail to connect, so playback could not be judged.
+- **Online subtitle reliability (branch `subtitle-reliability`, in progress):** plan P1–P5 (session safety, identity matching, download validation, Media3 attach confirmation, Media3 upgrade check). Root causes found: stored `tmdbId` comes only from the loose poster lookup, so an exact-ID search can return another film's subtitles; the preloaded next-episode path reused the previous episode's results.
+  - P1 done: `SubtitleSessionGuard` session token (media ID + generation) started on every `bind()`, preloaded next episode and language change; subtitle search/download runs as one cancellable job and only updates state or attaches while its session is current; `PlayerManager.setSideloadedSubtitle(expectedMediaId)` refuses when the playing media item differs. Verified: static checks, full Gradle set (543 + 543 unit tests incl. `SubtitleSessionGuardTest`, 25 `:core-import`, lint 0 errors). Device check pending (needs an OpenSubtitles key and VOD playlist in the debug app).
+  - Next: P2 identity matching.
 - Play Console upload/publication status is not recorded here; verify it in Play Console rather than inferring it from the build or device tests.
 
 ## Product and engineering guardrails

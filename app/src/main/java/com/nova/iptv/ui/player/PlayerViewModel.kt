@@ -19,6 +19,8 @@ import com.nova.iptv.data.player.OpenSubtitleRanker
 import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
+import com.nova.iptv.data.player.SubtitleSession
+import com.nova.iptv.data.player.SubtitleSessionGuard
 import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
@@ -213,6 +215,10 @@ class PlayerViewModel @Inject constructor(
     private var positionJob: Job? = null
     private var channelZapJob: Job? = null
     private var quickZapJob: Job? = null
+    // Online-subtitle search/download for the current playback. Every playback change starts a
+    // new session (cancelling this job), and results are only used while their session is current.
+    private val subtitleSessions = SubtitleSessionGuard()
+    private var subtitleJob: Job? = null
     private var quickListJob: Job? = null
     private var quickListAutoHideJob: Job? = null
     private var bindJob: Job? = null
@@ -350,6 +356,7 @@ class PlayerViewModel @Inject constructor(
         val targetIsLive = target.kind.equals("LIVE", true)
         playerManager.currentAudioDelayMs.value = 0L
         playerManager.currentSubtitleDelayMs.value = 0L
+        startSubtitleSession(target)
         _state.value = _state.value.copy(
             target = target,
             isLive = targetIsLive,
@@ -1415,6 +1422,8 @@ class PlayerViewModel @Inject constructor(
         if (playerManager.playQueuedNext(episode.id)) {
             episodeIndex = index
             val play = PlayTarget.episode(episode.id, episode.title, episode.streamUrl)
+            // The previous episode's search results must not be reused for this one.
+            startSubtitleSession(play)
             _state.value = _state.value.copy(
                 target = play,
                 hasPreviousEpisode = index > 0,
@@ -1929,19 +1938,45 @@ class PlayerViewModel @Inject constructor(
 
     fun cycleOnlineSubtitleLang() {
         val next = SubtitleLangs.next(_state.value.onlineSubtitleLang)
+        // Results for the previous language are no longer wanted.
+        _state.value.target?.let(::startSubtitleSession)
         _state.value = _state.value.copy(onlineSubtitleLang = next, onlineSubtitles = emptyList())
         viewModelScope.launch { settings.update { it.copy(subtitleLanguage = next) } }
     }
 
-    fun searchOnlineSubtitles() {
-        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
-        viewModelScope.launch { searchOnlineSubtitlesNow() }
+    /**
+     * Starts a new online-subtitle session for [target]: cancels search/download work for the
+     * previous playback and clears its results, so nothing found for one movie or episode can be
+     * shown for, or attached to, another.
+     */
+    private fun startSubtitleSession(target: PlayTarget) {
+        subtitleJob?.cancel()
+        subtitleJob = null
+        subtitleSessions.begin(target.id)
+        _state.value = _state.value.copy(
+            onlineSubtitles = emptyList(),
+            onlineSubtitleBusy = false,
+            onlineSubtitleStatus = "",
+        )
     }
 
-    private suspend fun searchOnlineSubtitlesNow(): List<OnlineSubtitleHit> {
+    /** Runs [block] as this playback's subtitle job, replacing any job still running for it. */
+    private fun launchSubtitleJob(block: suspend (SubtitleSession) -> Unit) {
+        val session = subtitleSessions.current()
+        if (!subtitleSessions.isCurrent(session)) return
+        subtitleJob?.cancel()
+        subtitleJob = viewModelScope.launch { block(session) }
+    }
+
+    fun searchOnlineSubtitles() {
+        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
+        launchSubtitleJob { session -> searchOnlineSubtitlesNow(session) }
+    }
+
+    private suspend fun searchOnlineSubtitlesNow(session: SubtitleSession): List<OnlineSubtitleHit> {
         val play = _state.value.target ?: return emptyList()
+        if (play.id != session.mediaId || !subtitleSessions.isCurrent(session)) return emptyList()
         if (!play.kind.equals("MOVIE", true) && !play.kind.equals("SERIES", true)) return emptyList()
-        if (_state.value.onlineSubtitleBusy) return _state.value.onlineSubtitles
         _state.value = _state.value.copy(
             onlineSubtitleBusy = true,
             onlineSubtitleStatus = context.getString(R.string.player_subtitles_searching),
@@ -1955,6 +1990,8 @@ class PlayerViewModel @Inject constructor(
             season = query.season,
             episode = query.episode,
         )
+        // Playback moved on while searching: these results belong to another item.
+        if (!subtitleSessions.isCurrent(session)) return emptyList()
         return result.fold(
             onSuccess = { hits ->
                 _state.value = _state.value.copy(
@@ -1987,32 +2024,36 @@ class PlayerViewModel @Inject constructor(
             premiumActionGate.hasAccess(PremiumFeature.ADVANCED_VOD)
         }
         if (!permitted) return
-        viewModelScope.launch {
-            val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow() }
-            val hit = OpenSubtitleRanker.pickBest(hits) ?: return@launch
-            applyOnlineSubtitleNow(hit)
+        launchSubtitleJob { session ->
+            // Results already listed belong to this session (a playback change clears them).
+            val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow(session) }
+            val hit = OpenSubtitleRanker.pickBest(hits) ?: return@launchSubtitleJob
+            applyOnlineSubtitleNow(hit, session)
         }
     }
 
     fun applyOnlineSubtitle(hit: OnlineSubtitleHit) {
         if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
-        applyOnlineSubtitleNow(hit)
+        launchSubtitleJob { session -> applyOnlineSubtitleNow(hit, session) }
     }
 
-    private fun applyOnlineSubtitleNow(hit: OnlineSubtitleHit) {
-        if (_state.value.onlineSubtitleBusy) return
-        viewModelScope.launch {
+    private suspend fun applyOnlineSubtitleNow(hit: OnlineSubtitleHit, session: SubtitleSession) {
+        if (!subtitleSessions.isCurrent(session)) return
+        run {
             _state.value = _state.value.copy(
                 onlineSubtitleBusy = true,
                 onlineSubtitleStatus = context.getString(R.string.player_subtitles_downloading),
             )
             val result = openSubtitles.download(hit)
+            // Playback moved on while downloading: never attach to (or report on) another item.
+            if (!subtitleSessions.isCurrent(session)) return
             result.fold(
                 onSuccess = { file ->
                     val ok = playerManager.setSideloadedSubtitle(
                         android.net.Uri.fromFile(file),
                         hit.language,
                         hit.label,
+                        expectedMediaId = session.mediaId,
                     )
                     _state.value = _state.value.copy(
                         onlineSubtitleBusy = false,
