@@ -19,8 +19,11 @@ import com.nova.iptv.data.player.OpenSubtitleRanker
 import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
+import com.nova.iptv.data.player.SubtitleMediaType
+import com.nova.iptv.data.player.SubtitleRequest
 import com.nova.iptv.data.player.SubtitleSession
 import com.nova.iptv.data.player.SubtitleSessionGuard
+import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
 import com.nova.iptv.core.perf.LeaseAcquireResult
@@ -1981,15 +1984,8 @@ class PlayerViewModel @Inject constructor(
             onlineSubtitleBusy = true,
             onlineSubtitleStatus = context.getString(R.string.player_subtitles_searching),
         )
-        val query = subtitleQuery(play)
-        val result = openSubtitles.search(
-            title = query.title,
-            year = query.year,
-            tmdbId = query.tmdbId,
-            language = _state.value.onlineSubtitleLang,
-            season = query.season,
-            episode = query.episode,
-        )
+        val request = subtitleRequest(play, _state.value.onlineSubtitleLang)
+        val result = openSubtitles.search(request)
         // Playback moved on while searching: these results belong to another item.
         if (!subtitleSessions.isCurrent(session)) return emptyList()
         return result.fold(
@@ -2008,9 +2004,12 @@ class PlayerViewModel @Inject constructor(
             onFailure = {
                 _state.value = _state.value.copy(
                     onlineSubtitleBusy = false,
-                    onlineSubtitleStatus = if (it.message == "missing_key") {
-                        context.getString(R.string.player_subtitles_missing_key)
-                    } else context.getString(R.string.player_subtitles_search_failed),
+                    onlineSubtitleStatus = when (it.message) {
+                        "missing_key" -> context.getString(R.string.player_subtitles_missing_key)
+                        SubtitleRequest.MISSING_EPISODE_METADATA, SubtitleRequest.MISSING_TITLE ->
+                            context.getString(R.string.player_subtitles_missing_episode_info)
+                        else -> context.getString(R.string.player_subtitles_search_failed)
+                    },
                 )
                 emptyList()
             },
@@ -2027,7 +2026,18 @@ class PlayerViewModel @Inject constructor(
         launchSubtitleJob { session ->
             // Results already listed belong to this session (a playback change clears them).
             val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow(session) }
-            val hit = OpenSubtitleRanker.pickBest(hits) ?: return@launchSubtitleJob
+            if (!subtitleSessions.isCurrent(session)) return@launchSubtitleJob
+            val hit = OpenSubtitleRanker.pickAutomatic(hits)
+            if (hit == null) {
+                // Nothing proven to belong to this title: never guess. The list stays for the
+                // user to choose from.
+                if (hits.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        onlineSubtitleStatus = context.getString(R.string.player_subtitles_no_exact_match, hits.size),
+                    )
+                }
+                return@launchSubtitleJob
+            }
             applyOnlineSubtitleNow(hit, session)
         }
     }
@@ -2081,34 +2091,37 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun subtitleQuery(play: PlayTarget): SubtitleQuery {
+    /**
+     * What to search for. The media type comes from the playing item: an episode whose series or
+     * season/episode cannot be found stays an EPISODE request with missing fields (which fails
+     * safely) rather than being searched as a movie under the episode's title.
+     */
+    private suspend fun subtitleRequest(play: PlayTarget, language: String): SubtitleRequest {
         return if (play.kind.equals("SERIES", true)) {
             val episode = playlists.getEpisode(play.id)
             val series = episode?.let { playlists.getVod(it.seriesId) }
-            SubtitleQuery(
-                title = series?.title.orEmpty().ifBlank { play.title.orEmpty() },
-                year = series?.year?.takeIf { it > 0 },
-                tmdbId = series?.tmdbId,
-                season = episode?.season,
-                episode = episode?.episode,
+            val seriesTitle = series?.title.orEmpty()
+            SubtitleRequest(
+                type = SubtitleMediaType.EPISODE,
+                title = seriesTitle,
+                year = series?.year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(seriesTitle),
+                tmdbId = SubtitleRequest.parseTmdbId(series?.tmdbId),
+                language = language,
+                season = episode?.season?.takeIf { series != null },
+                episode = episode?.episode?.takeIf { series != null },
             )
         } else {
             val vod = playlists.getVod(play.id)
-            SubtitleQuery(
-                title = vod?.title.orEmpty().ifBlank { play.title.orEmpty() },
-                year = vod?.year?.takeIf { it > 0 },
-                tmdbId = vod?.tmdbId,
+            val title = vod?.title.orEmpty().ifBlank { play.title.orEmpty() }
+            SubtitleRequest(
+                type = SubtitleMediaType.MOVIE,
+                title = title,
+                year = vod?.year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(title),
+                tmdbId = SubtitleRequest.parseTmdbId(vod?.tmdbId),
+                language = language,
             )
         }
     }
-
-    private data class SubtitleQuery(
-        val title: String,
-        val year: Int?,
-        val tmdbId: String?,
-        val season: Int? = null,
-        val episode: Int? = null,
-    )
 
     fun startRecording() = viewModelScope.launch {
         if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch

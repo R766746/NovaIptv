@@ -64,6 +64,30 @@ data class OsAttributes(
     @Json(name = "machine_translated") val machineTranslated: Boolean? = null,
     val release: String? = null,
     val files: List<OsFile> = emptyList(),
+    // Typed loosely (number, string or boolean on the wire): a single odd value must not fail
+    // parsing of the whole response. Read through SubtitleCandidate.from().
+    @Json(name = "ai_translated") val aiTranslated: Any? = null,
+    @Json(name = "foreign_parts_only") val foreignPartsOnly: Any? = null,
+    val votes: Any? = null,
+    val ratings: Any? = null,
+    val fps: Any? = null,
+    @Json(name = "feature_details") val featureDetails: OsFeatureDetails? = null,
+)
+
+/** The movie or episode a subtitle was made for, as OpenSubtitles identifies it. */
+@JsonClass(generateAdapter = true)
+data class OsFeatureDetails(
+    @Json(name = "feature_type") val featureType: Any? = null,
+    val title: Any? = null,
+    val year: Any? = null,
+    @Json(name = "movie_name") val movieName: Any? = null,
+    @Json(name = "imdb_id") val imdbId: Any? = null,
+    @Json(name = "tmdb_id") val tmdbId: Any? = null,
+    @Json(name = "parent_title") val parentTitle: Any? = null,
+    @Json(name = "parent_imdb_id") val parentImdbId: Any? = null,
+    @Json(name = "parent_tmdb_id") val parentTmdbId: Any? = null,
+    @Json(name = "season_number") val seasonNumber: Any? = null,
+    @Json(name = "episode_number") val episodeNumber: Any? = null,
 )
 
 @JsonClass(generateAdapter = true)

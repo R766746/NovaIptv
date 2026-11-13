@@ -2,7 +2,6 @@ package com.nova.iptv.data.player
 
 import android.content.Context
 import com.nova.iptv.BuildConfig
-import com.nova.iptv.core.util.ArtworkTitle
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.remote.OpenSubtitlesApi
 import com.nova.iptv.data.remote.OsDownloadRequest
@@ -24,6 +23,8 @@ data class OnlineSubtitleHit(
     val language: String,
     val label: String,
     val downloads: Int,
+    /** HIGH may be applied automatically; MEDIUM only when the user picks it. */
+    val confidence: MatchConfidence = MatchConfidence.MEDIUM,
 )
 
 object SubtitleLangs {
@@ -48,32 +49,23 @@ object SubtitleLangs {
 }
 
 object OpenSubtitleRanker {
-    fun pickBest(hits: List<OnlineSubtitleHit>): OnlineSubtitleHit? =
-        hits.maxWithOrNull(
-            compareBy<OnlineSubtitleHit> { it.downloads }
-                .thenBy { it.label.length },
-        )
+    /** Only an exact match is applied without the user choosing it. */
+    fun pickAutomatic(hits: List<OnlineSubtitleHit>): OnlineSubtitleHit? =
+        hits.firstOrNull { it.confidence == MatchConfidence.HIGH }
 
-    fun toHits(raw: List<OsSubtitle>, language: String): List<OnlineSubtitleHit> {
-        return raw.mapNotNull { item ->
-            val attrs = item.attributes ?: return@mapNotNull null
-            if (attrs.machineTranslated == true) return@mapNotNull null
-            val file = attrs.files.firstOrNull { it.fileId != null && it.fileId > 0 } ?: return@mapNotNull null
-            val lang = attrs.language.orEmpty().ifBlank { language }
-            val release = attrs.release.orEmpty().ifBlank { file.fileName.orEmpty() }.ifBlank { "OpenSubtitles" }
+    fun candidates(raw: List<OsSubtitle>): List<SubtitleCandidate> = raw.mapNotNull(SubtitleCandidate::from)
+
+    /** Rated results the user may see, best first, as list entries. */
+    fun toHits(rated: List<RatedSubtitle>, language: String): List<OnlineSubtitleHit> =
+        SubtitleMatchPolicy.manualList(rated).map { (c, confidence) ->
             OnlineSubtitleHit(
-                fileId = file.fileId!!,
-                language = lang,
-                label = release.take(42),
-                downloads = attrs.downloadCount ?: 0,
+                fileId = c.fileId,
+                language = c.language.ifBlank { language },
+                label = c.release.ifBlank { c.fileName }.ifBlank { "OpenSubtitles" }.take(42),
+                downloads = c.downloads,
+                confidence = confidence,
             )
         }
-            .sortedWith(
-                compareByDescending<OnlineSubtitleHit> { it.downloads },
-            )
-            .distinctBy { it.fileId }
-            .take(6)
-    }
 }
 
 @Singleton
@@ -88,33 +80,60 @@ class OpenSubtitlesRepository @Inject constructor(
     fun apiKey(): String =
         settings.settings.value.openSubtitlesKey.trim().ifBlank { BuildConfig.OPENSUBTITLES_API_KEY.trim() }
 
-    suspend fun search(
-        title: String,
-        year: Int?,
-        tmdbId: String?,
-        language: String,
-        season: Int? = null,
-        episode: Int? = null,
-    ): Result<List<OnlineSubtitleHit>> = withContext(Dispatchers.IO) {
+    /**
+     * Searches for [request] and rates every result against it (see [SubtitleMatchPolicy]).
+     *
+     * The stored TMDB id is tried first because it is precise when right, but it comes from the
+     * loose poster lookup and can name another film. When it yields no exact match, a title search
+     * follows; each result carries its own title/year/ids, so identity is checked without extra
+     * lookups. Fails with [SubtitleRequest.problem] codes instead of searching unsafely (an
+     * episode without season/episode is never searched as a movie).
+     */
+    suspend fun search(request: SubtitleRequest): Result<List<OnlineSubtitleHit>> = withContext(Dispatchers.IO) {
         val key = apiKey()
         if (key.isBlank()) return@withContext Result.failure(IllegalStateException("missing_key"))
-        val query = ArtworkTitle.withoutLanguage(title).ifBlank { ArtworkTitle.clean(title) }
-        val tmdb = tmdbId?.trim()?.trimStart('0')?.toIntOrNull()?.takeIf { it > 0 }
-        val series = season != null && episode != null
+        request.problem()?.let { return@withContext Result.failure(IllegalStateException(it)) }
+        val episode = request.type == SubtitleMediaType.EPISODE
         runCatching {
-            val response = api.search(
-                apiKey = key,
-                userAgent = USER_AGENT,
-                tmdbId = tmdb.takeIf { !series },
-                parentTmdbId = tmdb.takeIf { series },
-                query = query.takeIf { tmdb == null && it.isNotBlank() },
-                year = year?.takeIf { it > 1900 && tmdb == null },
-                season = season?.takeIf { it > 0 },
-                episode = episode?.takeIf { it > 0 },
-                languages = language.lowercase(),
-                type = if (series) "episode" else "movie",
-            )
-            OpenSubtitleRanker.toHits(response.data, language)
+            val byId = request.tmdbId?.let { tmdb ->
+                SubtitleMatchPolicy.rate(
+                    request,
+                    OpenSubtitleRanker.candidates(
+                        api.search(
+                            apiKey = key,
+                            userAgent = USER_AGENT,
+                            tmdbId = tmdb.takeIf { !episode },
+                            parentTmdbId = tmdb.takeIf { episode },
+                            season = request.season.takeIf { episode },
+                            episode = request.episode.takeIf { episode },
+                            languages = request.language.lowercase(),
+                            type = if (episode) "episode" else "movie",
+                        ).data,
+                    ),
+                )
+            }.orEmpty()
+            val rated = if (SubtitleMatchPolicy.autoPick(byId) != null) {
+                byId
+            } else {
+                val byTitle = SubtitleMatchPolicy.rate(
+                    request,
+                    OpenSubtitleRanker.candidates(
+                        api.search(
+                            apiKey = key,
+                            userAgent = USER_AGENT,
+                            query = SubtitleTitles.searchQuery(request.title),
+                            // A series' year is not its episodes' year.
+                            year = request.year?.takeIf { !episode && it > 1900 },
+                            season = request.season.takeIf { episode },
+                            episode = request.episode.takeIf { episode },
+                            languages = request.language.lowercase(),
+                            type = if (episode) "episode" else "movie",
+                        ).data,
+                    ),
+                )
+                SubtitleMatchPolicy.merge(byId, byTitle)
+            }
+            OpenSubtitleRanker.toHits(rated, request.language)
         }.onFailure { Timber.w(it, "opensubtitles search failed") }
     }
 

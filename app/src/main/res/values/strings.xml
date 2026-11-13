@@ -206,6 +206,8 @@
     <string name="player_subtitles_apply_failed">Could not apply subtitle</string>
     <string name="player_subtitles_language">Subtitles: %1$s</string>
     <string name="player_subtitles_download_failed">Download failed or daily limit reached</string>
+    <string name="player_subtitles_missing_episode_info">Can\'t identify this title or episode for subtitle search</string>
+    <string name="player_subtitles_no_exact_match">No exact match · %1$d to choose from</string>
     <string name="player_no_programme_available">No programme information available</string>
     <string name="player_already_recording">Already recording</string>
     <string name="player_recording_scheduled">Recording scheduled</string>
