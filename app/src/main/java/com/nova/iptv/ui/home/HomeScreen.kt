@@ -1253,6 +1253,10 @@ private fun PagedChannelPane(
         )
         return
     }
+    // While Home is still resolving the playlist (cold start), the pager runs against a blank
+    // playlist id and reports "0 items, not loading". Showing the empty state then told users
+    // "No channels in this group yet / Add a playlist" for seconds on a full catalogue.
+    if (state.isLoading && (channels == null || channels.itemCount == 0)) return
     if (channels == null || (channels.loadState.refresh is LoadState.NotLoading && channels.itemCount == 0)) {
         val hasPlaylists = state.playlists.isNotEmpty()
         val title = when (state.groupId) {
