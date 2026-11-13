@@ -9,7 +9,7 @@ targetSdk      36
 compileSdk     36
 ```
 
-Single-activity Compose app using AndroidX TV, Media3 ExoPlayer, Hilt, Room, and DataStore. The current release is **1.0.8 / versionCode 8**. It is free; Premium is coming soon and is not available in this release.
+Single-activity Compose app using AndroidX TV, Media3 ExoPlayer, Hilt, Room, and DataStore. The current release is **1.0.9 / versionCode 9**. It is free; Premium is coming soon and is not available in this release.
 
 ## Features
 

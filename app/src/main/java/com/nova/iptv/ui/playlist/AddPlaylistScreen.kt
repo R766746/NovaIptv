@@ -49,7 +49,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -866,6 +869,7 @@ private fun SmartForm(
     var attemptedSubmit by rememberSaveable { mutableStateOf(false) }
     val colors = LocalNovaPalette.current
     val nameFocus = remember { FocusRequester() }
+    val submitFocus = remember { FocusRequester() }
     // Land focus on the first field: a TV form that opens with nothing focused looks dead until
     // the user presses a direction key.
     LaunchedEffect(Unit) {
@@ -1023,12 +1027,23 @@ private fun SmartForm(
         Spacer(Modifier.height(8.dp))
 
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                // Moving down from a full-width field picks the nearest button by geometry,
+                // which was Cancel. Entering the action row from above always lands on the
+                // primary action instead.
+                .focusProperties {
+                    onEnter = {
+                        if (requestedFocusDirection == FocusDirection.Down) submitFocus.requestFocus()
+                    }
+                }
+                .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FocusButton(
                 label = stringResource(R.string.add_playlist),
+                modifier = Modifier.focusRequester(submitFocus),
                 onClick = {
                     attemptedSubmit = true
                     if (validationIssue == null && normalizedUrl != null) {

@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
@@ -214,6 +214,15 @@ fun GuideScreen(
     var digitJob by remember { mutableStateOf<Job?>(null) }
     val windowEnd = state.windowStart + state.hours * 3_600_000L
     val nowFraction = guideNowFraction(state.now, state.windowStart, windowEnd)
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
@@ -331,6 +340,7 @@ fun GuideScreen(
             onRefresh = onRefresh,
             onSearch = { searchOpen = true },
             initialFocus = initialFocus,
+            resumeTick = resumeTick,
         )
         TimeHeader(state.windowStart, state.hours, state.settings.clock24h)
         when {
@@ -514,6 +524,7 @@ private fun GuideToolbar(
     onRefresh: () -> Unit,
     onSearch: () -> Unit,
     initialFocus: FocusRequester,
+    resumeTick: Int = 0,
 ) {
     val colors = LocalNovaPalette.current
     Row(Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -567,6 +578,7 @@ private fun GuideToolbar(
                 channel = state.focusedChannel ?: state.rows.firstOrNull()?.channel,
                 playerManager = playerManager,
                 autoPlay = state.settings.autoplayPreview,
+                resumeTick = resumeTick,
                 modifier = Modifier.width(210.dp).fillMaxHeight(),
             )
         }
@@ -770,16 +782,20 @@ private fun GuidePreview(
     channel: Channel?,
     playerManager: PlayerManager,
     autoPlay: Boolean,
+    resumeTick: Int = 0,
     modifier: Modifier = Modifier,
 ) {
+    val previewAlive by playerManager.previewAlive.collectAsStateWithLifecycle()
     val previewDescription = stringResource(R.string.cd_preview)
-    var preview by remember { mutableStateOf<ExoPlayer?>(null) }
-    LaunchedEffect(channel?.id, channel?.streamUrl, autoPlay) {
+    var preview by remember { mutableStateOf(playerManager.currentPreviewPlayer()) }
+    LaunchedEffect(channel?.id, channel?.streamUrl, autoPlay, resumeTick) {
         if (channel == null) {
             playerManager.releasePreview()
             preview = null
         } else {
-            delay(350)
+            if (playerManager.currentPreviewPlayer() == null) {
+                delay(350)
+            }
             preview = playerManager.previewPlayer(
                 channel.streamUrl,
                 headersFor(channel.userAgent, channel.referrer),
@@ -793,8 +809,20 @@ private fun GuidePreview(
     DisposableEffect(Unit) { onDispose { playerManager.releasePreview() } }
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
         AndroidView(
-            factory = { context -> PlayerView(context).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; player = preview; contentDescription = previewDescription } },
-            update = { it.player = preview; it.contentDescription = previewDescription },
+            factory = { context ->
+                PlayerView(context).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    player = if (previewAlive) (playerManager.currentPreviewPlayer() ?: preview) else null
+                    contentDescription = previewDescription
+                }
+            },
+            update = {
+                val targetPlayer = if (previewAlive) (playerManager.currentPreviewPlayer() ?: preview) else null
+                if (it.player !== targetPlayer) it.player = targetPlayer
+                it.contentDescription = previewDescription
+            },
+            onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         if (!autoPlay) {

@@ -189,6 +189,7 @@
     <string name="player_video_format">%1$dp</string>
     <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
     <string name="player_no_playable_url">No playable URL</string>
+    <string name="player_live_disconnected">Live stream disconnected. Press Retry to reconnect.</string>
     <string name="player_error_stalker_resolution">Could not open this portal stream. Check the portal and MAC, then retry.</string>
     <string name="player_archive_unavailable">Archive unavailable for this channel</string>
     <string name="player_previous_channel_unavailable">Previous channel is no longer available</string>
@@ -204,7 +205,17 @@
     <string name="player_subtitles_active_language">On · %1$s</string>
     <string name="player_subtitles_apply_failed">Could not apply subtitle</string>
     <string name="player_subtitles_language">Subtitles: %1$s</string>
-    <string name="player_subtitles_download_failed">Download failed or daily limit reached</string>
+    <string name="player_subtitles_download_failed">Subtitle download failed</string>
+    <string name="player_subtitles_quota">Daily OpenSubtitles download limit reached</string>
+    <string name="player_subtitles_rate_limited">OpenSubtitles is busy. Try again in a moment</string>
+    <string name="player_subtitles_network">No connection to OpenSubtitles</string>
+    <string name="player_subtitles_auth">OpenSubtitles rejected the key or login. Check Settings → Player</string>
+    <string name="player_subtitles_gone">This subtitle is no longer available</string>
+    <string name="player_subtitles_invalid">The subtitle file was damaged or not a subtitle</string>
+    <string name="player_subtitles_unsupported">This subtitle format can\'t be shown on this device</string>
+    <string name="player_subtitles_not_loaded">The subtitle didn\'t load. Try another one</string>
+    <string name="player_subtitles_missing_episode_info">Can\'t identify this title or episode for subtitle search</string>
+    <string name="player_subtitles_no_exact_match">No exact match · %1$d to choose from</string>
     <string name="player_no_programme_available">No programme information available</string>
     <string name="player_already_recording">Already recording</string>
     <string name="player_recording_scheduled">Recording scheduled</string>
@@ -1169,4 +1180,6 @@
     <string name="player_surfer_browse_off">Channel surfer: Instant zap</string>
     <string name="player_surfer_tune_hint">Press OK to tune · ◀ ▶ Group</string>
     <string name="player_surfer_group_hint">◀ ▶ Switch group</string>
+    <string name="rating_label">Rating:</string>
+    <string name="mobile_settings_tagline">Vesper Luxe · Studio Player</string>
 </resources>

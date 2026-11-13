@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -125,6 +125,7 @@ import com.nova.iptv.ui.theme.PaneGroups
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -168,6 +169,27 @@ fun HomeRoute(
         }
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    // Back from fullscreen after a zap: the demoted player is still showing the channel the
+    // user ended on. Point the preview at that channel rather than the one they started from.
+    val latestState = rememberUpdatedState(state)
+    val routeLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(routeLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val current = latestState.value
+                val watchedId = bridge.playerManager.demotedPreviewChannelId()
+                if (watchedId != null &&
+                    current.settings.preview &&
+                    current.category == HomeCategory.LIVE &&
+                    current.previewChannel?.id != watchedId
+                ) {
+                    vm.adoptWatchedPreviewChannel(watchedId)
+                }
+            }
+        }
+        routeLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { routeLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val movieItems = vm.moviesPaging.collectAsLazyPagingItems()
     val seriesItems = vm.seriesPaging.collectAsLazyPagingItems()
     val liveItems = vm.livePaging.collectAsLazyPagingItems()
@@ -395,6 +417,13 @@ fun HomeScreen(
         }
     }
     val showPreview = state.settings.preview && state.category == HomeCategory.LIVE
+    // PreviewPane releases the preview when it leaves composition, but it cannot do that when
+    // it was never composed. Returning here with a demoted fullscreen player and no pane to
+    // show it would leave live audio playing behind the screen.
+    val previewPaneExpected = showPreview && state.previewChannel != null
+    LaunchedEffect(resumeTick, previewPaneExpected) {
+        if (!previewPaneExpected) playerManager.releasePreview()
+    }
     val posterMode = state.category == HomeCategory.MOVIES || state.category == HomeCategory.SERIES
     val selectedFolder = state.groups.firstOrNull { it.id == state.groupId }
     val contentCatalog = state.category == HomeCategory.LIVE || posterMode
@@ -713,6 +742,7 @@ fun HomeScreen(
                                                 nowNext = state.nowNext[previewChannel.id],
                                                 playerManager = playerManager,
                                                 clock24h = state.settings.clock24h,
+                                                resumeTick = resumeTick,
                                                 modifier = Modifier
                                                     .weight(0.56f)
                                                     .fillMaxHeight()
@@ -1223,6 +1253,10 @@ private fun PagedChannelPane(
         )
         return
     }
+    // While Home is still resolving the playlist (cold start), the pager runs against a blank
+    // playlist id and reports "0 items, not loading". Showing the empty state then told users
+    // "No channels in this group yet / Add a playlist" for seconds on a full catalogue.
+    if (state.isLoading && (channels == null || channels.itemCount == 0)) return
     if (channels == null || (channels.loadState.refresh is LoadState.NotLoading && channels.itemCount == 0)) {
         val hasPlaylists = state.playlists.isNotEmpty()
         val title = when (state.groupId) {
@@ -1455,6 +1489,7 @@ private fun PreviewPane(
     nowNext: NowNext?,
     playerManager: PlayerManager,
     clock24h: Boolean,
+    resumeTick: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -1468,18 +1503,34 @@ private fun PreviewPane(
     val current = nowNext?.now
     val previewAlive by playerManager.previewAlive.collectAsStateWithLifecycle()
     var previewPlayer by remember { mutableStateOf(playerManager.currentPreviewPlayer()) }
-    LaunchedEffect(channel?.id, previewAlive) {
-        previewPlayer = channel?.let {
-            runCatching {
+    LaunchedEffect(channel?.id, resumeTick) {
+        if (channel == null) {
+            playerManager.releasePreview()
+            previewPlayer = null
+        } else {
+            // Back from fullscreen after a zap: HomeRoute is about to switch this pane to the
+            // channel the demoted player is still showing. Asking for the old channel first would
+            // reconnect to it and then back again. This effect restarts when the channel changes;
+            // the timeout only matters if that adoption never happens.
+            val demotedId = playerManager.demotedPreviewChannelId()
+            if (demotedId != null && demotedId != channel.id) {
+                previewPlayer = playerManager.currentPreviewPlayer()
+                delay(DEMOTED_ADOPT_WAIT_MS)
+            }
+            previewPlayer = try {
                 playerManager.previewPlayer(
-                    url = it.streamUrl,
-                    headers = headersFor(it.userAgent, it.referrer),
+                    url = channel.streamUrl,
+                    headers = headersFor(channel.userAgent, channel.referrer),
                     autoPlay = true,
-                    playlistId = it.playlistId,
-                    channelId = it.id,
-                    label = it.name,
+                    playlistId = channel.playlistId,
+                    channelId = channel.id,
+                    label = channel.name,
                 )
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                null
+            }
         }
     }
     DisposableEffect(Unit) {
@@ -1503,16 +1554,18 @@ private fun PreviewPane(
                             isFocusableInTouchMode = false
                             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            player = previewPlayer
+                            player = if (previewAlive) (playerManager.currentPreviewPlayer() ?: previewPlayer) else null
                         }
                     },
                     update = { view ->
                         view.contentDescription = previewDescription
-                        view.player = if (previewAlive) {
-                            playerManager.currentPreviewPlayer() ?: previewPlayer
-                        } else {
-                            null
+                        val targetPlayer = if (previewAlive) (playerManager.currentPreviewPlayer() ?: previewPlayer) else null
+                        if (view.player !== targetPlayer) {
+                            view.player = targetPlayer
                         }
+                    },
+                    onRelease = { view ->
+                        view.player = null
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2026,3 +2079,6 @@ fun AssignEpgDialog(
 
 
 
+
+/** How long PreviewPane waits for Home to adopt the channel a demoted fullscreen player shows. */
+private const val DEMOTED_ADOPT_WAIT_MS = 2_000L

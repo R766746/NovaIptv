@@ -479,7 +479,7 @@ private fun DetailHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Rating:",
+                text = stringResource(R.string.rating_label),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.6f),
             )

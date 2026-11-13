@@ -35,8 +35,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -100,6 +102,28 @@ class PlaylistImporter @Inject constructor(
     private fun tracked(callback: (ImportProgress) -> Unit): (ImportProgress) -> Unit = { progress ->
         _syncProgress.value = progress
         callback(progress)
+    }
+
+    /**
+     * An import that fails or is cancelled (e.g. the Add playlist screen closes mid-import) stops
+     * publishing progress while [syncProgress] still says "downloading". Nothing cleared it for a
+     * new import, so the "Updating playlist" dialog stayed up forever with no work running. Clear
+     * it when this import's coroutine completes in an active stage, unless a refresh owns it.
+     */
+    /**
+     * Runs one catalog request with an overall deadline. OkHttp's read timeout is per read, so a
+     * provider that trickles bytes or holds an extra connection open (many allow one connection)
+     * could keep the import "downloading" forever. A timeout becomes an ordinary failure here, so
+     * the importer's existing handling applies (keep the last VOD catalog, M3U fallback for live)
+     * instead of cancelling the whole import.
+     */
+    private suspend fun <T> bounded(timeoutMs: Long, block: suspend () -> T): T =
+        withTimeoutOrNull(timeoutMs) { block() } ?: throw java.io.IOException("catalog request timed out")
+
+    private suspend fun clearSyncProgressWhenDone() {
+        currentCoroutineContext()[Job]?.invokeOnCompletion {
+            if (_syncProgress.value?.active == true && refreshes.isEmpty()) _syncProgress.value = null
+        }
     }
 
     fun isRefreshing(playlistId: String): Boolean = refreshes[playlistId]?.job?.isActive == true
@@ -232,6 +256,7 @@ class PlaylistImporter @Inject constructor(
         onProgress: (ImportProgress) -> Unit,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
+        clearSyncProgressWhenDone()
         val id = existingId ?: newId()
         cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
@@ -287,6 +312,7 @@ class PlaylistImporter @Inject constructor(
         onProgress: (ImportProgress) -> Unit,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
+        clearSyncProgressWhenDone()
         val id = existingId ?: newId()
         cancellableRunCatching {
             onProgress(ImportProgress(ImportProgress.Stage.CONNECTING))
@@ -338,6 +364,7 @@ class PlaylistImporter @Inject constructor(
         type: PlaylistType = PlaylistType.XTREAM,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
+        clearSyncProgressWhenDone()
         val normalizedPortal = XtreamUrls.portalRoot(portal)
         val matching = if (existingId == null) {
             repo.playlists().first().filter {
@@ -360,11 +387,11 @@ class PlaylistImporter @Inject constructor(
             val kinds = KindProgress(onProgress)
             kinds.update { copy(stage = ImportProgress.Stage.DOWNLOADING, message = "live") }
             val (categoryResults, streamResults) = coroutineScope {
-                val liveCats = async { cancellableRunCatching { xtreamApi.liveCategories(api, username, password) } }
-                val vodCats = async { cancellableRunCatching { xtreamApi.vodCategories(api, username, password) } }
-                val seriesCats = async { cancellableRunCatching { xtreamApi.seriesCategories(api, username, password) } }
+                val liveCats = async { cancellableRunCatching { bounded(CATEGORY_TIMEOUT_MS) { xtreamApi.liveCategories(api, username, password) } } }
+                val vodCats = async { cancellableRunCatching { bounded(CATEGORY_TIMEOUT_MS) { xtreamApi.vodCategories(api, username, password) } } }
+                val seriesCats = async { cancellableRunCatching { bounded(CATEGORY_TIMEOUT_MS) { xtreamApi.seriesCategories(api, username, password) } } }
                 val live = async {
-                    cancellableRunCatching { xtreamApi.liveStreams(api, username, password) }.also { result ->
+                    cancellableRunCatching { bounded(CATALOG_TIMEOUT_MS) { xtreamApi.liveStreams(api, username, password) } }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -378,7 +405,7 @@ class PlaylistImporter @Inject constructor(
                     }
                 }
                 val vod = async {
-                    cancellableRunCatching { xtreamApi.vodStreams(api, username, password) }.also { result ->
+                    cancellableRunCatching { bounded(CATALOG_TIMEOUT_MS) { xtreamApi.vodStreams(api, username, password) } }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -392,7 +419,7 @@ class PlaylistImporter @Inject constructor(
                     }
                 }
                 val series = async {
-                    cancellableRunCatching { xtreamApi.series(api, username, password) }.also { result ->
+                    cancellableRunCatching { bounded(CATALOG_TIMEOUT_MS) { xtreamApi.series(api, username, password) } }.also { result ->
                         result.getOrNull()?.let { rows ->
                             kinds.update {
                                 copy(
@@ -623,6 +650,7 @@ class PlaylistImporter @Inject constructor(
         onProgress: (ImportProgress) -> Unit,
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         val onProgress = tracked(onProgress)
+        clearSyncProgressWhenDone()
         val endpoint = StalkerPortalClient.resolvePortalEndpoint(portal)
         val mac = StalkerPortalClient.normalizeMac(macAddress)
         val id = existingId ?: newId()
@@ -916,3 +944,9 @@ internal object XtreamEpgFallbackPolicy {
 }
 
 class ImportException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** Deadline for one Xtream category list request. */
+private const val CATEGORY_TIMEOUT_MS = 60_000L
+
+/** Deadline for one Xtream stream list (live / movies / series); large catalogs are tens of MB. */
+private const val CATALOG_TIMEOUT_MS = 5 * 60_000L

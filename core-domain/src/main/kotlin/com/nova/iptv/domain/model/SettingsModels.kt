@@ -57,7 +57,6 @@ data class AppSettings(
     val overlayTimeoutSec: Int = 5,
     val bufferSize: BufferSize = BufferSize.MEDIUM,
     val liveBufferSize: BufferSize = BufferSize.MEDIUM,
-    val liveTimeshiftBuffer: Boolean = false,
     val afr: Boolean = false,
     val liveAfr: Boolean = false,
     val liveTunneling: Boolean = false,

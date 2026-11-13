@@ -367,11 +367,13 @@ fun Modifier.dpadClickable(
                     true
                 }
                 isOk && event.type == KeyEventType.KeyUp -> {
+                    val receivedDown = downAt > 0L
+                    val wasLong = longFired
                     val now = event.nativeKeyEvent.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
-                    val effectiveDownAt = if (downAt > 0L) downAt else event.nativeKeyEvent.downTime.takeIf { it > 0L } ?: now
-                    val held = now - effectiveDownAt
+                    val held = if (receivedDown) now - downAt else 0L
                     downAt = 0L
-                    if (!longFired) {
+                    longFired = false
+                    if (receivedDown && !wasLong) {
                         if (onLongPress != null && held >= longPressMs) onLongPress()
                         else clickWithSound()
                     }

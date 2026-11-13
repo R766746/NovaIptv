@@ -585,13 +585,19 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val groupsFlow: StateFlow<List<GroupItem>> = combine(category, liveGroupsFlow, vodGroups) { cat, live, vod ->
+    // Null until the first real group list arrives. An emptyList() placeholder here made Home show
+    // "No channels in this group yet / Add a playlist" for the seconds a large catalogue takes to
+    // group after launch, because isLoading clears as soon as the playlist id resolves.
+    // Built lists always contain the fixed entries (Favorites/All/Recent, Continue/All/Watchlist),
+    // so an empty list for these categories means "not computed for this category yet" — e.g.
+    // vodGroups still holding its LIVE result right after the remembered category is restored.
+    private val groupsFlow: StateFlow<List<GroupItem>?> = combine(category, liveGroupsFlow, vodGroups) { cat, live, vod ->
         when (cat) {
-            HomeCategory.LIVE -> live
-            HomeCategory.MOVIES, HomeCategory.SERIES -> vod
+            HomeCategory.LIVE -> live.takeIf { it.isNotEmpty() }
+            HomeCategory.MOVIES, HomeCategory.SERIES -> vod.takeIf { it.isNotEmpty() }
             else -> emptyList()
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val state: SubscribedStateFlow<HomeUiState> = DelegatingStateFlow(
         state = MutableStateFlow(HomeUiState()),
@@ -622,8 +628,9 @@ class HomeViewModel @Inject constructor(
             val upNext = s2[7] as UpNext?
             val rails = s2[8] as Set<HomeRail>
             
-            val groups = s3.first
-            val loading = s3.second
+            val groups = s3.first.orEmpty()
+            // Still loading while a playlist is selected but its groups have not arrived yet.
+            val loading = s3.second || (s3.first == null && pid.isNotBlank())
             val genreRailPicks = s3.third
 
             HomeUiState(
@@ -1296,6 +1303,22 @@ class HomeViewModel @Inject constructor(
                     previewChannel.value = null
                 }
             }
+        }
+    }
+
+    /**
+     * Back from fullscreen after a zap: the demoted player is still showing [id]. Point the
+     * preview at it directly. Unlike [selectPreviewChannel] this does not depend on which row
+     * has focus, because focus is restored to the row the user originally opened.
+     */
+    fun adoptWatchedPreviewChannel(id: String) {
+        if (previewChannel.value?.id == id) return
+        previewResolveJob?.cancel()
+        previewResolveJob = viewModelScope.launch {
+            val ch = playlists.getChannel(id) ?: return@launch
+            val pl = playlists.getPlaylist(ch.playlistId)
+            val resolvedUrl = runCatching { streamResolver.resolveUrl(pl, ch.streamUrl) }.getOrNull() ?: ch.streamUrl
+            previewChannel.value = ch.copy(streamUrl = resolvedUrl)
         }
     }
 

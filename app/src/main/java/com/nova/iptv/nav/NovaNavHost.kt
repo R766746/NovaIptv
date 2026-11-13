@@ -421,8 +421,13 @@ fun NovaNav(
                     arguments = listOf(navArgument("targetJson") { type = NavType.StringType }),
                 ) { be ->
                     val raw = be.arguments?.getString("targetJson").orEmpty()
+                    // Captured once per entry: during the pop transition the "previous" entry
+                    // is no longer the screen this player was opened from.
+                    val previousRoute = remember(be) { nav.previousBackStackEntry?.destination?.route }
                     PlayerRoute(
                         target = PlayTarget.parse(raw),
+                        returnToPreviewHost = previousRoute in PREVIEW_HOST_ROUTES,
+                        previewHostAutoplays = previousRoute in AUTOPLAY_PREVIEW_HOST_ROUTES,
                         onBack = { nav.popBackStack() },
                         onGuide = { go(Routes.Guide) },
                         onMulti = { goPremium(Routes.MultiView, PremiumFeature.MULTIVIEW) },
@@ -552,3 +557,17 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/** Routes whose screen hosts a live preview pane that can adopt a demoted fullscreen player. */
+private val PREVIEW_HOST_ROUTES = setOf(
+    Routes.Home,
+    Routes.HomeFavorites,
+    Routes.Guide,
+    Routes.GuideProgram,
+)
+
+/** Preview hosts whose pane always plays; the Guide pane follows the "Autoplay preview" setting. */
+private val AUTOPLAY_PREVIEW_HOST_ROUTES = setOf(
+    Routes.Home,
+    Routes.HomeFavorites,
+)

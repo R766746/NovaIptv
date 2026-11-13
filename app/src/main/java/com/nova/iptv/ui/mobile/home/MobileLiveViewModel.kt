@@ -84,7 +84,7 @@ class MobileLiveViewModel @Inject constructor(
     }
 
     /** Starts (or re-targets) the shared preview decoder for [channel]. */
-    suspend fun startPreview(channel: Channel): ExoPlayer? = runCatching {
+    suspend fun startPreview(channel: Channel): ExoPlayer? = try {
         if (playerManager.miniPlayerTarget.value != null) {
             playerManager.exitMiniPlayer(stopPlayback = true)
         }
@@ -97,7 +97,12 @@ class MobileLiveViewModel @Inject constructor(
             channelId = channel.id,
             label = channel.name,
         )
-    }.getOrNull()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        // Let a cancelled caller (the user moved on) stop here instead of carrying on.
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
 
     fun currentPreviewPlayer(): ExoPlayer? = playerManager.currentPreviewPlayer()
 

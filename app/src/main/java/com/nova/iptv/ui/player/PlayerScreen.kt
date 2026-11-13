@@ -128,6 +128,11 @@ fun PlayerRoute(
     onGuide: () -> Unit,
     onMulti: () -> Unit,
     onZapTarget: (PlayTarget) -> Unit,
+    // True only when Back lands on a screen that hosts a live preview pane (Home, Guide).
+    // Anywhere else a demoted player would keep playing audio with nothing showing it.
+    returnToPreviewHost: Boolean = false,
+    // True when that host's preview always plays (Home). Guide follows "Autoplay preview".
+    previewHostAutoplays: Boolean = true,
     vm: PlayerViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -142,6 +147,10 @@ fun PlayerRoute(
     val noTimeshift = stringResource(R.string.player_no_timeshift)
     val pictureInPictureUnavailable = stringResource(R.string.player_picture_in_picture_unavailable)
     val externalPlayerUnavailable = stringResource(R.string.player_external_unavailable)
+    var activePlayerView by remember { mutableStateOf<PlayerView?>(null) }
+    // Set on Back. attachablePlayer() falls back to the preview player once main is demoted, so
+    // without this a recomposition during the pop transition re-attaches this dying view to it.
+    var leaving by remember { mutableStateOf(false) }
     LaunchedEffect(target.id, target.kind, target.url) { vm.bind(target) }
     LaunchedEffect(state.leaveAfterExternal) {
         if (state.leaveAfterExternal) onBack()
@@ -160,6 +169,8 @@ fun PlayerRoute(
     }
     DisposableEffect(vm.playerManager) {
         onDispose {
+            activePlayerView?.player = null
+            activePlayerView = null
             vm.onLeavePlayer()
             if (vm.playerManager.currentPreviewPlayer() == null) {
                 vm.playerManager.releaseMain()
@@ -184,9 +195,11 @@ fun PlayerRoute(
                         }
                         subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
                         player = vm.playerManager.attachablePlayer()
+                        activePlayerView = this
                     }
                 },
                 update = { view ->
+                    activePlayerView = view
                     // Android TV enters Ambient Mode after inactivity unless the
                     // foreground video surface explicitly keeps the screen on.
                     // Clear this automatically whenever playback is paused.
@@ -197,8 +210,14 @@ fun PlayerRoute(
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                     view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
-                    val player = vm.playerManager.attachablePlayer()
+                    val player = if (leaving) null else vm.playerManager.attachablePlayer()
                     if (view.player !== player) view.player = player
+                },
+                onRelease = { view ->
+                    if (activePlayerView === view) {
+                        activePlayerView = null
+                    }
+                    view.player = null
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -396,9 +415,12 @@ fun PlayerRoute(
             }
         },
         onBack = {
+            leaving = true
+            activePlayerView?.player = null
+            activePlayerView = null
             vm.onLeavePlayer()
-            if (!vm.playerManager.returnLiveToPreview()) {
-                vm.playerManager.stopMain()
+            if (!(returnToPreviewHost && vm.playerManager.returnLiveToPreview(previewHostAutoplays))) {
+                vm.playerManager.releaseMain()
             }
             onBack()
         },
@@ -680,8 +702,13 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler(enabled = internalBackAction != null) {
-        internalBackAction?.let(::dispatchInternalBack)
+    BackHandler(enabled = true) {
+        val action = PlayerBackPolicy.resolveInternalBack(state, subMenu)
+        if (action != null) {
+            dispatchInternalBack(action)
+        } else {
+            onBack()
+        }
     }
 
     Box(

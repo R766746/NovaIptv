@@ -51,6 +51,14 @@ import javax.inject.Inject
 const val GUIDE_GROUP_ALL = "all"
 const val GUIDE_GROUP_FAVORITES = "favorites"
 
+/** Which remembered group the Guide may reopen: only one of its own live/virtual groups. */
+internal object GuideGroupRestore {
+    fun resolve(lastGroup: String, guideGroups: List<String>): String? {
+        if (lastGroup.isBlank() || guideGroups.isEmpty()) return null
+        return listOf(lastGroup, lastGroup.removePrefix("g:")).firstOrNull { it in guideGroups }
+    }
+}
+
 data class GuideUiState(
     val now: Long = System.currentTimeMillis(),
     val windowStart: Long = TimeFmt.floorToHalfHour(System.currentTimeMillis()) - 30 * 60_000L,
@@ -129,9 +137,13 @@ class GuideViewModel @Inject constructor(
     private val lastEpgAt = MutableStateFlow(0L)
     private val viewportBucket = MutableStateFlow(0)
 
-    private val activePlaylistId = combine(settingsRepo.settings, playlists.browsingScopes()) { settings, list ->
+    // Cold source: emits only once the playlists have loaded ("" then genuinely means none).
+    private val activePlaylistSource = combine(settingsRepo.settings, playlists.browsingScopes()) { settings, list ->
         list.firstOrNull { it.id == settings.lastPlaylistId }?.id ?: list.firstOrNull()?.id.orEmpty()
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    }.distinctUntilChanged()
+
+    private val activePlaylistId = activePlaylistSource
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val virtualGroups: StateFlow<List<VirtualGroup>> = playlists.virtualGroups().stateIn(
         viewModelScope,
@@ -154,7 +166,11 @@ class GuideViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val visibleChannels: Flow<List<Channel>> = combine(activePlaylistId, selectedGroup) { playlistId, group ->
+    // Follows the cold playlist source, not the StateFlow: its "" placeholder made the channel
+    // list emit empty before the playlist resolved, so the Guide showed "No channels in this
+    // guide" (with EPG counts like "544/0 channels") while a large catalogue was still loading.
+    // Until this emits, rows stay null and the Guide keeps its loading state.
+    private val visibleChannels: Flow<List<Channel>> = combine(activePlaylistSource, selectedGroup) { playlistId, group ->
         playlistId to group
     }.distinctUntilChanged().flatMapLatest { (playlistId, group) ->
         when {
@@ -330,9 +346,15 @@ class GuideViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settingsRepo.loadedSettings.collect { settings ->
-                val remembered = settings?.lastGroup.orEmpty()
-                if (selectedGroup.value == GUIDE_GROUP_ALL && remembered.isNotBlank()) {
+            // `lastGroup` is shared with Home and is often a Movies/Series group, or a Home id
+            // ("g:<name>"). Applying it blindly queried live channels in a group that has none,
+            // so the Guide showed "No channels in this guide" until its own group list loaded
+            // and reset to All Channels. Restore it only when it is one of this guide's groups.
+            combine(settingsRepo.loadedSettings, groups) { settings, names ->
+                settings?.lastGroup.orEmpty() to names
+            }.collect { (lastGroup, names) ->
+                val remembered = GuideGroupRestore.resolve(lastGroup, names)
+                if (selectedGroup.value == GUIDE_GROUP_ALL && remembered != null) {
                     selectedGroup.value = remembered
                 }
             }

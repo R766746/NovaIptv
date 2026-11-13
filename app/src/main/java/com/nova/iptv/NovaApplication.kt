@@ -128,7 +128,9 @@ class NovaApplication : Application(), Configuration.Provider, ImageLoaderFactor
         super.onLowMemory()
         playerManager.releasePreview()
         playerManager.releaseMultiView()
-        playerBudget.emergencyReleaseAll()
+        if (playerManager.currentMainPlayer() == null) {
+            playerBudget.emergencyReleaseAll()
+        }
         imageLoader.memoryCache?.clear()
     }
 
