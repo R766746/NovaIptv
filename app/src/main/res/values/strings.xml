@@ -212,6 +212,8 @@
     <string name="player_subtitles_auth">OpenSubtitles rejected the key or login. Check Settings → Player</string>
     <string name="player_subtitles_gone">This subtitle is no longer available</string>
     <string name="player_subtitles_invalid">The subtitle file was damaged or not a subtitle</string>
+    <string name="player_subtitles_unsupported">This subtitle format can\'t be shown on this device</string>
+    <string name="player_subtitles_not_loaded">The subtitle didn\'t load. Try another one</string>
     <string name="player_subtitles_missing_episode_info">Can\'t identify this title or episode for subtitle search</string>
     <string name="player_subtitles_no_exact_match">No exact match · %1$d to choose from</string>
     <string name="player_no_programme_available">No programme information available</string>

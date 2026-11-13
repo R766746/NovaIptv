@@ -42,8 +42,11 @@ import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.nav.PlayTarget
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -345,6 +348,7 @@ class PlayerManager @Inject constructor(
                 mediaId = target.id,
             )
             player.setMediaItem(item)
+            clearTextOverrides(player)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
             applyTunneling(player, kind)
             applyCellularBitrateCap(player)
@@ -395,6 +399,7 @@ class PlayerManager @Inject constructor(
         if (!player.hasNextMediaItem()) return false
         return runCatching {
             player.seekToNextMediaItem()
+            clearTextOverrides(player)
             player.playWhenReady = true
             _target.value = next
             true
@@ -1301,43 +1306,142 @@ class PlayerManager @Inject constructor(
 
     /** Sideload an SRT/VTT file without rebuilding the decoder from scratch. */
     /**
-     * Attaches a downloaded subtitle to the playing item, but only if that item is still
-     * [expectedMediaId]: a download that finishes after the user moved to another movie or
-     * episode must never attach there.
+     * Attaches a downloaded subtitle to the playing item and waits until the player confirms the
+     * track loaded and is selected, instead of assuming that replacing the media item worked.
+     *
+     * Only attaches while the item is still [expectedMediaId]: a download that finishes after the
+     * user moved to another movie or episode must never attach there. If loading the subtitle
+     * makes playback fail, the item is restored without it so the video keeps playing.
      */
-    fun setSideloadedSubtitle(
+    suspend fun attachSideloadedSubtitle(
         uri: android.net.Uri,
         language: String,
         label: String,
         expectedMediaId: String,
-    ): Boolean {
-        val player = main ?: return false
-        val current = player.currentMediaItem ?: return false
-        if (!SideloadTarget.matches(current.mediaId, expectedMediaId)) {
+        timeoutMs: Long = SIDELOAD_CONFIRM_TIMEOUT_MS,
+    ): SideloadResult = withContext(Dispatchers.Main.immediate) {
+        val player = main ?: return@withContext SideloadResult.NO_PLAYER
+        val original = player.currentMediaItem ?: return@withContext SideloadResult.NO_PLAYER
+        if (!SideloadTarget.matches(original.mediaId, expectedMediaId)) {
             Timber.w("sideload subtitle skipped: playback moved to another item")
-            return false
+            return@withContext SideloadResult.WRONG_ITEM
         }
         // The cached file's extension reflects its validated content (.srt, .vtt or .ass).
         val mime = SubtitleFormat.forExtension(uri.lastPathSegment.orEmpty().substringAfterLast('.', ""))
             ?.mimeType
             ?: MimeTypes.APPLICATION_SUBRIP
+        val trackId = "${SubtitleTrackMatcher.ID_PREFIX}${System.nanoTime()}"
         val config = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setId(trackId)
             .setMimeType(mime)
             .setLanguage(language)
             .setLabel(label)
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
-        return runCatching {
-            // replaceMediaItem keeps the video pipeline intact — no position reset, no blackout.
-            // The dummy asset:///dummy.srt pre-seeded in mediaItem() ensures the MergingMediaSource
-            // already exists, so this is a true hot-swap and not a full re-prepare.
-            player.replaceMediaItem(player.currentMediaItemIndex, current.buildUpon().setSubtitleConfigurations(listOf(config)).build())
+        val outcome = CompletableDeferred<SideloadResult>()
+        var selectionForced = false
+        fun evaluate(tracks: Tracks) {
+            if (outcome.isCompleted) return
+            if (player !== main || !SideloadTarget.matches(player.currentMediaItem?.mediaId, expectedMediaId)) {
+                outcome.complete(SideloadResult.WRONG_ITEM)
+                return
+            }
+            val match = SubtitleTrackMatcher.find(textTracks(tracks), trackId, label, language) ?: return
+            when {
+                !match.supported -> outcome.complete(SideloadResult.UNSUPPORTED)
+                match.selected -> outcome.complete(SideloadResult.ATTACHED)
+                !selectionForced -> {
+                    // Another text track (e.g. an embedded one) won the default selection.
+                    selectionForced = true
+                    runCatching {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(
+                                androidx.media3.common.TrackSelectionOverride(
+                                    tracks.groups[match.groupIndex].mediaTrackGroup,
+                                    match.trackIndex,
+                                ),
+                            )
+                            .build()
+                    }
+                }
+            }
+        }
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) = evaluate(tracks)
+            override fun onPlayerError(error: PlaybackException) {
+                outcome.complete(SideloadResult.ERROR)
+            }
+        }
+        player.addListener(listener)
+        try {
+            val replaced = runCatching {
+                // replaceMediaItem keeps the video pipeline intact — no position reset, no blackout.
+                // The dummy asset:///dummy.srt pre-seeded in mediaItem() ensures the MergingMediaSource
+                // already exists, so this is a true hot-swap and not a full re-prepare.
+                player.replaceMediaItem(
+                    player.currentMediaItemIndex,
+                    original.buildUpon().setSubtitleConfigurations(listOf(config)).build(),
+                )
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguage(language)
+                    .build()
+            }
+            if (replaced.isFailure) {
+                Timber.w("sideload subtitle failed: %s", replaced.exceptionOrNull()?.javaClass?.simpleName)
+                return@withContext SideloadResult.ERROR
+            }
+            evaluate(player.currentTracks)
+            val result = withTimeoutOrNull(timeoutMs) { outcome.await() } ?: SideloadResult.NOT_LOADED
+            if (result == SideloadResult.ERROR && player === main) {
+                // The subtitle broke playback: put the item back as it was so the video continues.
+                runCatching {
+                    player.replaceMediaItem(player.currentMediaItemIndex, original)
+                    player.prepare()
+                    player.playWhenReady = true
+                }
+            }
+            if (result != SideloadResult.ATTACHED) Timber.w("sideload subtitle not confirmed: %s", result)
+            result
+        } finally {
+            player.removeListener(listener)
+        }
+    }
+
+    /**
+     * A text-track choice belongs to the item it was made on (e.g. a side-loaded subtitle forced
+     * on): never carry it into the next movie or episode.
+     */
+    private fun clearTextOverrides(player: ExoPlayer) {
+        runCatching {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setPreferredTextLanguage(language)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .build()
-            true
-        }.onFailure { Timber.w(it, "sideload subtitle failed") }.getOrDefault(false)
+        }
+    }
+
+    /** Text tracks of [tracks], excluding the placeholder subtitle every item is prepared with. */
+    private fun textTracks(tracks: Tracks): List<TextTrackInfo> = buildList {
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+            for (trackIndex in 0 until group.length) {
+                val format = group.getTrackFormat(trackIndex)
+                if (isDummySubtitle(format)) continue
+                add(
+                    TextTrackInfo(
+                        groupIndex = groupIndex,
+                        trackIndex = trackIndex,
+                        id = format.id,
+                        label = format.label,
+                        language = format.language,
+                        supported = group.isTrackSupported(trackIndex),
+                        selected = group.isTrackSelected(trackIndex),
+                    ),
+                )
+            }
+        }
     }
 
     fun openExternal(url: String, packageName: String?): Boolean {
@@ -1656,6 +1760,7 @@ class PlayerManager @Inject constructor(
 
     companion object {
         private const val STALL_TICK_MS = 3_000L
+        private const val SIDELOAD_CONFIRM_TIMEOUT_MS = 8_000L
         const val DUMMY_SUBTITLE_URI = "asset:///dummy.srt"
 
         fun isDummySubtitle(id: String?, label: String?, language: String?): Boolean {

@@ -19,6 +19,7 @@ import com.nova.iptv.data.player.OpenSubtitleRanker
 import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
+import com.nova.iptv.data.player.SideloadResult
 import com.nova.iptv.data.player.SubtitleFailure
 import com.nova.iptv.data.player.SubtitleMediaType
 import com.nova.iptv.data.player.SubtitleRequest
@@ -2063,43 +2064,40 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun applyOnlineSubtitleNow(hit: OnlineSubtitleHit, session: SubtitleSession) {
         if (!subtitleSessions.isCurrent(session)) return
-        run {
+        _state.value = _state.value.copy(
+            onlineSubtitleBusy = true,
+            onlineSubtitleStatus = context.getString(R.string.player_subtitles_downloading),
+        )
+        val downloaded = openSubtitles.download(hit)
+        // Playback moved on while downloading: never attach to (or report on) another item.
+        if (!subtitleSessions.isCurrent(session)) return
+        val file = downloaded.getOrElse { error ->
             _state.value = _state.value.copy(
-                onlineSubtitleBusy = true,
-                onlineSubtitleStatus = context.getString(R.string.player_subtitles_downloading),
+                onlineSubtitleBusy = false,
+                onlineSubtitleStatus = subtitleFailureMessage(error, R.string.player_subtitles_download_failed),
             )
-            val result = openSubtitles.download(hit)
-            // Playback moved on while downloading: never attach to (or report on) another item.
-            if (!subtitleSessions.isCurrent(session)) return
-            result.fold(
-                onSuccess = { file ->
-                    val ok = playerManager.setSideloadedSubtitle(
-                        android.net.Uri.fromFile(file),
-                        hit.language,
-                        hit.label,
-                        expectedMediaId = session.mediaId,
-                    )
-                    _state.value = _state.value.copy(
-                        onlineSubtitleBusy = false,
-                        onlineSubtitleStatus = if (ok) {
-                            context.getString(R.string.player_subtitles_active_language, SubtitleLangs.label(hit.language))
-                        } else {
-                            context.getString(R.string.player_subtitles_apply_failed)
-                        },
-                    )
-                    if (ok) {
-                        showTemporaryMessage(
-                            context.getString(R.string.player_subtitles_language, SubtitleLangs.label(hit.language)),
-                        )
-                    }
-                },
-                onFailure = {
-                    _state.value = _state.value.copy(
-                        onlineSubtitleBusy = false,
-                        onlineSubtitleStatus = subtitleFailureMessage(it, R.string.player_subtitles_download_failed),
-                    )
-                },
-            )
+            return
+        }
+        // Success is only reported once the player confirms the track loaded and is selected.
+        val attached = playerManager.attachSideloadedSubtitle(
+            android.net.Uri.fromFile(file),
+            hit.language,
+            hit.label,
+            expectedMediaId = session.mediaId,
+        )
+        if (!subtitleSessions.isCurrent(session)) return
+        val language = SubtitleLangs.label(hit.language)
+        _state.value = _state.value.copy(
+            onlineSubtitleBusy = false,
+            onlineSubtitleStatus = when (attached) {
+                SideloadResult.ATTACHED -> context.getString(R.string.player_subtitles_active_language, language)
+                SideloadResult.UNSUPPORTED -> context.getString(R.string.player_subtitles_unsupported)
+                SideloadResult.NOT_LOADED -> context.getString(R.string.player_subtitles_not_loaded)
+                else -> context.getString(R.string.player_subtitles_apply_failed)
+            },
+        )
+        if (attached == SideloadResult.ATTACHED) {
+            showTemporaryMessage(context.getString(R.string.player_subtitles_language, language))
         }
     }
 
