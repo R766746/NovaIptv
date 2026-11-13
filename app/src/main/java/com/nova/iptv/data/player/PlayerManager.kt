@@ -1317,10 +1317,10 @@ class PlayerManager @Inject constructor(
             Timber.w("sideload subtitle skipped: playback moved to another item")
             return false
         }
-        val mime = when {
-            uri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
-            else -> MimeTypes.APPLICATION_SUBRIP
-        }
+        // The cached file's extension reflects its validated content (.srt, .vtt or .ass).
+        val mime = SubtitleFormat.forExtension(uri.lastPathSegment.orEmpty().substringAfterLast('.', ""))
+            ?.mimeType
+            ?: MimeTypes.APPLICATION_SUBRIP
         val config = MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(mime)
             .setLanguage(language)

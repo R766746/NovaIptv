@@ -19,6 +19,7 @@ import com.nova.iptv.data.player.OpenSubtitleRanker
 import com.nova.iptv.data.player.OpenSubtitlesRepository
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
+import com.nova.iptv.data.player.SubtitleFailure
 import com.nova.iptv.data.player.SubtitleMediaType
 import com.nova.iptv.data.player.SubtitleRequest
 import com.nova.iptv.data.player.SubtitleSession
@@ -2004,16 +2005,29 @@ class PlayerViewModel @Inject constructor(
             onFailure = {
                 _state.value = _state.value.copy(
                     onlineSubtitleBusy = false,
-                    onlineSubtitleStatus = when (it.message) {
-                        "missing_key" -> context.getString(R.string.player_subtitles_missing_key)
-                        SubtitleRequest.MISSING_EPISODE_METADATA, SubtitleRequest.MISSING_TITLE ->
-                            context.getString(R.string.player_subtitles_missing_episode_info)
-                        else -> context.getString(R.string.player_subtitles_search_failed)
-                    },
+                    onlineSubtitleStatus = subtitleFailureMessage(it, R.string.player_subtitles_search_failed),
                 )
                 emptyList()
             },
         )
+    }
+
+    /** Tells the user what actually went wrong, so a used-up quota is not reported as "failed". */
+    private fun subtitleFailureMessage(error: Throwable, fallback: Int): String {
+        val reason = (error as? SubtitleFailure)?.reason
+        val res = when {
+            reason == SubtitleFailure.Reason.MISSING_KEY -> R.string.player_subtitles_missing_key
+            error.message == SubtitleRequest.MISSING_EPISODE_METADATA || error.message == SubtitleRequest.MISSING_TITLE ->
+                R.string.player_subtitles_missing_episode_info
+            reason == SubtitleFailure.Reason.QUOTA -> R.string.player_subtitles_quota
+            reason == SubtitleFailure.Reason.RATE_LIMITED -> R.string.player_subtitles_rate_limited
+            reason == SubtitleFailure.Reason.NETWORK -> R.string.player_subtitles_network
+            reason == SubtitleFailure.Reason.AUTH -> R.string.player_subtitles_auth
+            reason == SubtitleFailure.Reason.NOT_FOUND -> R.string.player_subtitles_gone
+            reason == SubtitleFailure.Reason.INVALID_CONTENT -> R.string.player_subtitles_invalid
+            else -> fallback
+        }
+        return context.getString(res)
     }
 
     fun downloadBestOnlineSubtitle(requestPremium: Boolean = true) {
@@ -2082,9 +2096,7 @@ class PlayerViewModel @Inject constructor(
                 onFailure = {
                     _state.value = _state.value.copy(
                         onlineSubtitleBusy = false,
-                    onlineSubtitleStatus = if (it.message == "missing_key") {
-                        context.getString(R.string.player_subtitles_missing_key)
-                    } else context.getString(R.string.player_subtitles_download_failed),
+                        onlineSubtitleStatus = subtitleFailureMessage(it, R.string.player_subtitles_download_failed),
                     )
                 },
             )

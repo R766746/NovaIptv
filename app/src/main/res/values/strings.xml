@@ -205,7 +205,13 @@
     <string name="player_subtitles_active_language">On · %1$s</string>
     <string name="player_subtitles_apply_failed">Could not apply subtitle</string>
     <string name="player_subtitles_language">Subtitles: %1$s</string>
-    <string name="player_subtitles_download_failed">Download failed or daily limit reached</string>
+    <string name="player_subtitles_download_failed">Subtitle download failed</string>
+    <string name="player_subtitles_quota">Daily OpenSubtitles download limit reached</string>
+    <string name="player_subtitles_rate_limited">OpenSubtitles is busy. Try again in a moment</string>
+    <string name="player_subtitles_network">No connection to OpenSubtitles</string>
+    <string name="player_subtitles_auth">OpenSubtitles rejected the key or login. Check Settings → Player</string>
+    <string name="player_subtitles_gone">This subtitle is no longer available</string>
+    <string name="player_subtitles_invalid">The subtitle file was damaged or not a subtitle</string>
     <string name="player_subtitles_missing_episode_info">Can\'t identify this title or episode for subtitle search</string>
     <string name="player_subtitles_no_exact_match">No exact match · %1$d to choose from</string>
     <string name="player_no_programme_available">No programme information available</string>

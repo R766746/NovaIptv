@@ -102,12 +102,14 @@ data class OsLoginRequest(val username: String, val password: String)
 @JsonClass(generateAdapter = true)
 data class OsLoginResponse(val token: String? = null, val status: Int? = null)
 
+/** `sub_format = "srt"` asks OpenSubtitles to convert, so most downloads arrive as SubRip. */
 @JsonClass(generateAdapter = true)
-data class OsDownloadRequest(val file_id: Int)
+data class OsDownloadRequest(val file_id: Int, val sub_format: String = "srt")
 
 @JsonClass(generateAdapter = true)
 data class OsDownloadResponse(
     val link: String? = null,
     val file_name: String? = null,
     val remaining: Int? = null,
+    val message: String? = null,
 )

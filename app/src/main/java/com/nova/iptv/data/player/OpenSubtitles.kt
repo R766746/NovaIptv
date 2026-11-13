@@ -8,13 +8,16 @@ import com.nova.iptv.data.remote.OsDownloadRequest
 import com.nova.iptv.data.remote.OsLoginRequest
 import com.nova.iptv.data.remote.OsSubtitle
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import retrofit2.HttpException
 import timber.log.Timber
 import java.io.File
-import java.util.zip.GZIPInputStream
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -91,10 +94,10 @@ class OpenSubtitlesRepository @Inject constructor(
      */
     suspend fun search(request: SubtitleRequest): Result<List<OnlineSubtitleHit>> = withContext(Dispatchers.IO) {
         val key = apiKey()
-        if (key.isBlank()) return@withContext Result.failure(IllegalStateException("missing_key"))
+        if (key.isBlank()) return@withContext Result.failure(SubtitleFailure(SubtitleFailure.Reason.MISSING_KEY, MISSING_KEY))
         request.problem()?.let { return@withContext Result.failure(IllegalStateException(it)) }
         val episode = request.type == SubtitleMediaType.EPISODE
-        runCatching {
+        guarded("search") {
             val byId = request.tmdbId?.let { tmdb ->
                 SubtitleMatchPolicy.rate(
                     request,
@@ -134,63 +137,153 @@ class OpenSubtitlesRepository @Inject constructor(
                 SubtitleMatchPolicy.merge(byId, byTitle)
             }
             OpenSubtitleRanker.toHits(rated, request.language)
-        }.onFailure { Timber.w(it, "opensubtitles search failed") }
+        }
     }
 
+    /**
+     * Downloads [hit] as validated subtitle text and returns the cached file. The file extension
+     * matches the detected format (.srt, .vtt or .ass) so Media3 gets the right MIME type.
+     * Failures are [SubtitleFailure]s with a [SubtitleFailure.Reason] the UI can explain.
+     */
     suspend fun download(hit: OnlineSubtitleHit): Result<File> = withContext(Dispatchers.IO) {
         val key = apiKey()
-        if (key.isBlank()) return@withContext Result.failure(IllegalStateException("missing_key"))
-        val cached = cacheFile(hit.fileId)
-        if (cached.exists() && cached.length() > 16L) return@withContext Result.success(cached)
-        runCatching {
-            val token = ensureUserToken(key)
-            val granted = api.download(
-                apiKey = key,
-                userAgent = USER_AGENT,
-                authorization = token?.let { "Bearer $it" },
-                body = OsDownloadRequest(hit.fileId),
-            )
-            val link = granted.link?.trim().orEmpty()
-            if (link.isBlank() || (!link.startsWith("https://") && !link.startsWith("http://"))) {
-                error("no_download_link")
-            }
-            val body = http.newCall(
-                Request.Builder()
-                    .url(link)
-                    .header("User-Agent", USER_AGENT)
-                    .build(),
-            ).execute().use { resp ->
-                if (!resp.isSuccessful) error("download_http_${resp.code}")
-                val bytes = resp.body?.bytes() ?: error("empty_subtitle")
-                decodeSubtitleBytes(bytes)
-            }
-            cached.parentFile?.mkdirs()
-            cached.writeText(body, Charsets.UTF_8)
-            cached
-        }.onFailure { Timber.w(it, "opensubtitles download failed") }
+        if (key.isBlank()) return@withContext Result.failure(SubtitleFailure(SubtitleFailure.Reason.MISSING_KEY, MISSING_KEY))
+        cachedFile(hit.fileId)?.let { return@withContext Result.success(it) }
+        guarded("download") {
+            val link = requestDownloadLink(key, hit.fileId)
+            val payload = SubtitleContent.decode(fetchBounded(link)).getOrThrow()
+            writeCache(hit.fileId, payload)
+        }
     }
+
+    /** Asks for a temporary link. Refreshes an expired login once and waits out a short 429. */
+    private suspend fun requestDownloadLink(key: String, fileId: Int): String {
+        var refreshedLogin = false
+        var waitedForRateLimit = false
+        while (true) {
+            val token = ensureUserToken(key)
+            try {
+                val granted = api.download(
+                    apiKey = key,
+                    userAgent = USER_AGENT,
+                    authorization = token?.let { "Bearer $it" },
+                    body = OsDownloadRequest(fileId),
+                )
+                val link = granted.link?.trim().orEmpty()
+                if (!link.startsWith("https://") && !link.startsWith("http://")) {
+                    throw SubtitleFailure(SubtitleFailure.Reason.SERVER, "no_download_link")
+                }
+                return link
+            } catch (e: HttpException) {
+                when (SubtitleFailure.fromHttp(e.code())) {
+                    SubtitleFailure.Reason.AUTH -> if (token != null && !refreshedLogin) {
+                        refreshedLogin = true
+                        userToken = null
+                        continue
+                    }
+                    SubtitleFailure.Reason.RATE_LIMITED -> {
+                        val waitSec = e.response()?.headers()?.get("Retry-After")?.trim()?.toLongOrNull() ?: 1L
+                        if (!waitedForRateLimit && waitSec in 0..MAX_RETRY_AFTER_SEC) {
+                            waitedForRateLimit = true
+                            delay(waitSec * 1_000L)
+                            continue
+                        }
+                    }
+                    else -> Unit
+                }
+                throw e
+            }
+        }
+    }
+
+    /** Reads at most [SubtitleContent.MAX_BYTES]; a larger body is rejected, not buffered. */
+    private fun fetchBounded(link: String): ByteArray =
+        http.newCall(
+            Request.Builder()
+                .url(link)
+                .header("User-Agent", USER_AGENT)
+                .build(),
+        ).execute().use { resp ->
+            if (!resp.isSuccessful) throw SubtitleFailure(SubtitleFailure.fromHttp(resp.code), "file_http_${resp.code}")
+            val source = resp.body?.source() ?: throw SubtitleFailure(SubtitleFailure.Reason.INVALID_CONTENT, "empty")
+            if (source.request(SubtitleContent.MAX_BYTES + 1L)) {
+                throw SubtitleFailure(SubtitleFailure.Reason.INVALID_CONTENT, "too_large")
+            }
+            source.readByteArray()
+        }
 
     private suspend fun ensureUserToken(apiKey: String): String? {
         userToken?.let { return it }
         val user = settings.settings.value.openSubtitlesUser.trim()
         val pass = settings.settings.value.openSubtitlesPassword
         if (user.isBlank() || pass.isBlank()) return null
-        return runCatching {
+        return try {
             val token = api.login(apiKey, USER_AGENT, body = OsLoginRequest(user, pass)).token?.trim().orEmpty()
             token.takeIf { it.isNotBlank() }?.also { userToken = it }
-        }.onFailure { Timber.w(it, "opensubtitles login failed") }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Downloads still work without a login, on the smaller anonymous quota.
+            Timber.w("opensubtitles login failed: %s", e.javaClass.simpleName)
+            null
+        }
     }
 
-    private fun cacheFile(fileId: Int): File = File(File(context.cacheDir, "subs"), "$fileId.srt")
+    private fun cacheDir(): File = File(context.cacheDir, "subs")
 
-    private fun decodeSubtitleBytes(bytes: ByteArray): String {
-        val unzipped = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-            GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
-        } else bytes
-        return unzipped.toString(Charsets.UTF_8).trim().ifBlank { error("empty_subtitle") }
+    /** A cached subtitle, re-validated before reuse; a bad or mislabelled file is discarded. */
+    private fun cachedFile(fileId: Int): File? {
+        for (format in SubtitleFormat.entries) {
+            val file = File(cacheDir(), "$fileId.${format.extension}")
+            if (!file.exists()) continue
+            val valid = file.length() in 1..SubtitleContent.MAX_BYTES.toLong() &&
+                runCatching { SubtitleContent.decode(file.readBytes()).getOrNull()?.format == format }.getOrDefault(false)
+            if (valid) return file
+            file.delete()
+        }
+        return null
+    }
+
+    /** Written to a temporary file and renamed, so a half-written subtitle is never reused. */
+    private fun writeCache(fileId: Int, payload: SubtitlePayload): File {
+        val dir = cacheDir().apply { mkdirs() }
+        val target = File(dir, "$fileId.${payload.format.extension}")
+        val temp = File(dir, "$fileId.${payload.format.extension}.tmp")
+        temp.writeText(payload.text, Charsets.UTF_8)
+        SubtitleFormat.entries.filter { it != payload.format }.forEach { File(dir, "$fileId.${it.extension}").delete() }
+        if (!temp.renameTo(target)) {
+            target.delete()
+            if (!temp.renameTo(target)) {
+                temp.delete()
+                throw SubtitleFailure(SubtitleFailure.Reason.UNKNOWN, "cache_write")
+            }
+        }
+        return target
+    }
+
+    /**
+     * Runs a network operation and turns any failure into a [SubtitleFailure]. Cancellation is
+     * rethrown (the caller moved on). Only the failure kind is logged, never the temporary
+     * download link or credentials.
+     */
+    private suspend fun <T> guarded(operation: String, block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val failure = when (e) {
+            is SubtitleFailure -> e
+            is HttpException -> SubtitleFailure(SubtitleFailure.fromHttp(e.code()), "http_${e.code()}")
+            is IOException -> SubtitleFailure(SubtitleFailure.Reason.NETWORK, e.javaClass.simpleName)
+            else -> SubtitleFailure(SubtitleFailure.Reason.UNKNOWN, e.javaClass.simpleName)
+        }
+        Timber.w("opensubtitles %s failed: %s (%s)", operation, failure.reason, failure.message)
+        Result.failure(failure)
     }
 
     companion object {
-        const val USER_AGENT = "Vesper v1.0.0"
+        const val MISSING_KEY = "missing_key"
+        private const val MAX_RETRY_AFTER_SEC = 5L
+        val USER_AGENT = "Vesper v${BuildConfig.VERSION_NAME}"
     }
 }
