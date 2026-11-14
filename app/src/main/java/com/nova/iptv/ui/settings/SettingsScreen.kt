@@ -79,6 +79,7 @@ import com.nova.iptv.data.recordings.RecordingRepository
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import com.nova.iptv.core.util.formatBytes
+import com.nova.iptv.core.util.cancellableRunCatching
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.local.media.LocalMediaRepository
@@ -86,6 +87,7 @@ import java.io.File
 import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.PasswordVault
+import com.nova.iptv.data.local.StorageDiagnostics
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.local.ParentalSettingsPolicy
 import com.nova.iptv.data.local.SettingsTransformBuffer
@@ -105,6 +107,7 @@ import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.BufferSize
 import com.nova.iptv.domain.model.DiagnosticsSnapshot
+import com.nova.iptv.domain.model.StorageReport
 import com.nova.iptv.domain.model.EpgSource
 import kotlinx.coroutines.flow.first
 import com.nova.iptv.domain.model.EpgRowHeight
@@ -194,6 +197,7 @@ class SettingsViewModel @Inject constructor(
     val localMedia: LocalMediaRepository,
     private val coordinator: ProviderConnectionCoordinator,
     private val recordings: RecordingRepository,
+    private val storageDiagnostics: StorageDiagnostics,
 ) : ViewModel() {
     val recordingSummary: StateFlow<RecordingSummary> = recordings.observe()
         .map { rows ->
@@ -871,6 +875,12 @@ class SettingsViewModel @Inject constructor(
             vaultFallback = vault.usingFallback,
         )
     }
+
+    /** Separate from [diagnostics]: sizing a large database reads every page and can take seconds. */
+    suspend fun storageReport(): StorageReport? =
+        cancellableRunCatching { storageDiagnostics.read() }
+            .onFailure { timber.log.Timber.w(it, "storage diagnostics failed") }
+            .getOrNull()
 }
 
 @Composable
@@ -2919,9 +2929,16 @@ fun SettingsScreen(
 fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     var snap by remember { mutableStateOf<DiagnosticsSnapshot?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var storage by remember { mutableStateOf<StorageReport?>(null) }
+    var storageLoading by remember { mutableStateOf(true) }
     androidx.compose.runtime.LaunchedEffect(refresh) { snap = vm.diagnostics() }
+    androidx.compose.runtime.LaunchedEffect(refresh) {
+        storageLoading = true
+        storage = vm.storageReport()
+        storageLoading = false
+    }
     val colors = LocalNovaPalette.current
-    Column(Modifier.fillMaxSize().background(colors.background).padding(28.dp)) {
+    Column(Modifier.fillMaxSize().background(colors.background).verticalScroll(rememberScrollState()).padding(28.dp)) {
         NovaTopBar(true)
         Text(stringResource(R.string.sec_diagnostics), color = colors.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
@@ -2930,8 +2947,8 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
         val s = snap
         if (s == null) {
             Text("…", color = colors.muted)
-        } else {
-            GlassPanel(Modifier.fillMaxWidth()) {
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            GlassPanel(Modifier.weight(1f)) {
                 Column(Modifier.padding(20.dp)) {
                     DiagRow(stringResource(R.string.diag_heap), stringResource(R.string.diag_heap_value, s.heapUsedMb, s.heapMaxMb))
                     DiagRow(
@@ -2958,9 +2975,58 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
                     )
                 }
             }
+            GlassPanel(Modifier.weight(1f)) {
+                StorageDiagnosticsPanel(storage, storageLoading)
+            }
         }
         Spacer(Modifier.height(16.dp))
-        FocusButton(label = stringResource(R.string.action_refresh), onClick = { refresh++ })
-        FocusButton(label = stringResource(R.string.cd_back), onClick = onBack)
+        // Side by side: the Storage panel is tall enough that stacked buttons fell off a 1080p TV.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FocusButton(label = stringResource(R.string.action_refresh), onClick = { refresh++ })
+            FocusButton(label = stringResource(R.string.cd_back), onClick = onBack)
+        }
+    }
+}
+
+/** Largest tables shown; the rest are small enough not to matter for the size question. */
+private const val STORAGE_TABLES_SHOWN = 6
+
+@Composable
+private fun StorageDiagnosticsPanel(report: StorageReport?, loading: Boolean) {
+    val colors = LocalNovaPalette.current
+    Column(Modifier.padding(20.dp)) {
+        Text(stringResource(R.string.diag_storage), color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        when {
+            report == null && loading -> Text(stringResource(R.string.diag_storage_measuring), color = colors.muted, fontSize = 13.sp)
+            report == null -> Text(stringResource(R.string.diag_storage_unavailable), color = colors.muted, fontSize = 13.sp)
+            else -> {
+                DiagRow(
+                    stringResource(R.string.diag_storage_file),
+                    stringResource(R.string.diag_storage_file_value, formatBytes(report.fileBytes), formatBytes(report.walBytes)),
+                )
+                DiagRow(
+                    stringResource(R.string.diag_storage_free),
+                    stringResource(R.string.diag_storage_free_value, report.freePercent, formatBytes(report.freeBytes)),
+                )
+                DiagRow(stringResource(R.string.diag_storage_journal), report.journalMode.ifBlank { "?" })
+                report.tables.take(STORAGE_TABLES_SHOWN).forEach { table ->
+                    val rows = table.rows
+                    val bytes = table.bytes
+                    val value = when {
+                        bytes != null && rows != null ->
+                            stringResource(R.string.diag_storage_table_value, formatBytes(bytes), rows)
+                        bytes != null -> formatBytes(bytes)
+                        rows != null -> stringResource(R.string.diag_storage_rows_value, rows)
+                        else -> "?"
+                    }
+                    DiagRow(table.name, value)
+                }
+                if (!report.bytesExact) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.diag_storage_estimated), color = colors.muted, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }

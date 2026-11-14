@@ -1146,6 +1146,17 @@
     <string name="diag_credential_vault">Credential vault</string>
     <string name="diag_vault_encrypted">Hardware-backed (AES-256-GCM)</string>
     <string name="diag_vault_fallback">Unavailable (secret writes disabled)</string>
+    <string name="diag_storage">Storage</string>
+    <string name="diag_storage_measuring">Measuring database…</string>
+    <string name="diag_storage_unavailable">Could not measure the database</string>
+    <string name="diag_storage_file">Database file</string>
+    <string name="diag_storage_file_value">%1$s · WAL %2$s</string>
+    <string name="diag_storage_free">Free space inside file</string>
+    <string name="diag_storage_free_value">%1$d%% · %2$s</string>
+    <string name="diag_storage_journal">Journal mode</string>
+    <string name="diag_storage_table_value">%1$s · %2$d rows</string>
+    <string name="diag_storage_rows_value">%1$d rows</string>
+    <string name="diag_storage_estimated">Exact table sizes are unavailable on this device; only search indexes are sized.</string>
     <string name="mobile_settings_vault_fallback_title">Encrypted storage unavailable</string>
     <string name="mobile_settings_vault_fallback_summary">Android Keystore could not initialize on this device; new password saves are blocked instead of stored in plaintext.</string>
     <string name="mobile_setup_locked_out">Pairing stopped after too many invalid PIN attempts. Start Mobile Setup again for a new code.</string>
