@@ -88,6 +88,7 @@ import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.StorageDiagnostics
+import com.nova.iptv.data.local.DatabaseMaintenance
 import com.nova.iptv.core.perf.ProviderConnectionCoordinator
 import com.nova.iptv.data.local.ParentalSettingsPolicy
 import com.nova.iptv.data.local.SettingsTransformBuffer
@@ -198,6 +199,7 @@ class SettingsViewModel @Inject constructor(
     private val coordinator: ProviderConnectionCoordinator,
     private val recordings: RecordingRepository,
     private val storageDiagnostics: StorageDiagnostics,
+    private val databaseMaintenance: DatabaseMaintenance,
 ) : ViewModel() {
     val recordingSummary: StateFlow<RecordingSummary> = recordings.observe()
         .map { rows ->
@@ -881,6 +883,15 @@ class SettingsViewModel @Inject constructor(
         cancellableRunCatching { storageDiagnostics.read() }
             .onFailure { timber.log.Timber.w(it, "storage diagnostics failed") }
             .getOrNull()
+
+    /** Merges the search indexes, which shrinks the file. Returns text for the screen. */
+    suspend fun compactDatabase(): String {
+        val merged = cancellableRunCatching { databaseMaintenance.compactNow() }
+            .onFailure { timber.log.Timber.w(it, "database maintenance failed") }
+            .getOrNull()
+        val complete = merged != null && merged.size == DatabaseMaintenance.ALL_FTS.size
+        return appContext.getString(if (complete) R.string.diag_compact_done else R.string.diag_compact_failed)
+    }
 }
 
 @Composable
@@ -2981,9 +2992,26 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
         }
         Spacer(Modifier.height(16.dp))
         // Side by side: the Storage panel is tall enough that stacked buttons fell off a 1080p TV.
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var compacting by remember { mutableStateOf(false) }
+        var compactMessage by remember { mutableStateOf<String?>(null) }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FocusButton(label = stringResource(R.string.action_refresh), onClick = { refresh++ })
+            FocusButton(
+                label = stringResource(if (compacting) R.string.diag_compacting else R.string.diag_compact_now),
+                onClick = {
+                    if (compacting) return@FocusButton
+                    compacting = true
+                    compactMessage = null
+                    scope.launch {
+                        compactMessage = vm.compactDatabase()
+                        compacting = false
+                        refresh++
+                    }
+                },
+            )
             FocusButton(label = stringResource(R.string.cd_back), onClick = onBack)
+            compactMessage?.let { Text(it, color = colors.muted, fontSize = 13.sp) }
         }
     }
 }
