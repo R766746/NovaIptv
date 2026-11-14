@@ -7,7 +7,6 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
-import java.net.URI
 import java.net.URLEncoder
 import java.util.Random
 import java.util.TimeZone
@@ -138,15 +137,7 @@ open class StalkerPortalClient @Inject constructor(
             return s
         }
 
-        fun isValidResolvedStreamUrl(raw: String): Boolean = runCatching {
-            val uri = URI(raw.trim())
-            val host = uri.host.orEmpty()
-            (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
-                host.isNotBlank() &&
-                !host.equals("localhost", true) &&
-                host != "127.0.0.1" &&
-                host != "::1"
-        }.getOrDefault(false)
+        fun isValidResolvedStreamUrl(raw: String): Boolean = StalkerStreamUrlPolicy.isValid(raw)
     }
 
     private fun newRequestBuilder(endpoint: String, mac: String, token: String? = null): Request.Builder {
