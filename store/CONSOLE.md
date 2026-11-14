@@ -20,7 +20,10 @@ The app uses these published URLs, also configured in `strings.xml`:
 ## App access and declarations
 
 - Give reviewers a legal M3U on a server you control (for example, nginx with Big Buck Bunny or Sintel). Never use an unauthorized playlist or source.
-- Declare **Data Sync** only for manifest `dataSync` services used by recording and long-running refresh work. Do not declare `mediaPlayback` unless the app adds that foreground service. Provide a short demonstration of a legal recording and its foreground notification when required.
+- Declare **both** foreground service types the manifest uses:
+  - **Media Playback**: `RecordingService` (a user-scheduled or user-started recording keeps reading the user's own stream and writing it to storage while Vesper is in the background; always shows a notification with Stop) and `CastGatewayService` (phone-to-TV stream forwarding while the phone screen is off).
+  - **Data Sync**: WorkManager's `SystemForegroundService`, for long-running playlist and EPG refreshes.
+  - Provide a short demonstration video that starts one legal recording, leaves the player, and shows the ongoing recording notification.
 - Declare `SCHEDULE_EXACT_ALARM` only for user-scheduled EPG reminders and recordings that require a chosen start time; explain the WorkManager fallback when exact-alarm access is unavailable.
 
 ## Other

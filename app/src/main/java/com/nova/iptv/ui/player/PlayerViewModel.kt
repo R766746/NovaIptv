@@ -227,6 +227,9 @@ class PlayerViewModel @Inject constructor(
     private var quickListJob: Job? = null
     private var quickListAutoHideJob: Job? = null
     private var bindJob: Job? = null
+    private var retryJob: Job? = null
+    /** Bumped on every bind so a Retry lookup that finishes late cannot act on a newer target. */
+    private var bindGeneration = 0L
     private var zapCursorChannel: Channel? = null
     private var pendingZapDelta = 0
     private var episodeQueue: List<Episode> = emptyList()
@@ -351,6 +354,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
+        bindGeneration++
+        retryJob?.cancel()
         autoNextJob?.cancel()
         scrubJob?.cancel()
         pendingSeekDirection = 0
@@ -1759,6 +1764,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onLeavePlayer() {
+        retryJob?.cancel()
+        retryJob = null
         persistWatchProgress()
         releaseCurrentLease()
         cancelZapDigits()
@@ -1922,20 +1929,39 @@ class PlayerViewModel @Inject constructor(
         playlists.addChannelToVirtualGroup(groupId, channelId, playlistId)
     }
 
+    /**
+     * Retries the target the user asked for. The source is looked up from that target's channel,
+     * never from `state.channel`, which is empty when the first open failed and still holds the
+     * previous channel when a switch failed.
+     */
     fun retry() {
-        val current = _state.value
-        val playlistId = current.channel?.playlistId
-        if (playlistId.isNullOrBlank()) {
+        val requestedTarget = _state.value.target ?: run {
             playerManager.retry()
             return
         }
-        viewModelScope.launch {
-            val playlist = playlists.getPlaylist(playlistId)
-            if (playlist?.type == PlaylistType.STALKER && current.target != null) {
-                streamResolver.invalidateStalkerCaches(playlist)
-                bind(current.target, fromZap = false)
-            } else {
-                playerManager.retry()
+        val requestedGeneration = bindGeneration
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            val action = PlayerRetryPolicy.select(
+                targetChannelId = requestedTarget.channelId,
+                playlistForChannel = { channelId ->
+                    playlists.getChannel(channelId)?.let { playlists.getPlaylist(it.playlistId) }
+                },
+                isCurrent = {
+                    bindGeneration == requestedGeneration && _state.value.target == requestedTarget
+                },
+            )
+            when (action) {
+                is PlayerRetryAction.RebindStalker -> {
+                    streamResolver.invalidateStalkerCaches(action.playlist)
+                    bind(requestedTarget, fromZap = false)
+                }
+                PlayerRetryAction.RetryPlayer -> playerManager.retry()
+                PlayerRetryAction.Unavailable -> _state.value = _state.value.copy(
+                    error = context.getString(R.string.player_no_playable_url),
+                    isBuffering = false,
+                )
+                PlayerRetryAction.Ignore -> Unit
             }
         }
     }
