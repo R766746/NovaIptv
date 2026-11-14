@@ -56,6 +56,8 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
+import com.nova.iptv.core.util.cancellableRunCatching
+import com.nova.iptv.data.local.DatabaseMaintenance
 import java.util.concurrent.ConcurrentHashMap
 
 import com.nova.iptv.domain.contract.CatalogSearch
@@ -261,6 +263,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val settings: SettingsRepository,
     private val recordingRepository: RecordingRepository,
     private val gate: PlaylistOperationGate = PlaylistOperationGate(),
+    private val maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
 ) : PlaylistRepository {
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
@@ -1339,9 +1342,6 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedChannels = if (isXtreamLike) {
             channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else channels
-        val storedVod = if (isXtreamLike) {
-            vod.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
-        } else vod
         val storedEpisodes = if (isXtreamLike) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
@@ -1397,7 +1397,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         } else emptyList()
         val keep = prevVod.associateBy { it.id }
         val now = System.currentTimeMillis()
-        val mergedVod = storedVod.map { v ->
+        // Redacted while merging, so no second full copy of the catalog is held.
+        val mergedVod = vod.map { item ->
+            val v = if (isXtreamLike) {
+                item.copy(streamUrl = XtreamUrls.redact(item.streamUrl, playlist.username, pass))
+            } else item
             val p = keep[v.id]
             VodEntity.from(v).copy(
                 pk = p?.pk ?: 0,
@@ -1436,7 +1440,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 db.channelGroupPositions().reassign(fromId, toId, playlist.id)
                 db.virtualGroups().reassignChannelId(fromId, toId, playlist.id)
             }
-            db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
+            db.channels().replacePlaylistChannels(playlist.id, dedupedChannels, previous = existing)
         }
         report(liveTotal, 0, 0)
         kotlinx.coroutines.yield()
@@ -1450,27 +1454,22 @@ class PlaylistRepositoryImpl @Inject constructor(
                 kotlinx.coroutines.yield()
                 if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
-            db.withTransaction {
-                db.vod().deleteByPlaylist(playlist.id)
-            }
-            kotlinx.coroutines.yield()
-            if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
-
-            movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                db.withTransaction {
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                }
-                report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
+            // Rows that left the catalog go first, so an interrupted refresh never hides kept rows.
+            val incomingIds = mergedVod.mapTo(HashSet(mergedVod.size)) { it.id }
+            prevVod.map { it.id }.filterNot(incomingIds::contains).chunked(SAVE_BATCH).forEach { ids ->
+                db.withTransaction { db.vod().deleteByIds(ids) }
                 kotlinx.coroutines.yield()
                 if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
-            series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                db.withTransaction {
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                }
-                report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
-                kotlinx.coroutines.yield()
-                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
+            val rewroteMovies = writeVodKind(playlist.id, "MOVIE", movies, prevVod) { done ->
+                report(liveTotal, done, 0)
+            }
+            val rewroteSeries = writeVodKind(playlist.id, "SERIES", series, prevVod) { done ->
+                report(liveTotal, movieTotal, done)
+            }
+            if (rewroteMovies || rewroteSeries) {
+                cancellableRunCatching { maintenance.afterCatalogRewrite() }
+                    .onFailure { Timber.w(it, "Catalog index maintenance failed") }
             }
         }
         report(liveTotal, movieTotal, seriesTotal)
@@ -1494,6 +1493,64 @@ class PlaylistRepositoryImpl @Inject constructor(
             settings.clearPendingRestoreFlags(playlist.id, keepWatchlist = !replaceVod)
         }
         }
+    }
+
+    /**
+     * Writes one kind's refreshed rows. Returns true when it had to rewrite the whole kind.
+     *
+     * Normally rows are written in place: unchanged rows are skipped, changed rows keep their pk and
+     * new rows are appended, so the catalog never empties and the search index barely changes (an
+     * unchanged 66k-movie refresh on an Onn TV wrote 0 rows). When the provider really reordered rows
+     * ([CatalogRefreshPolicy.canUpdateInPlace]), only a rewrite keeps provider (pk) order; it runs as
+     * one transaction, so an interrupted refresh leaves the previous catalog instead of a partial one.
+     */
+    private suspend fun writeVodKind(
+        playlistId: String,
+        kind: String,
+        rows: List<VodEntity>,
+        previousRows: List<VodEntity>,
+        onProgress: (done: Int) -> Unit,
+    ): Boolean {
+        val previous = HashMap<String, VodEntity>()
+        previousRows.forEach { if (it.kind == kind) previous[it.id] = it }
+        val inPlace = CatalogRefreshPolicy.canUpdateInPlace(
+            previous.mapValues { it.value.pk },
+            rows.map { it.id to it.genresCsv.trim() },
+        )
+        fun checkNotDeleting() {
+            if (gate.isDeleting(playlistId)) throw kotlinx.coroutines.CancellationException("Playlist $playlistId is being deleted")
+        }
+        if (inPlace) {
+            // A row stored under the other kind is new here: it gets a fresh pk at the end.
+            val changed = rows.mapNotNull { row ->
+                val stored = previous[row.id]
+                when {
+                    stored == null -> row.copy(pk = 0)
+                    stored == row -> null
+                    else -> row.copy(pk = stored.pk)
+                }
+            }
+            Timber.i("%s refresh: %d of %d rows changed, written in place", kind, changed.size, rows.size)
+            changed.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                db.withTransaction { db.vod().upsertAll(chunk) }
+                val written = ((index + 1) * SAVE_BATCH).coerceAtMost(changed.size)
+                onProgress((rows.size.toLong() * written / changed.size).toInt())
+                kotlinx.coroutines.yield()
+                checkNotDeleting()
+            }
+            onProgress(rows.size)
+            return false
+        }
+        Timber.i("%s refresh: provider order changed, rewriting %d rows", kind, rows.size)
+        db.withTransaction {
+            db.vod().deleteByPlaylistKind(playlistId, kind)
+            rows.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+                onProgress(((index + 1) * SAVE_BATCH).coerceAtMost(rows.size))
+                checkNotDeleting()
+            }
+        }
+        return true
     }
 
     override suspend fun toggleFavorite(channelId: String) {

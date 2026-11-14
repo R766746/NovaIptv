@@ -342,10 +342,17 @@ interface ChannelDao {
     suspend fun idsByPlaylist(playlistId: String): List<String>
 
     @Transaction
-    suspend fun replacePlaylistChannels(playlistId: String, items: List<ChannelEntity>) {
+    suspend fun replacePlaylistChannels(
+        playlistId: String,
+        items: List<ChannelEntity>,
+        previous: Collection<ChannelEntity> = emptyList(),
+    ) {
         val keep = items.mapTo(HashSet(items.size)) { it.id }
         val obsolete = idsByPlaylist(playlistId).filterNot { it in keep }
-        items.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
+        // An identical stored row needs no write; rewriting it only churns the search index.
+        val stored = previous.associateBy { it.pk }
+        val changed = items.filter { it.pk == 0L || stored[it.pk] != it }
+        changed.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
         obsolete.chunked(SQL_BATCH_SIZE).forEach { deleteByIds(it) }
     }
 }
@@ -841,6 +848,9 @@ interface VodDao {
 
     @Query("DELETE FROM vod WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)
+
+    @Query("DELETE FROM vod WHERE playlistId = :playlistId AND kind = :kind")
+    suspend fun deleteByPlaylistKind(playlistId: String, kind: String)
 
     @Query("UPDATE vod SET watchlist = :flag WHERE id = :id")
     suspend fun setWatchlist(id: String, flag: Boolean)
