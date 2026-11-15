@@ -222,4 +222,38 @@ class SubtitleMatchPolicyTest {
         assertNull(SubtitleRequest.parseTmdbId(""))
         assertNull(SubtitleRequest.parseTmdbId(null))
     }
+
+    // --- a longer official title on OpenSubtitles ----------------------------------------------
+
+    private val jw4 = movie(title = "John Wick: Chapter 4 (2023) (Telugu)", year = 2023, tmdb = 1)
+
+    @Test
+    fun `a longer official title with the same year is offered, not auto-applied`() {
+        // Measured: OpenSubtitles names this film "John Wick: Chapter 4 - Hagakure".
+        val hagakure = cand(1, title = "John Wick: Chapter 4 - Hagakure", year = 2023, tmdb = 603692)
+        assertEquals(MatchConfidence.MEDIUM, confidenceOf(jw4, hagakure))
+    }
+
+    @Test
+    fun `a longer official title with the matching id is exact`() {
+        val hagakure = cand(1, title = "John Wick: Chapter 4 - Hagakure", year = 2023, tmdb = 603692)
+        assertEquals(MatchConfidence.HIGH, confidenceOf(jw4.copy(tmdbId = 603692), hagakure))
+    }
+
+    @Test
+    fun `a longer title needs the same year`() {
+        assertEquals(MatchConfidence.LOW, confidenceOf(jw4, cand(1, title = "John Wick: Chapter 4 - Hagakure", year = null, tmdb = 9)))
+        assertEquals(MatchConfidence.LOW, confidenceOf(jw4.copy(year = null), cand(1, title = "John Wick: Chapter 4 - Hagakure", year = 2023, tmdb = 9)))
+        // The first film is a stem of the request too, but its year rules it out.
+        assertEquals(MatchConfidence.LOW, confidenceOf(jw4, cand(1, title = "John Wick", year = 2014, tmdb = 9)))
+    }
+
+    @Test
+    fun `extended titles only drop whole segments after a separator`() {
+        assertTrue(SubtitleTitles.matchesExtended("John Wick: Chapter 4", "John Wick: Chapter 4 - Hagakure"))
+        assertTrue(SubtitleTitles.matchesExtended("Mission: Impossible - Dead Reckoning Part One", "Mission: Impossible"))
+        assertFalse(SubtitleTitles.matchesExtended("Alien", "Aliens"))
+        assertFalse(SubtitleTitles.matchesExtended("Dune", "Dune"))
+        assertFalse(SubtitleTitles.matchesExtended("Dune", "Dune Drifter"))
+    }
 }

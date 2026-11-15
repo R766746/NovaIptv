@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,6 +91,7 @@ import com.nova.iptv.MainActivity
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.RemoteButtonPolicy
+import com.nova.iptv.data.player.MatchConfidence
 import com.nova.iptv.data.player.OnlineSubtitleHit
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.player.SubtitleLangs
@@ -1495,10 +1498,10 @@ fun PlayerScreen(
                                         Text(state.onlineSubtitleStatus, color = colors.muted, fontSize = 12.sp)
                                     }
                                     state.onlineSubtitles.forEach { hit ->
-                                        FocusButton(
-                                        label = stringResource(R.string.player_online_subtitle_result, hit.label, hit.downloads),
-                                        onClick = { onPickOnlineSubtitle(hit) },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        OnlineSubtitleRow(
+                                            hit = hit,
+                                            onClick = { onPickOnlineSubtitle(hit) },
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
                                 }
@@ -1761,3 +1764,54 @@ private fun playerTime(ms: Long): String {
     return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
     else "%d:%02d".format(minutes, seconds)
 }
+
+/**
+ * One online subtitle result. The release name is shown in full (wrapped, up to three lines) because
+ * it is how versions are told apart; dots and underscores become break points so a long name like
+ * `John.Wick.3.2019.720p.BluRay.x264` wraps instead of being cut. Below it: language, downloads and
+ * whether the result is an exact match for this title.
+ */
+@Composable
+private fun OnlineSubtitleRow(hit: OnlineSubtitleHit, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val match = stringResource(
+        if (hit.confidence == MatchConfidence.HIGH) R.string.player_online_subtitle_exact else R.string.player_online_subtitle_possible,
+    )
+    val downloads = java.text.NumberFormat.getIntegerInstance().format(hit.downloads)
+    Column(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusHighlight(
+                focusedScale = 1.02f,
+                cornerRadius = 0.dp,
+                tint = colors.accent,
+                unfocusedTint = colors.surface2,
+                showBorder = false,
+            )
+            .clip(RoundedCornerShape(0.dp))
+            .dpadClickable(onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+    ) {
+        Text(
+            breakableReleaseName(hit.label),
+            color = if (focused) inkOn(colors.accent) else colors.onBackground,
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            stringResource(R.string.player_online_subtitle_detail, SubtitleLangs.label(hit.language), downloads, match),
+            color = if (focused) inkOn(colors.accent).copy(alpha = 0.8f) else colors.muted,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Release names have no spaces; a zero-width space after each separator lets them wrap there. */
+internal fun breakableReleaseName(name: String): String =
+    name.replace(Regex("""([._\-\]\)])"""), "$1​")

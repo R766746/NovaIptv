@@ -52,6 +52,9 @@ object SubtitleLangs {
 }
 
 object OpenSubtitleRanker {
+    /** Long enough for any real release name, bounded against a malformed response. */
+    const val MAX_LABEL = 160
+
     /** Only an exact match is applied without the user choosing it. */
     fun pickAutomatic(hits: List<OnlineSubtitleHit>): OnlineSubtitleHit? =
         hits.firstOrNull { it.confidence == MatchConfidence.HIGH }
@@ -64,7 +67,8 @@ object OpenSubtitleRanker {
             OnlineSubtitleHit(
                 fileId = c.fileId,
                 language = c.language.ifBlank { language },
-                label = c.release.ifBlank { c.fileName }.ifBlank { "OpenSubtitles" }.take(42),
+                // The full release name: it is how the user tells versions apart (the list wraps it).
+                label = c.release.ifBlank { c.fileName }.ifBlank { "OpenSubtitles" }.take(MAX_LABEL),
                 downloads = c.downloads,
                 confidence = confidence,
             )
