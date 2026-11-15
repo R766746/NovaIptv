@@ -504,9 +504,6 @@ fun DetailRoute(
     val trailerFailed = stringResource(R.string.trailer_failed)
     val trailerOpeningYoutube = stringResource(R.string.trailer_opening_youtube)
     val trailerYoutubeUnavailable = stringResource(R.string.trailer_unavailable)
-    androidx.compose.runtime.LaunchedEffect(item?.id) {
-        if (item != null) runCatching { playFocus.requestFocus() }
-    }
     Box(Modifier.fillMaxSize().background(colors.background)) {
         if (item?.backdropUrl?.isNotBlank() == true) {
             AsyncImage(item.backdropUrl, null, Modifier.fillMaxSize().alpha(0.22f), contentScale = ContentScale.Crop)
@@ -541,6 +538,15 @@ fun DetailRoute(
         val resumeEpisodePos = resumeEpisode?.let { history[it.id] }
             ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
             ?.positionMs
+
+        // Focus the primary button. Watch history usually arrives just after the item, turning
+        // "Play" into "Resume" + "Play from start"; the focused Play button then left the screen
+        // and focus fell to "Trailer". Keying on the button kind moves focus to the new primary.
+        val hasResume = resumeMovie != null || resumeEpisode != null
+        LaunchedEffect(item.id, hasResume) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { playFocus.requestFocus() }
+        }
 
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             NovaTopBar(true)
