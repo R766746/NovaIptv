@@ -3,6 +3,7 @@ package com.nova.iptv.data.remote
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Url
@@ -80,8 +81,13 @@ data class OmdbResult(
 }
 
 interface WikipediaApi {
+    /**
+     * [userAgent] identifies the app, as Wikimedia's API policy asks of every client. A browser-like
+     * agent (the shared client's default) gets throttled: measured 58 refusals (HTTP 429) in one
+     * startup's poster lookup.
+     */
     @GET
-    suspend fun summary(@Url url: String): WikiSummary
+    suspend fun summary(@Url url: String, @Header("User-Agent") userAgent: String): WikiSummary
 }
 
 @JsonClass(generateAdapter = true)

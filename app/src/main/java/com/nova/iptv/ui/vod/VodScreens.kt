@@ -508,6 +508,7 @@ fun VodGridScreen(
                             title = item.title,
                             year = item.year,
                             posterUrl = item.posterUrl,
+                            posterKey = item.id,
                             rating = item.rating,
                             progress = 0f,
                             onClick = { onDetail(item.id) },
@@ -597,6 +598,7 @@ fun DetailRoute(
                     focusable = false,
                     posterWidth = if (seriesMode) 92.dp else 140.dp,
                     dateLabel = item.dateLabel(),
+                    posterKey = item.id,
                 )
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
@@ -748,6 +750,7 @@ fun DetailRoute(
                             title = s.title,
                             year = s.year,
                             posterUrl = s.posterUrl,
+                            posterKey = s.id,
                             rating = s.rating,
                             progress = history[s.id]?.fraction ?: 0f,
                             onClick = { onOpen(kind, s.id) },

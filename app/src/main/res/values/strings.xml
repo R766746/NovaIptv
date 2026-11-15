@@ -273,6 +273,7 @@
     <string name="artwork_enrich_saved_complete">Saved %1$d new posters. Every title now has artwork.</string>
     <string name="artwork_enrich_saved_partial">Saved %1$d new posters. %2$d titles still have no artwork.</string>
     <string name="artwork_enrich_none_found">Looked up %1$d titles. None had artwork online. %2$d still missing.</string>
+    <string name="artwork_enrich_recently_checked">%1$d titles still have no poster; all were looked up in the last two weeks and no source had one.</string>
     <string name="artwork_enrich_stopped">Poster lookup stopped. Check the connection and try again.</string>
     <string name="key_press_ok">Press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>

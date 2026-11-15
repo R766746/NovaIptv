@@ -96,6 +96,9 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFontFamily
 import kotlinx.coroutines.delay
 
+/** How long a poster-less card must stay on screen before it asks for a poster lookup. */
+private const val POSTER_REPAIR_DELAY_MS = 800L
+
 @Composable
 fun NovaTopBar(
     clock24h: Boolean,
@@ -412,16 +415,32 @@ fun PosterCard(
      * the title is.
      */
     titleOnPoster: Boolean = false,
+    /**
+     * The title's catalog id. When set, a card with no usable poster (none, on an image server
+     * known to be down, or failing to load) asks [LocalPosterRepair] to look one up.
+     */
+    posterKey: String? = null,
 ) {
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
     val density = LocalDensity.current
+    val repair = LocalPosterRepair.current
     var focused by remember { mutableStateOf(false) }
     val posterWidthPx = remember(posterWidth, density) {
         with(density) { posterWidth.roundToPx() }
     }
-    val posterRequest = remember(posterUrl, posterWidthPx) {
-        if (posterUrl.isBlank()) null else ImageRequest.Builder(context)
+    // A poster on a dead image server is not requested at all: it would only fail, slowly.
+    val deadPoster = remember(posterUrl) { posterUrl.isNotBlank() && repair.isDead(posterUrl) }
+    var failed by remember(posterUrl) { mutableStateOf(false) }
+    if (posterKey != null && (posterUrl.isBlank() || deadPoster || failed)) {
+        LaunchedEffect(posterKey, posterUrl) {
+            // Only cards that stay on screen ask; fast scrolling past them does not queue lookups.
+            kotlinx.coroutines.delay(POSTER_REPAIR_DELAY_MS)
+            repair.request(posterKey)
+        }
+    }
+    val posterRequest = remember(posterUrl, posterWidthPx, deadPoster) {
+        if (posterUrl.isBlank() || deadPoster) null else ImageRequest.Builder(context)
             .data(posterUrl)
             .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
             .precision(Precision.INEXACT)
@@ -472,9 +491,13 @@ fun PosterCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     placeholder = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2),
-                    error = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2)
+                    error = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2),
+                    onError = { failed = true },
                 )
-            } else {
+            }
+            // No image, or it failed: the initial and the title, so the card still says what it is.
+            val textCard = !(showImage && posterRequest != null) || failed
+            if (textCard) {
                 Text(
                     title.trim().firstOrNull()?.uppercase() ?: "?",
                     color = Color.White.copy(alpha = 0.28f),
@@ -504,12 +527,12 @@ fun PosterCard(
             if (rating.isNotBlank()) {
                 Box(
                     Modifier
-                        // Over-the-poster titles take the bottom, so the rating moves to the top.
-                        .align(if (titleOnPoster) Alignment.TopStart else Alignment.BottomStart)
+                        // A title printed on the card takes the bottom, so the rating moves to the top.
+                        .align(if (titleOnPoster || textCard) Alignment.TopStart else Alignment.BottomStart)
                         .padding(
                             start = 6.dp,
                             top = 6.dp,
-                            bottom = if (titleOnPoster) 0.dp else if (progress > 0f) 10.dp else 6.dp,
+                            bottom = if (titleOnPoster || textCard) 0.dp else if (progress > 0f) 10.dp else 6.dp,
                         )
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.58f))

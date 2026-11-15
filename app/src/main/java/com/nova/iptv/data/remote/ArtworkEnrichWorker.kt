@@ -41,7 +41,8 @@ class ArtworkEnrichWorker @AssistedInject constructor(
         private const val UNIQUE = "nova-artwork-enrich"
         private const val UNIQUE_NOW = "nova-artwork-enrich-now"
         private const val CHANNEL = "nova_updates"
-        private const val BATCH = 30
+        // Lookups are paced per source and skip recently tried titles, so a run can cover more.
+        private const val BATCH = 120
 
         fun schedule(context: Context) {
             ensureChannel(context)

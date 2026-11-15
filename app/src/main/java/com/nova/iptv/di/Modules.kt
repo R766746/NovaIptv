@@ -165,8 +165,20 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun imageLoader(@ApplicationContext context: Context, client: OkHttpClient): ImageLoader =
-        CoilConfig.create(context, client)
+    fun imageLoader(
+        @ApplicationContext context: Context,
+        client: OkHttpClient,
+        posterHosts: com.nova.iptv.data.remote.PosterHostHealthStore,
+    ): ImageLoader = CoilConfig.create(context, client, posterHosts.interceptor)
+
+    @Provides
+    @Singleton
+    fun posterHostHealth(@ApplicationContext context: Context): com.nova.iptv.data.remote.PosterHostHealthStore =
+        com.nova.iptv.data.remote.PosterHostHealthStore(context)
+
+    @Provides
+    @Singleton
+    fun artworkRateLimiter(): com.nova.iptv.data.remote.ArtworkRateLimiter = com.nova.iptv.data.remote.ArtworkRateLimiter()
 }
 
 @Module

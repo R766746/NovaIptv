@@ -857,6 +857,26 @@ interface VodDao {
     @Update
     suspend fun updateAll(items: List<VodEntity>)
 
+    /** Rows that need a poster; built by the repository (empty link or a dead image server). */
+    @RawQuery
+    suspend fun posterCandidates(query: SupportSQLiteQuery): List<VodEntity>
+
+    @RawQuery
+    suspend fun countRaw(query: SupportSQLiteQuery): Int
+
+    /** A looked-up poster; other artwork fields are only filled when empty or newly found. */
+    @Query(
+        """
+        UPDATE vod SET
+            posterUrl = :posterUrl,
+            backdropUrl = CASE WHEN :backdropUrl = '' THEN backdropUrl ELSE :backdropUrl END,
+            tmdbId = CASE WHEN tmdbId = '' THEN :tmdbId ELSE tmdbId END,
+            rating = CASE WHEN rating = '' THEN :rating ELSE rating END
+        WHERE id = :id
+        """,
+    )
+    suspend fun setArtwork(id: String, posterUrl: String, backdropUrl: String, tmdbId: String, rating: String)
+
     @Query("DELETE FROM vod WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)
 

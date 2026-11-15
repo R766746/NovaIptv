@@ -153,6 +153,16 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     /** Catalog items of [kind] in [playlistId] whose title matches each of [titles] (search index). */
     suspend fun vodByTitles(playlistId: String, kind: String, titles: List<String>, perTitle: Int = 60): List<VodItem>
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
+
+    /**
+     * Titles needing a poster, newest first: no poster link, or one on an image server known to be
+     * down ([deadHostPrefixes], such as "http://host:8080/"). [playlistId] "" means every playlist.
+     */
+    suspend fun posterCandidates(playlistId: String, deadHostPrefixes: List<String>, limit: Int, offset: Int = 0): List<VodItem>
+    suspend fun countPosterCandidates(playlistId: String, deadHostPrefixes: List<String>): Int
+
+    /** Saves looked-up artwork for several titles in one transaction. */
+    suspend fun saveArtwork(items: List<VodItem>)
     suspend fun countMissingPosters(playlistId: String): Int
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int>
     suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String>
@@ -275,7 +285,18 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val recordingRepository: RecordingRepository,
     private val gate: PlaylistOperationGate = PlaylistOperationGate(),
     private val maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
+    private val posterHosts: com.nova.iptv.data.remote.PosterHostHealthStore? = null,
 ) : PlaylistRepository {
+
+    /**
+     * True when a refresh should keep the stored poster: the provider still lists a poster on an
+     * image server known to be down, and the stored one (looked up elsewhere) is on a live server.
+     */
+    private fun keepsRepairedPoster(incoming: String, stored: String?): Boolean {
+        val hosts = posterHosts ?: return false
+        if (stored.isNullOrBlank() || stored == incoming) return false
+        return hosts.isDeadUrl(incoming) && !hosts.isDeadUrl(stored)
+    }
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
     private val macCache = ConcurrentHashMap<String, String>()
@@ -843,6 +864,40 @@ class PlaylistRepositoryImpl @Inject constructor(
             .distinctBy { it.id }
             .map { XtreamUrls.playable(it.toModel(), creds) }
             .toList()
+    }
+
+    private fun posterCandidateFilter(playlistId: String, deadHostPrefixes: List<String>): Pair<String, List<Any>> {
+        val args = ArrayList<Any>()
+        val conditions = ArrayList<String>()
+        conditions += "posterUrl = ''"
+        deadHostPrefixes.forEach { prefix ->
+            conditions += "posterUrl LIKE ? ESCAPE '\\'"
+            args += escapeLike(prefix) + "%"
+        }
+        val scope = if (playlistId.isBlank()) "" else "AND playlistId = ?"
+        if (playlistId.isNotBlank()) args += playlistId
+        return "WHERE (${conditions.joinToString(" OR ")}) $scope" to args
+    }
+
+    override suspend fun posterCandidates(playlistId: String, deadHostPrefixes: List<String>, limit: Int, offset: Int): List<VodItem> {
+        val (where, args) = posterCandidateFilter(playlistId, deadHostPrefixes)
+        val rows = db.vod().posterCandidates(
+            SimpleSQLiteQuery("SELECT * FROM vod $where ORDER BY addedMs DESC, pk DESC LIMIT ? OFFSET ?", (args + limit + offset).toTypedArray()),
+        )
+        val creds = HashMap<String, XtreamCreds>()
+        return rows.map { XtreamUrls.playable(it.toModel(), creds.getOrPut(it.playlistId) { loadCreds(it.playlistId) }) }
+    }
+
+    override suspend fun countPosterCandidates(playlistId: String, deadHostPrefixes: List<String>): Int {
+        val (where, args) = posterCandidateFilter(playlistId, deadHostPrefixes)
+        return db.vod().countRaw(SimpleSQLiteQuery("SELECT COUNT(*) FROM vod $where", args.toTypedArray()))
+    }
+
+    override suspend fun saveArtwork(items: List<VodItem>) {
+        if (items.isEmpty()) return
+        db.withTransaction {
+            items.forEach { db.vod().setArtwork(it.id, it.posterUrl, it.backdropUrl, it.tmdbId, it.rating) }
+        }
     }
 
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> {
@@ -1449,7 +1504,11 @@ class PlaylistRepositoryImpl @Inject constructor(
                 localRating = p?.localRating ?: 0f,
                 addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
                 releaseMs = v.releaseMs.takeIf { it > 0 } ?: p?.releaseMs ?: 0L,
-                posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
+                posterUrl = if (v.posterUrl.isBlank() || keepsRepairedPoster(v.posterUrl, p?.posterUrl)) {
+                    p?.posterUrl.orEmpty()
+                } else {
+                    v.posterUrl
+                },
                 backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
                 tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
                 description = v.description.ifBlank { p?.description.orEmpty() },
@@ -1931,19 +1990,21 @@ class PlaylistRepositoryImpl @Inject constructor(
             } else rows
         }
         db.withTransaction {
-            db.vod().upsertAll(
-                listOf(
-                    VodEntity.from(storedItem).copy(
-                        pk = existing?.pk ?: 0,
-                        genresCsv = existing?.genresCsv ?: item.genresCsv,
-                        metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
-                        watchlist = existing?.watchlist ?: item.watchlist,
-                        localRating = existing?.localRating ?: item.localRating,
-                        addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
-                        releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
-                    ),
-                ),
+            val row = VodEntity.from(storedItem).copy(
+                pk = existing?.pk ?: 0,
+                genresCsv = existing?.genresCsv ?: item.genresCsv,
+                metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
+                watchlist = existing?.watchlist ?: item.watchlist,
+                localRating = existing?.localRating ?: item.localRating,
+                addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
+                releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
             )
+            // An existing row is UPDATEd: INSERT OR REPLACE would skip the search-index delete trigger.
+            if (existing != null) {
+                if (row != existing) db.vod().updateAll(listOf(row))
+            } else {
+                db.vod().upsertAll(listOf(row))
+            }
             storedEpisodes?.let { rows ->
                 db.episodes().replaceSeriesEpisodes(item.id, rows.map { EpisodeEntity.from(it) })
             }

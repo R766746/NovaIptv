@@ -16,6 +16,9 @@ import javax.inject.Singleton
 /** Per-request limit for the "More like this" TMDB calls (see ArtworkResolver.findTmdbId). */
 private const val RECOMMENDATION_TIMEOUT_MS = 12_000L
 
+/** Names the app to Wikimedia, as its API policy asks; no personal contact details. */
+private val WIKIPEDIA_USER_AGENT = "VesperPlayer/${BuildConfig.VERSION_NAME} (Android TV media player; studio.vesper.player)"
+
 data class ArtworkHit(
     val posterUrl: String,
     val backdropUrl: String = "",
@@ -44,9 +47,12 @@ class ArtworkResolver @Inject constructor(
     private val omdb: OmdbApi,
     private val wikipedia: WikipediaApi,
     private val settings: SettingsRepository,
+    private val limiter: ArtworkRateLimiter = ArtworkRateLimiter(),
 ) {
     suspend fun find(title: String, year: Int?, movie: Boolean): ArtworkHit? {
-        val queries = ArtworkTitle.variants(title)
+        // Two query variants are enough: the third is the raw provider title, which almost never
+        // finds what the cleaned ones missed but costs a request at every source.
+        val queries = ArtworkTitle.variants(title).take(2)
         if (queries.isEmpty()) return null
         val yr = year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(title)
         val tmdbKey = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
@@ -54,7 +60,7 @@ class ArtworkResolver @Inject constructor(
 
         if (ArtworkTitle.hasSouthAsianCue(title)) {
             if (tmdbKey.isNotBlank()) {
-                tmdbSearch(tmdbKey, queries, yr, movie, languages = listOf("en-US", "ta-IN"), region = "IN")?.let { return it }
+                tmdbSearch(tmdbKey, queries, yr, movie, languages = listOf("en-US"), region = "IN")?.let { return it }
             }
             itunesSearch(queries, yr, movie, country = "in")?.let { return it }
             itunesSearch(queries, yr, movie, country = "us")?.let { return it }
@@ -238,14 +244,17 @@ class ArtworkResolver @Inject constructor(
         region: String = "IN",
     ): ArtworkHit? = withTimeoutOrNull(4_000) {
         runCatching {
-            val results = if (movie) {
-                tmdb.searchMovies(key, query, year, language, region).results
-            } else {
-                tmdb.searchSeries(key, query, year, language, region).results
-            }
+            val results = limiter.call(ArtworkSource.TMDB) {
+                if (movie) {
+                    tmdb.searchMovies(key, query, year, language, region).results
+                } else {
+                    tmdb.searchSeries(key, query, year, language, region).results
+                }
+            } ?: return@runCatching null
             val result = results.firstOrNull { !it.posterPath.isNullOrBlank() } ?: return@runCatching null
             ArtworkHit(
-                posterUrl = "https://image.tmdb.org/t/p/w500${result.posterPath}",
+                // Cards are about 280 px wide on a 1080p TV: w342 is enough and loads faster than w500.
+                posterUrl = "https://image.tmdb.org/t/p/w342${result.posterPath}",
                 backdropUrl = result.backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }.orEmpty(),
                 rating = result.voteAverage?.takeIf { it > 0.0 }
                     ?.let { String.format(java.util.Locale.US, "%.1f", it) }
@@ -264,11 +273,12 @@ class ArtworkResolver @Inject constructor(
     ): ArtworkHit? {
         val media = if (movie) "movie" else "tvShow"
         val entity = if (movie) "movie" else "tvSeason"
-        for (query in queries.take(3)) {
+        for (query in queries.take(1)) {
             val term = if (year != null) "$query $year" else query
             val hit = withTimeoutOrNull(4_000) {
                 runCatching {
-                    val results = itunes.search(term, country, media, entity).results
+                    val results = limiter.call(ArtworkSource.ITUNES) { itunes.search(term, country, media, entity).results }
+                        ?: return@runCatching null
                     val art = results.asSequence()
                         .mapNotNull { it.hiResArtwork() }
                         .firstOrNull()
@@ -288,10 +298,11 @@ class ArtworkResolver @Inject constructor(
         movie: Boolean,
     ): ArtworkHit? {
         val type = if (movie) "movie" else "series"
-        for (query in queries.take(2)) {
+        for (query in queries.take(1)) {
             val hit = withTimeoutOrNull(4_000) {
                 runCatching {
-                    val result = omdb.byTitle(key, query, year, type)
+                    val result = limiter.call(ArtworkSource.OMDB) { omdb.byTitle(key, query, year, type) }
+                        ?: return@runCatching null
                     if (!result.isHit) return@runCatching null
                     ArtworkHit(
                         posterUrl = result.poster.orEmpty(),
@@ -306,10 +317,11 @@ class ArtworkResolver @Inject constructor(
     }
 
     private suspend fun tvmazeSearch(queries: List<String>): ArtworkHit? {
-        for (query in queries.take(2)) {
+        for (query in queries.take(1)) {
             val hit = withTimeoutOrNull(4_000) {
                 runCatching {
-                    val show = tvmaze.searchShows(query).firstOrNull()?.show ?: return@runCatching null
+                    val show = limiter.call(ArtworkSource.TVMAZE) { tvmaze.searchShows(query) }
+                        ?.firstOrNull()?.show ?: return@runCatching null
                     val art = show.image?.original.orEmpty().ifBlank { show.image?.medium.orEmpty() }
                     if (art.isBlank()) return@runCatching null
                     ArtworkHit(
@@ -327,12 +339,13 @@ class ArtworkResolver @Inject constructor(
     }
 
     private suspend fun wikipediaSearch(queries: List<String>, lang: String): ArtworkHit? {
-        for (query in queries.take(2)) {
+        for (query in queries.take(1)) {
             val encoded = URLEncoder.encode(query.replace(' ', '_'), StandardCharsets.UTF_8.name())
             val url = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$encoded"
             val hit = withTimeoutOrNull(4_000) {
                 runCatching {
-                    val page = wikipedia.summary(url)
+                    val page = limiter.call(ArtworkSource.WIKIPEDIA) { wikipedia.summary(url, WIKIPEDIA_USER_AGENT) }
+                        ?: return@runCatching null
                     val art = page.originalimage?.source.orEmpty().ifBlank { page.thumbnail?.source.orEmpty() }
                     if (art.isBlank()) return@runCatching null
                     ArtworkHit(posterUrl = art, source = "wikipedia:$lang")

@@ -14,7 +14,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object CoilConfig {
-    fun create(context: Context, okHttp: OkHttpClient): ImageLoader {
+    fun create(context: Context, okHttp: OkHttpClient, posterHosts: okhttp3.Interceptor? = null): ImageLoader {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val heap = am.memoryClass * 1024L * 1024L
         val memFraction = if (LowRam.isLowRam) 0.06 else 0.15
@@ -32,6 +32,9 @@ object CoilConfig {
             .okHttpClient(
                 okHttp.newBuilder()
                     .dispatcher(imageDispatcher)
+                    // Fails fast for image servers known to be down, so they do not hold the
+                    // few download slots a TV gets (see PosterHostHealthStore).
+                    .apply { if (posterHosts != null) addInterceptor(posterHosts) }
                     .connectTimeout(8, TimeUnit.SECONDS)
                     .readTimeout(12, TimeUnit.SECONDS)
                     .build(),
