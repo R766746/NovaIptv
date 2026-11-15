@@ -27,6 +27,18 @@ interface TmdbApi {
         @Query("include_adult") includeAdult: Boolean = false,
     ): TmdbSearchResponse
 
+    @GET("3/movie/{id}/recommendations")
+    suspend fun movieRecommendations(
+        @Path("id") id: String,
+        @Query("api_key") apiKey: String,
+    ): TmdbRecommendationsResponse
+
+    @GET("3/tv/{id}/recommendations")
+    suspend fun tvRecommendations(
+        @Path("id") id: String,
+        @Query("api_key") apiKey: String,
+    ): TmdbRecommendationsResponse
+
     @GET("3/movie/{id}/videos")
     suspend fun movieVideos(
         @Path("id") id: String,
@@ -61,4 +73,19 @@ data class TmdbVideo(
     val type: String? = null,
     val official: Boolean? = null,
     val name: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbRecommendationsResponse(val results: List<TmdbRecommendation> = emptyList())
+
+/** A movie (`title`, `release_date`) or series (`name`, `first_air_date`) recommendation. */
+@JsonClass(generateAdapter = true)
+data class TmdbRecommendation(
+    val id: Long = 0,
+    val title: String? = null,
+    val name: String? = null,
+    @Json(name = "original_title") val originalTitle: String? = null,
+    @Json(name = "original_name") val originalName: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
+    @Json(name = "first_air_date") val firstAirDate: String? = null,
 )

@@ -406,6 +406,12 @@ fun PosterCard(
     canLoadImage: (() -> Boolean)? = null,
     accentFallback: Color = LocalNovaPalette.current.accent,
     dateLabel: String = "",
+    /**
+     * Title and year printed over the bottom of the poster (on a dark fade) instead of below it:
+     * for rows too short for a caption, and so a missing or still-loading poster still says what
+     * the title is.
+     */
+    titleOnPoster: Boolean = false,
 ) {
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
@@ -476,18 +482,9 @@ fun PosterCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                Column(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
-                        .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
-                ) {
-                    Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val fallbackDate = dateLabel.ifBlank { if (year > 0) year.toString() else "" }
-                    if (fallbackDate.isNotBlank()) Text(fallbackDate, color = Color.White.copy(0.65f), fontSize = 11.sp)
-                }
+                if (!titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" })
             }
+            if (titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" }, extraBottom = progress > 0f)
             if (progress > 0f) {
                 Box(
                     Modifier
@@ -507,8 +504,13 @@ fun PosterCard(
             if (rating.isNotBlank()) {
                 Box(
                     Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 6.dp, bottom = if (progress > 0f) 10.dp else 6.dp)
+                        // Over-the-poster titles take the bottom, so the rating moves to the top.
+                        .align(if (titleOnPoster) Alignment.TopStart else Alignment.BottomStart)
+                        .padding(
+                            start = 6.dp,
+                            top = 6.dp,
+                            bottom = if (titleOnPoster) 0.dp else if (progress > 0f) 10.dp else 6.dp,
+                        )
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -517,19 +519,40 @@ fun PosterCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            title,
-            color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.85f),
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (focused) Modifier.basicMarquee() else Modifier,
-        )
-        if (year > 0) {
-            Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+        if (!titleOnPoster) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                title,
+                color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (focused) Modifier.basicMarquee() else Modifier,
+            )
+            if (year > 0) {
+                Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+            }
         }
+    }
+}
+
+/** Title (two lines at most) and date on a dark fade at the bottom of a poster. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PosterTitleOverlay(
+    title: String,
+    date: String,
+    extraBottom: Boolean = false,
+) {
+    Column(
+        Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
+            .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = if (extraBottom) 11.dp else 7.dp),
+    ) {
+        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+        if (date.isNotBlank()) Text(date, color = Color.White.copy(0.7f), fontSize = 11.sp)
     }
 }
 

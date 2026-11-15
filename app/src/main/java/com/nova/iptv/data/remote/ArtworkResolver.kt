@@ -2,6 +2,7 @@ package com.nova.iptv.data.remote
 
 import com.nova.iptv.BuildConfig
 import com.nova.iptv.core.util.ArtworkTitle
+import com.nova.iptv.core.util.RecommendedTitle
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.player.TrailerIds
 import com.nova.iptv.data.player.TrailerSource
@@ -11,6 +12,9 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Per-request limit for the "More like this" TMDB calls (see ArtworkResolver.findTmdbId). */
+private const val RECOMMENDATION_TIMEOUT_MS = 12_000L
 
 data class ArtworkHit(
     val posterUrl: String,
@@ -100,6 +104,69 @@ class ArtworkResolver @Inject constructor(
     }
 
     /** YouTube video key for a title, or null when TMDB has no trailer. */
+    private val recommendationCache = object : LinkedHashMap<String, List<RecommendedTitle>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<RecommendedTitle>>?) = size > 64
+    }
+
+    /**
+     * TMDB's recommendations for a title ("people who liked this also liked"), best first, or
+     * null when TMDB has no key, cannot identify the title, or does not answer. The title is
+     * looked up by name and year; a stored TMDB id is only used when the search finds nothing,
+     * because stored ids come from the looser poster lookup.
+     */
+    suspend fun recommendations(title: String, year: Int?, movie: Boolean, storedTmdbId: String = ""): List<RecommendedTitle>? {
+        val key = settings.settings.value.tmdbKey.trim().ifBlank { BuildConfig.TMDB_API_KEY }
+        if (key.isBlank()) return null
+        val yr = year?.takeIf { it > 0 } ?: ArtworkTitle.yearOf(title)
+        val region = if (ArtworkTitle.hasSouthAsianCue(title)) "IN" else "US"
+        val id = findTmdbId(key, ArtworkTitle.variants(title), yr, movie, region)
+            ?: storedTmdbId.trim().substringAfterLast('/').takeIf { it.toLongOrNull()?.let { n -> n > 0 } == true }
+            ?: return null
+        val cacheKey = "${if (movie) "m" else "t"}:$id"
+        synchronized(recommendationCache) { recommendationCache[cacheKey] }?.let { return it }
+        val titles = withTimeoutOrNull(RECOMMENDATION_TIMEOUT_MS) {
+            runCatching {
+                val results = if (movie) tmdb.movieRecommendations(id, key).results else tmdb.tvRecommendations(id, key).results
+                results.mapNotNull { r ->
+                    val name = (r.title ?: r.name).orEmpty()
+                    if (name.isBlank()) return@mapNotNull null
+                    RecommendedTitle(
+                        title = name,
+                        originalTitle = (r.originalTitle ?: r.originalName).orEmpty(),
+                        year = (r.releaseDate ?: r.firstAirDate)?.take(4)?.toIntOrNull(),
+                    )
+                }
+            }.onFailure { Timber.d(it, "tmdb recommendations miss") }.getOrNull()
+        } ?: return null
+        synchronized(recommendationCache) { recommendationCache[cacheKey] = titles }
+        return titles
+    }
+
+    /**
+     * TMDB id for a title, for recommendations. Each request may take [RECOMMENDATION_TIMEOUT_MS]
+     * rather than the poster lookup's 4 s: right after launch the background poster lookup also
+     * talks to TMDB, and OkHttp runs at most 5 requests per host, so a request can wait in the queue.
+     * Year-matched first, then any year; the first result is TMDB's best match.
+     */
+    private suspend fun findTmdbId(key: String, queries: List<String>, year: Int?, movie: Boolean, region: String): String? {
+        for (query in queries.take(3)) {
+            for (y in listOf(year, null).distinct()) {
+                val id = withTimeoutOrNull(RECOMMENDATION_TIMEOUT_MS) {
+                    runCatching {
+                        val results = if (movie) {
+                            tmdb.searchMovies(key, query, y, "en-US", region).results
+                        } else {
+                            tmdb.searchSeries(key, query, y, "en-US", region).results
+                        }
+                        results.firstOrNull()?.id?.takeIf { it > 0 }?.toString()
+                    }.onFailure { Timber.d(it, "tmdb id miss") }.getOrNull()
+                }
+                if (id != null) return id
+            }
+        }
+        return null
+    }
+
     suspend fun youtubeTrailerKey(title: String, year: Int?, movie: Boolean, tmdbId: String = ""): String? =
         tmdbYoutubeKeys(title, year, movie, tmdbId).firstOrNull()
 

@@ -4,6 +4,7 @@ import android.content.Context
 import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
+import com.nova.iptv.core.util.SimilarTitles
 import com.nova.iptv.core.perf.MultiViewQualityMatcher
 import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
@@ -64,6 +65,13 @@ import com.nova.iptv.domain.contract.CatalogSearch
 import com.nova.iptv.domain.contract.PlaylistCatalog
 
 private const val SAVE_BATCH = 500
+
+/** Stored in the genre IDF map: the share of the catalog that has semantic genres at all. */
+private const val GENRE_COVERAGE_KEY = "#coverage"
+/** Below this share, semantic genres only cover titles that were opened, so they are not used. */
+private const val MIN_GENRE_COVERAGE = 0.2
+/** Same-category rows read for the fallback list, before duplicates are dropped. */
+private const val CATEGORY_POOL = 200
 
 /**
  * Search budget per category for the instant preview rails. Big enough to be useful, small
@@ -141,6 +149,9 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
     override fun vodCount(playlistId: String, kind: String): Flow<Int>
     suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>
+
+    /** Catalog items of [kind] in [playlistId] whose title matches each of [titles] (search index). */
+    suspend fun vodByTitles(playlistId: String, kind: String, titles: List<String>, perTitle: Int = 60): List<VodItem>
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
     suspend fun countMissingPosters(playlistId: String): Int
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int>
@@ -768,6 +779,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 for ((genre, count) in df) {
                     newIdf[genre] = kotlin.math.ln(1.0 + total.toDouble() / count.toDouble())
                 }
+                newIdf[GENRE_COVERAGE_KEY] = if (csvList.isEmpty()) 0.0 else total.toDouble() / csvList.size
                 idfMap = newIdf
                 genreIdfCache[cacheKey] = idfMap
             }
@@ -783,7 +795,11 @@ class PlaylistRepositoryImpl @Inject constructor(
                 )
             }.distinctBy { it.id }.map(VodEntity::toModel)
 
-            if (candidates.isNotEmpty()) {
+            // Providers that only list genres for titles someone opened (their details call
+            // fills it in) would make this "the titles you opened lately". Measured: 1 of
+            // 66,384 movies had genres in the catalog. Below the threshold, genres are ignored.
+            val coverage = idfMap[GENRE_COVERAGE_KEY] ?: 0.0
+            if (candidates.isNotEmpty() && coverage >= MIN_GENRE_COVERAGE) {
                 val scored = candidates.sortedWith(
                     compareByDescending<VodItem> { GenreSimilarity.score(item, it, idfMap) }
                         .thenByDescending { it.rating.toFloatOrNull() ?: 0f }
@@ -791,18 +807,42 @@ class PlaylistRepositoryImpl @Inject constructor(
                         .thenBy { it.title.lowercase() },
                 )
                 if (GenreSimilarity.score(item, scored.first(), idfMap) > 0.0) {
-                    return scored.take(limit).map { XtreamUrls.playable(it, creds) }
+                    return SimilarTitles.distinctFilms(item, scored).take(limit).map { XtreamUrls.playable(it, creds) }
                 }
             }
         }
         if (item.genresCsv.isBlank()) return emptyList()
-        return db.vod().similar(
+        // Same provider category (often just a language and year bucket). Fetch a wider slice
+        // than needed, drop copies of this film and duplicates, and show the best rated first
+        // instead of whatever happens to come first in the category.
+        val sameCategory = db.vod().similar(
             playlistId = item.playlistId,
             kind = item.kind.name,
             genresCsv = item.genresCsv,
             excludedId = item.id,
-            limit = limit,
-        ).map { XtreamUrls.playable(it.toModel(), creds) }
+            limit = (limit * 8).coerceAtMost(CATEGORY_POOL),
+        ).map(VodEntity::toModel)
+        return SimilarTitles.distinctFilms(item, sameCategory)
+            .sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
+            .take(limit)
+            .map { XtreamUrls.playable(it, creds) }
+    }
+
+    override suspend fun vodByTitles(playlistId: String, kind: String, titles: List<String>, perTitle: Int): List<VodItem> {
+        if (playlistId.isBlank() || titles.isEmpty()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return titles
+            .map(SimilarTitles::key)
+            .filter(String::isNotBlank)
+            .distinct()
+            .flatMap { key ->
+                val match = FtsSearchQuery.prefix(key)
+                if (match.isBlank()) emptyList()
+                else cancellableRunCatching { db.vod().searchFts(listOf(playlistId), kind, match, perTitle) }.getOrDefault(emptyList())
+            }
+            .distinctBy { it.id }
+            .map { XtreamUrls.playable(it.toModel(), creds) }
+            .toList()
     }
 
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> {
