@@ -187,7 +187,7 @@
     <string name="player_online_subtitle_language">Online language: %1$s</string>
     <string name="player_online_subtitle_detail">%1$s · %2$s downloads · %3$s</string>
     <string name="player_online_subtitle_exact">Exact match</string>
-    <string name="player_online_subtitle_possible">Check the release name</string>
+    <string name="player_online_subtitle_possible">Possible match</string>
     <string name="player_video_format">%1$dp</string>
     <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
     <string name="player_no_playable_url">No playable URL</string>

@@ -1806,7 +1806,7 @@ private fun OnlineSubtitleRow(hit: OnlineSubtitleHit, onClick: () -> Unit, modif
             stringResource(R.string.player_online_subtitle_detail, SubtitleLangs.label(hit.language), downloads, match),
             color = if (focused) inkOn(colors.accent).copy(alpha = 0.8f) else colors.muted,
             fontSize = 12.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
