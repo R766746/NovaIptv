@@ -299,6 +299,9 @@ interface ChannelDao {
     @Update
     suspend fun update(entity: ChannelEntity)
 
+    @Update
+    suspend fun updateAll(items: List<ChannelEntity>)
+
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)
 
@@ -352,8 +355,13 @@ interface ChannelDao {
         // An identical stored row needs no write; rewriting it only churns the search index.
         val stored = previous.associateBy { it.pk }
         val changed = items.filter { it.pk == 0L || stored[it.pk] != it }
-        changed.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
+        // A stored row is UPDATEd: INSERT OR REPLACE deletes the old row without firing the
+        // delete trigger (SQLite skips it unless recursive triggers are on), so the search index
+        // would keep the old row's words.
+        val (updates, inserts) = changed.partition { it.pk != 0L && stored.containsKey(it.pk) }
         obsolete.chunked(SQL_BATCH_SIZE).forEach { deleteByIds(it) }
+        updates.chunked(SQL_BATCH_SIZE).forEach { updateAll(it) }
+        inserts.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
     }
 }
 
@@ -846,11 +854,11 @@ interface VodDao {
     @Update
     suspend fun update(entity: VodEntity)
 
+    @Update
+    suspend fun updateAll(items: List<VodEntity>)
+
     @Query("DELETE FROM vod WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)
-
-    @Query("DELETE FROM vod WHERE playlistId = :playlistId AND kind = :kind")
-    suspend fun deleteByPlaylistKind(playlistId: String, kind: String)
 
     @Query("UPDATE vod SET watchlist = :flag WHERE id = :id")
     suspend fun setWatchlist(id: String, flag: Boolean)

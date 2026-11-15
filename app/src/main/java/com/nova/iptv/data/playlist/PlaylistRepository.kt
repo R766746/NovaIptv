@@ -1501,8 +1501,15 @@ class PlaylistRepositoryImpl @Inject constructor(
      * Normally rows are written in place: unchanged rows are skipped, changed rows keep their pk and
      * new rows are appended, so the catalog never empties and the search index barely changes (an
      * unchanged 66k-movie refresh on an Onn TV wrote 0 rows). When the provider really reordered rows
-     * ([CatalogRefreshPolicy.canUpdateInPlace]), only a rewrite keeps provider (pk) order; it runs as
-     * one transaction, so an interrupted refresh leaves the previous catalog instead of a partial one.
+     * ([CatalogRefreshPolicy.canUpdateInPlace]), only a rewrite keeps provider (pk) order.
+     *
+     * The rewrite replaces rows in provider order, [SAVE_BATCH] per short transaction: each row's old
+     * copy is deleted and a new one appended. Every row exists throughout, and an interrupted rewrite
+     * only leaves the order mixed until the next refresh. (One transaction for the whole kind held the
+     * write lock for about 85 s for 17,945 series on an Onn TV, stalling every other write.)
+     *
+     * Changed rows are UPDATEd, never INSERT OR REPLACEd: a replace deletes without firing the delete
+     * trigger, so the search index would keep the old row's words.
      */
     private suspend fun writeVodKind(
         playlistId: String,
@@ -1532,7 +1539,15 @@ class PlaylistRepositoryImpl @Inject constructor(
             }
             Timber.i("%s refresh: %d of %d rows changed, written in place", kind, changed.size, rows.size)
             changed.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                db.withTransaction { db.vod().upsertAll(chunk) }
+                val (updates, inserts) = chunk.partition { it.pk != 0L }
+                db.withTransaction {
+                    if (updates.isNotEmpty()) db.vod().updateAll(updates)
+                    if (inserts.isNotEmpty()) {
+                        // A row stored under the other kind: removed first so its index entry goes too.
+                        db.vod().deleteByIds(inserts.map { it.id })
+                        db.vod().upsertAll(inserts)
+                    }
+                }
                 val written = ((index + 1) * SAVE_BATCH).coerceAtMost(changed.size)
                 onProgress((rows.size.toLong() * written / changed.size).toInt())
                 kotlinx.coroutines.yield()
@@ -1542,13 +1557,14 @@ class PlaylistRepositoryImpl @Inject constructor(
             return false
         }
         Timber.i("%s refresh: provider order changed, rewriting %d rows", kind, rows.size)
-        db.withTransaction {
-            db.vod().deleteByPlaylistKind(playlistId, kind)
-            rows.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+        rows.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+            db.withTransaction {
+                db.vod().deleteByIds(chunk.map { it.id })
                 db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                onProgress(((index + 1) * SAVE_BATCH).coerceAtMost(rows.size))
-                checkNotDeleting()
             }
+            onProgress(((index + 1) * SAVE_BATCH).coerceAtMost(rows.size))
+            kotlinx.coroutines.yield()
+            checkNotDeleting()
         }
         return true
     }
