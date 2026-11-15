@@ -4,6 +4,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,11 +30,22 @@ import org.junit.Assert.assertTrue
 import kotlinx.coroutines.flow.flowOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.test.espresso.Espresso.pressBack
 
 class HomeAndNavTest {
     @get:Rule
     val rule = createComposeRule()
+
+    /**
+     * Back as the dialog showing [text] receives it: through that dialog window's back dispatcher,
+     * which is where its BackHandler listens. Espresso's pressBack also needs the window to hold
+     * input focus, which the CI emulator does not reliably grant to a freshly shown dialog.
+     */
+    private fun pressBackOn(text: String) {
+        val view = (rule.onNodeWithText(text).fetchSemanticsNode().root as ViewRootForTest).view
+        rule.runOnUiThread {
+            checkNotNull(view.findViewTreeOnBackPressedDispatcherOwner()).onBackPressedDispatcher.onBackPressed()
+        }
+    }
 
     @Test
     fun splashShowsBrand() {
@@ -121,7 +134,7 @@ class HomeAndNavTest {
         rule.onNodeWithText("Exit").assertIsFocused()
         rule.onNodeWithText("Exit").performKeyInput { pressKey(Key.DirectionLeft) }
         rule.onNodeWithText("Stay").assertIsFocused()
-        pressBack()
+        pressBackOn("Stay")
         rule.waitForIdle()
         rule.onNodeWithText("Leave Vesper?").assertDoesNotExist()
     }
@@ -161,7 +174,7 @@ class HomeAndNavTest {
             }
         }
         rule.onNodeWithText("Welcome to Vesper").assertIsDisplayed()
-        pressBack()
+        pressBackOn("Welcome to Vesper")
         rule.waitForIdle()
         assertTrue("Expected onExit callback to be invoked on Back press", exitCalled)
     }

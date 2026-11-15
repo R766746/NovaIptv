@@ -7,6 +7,7 @@ import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.SqlLike
 import com.nova.iptv.core.util.cancellableRunCatching
 import com.nova.iptv.core.util.newId
+import com.nova.iptv.data.local.DatabaseMaintenance
 import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.SettingsRepository
@@ -77,6 +78,7 @@ class EpgRepositoryImpl @Inject constructor(
     private val matcher: EpgMatcher,
     private val settings: SettingsRepository,
     private val recordings: RecordingRepository,
+    private val maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
 ) : EpgRepository {
     private val ingestMutex = Mutex()
 
@@ -301,6 +303,10 @@ class EpgRepositoryImpl @Inject constructor(
                 )
                 val past = settings.settings.value.epgPastDays
                 prune(past)
+                // Each import replaces every programme; without a merge the search index keeps the
+                // old entries and grew to hundreds of MB on long-lived installs.
+                cancellableRunCatching { maintenance.afterGuideIngest() }
+                    .onFailure { Timber.w(it, "Guide index maintenance failed") }
                 db.diagnostics().upsert(
                     DiagnosticsEntity(
                         lastEpgDurationMs = System.currentTimeMillis() - started,
