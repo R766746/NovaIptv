@@ -169,11 +169,17 @@ object SubtitleMatchPolicy {
         if (isType(c, "episode") || isType(c, "tvshow")) return MatchConfidence.LOW
         if (request.year != null && c.year != null && abs(c.year - request.year) > 1) return MatchConfidence.LOW
         val titleOk = SubtitleTitles.matches(request.title, c.title)
+        // OpenSubtitles often carries a longer official title ("John Wick: Chapter 4 - Hagakure")
+        // than the playlist ("John Wick: Chapter 4"). Same year: probably the film, never proof.
+        val sameYear = request.year != null && c.year == request.year
+        val extendedOk = !titleOk && SubtitleTitles.matchesExtended(request.title, c.title)
         val idMatch = request.tmdbId != null && c.tmdbId == request.tmdbId
         return when {
             titleOk && idMatch -> MatchConfidence.HIGH
-            titleOk && request.year != null && c.year == request.year -> MatchConfidence.HIGH
+            titleOk && sameYear -> MatchConfidence.HIGH
             titleOk -> MatchConfidence.MEDIUM
+            extendedOk && idMatch -> MatchConfidence.HIGH
+            extendedOk && sameYear -> MatchConfidence.MEDIUM
             // The provider's title can be a local-language name for the same film; the id says so,
             // but stored ids are unreliable, so the user decides.
             idMatch -> MatchConfidence.MEDIUM
@@ -247,6 +253,32 @@ object SubtitleTitles {
         val actual = normalize(subtitleTitle)
         return wanted.isNotBlank() && wanted == actual
     }
+
+    // A subtitle after the main title: "Name - Subtitle", "Name – Subtitle", "Name: Subtitle".
+    private val subtitleSeparator = Regex("""\s+[-–—]\s+|:\s+""")
+
+    /**
+     * One title is the other plus a trailing subtitle ("John Wick: Chapter 4" and
+     * "John Wick: Chapter 4 - Hagakure"). Only whole segments after a separator may be dropped,
+     * so "Alien" never matches "Aliens". Weaker than [matches]: "Alien" does match
+     * "Alien: Covenant", which is why callers also require the same year.
+     */
+    fun matchesExtended(playlistTitle: String, subtitleTitle: String): Boolean {
+        val wanted = normalize(playlistTitle)
+        val actual = normalize(subtitleTitle)
+        if (wanted.isBlank() || actual.isBlank() || wanted == actual) return false
+        return wanted in stems(subtitleTitle) || actual in stems(playlistTitle)
+    }
+
+    /**
+     * Normalized forms of [title] with one or more trailing subtitle segments removed. Works on
+     * the raw title: [searchQuery] turns "-" into a space, which would hide the separator.
+     */
+    private fun stems(title: String): Set<String> =
+        subtitleSeparator.findAll(title)
+            .map { normalize(title.substring(0, it.range.first)) }
+            .filter { it.isNotBlank() }
+            .toSet()
 }
 
 private fun Any?.asText(): String = when (this) {

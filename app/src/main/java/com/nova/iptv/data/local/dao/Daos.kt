@@ -299,6 +299,9 @@ interface ChannelDao {
     @Update
     suspend fun update(entity: ChannelEntity)
 
+    @Update
+    suspend fun updateAll(items: List<ChannelEntity>)
+
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)
 
@@ -342,11 +345,23 @@ interface ChannelDao {
     suspend fun idsByPlaylist(playlistId: String): List<String>
 
     @Transaction
-    suspend fun replacePlaylistChannels(playlistId: String, items: List<ChannelEntity>) {
+    suspend fun replacePlaylistChannels(
+        playlistId: String,
+        items: List<ChannelEntity>,
+        previous: Collection<ChannelEntity> = emptyList(),
+    ) {
         val keep = items.mapTo(HashSet(items.size)) { it.id }
         val obsolete = idsByPlaylist(playlistId).filterNot { it in keep }
-        items.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
+        // An identical stored row needs no write; rewriting it only churns the search index.
+        val stored = previous.associateBy { it.pk }
+        val changed = items.filter { it.pk == 0L || stored[it.pk] != it }
+        // A stored row is UPDATEd: INSERT OR REPLACE deletes the old row without firing the
+        // delete trigger (SQLite skips it unless recursive triggers are on), so the search index
+        // would keep the old row's words.
+        val (updates, inserts) = changed.partition { it.pk != 0L && stored.containsKey(it.pk) }
         obsolete.chunked(SQL_BATCH_SIZE).forEach { deleteByIds(it) }
+        updates.chunked(SQL_BATCH_SIZE).forEach { updateAll(it) }
+        inserts.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
     }
 }
 
@@ -838,6 +853,29 @@ interface VodDao {
 
     @Update
     suspend fun update(entity: VodEntity)
+
+    @Update
+    suspend fun updateAll(items: List<VodEntity>)
+
+    /** Rows that need a poster; built by the repository (empty link or a dead image server). */
+    @RawQuery
+    suspend fun posterCandidates(query: SupportSQLiteQuery): List<VodEntity>
+
+    @RawQuery
+    suspend fun countRaw(query: SupportSQLiteQuery): Int
+
+    /** A looked-up poster; other artwork fields are only filled when empty or newly found. */
+    @Query(
+        """
+        UPDATE vod SET
+            posterUrl = :posterUrl,
+            backdropUrl = CASE WHEN :backdropUrl = '' THEN backdropUrl ELSE :backdropUrl END,
+            tmdbId = CASE WHEN tmdbId = '' THEN :tmdbId ELSE tmdbId END,
+            rating = CASE WHEN rating = '' THEN :rating ELSE rating END
+        WHERE id = :id
+        """,
+    )
+    suspend fun setArtwork(id: String, posterUrl: String, backdropUrl: String, tmdbId: String, rating: String)
 
     @Query("DELETE FROM vod WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: String)

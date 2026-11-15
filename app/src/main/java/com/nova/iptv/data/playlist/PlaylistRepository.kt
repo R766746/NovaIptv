@@ -4,6 +4,7 @@ import android.content.Context
 import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.newId
 import com.nova.iptv.core.util.GenreSimilarity
+import com.nova.iptv.core.util.SimilarTitles
 import com.nova.iptv.core.perf.MultiViewQualityMatcher
 import com.nova.iptv.data.local.FtsSearchQuery
 import com.nova.iptv.data.local.NovaDatabase
@@ -56,12 +57,21 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
+import com.nova.iptv.core.util.cancellableRunCatching
+import com.nova.iptv.data.local.DatabaseMaintenance
 import java.util.concurrent.ConcurrentHashMap
 
 import com.nova.iptv.domain.contract.CatalogSearch
 import com.nova.iptv.domain.contract.PlaylistCatalog
 
 private const val SAVE_BATCH = 500
+
+/** Stored in the genre IDF map: the share of the catalog that has semantic genres at all. */
+private const val GENRE_COVERAGE_KEY = "#coverage"
+/** Below this share, semantic genres only cover titles that were opened, so they are not used. */
+private const val MIN_GENRE_COVERAGE = 0.2
+/** Same-category rows read for the fallback list, before duplicates are dropped. */
+private const val CATEGORY_POOL = 200
 
 /**
  * Search budget per category for the instant preview rails. Big enough to be useful, small
@@ -139,7 +149,20 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     override fun vodGroups(playlistId: String, kind: String): Flow<List<CatalogGroup>>
     override fun vodCount(playlistId: String, kind: String): Flow<Int>
     suspend fun similarVod(item: VodItem, limit: Int = 8): List<VodItem>
+
+    /** Catalog items of [kind] in [playlistId] whose title matches each of [titles] (search index). */
+    suspend fun vodByTitles(playlistId: String, kind: String, titles: List<String>, perTitle: Int = 60): List<VodItem>
     suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem>
+
+    /**
+     * Titles needing a poster, newest first: no poster link, or one on an image server known to be
+     * down ([deadHostPrefixes], such as "http://host:8080/"). [playlistId] "" means every playlist.
+     */
+    suspend fun posterCandidates(playlistId: String, deadHostPrefixes: List<String>, limit: Int, offset: Int = 0): List<VodItem>
+    suspend fun countPosterCandidates(playlistId: String, deadHostPrefixes: List<String>): Int
+
+    /** Saves looked-up artwork for several titles in one transaction. */
+    suspend fun saveArtwork(items: List<VodItem>)
     suspend fun countMissingPosters(playlistId: String): Int
     override fun watchlistCount(playlistId: String, kind: String): Flow<Int>
     suspend fun favoriteIdsIncludingHidden(playlistId: String): List<String>
@@ -261,7 +284,19 @@ class PlaylistRepositoryImpl @Inject constructor(
     private val settings: SettingsRepository,
     private val recordingRepository: RecordingRepository,
     private val gate: PlaylistOperationGate = PlaylistOperationGate(),
+    private val maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
+    private val posterHosts: com.nova.iptv.data.remote.PosterHostHealthStore? = null,
 ) : PlaylistRepository {
+
+    /**
+     * True when a refresh should keep the stored poster: the provider still lists a poster on an
+     * image server known to be down, and the stored one (looked up elsewhere) is on a live server.
+     */
+    private fun keepsRepairedPoster(incoming: String, stored: String?): Boolean {
+        val hosts = posterHosts ?: return false
+        if (stored.isNullOrBlank() || stored == incoming) return false
+        return hosts.isDeadUrl(incoming) && !hosts.isDeadUrl(stored)
+    }
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
     private val macCache = ConcurrentHashMap<String, String>()
@@ -765,6 +800,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 for ((genre, count) in df) {
                     newIdf[genre] = kotlin.math.ln(1.0 + total.toDouble() / count.toDouble())
                 }
+                newIdf[GENRE_COVERAGE_KEY] = if (csvList.isEmpty()) 0.0 else total.toDouble() / csvList.size
                 idfMap = newIdf
                 genreIdfCache[cacheKey] = idfMap
             }
@@ -780,7 +816,11 @@ class PlaylistRepositoryImpl @Inject constructor(
                 )
             }.distinctBy { it.id }.map(VodEntity::toModel)
 
-            if (candidates.isNotEmpty()) {
+            // Providers that only list genres for titles someone opened (their details call
+            // fills it in) would make this "the titles you opened lately". Measured: 1 of
+            // 66,384 movies had genres in the catalog. Below the threshold, genres are ignored.
+            val coverage = idfMap[GENRE_COVERAGE_KEY] ?: 0.0
+            if (candidates.isNotEmpty() && coverage >= MIN_GENRE_COVERAGE) {
                 val scored = candidates.sortedWith(
                     compareByDescending<VodItem> { GenreSimilarity.score(item, it, idfMap) }
                         .thenByDescending { it.rating.toFloatOrNull() ?: 0f }
@@ -788,18 +828,76 @@ class PlaylistRepositoryImpl @Inject constructor(
                         .thenBy { it.title.lowercase() },
                 )
                 if (GenreSimilarity.score(item, scored.first(), idfMap) > 0.0) {
-                    return scored.take(limit).map { XtreamUrls.playable(it, creds) }
+                    return SimilarTitles.distinctFilms(item, scored).take(limit).map { XtreamUrls.playable(it, creds) }
                 }
             }
         }
         if (item.genresCsv.isBlank()) return emptyList()
-        return db.vod().similar(
+        // Same provider category (often just a language and year bucket). Fetch a wider slice
+        // than needed, drop copies of this film and duplicates, and show the best rated first
+        // instead of whatever happens to come first in the category.
+        val sameCategory = db.vod().similar(
             playlistId = item.playlistId,
             kind = item.kind.name,
             genresCsv = item.genresCsv,
             excludedId = item.id,
-            limit = limit,
-        ).map { XtreamUrls.playable(it.toModel(), creds) }
+            limit = (limit * 8).coerceAtMost(CATEGORY_POOL),
+        ).map(VodEntity::toModel)
+        return SimilarTitles.distinctFilms(item, sameCategory)
+            .sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
+            .take(limit)
+            .map { XtreamUrls.playable(it, creds) }
+    }
+
+    override suspend fun vodByTitles(playlistId: String, kind: String, titles: List<String>, perTitle: Int): List<VodItem> {
+        if (playlistId.isBlank() || titles.isEmpty()) return emptyList()
+        val creds = loadCreds(playlistId)
+        return titles
+            .map(SimilarTitles::key)
+            .filter(String::isNotBlank)
+            .distinct()
+            .flatMap { key ->
+                val match = FtsSearchQuery.prefix(key)
+                if (match.isBlank()) emptyList()
+                else cancellableRunCatching { db.vod().searchFts(listOf(playlistId), kind, match, perTitle) }.getOrDefault(emptyList())
+            }
+            .distinctBy { it.id }
+            .map { XtreamUrls.playable(it.toModel(), creds) }
+            .toList()
+    }
+
+    private fun posterCandidateFilter(playlistId: String, deadHostPrefixes: List<String>): Pair<String, List<Any>> {
+        val args = ArrayList<Any>()
+        val conditions = ArrayList<String>()
+        conditions += "posterUrl = ''"
+        deadHostPrefixes.forEach { prefix ->
+            conditions += "posterUrl LIKE ? ESCAPE '\\'"
+            args += escapeLike(prefix) + "%"
+        }
+        val scope = if (playlistId.isBlank()) "" else "AND playlistId = ?"
+        if (playlistId.isNotBlank()) args += playlistId
+        return "WHERE (${conditions.joinToString(" OR ")}) $scope" to args
+    }
+
+    override suspend fun posterCandidates(playlistId: String, deadHostPrefixes: List<String>, limit: Int, offset: Int): List<VodItem> {
+        val (where, args) = posterCandidateFilter(playlistId, deadHostPrefixes)
+        val rows = db.vod().posterCandidates(
+            SimpleSQLiteQuery("SELECT * FROM vod $where ORDER BY addedMs DESC, pk DESC LIMIT ? OFFSET ?", (args + limit + offset).toTypedArray()),
+        )
+        val creds = HashMap<String, XtreamCreds>()
+        return rows.map { XtreamUrls.playable(it.toModel(), creds.getOrPut(it.playlistId) { loadCreds(it.playlistId) }) }
+    }
+
+    override suspend fun countPosterCandidates(playlistId: String, deadHostPrefixes: List<String>): Int {
+        val (where, args) = posterCandidateFilter(playlistId, deadHostPrefixes)
+        return db.vod().countRaw(SimpleSQLiteQuery("SELECT COUNT(*) FROM vod $where", args.toTypedArray()))
+    }
+
+    override suspend fun saveArtwork(items: List<VodItem>) {
+        if (items.isEmpty()) return
+        db.withTransaction {
+            items.forEach { db.vod().setArtwork(it.id, it.posterUrl, it.backdropUrl, it.tmdbId, it.rating) }
+        }
     }
 
     override suspend fun missingWithoutPoster(playlistId: String, limit: Int): List<VodItem> {
@@ -1339,9 +1437,6 @@ class PlaylistRepositoryImpl @Inject constructor(
         val storedChannels = if (isXtreamLike) {
             channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else channels
-        val storedVod = if (isXtreamLike) {
-            vod.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
-        } else vod
         val storedEpisodes = if (isXtreamLike) {
             episodes.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
         } else episodes
@@ -1397,7 +1492,11 @@ class PlaylistRepositoryImpl @Inject constructor(
         } else emptyList()
         val keep = prevVod.associateBy { it.id }
         val now = System.currentTimeMillis()
-        val mergedVod = storedVod.map { v ->
+        // Redacted while merging, so no second full copy of the catalog is held.
+        val mergedVod = vod.map { item ->
+            val v = if (isXtreamLike) {
+                item.copy(streamUrl = XtreamUrls.redact(item.streamUrl, playlist.username, pass))
+            } else item
             val p = keep[v.id]
             VodEntity.from(v).copy(
                 pk = p?.pk ?: 0,
@@ -1405,7 +1504,11 @@ class PlaylistRepositoryImpl @Inject constructor(
                 localRating = p?.localRating ?: 0f,
                 addedMs = v.addedMs.takeIf { it > 0 } ?: p?.addedMs?.takeIf { it > 0 } ?: now,
                 releaseMs = v.releaseMs.takeIf { it > 0 } ?: p?.releaseMs ?: 0L,
-                posterUrl = v.posterUrl.ifBlank { p?.posterUrl.orEmpty() },
+                posterUrl = if (v.posterUrl.isBlank() || keepsRepairedPoster(v.posterUrl, p?.posterUrl)) {
+                    p?.posterUrl.orEmpty()
+                } else {
+                    v.posterUrl
+                },
                 backdropUrl = v.backdropUrl.ifBlank { p?.backdropUrl.orEmpty() },
                 tmdbId = v.tmdbId.ifBlank { p?.tmdbId.orEmpty() },
                 description = v.description.ifBlank { p?.description.orEmpty() },
@@ -1436,7 +1539,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                 db.channelGroupPositions().reassign(fromId, toId, playlist.id)
                 db.virtualGroups().reassignChannelId(fromId, toId, playlist.id)
             }
-            db.channels().replacePlaylistChannels(playlist.id, dedupedChannels)
+            db.channels().replacePlaylistChannels(playlist.id, dedupedChannels, previous = existing)
         }
         report(liveTotal, 0, 0)
         kotlinx.coroutines.yield()
@@ -1450,27 +1553,22 @@ class PlaylistRepositoryImpl @Inject constructor(
                 kotlinx.coroutines.yield()
                 if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
-            db.withTransaction {
-                db.vod().deleteByPlaylist(playlist.id)
-            }
-            kotlinx.coroutines.yield()
-            if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
-
-            movies.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                db.withTransaction {
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                }
-                report(liveTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(movieTotal), 0)
+            // Rows that left the catalog go first, so an interrupted refresh never hides kept rows.
+            val incomingIds = mergedVod.mapTo(HashSet(mergedVod.size)) { it.id }
+            prevVod.map { it.id }.filterNot(incomingIds::contains).chunked(SAVE_BATCH).forEach { ids ->
+                db.withTransaction { db.vod().deleteByIds(ids) }
                 kotlinx.coroutines.yield()
                 if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
             }
-            series.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
-                db.withTransaction {
-                    db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
-                }
-                report(liveTotal, movieTotal, ((index + 1) * SAVE_BATCH).coerceAtMost(seriesTotal))
-                kotlinx.coroutines.yield()
-                if (gate.isDeleting(playlist.id)) throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} is being deleted")
+            val rewroteMovies = writeVodKind(playlist.id, "MOVIE", movies, prevVod) { done ->
+                report(liveTotal, done, 0)
+            }
+            val rewroteSeries = writeVodKind(playlist.id, "SERIES", series, prevVod) { done ->
+                report(liveTotal, movieTotal, done)
+            }
+            if (rewroteMovies || rewroteSeries) {
+                cancellableRunCatching { maintenance.afterCatalogRewrite() }
+                    .onFailure { Timber.w(it, "Catalog index maintenance failed") }
             }
         }
         report(liveTotal, movieTotal, seriesTotal)
@@ -1494,6 +1592,80 @@ class PlaylistRepositoryImpl @Inject constructor(
             settings.clearPendingRestoreFlags(playlist.id, keepWatchlist = !replaceVod)
         }
         }
+    }
+
+    /**
+     * Writes one kind's refreshed rows. Returns true when it had to rewrite the whole kind.
+     *
+     * Normally rows are written in place: unchanged rows are skipped, changed rows keep their pk and
+     * new rows are appended, so the catalog never empties and the search index barely changes (an
+     * unchanged 66k-movie refresh on an Onn TV wrote 0 rows). When the provider really reordered rows
+     * ([CatalogRefreshPolicy.canUpdateInPlace]), only a rewrite keeps provider (pk) order.
+     *
+     * The rewrite replaces rows in provider order, [SAVE_BATCH] per short transaction: each row's old
+     * copy is deleted and a new one appended. Every row exists throughout, and an interrupted rewrite
+     * only leaves the order mixed until the next refresh. (One transaction for the whole kind held the
+     * write lock for about 85 s for 17,945 series on an Onn TV, stalling every other write.)
+     *
+     * Changed rows are UPDATEd, never INSERT OR REPLACEd: a replace deletes without firing the delete
+     * trigger, so the search index would keep the old row's words.
+     */
+    private suspend fun writeVodKind(
+        playlistId: String,
+        kind: String,
+        rows: List<VodEntity>,
+        previousRows: List<VodEntity>,
+        onProgress: (done: Int) -> Unit,
+    ): Boolean {
+        val previous = HashMap<String, VodEntity>()
+        previousRows.forEach { if (it.kind == kind) previous[it.id] = it }
+        val inPlace = CatalogRefreshPolicy.canUpdateInPlace(
+            previous.mapValues { it.value.pk },
+            rows.map { it.id to it.genresCsv.trim() },
+        )
+        fun checkNotDeleting() {
+            if (gate.isDeleting(playlistId)) throw kotlinx.coroutines.CancellationException("Playlist $playlistId is being deleted")
+        }
+        if (inPlace) {
+            // A row stored under the other kind is new here: it gets a fresh pk at the end.
+            val changed = rows.mapNotNull { row ->
+                val stored = previous[row.id]
+                when {
+                    stored == null -> row.copy(pk = 0)
+                    stored == row -> null
+                    else -> row.copy(pk = stored.pk)
+                }
+            }
+            Timber.i("%s refresh: %d of %d rows changed, written in place", kind, changed.size, rows.size)
+            changed.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+                val (updates, inserts) = chunk.partition { it.pk != 0L }
+                db.withTransaction {
+                    if (updates.isNotEmpty()) db.vod().updateAll(updates)
+                    if (inserts.isNotEmpty()) {
+                        // A row stored under the other kind: removed first so its index entry goes too.
+                        db.vod().deleteByIds(inserts.map { it.id })
+                        db.vod().upsertAll(inserts)
+                    }
+                }
+                val written = ((index + 1) * SAVE_BATCH).coerceAtMost(changed.size)
+                onProgress((rows.size.toLong() * written / changed.size).toInt())
+                kotlinx.coroutines.yield()
+                checkNotDeleting()
+            }
+            onProgress(rows.size)
+            return false
+        }
+        Timber.i("%s refresh: provider order changed, rewriting %d rows", kind, rows.size)
+        rows.chunked(SAVE_BATCH).forEachIndexed { index, chunk ->
+            db.withTransaction {
+                db.vod().deleteByIds(chunk.map { it.id })
+                db.vod().upsertAll(chunk.map { it.copy(pk = 0) })
+            }
+            onProgress(((index + 1) * SAVE_BATCH).coerceAtMost(rows.size))
+            kotlinx.coroutines.yield()
+            checkNotDeleting()
+        }
+        return true
     }
 
     override suspend fun toggleFavorite(channelId: String) {
@@ -1818,19 +1990,21 @@ class PlaylistRepositoryImpl @Inject constructor(
             } else rows
         }
         db.withTransaction {
-            db.vod().upsertAll(
-                listOf(
-                    VodEntity.from(storedItem).copy(
-                        pk = existing?.pk ?: 0,
-                        genresCsv = existing?.genresCsv ?: item.genresCsv,
-                        metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
-                        watchlist = existing?.watchlist ?: item.watchlist,
-                        localRating = existing?.localRating ?: item.localRating,
-                        addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
-                        releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
-                    ),
-                ),
+            val row = VodEntity.from(storedItem).copy(
+                pk = existing?.pk ?: 0,
+                genresCsv = existing?.genresCsv ?: item.genresCsv,
+                metadataGenresCsv = item.metadataGenresCsv.ifBlank { existing?.metadataGenresCsv.orEmpty() },
+                watchlist = existing?.watchlist ?: item.watchlist,
+                localRating = existing?.localRating ?: item.localRating,
+                addedMs = item.addedMs.takeIf { it > 0 } ?: existing?.addedMs ?: 0L,
+                releaseMs = item.releaseMs.takeIf { it > 0 } ?: existing?.releaseMs ?: 0L,
             )
+            // An existing row is UPDATEd: INSERT OR REPLACE would skip the search-index delete trigger.
+            if (existing != null) {
+                if (row != existing) db.vod().updateAll(listOf(row))
+            } else {
+                db.vod().upsertAll(listOf(row))
+            }
             storedEpisodes?.let { rows ->
                 db.episodes().replaceSeriesEpisodes(item.id, rows.map { EpisodeEntity.from(it) })
             }

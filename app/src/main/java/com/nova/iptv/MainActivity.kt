@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var reminderNotifier: ReminderNotifier
     @Inject lateinit var reminderRepository: ReminderRepository
+    @Inject lateinit var artworkEnrichment: com.nova.iptv.data.remote.ArtworkEnrichment
     private val reminderLaunch = MutableStateFlow<ReminderLaunch?>(null)
     private val watchNextLaunch = MutableStateFlow<PlayTarget?>(null)
     private val searchLaunch = MutableStateFlow<PlayTarget?>(null)
@@ -133,14 +134,25 @@ class MainActivity : ComponentActivity() {
             val reminder by reminderLaunch.collectAsStateWithLifecycle()
             val watchNext by watchNextLaunch.collectAsStateWithLifecycle()
             val search by searchLaunch.collectAsStateWithLifecycle()
-            NovaApp(
-                reminderLaunch = reminder,
-                onReminderConsumed = { reminderLaunch.value = null },
-                watchNextLaunch = watchNext,
-                onWatchNextConsumed = { watchNextLaunch.value = null },
-                searchLaunch = search,
-                onSearchConsumed = { searchLaunch.value = null },
-            )
+            // Poster cards on any screen can ask for a missing or broken poster to be looked up.
+            val posterRepair = androidx.compose.runtime.remember {
+                object : com.nova.iptv.ui.components.PosterRepair {
+                    override fun isDead(url: String) = artworkEnrichment.isDeadPoster(url)
+                    override fun request(vodId: String) = artworkEnrichment.request(vodId)
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.nova.iptv.ui.components.LocalPosterRepair provides posterRepair,
+            ) {
+                NovaApp(
+                    reminderLaunch = reminder,
+                    onReminderConsumed = { reminderLaunch.value = null },
+                    watchNextLaunch = watchNext,
+                    onWatchNextConsumed = { watchNextLaunch.value = null },
+                    searchLaunch = search,
+                    onSearchConsumed = { searchLaunch.value = null },
+                )
+            }
         }
         reminderNotifier.ensureChannel()
         requestNotificationPermissionIfNeeded()

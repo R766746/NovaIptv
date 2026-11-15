@@ -31,6 +31,9 @@ class DatabaseMaintenance @Inject constructor(
     /** After a guide import: merge the guide search index. Returns the indexes merged. */
     suspend fun afterGuideIngest(): List<String> = optimize(listOf(PROGRAM_FTS))
 
+    /** After a movie/series refresh had to rewrite rows: merge the catalog search index. */
+    suspend fun afterCatalogRewrite(): List<String> = optimize(listOf(VOD_FTS))
+
     /** The Diagnostics "Compact now" action: merge every search index. */
     suspend fun compactNow(): List<String> = optimize(ALL_FTS)
 
@@ -51,6 +54,7 @@ class DatabaseMaintenance @Inject constructor(
 
     companion object {
         const val PROGRAM_FTS = "program_fts"
-        val ALL_FTS = listOf(PROGRAM_FTS, "vod_fts", "channel_fts")
+        const val VOD_FTS = "vod_fts"
+        val ALL_FTS = listOf(PROGRAM_FTS, VOD_FTS, "channel_fts")
     }
 }

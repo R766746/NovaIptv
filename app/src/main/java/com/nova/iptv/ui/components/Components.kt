@@ -96,6 +96,9 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.NovaFontFamily
 import kotlinx.coroutines.delay
 
+/** How long a poster-less card must stay on screen before it asks for a poster lookup. */
+private const val POSTER_REPAIR_DELAY_MS = 800L
+
 @Composable
 fun NovaTopBar(
     clock24h: Boolean,
@@ -406,16 +409,38 @@ fun PosterCard(
     canLoadImage: (() -> Boolean)? = null,
     accentFallback: Color = LocalNovaPalette.current.accent,
     dateLabel: String = "",
+    /**
+     * Title and year printed over the bottom of the poster (on a dark fade) instead of below it:
+     * for rows too short for a caption, and so a missing or still-loading poster still says what
+     * the title is.
+     */
+    titleOnPoster: Boolean = false,
+    /**
+     * The title's catalog id. When set, a card with no usable poster (none, on an image server
+     * known to be down, or failing to load) asks [LocalPosterRepair] to look one up.
+     */
+    posterKey: String? = null,
 ) {
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
     val density = LocalDensity.current
+    val repair = LocalPosterRepair.current
     var focused by remember { mutableStateOf(false) }
     val posterWidthPx = remember(posterWidth, density) {
         with(density) { posterWidth.roundToPx() }
     }
-    val posterRequest = remember(posterUrl, posterWidthPx) {
-        if (posterUrl.isBlank()) null else ImageRequest.Builder(context)
+    // A poster on a dead image server is not requested at all: it would only fail, slowly.
+    val deadPoster = remember(posterUrl) { posterUrl.isNotBlank() && repair.isDead(posterUrl) }
+    var failed by remember(posterUrl) { mutableStateOf(false) }
+    if (posterKey != null && (posterUrl.isBlank() || deadPoster || failed)) {
+        LaunchedEffect(posterKey, posterUrl) {
+            // Only cards that stay on screen ask; fast scrolling past them does not queue lookups.
+            kotlinx.coroutines.delay(POSTER_REPAIR_DELAY_MS)
+            repair.request(posterKey)
+        }
+    }
+    val posterRequest = remember(posterUrl, posterWidthPx, deadPoster) {
+        if (posterUrl.isBlank() || deadPoster) null else ImageRequest.Builder(context)
             .data(posterUrl)
             .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
             .precision(Precision.INEXACT)
@@ -466,9 +491,13 @@ fun PosterCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     placeholder = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2),
-                    error = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2)
+                    error = androidx.compose.ui.graphics.painter.ColorPainter(colors.surface2),
+                    onError = { failed = true },
                 )
-            } else {
+            }
+            // No image, or it failed: the initial and the title, so the card still says what it is.
+            val textCard = !(showImage && posterRequest != null) || failed
+            if (textCard) {
                 Text(
                     title.trim().firstOrNull()?.uppercase() ?: "?",
                     color = Color.White.copy(alpha = 0.28f),
@@ -476,18 +505,9 @@ fun PosterCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                Column(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
-                        .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
-                ) {
-                    Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val fallbackDate = dateLabel.ifBlank { if (year > 0) year.toString() else "" }
-                    if (fallbackDate.isNotBlank()) Text(fallbackDate, color = Color.White.copy(0.65f), fontSize = 11.sp)
-                }
+                if (!titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" })
             }
+            if (titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" }, extraBottom = progress > 0f)
             if (progress > 0f) {
                 Box(
                     Modifier
@@ -507,8 +527,13 @@ fun PosterCard(
             if (rating.isNotBlank()) {
                 Box(
                     Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 6.dp, bottom = if (progress > 0f) 10.dp else 6.dp)
+                        // A title printed on the card takes the bottom, so the rating moves to the top.
+                        .align(if (titleOnPoster || textCard) Alignment.TopStart else Alignment.BottomStart)
+                        .padding(
+                            start = 6.dp,
+                            top = 6.dp,
+                            bottom = if (titleOnPoster || textCard) 0.dp else if (progress > 0f) 10.dp else 6.dp,
+                        )
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -517,19 +542,40 @@ fun PosterCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            title,
-            color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.85f),
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (focused) Modifier.basicMarquee() else Modifier,
-        )
-        if (year > 0) {
-            Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+        if (!titleOnPoster) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                title,
+                color = if (focused) colors.onBackground else colors.onBackground.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (focused) Modifier.basicMarquee() else Modifier,
+            )
+            if (year > 0) {
+                Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+            }
         }
+    }
+}
+
+/** Title (two lines at most) and date on a dark fade at the bottom of a poster. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PosterTitleOverlay(
+    title: String,
+    date: String,
+    extraBottom: Boolean = false,
+) {
+    Column(
+        Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
+            .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = if (extraBottom) 11.dp else 7.dp),
+    ) {
+        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+        if (date.isNotBlank()) Text(date, color = Color.White.copy(0.7f), fontSize = 11.sp)
     }
 }
 

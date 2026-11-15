@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
 import com.nova.iptv.core.util.GenreSimilarity
+import com.nova.iptv.core.util.SimilarTitles
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +94,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Titles shown under "More like this". */
+private const val SIMILAR_LIMIT = 24
+
+/** Playlist+kind pairs whose catalog genres were already fetched in this app run. */
+private val genreHydrationTried: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -149,19 +155,48 @@ class DetailViewModel @Inject constructor(
             enrichFromXtream(vod)
             enrichArtwork(item ?: vod)
             val enriched = item ?: vod
-            var recommendations = repo.similarVod(enriched, 24)
+            // Show the catalog-based list at once, then put TMDB's recommendations first.
+            val catalogBased = repo.similarVod(enriched, SIMILAR_LIMIT)
+            similar = catalogBased
+            val withTmdb = recommendedFirst(enriched, catalogBased)
+            similar = withTmdb
             if (
+                withTmdb === catalogBased &&
                 enriched.metadataGenres.isNotEmpty() &&
-                recommendations.none { GenreSimilarity.score(enriched, it, emptyMap()) > 0.0 }
+                catalogBased.none { GenreSimilarity.score(enriched, it, emptyMap()) > 0.0 } &&
+                genreHydrationTried.add("${enriched.playlistId}:${enriched.kind}")
             ) {
-                // Databases upgraded from v5 have an empty semantic-genre
-                // column. Hydrate it once from the provider's list endpoint so
-                // recommendations improve without requiring a manual refresh.
+                // Databases upgraded from v5 have an empty semantic-genre column; the provider's
+                // list endpoint may carry genres. That downloads the whole catalog list, so it is
+                // tried once per playlist and kind per app run: providers without list genres
+                // (measured: 1 of 66,384 movies) would otherwise re-download it on every open.
                 hydrateCatalogGenres(enriched)
-                recommendations = repo.similarVod(enriched, 24)
+                similar = repo.similarVod(enriched, SIMILAR_LIMIT)
             }
-            similar = recommendations
         }
+    }
+
+    /**
+     * TMDB's "people who liked this also liked" titles that the catalog has, in TMDB's order and
+     * the viewer's language where possible, followed by the catalog-based list. Measured for
+     * John Wick: Chapter 4: 19 of TMDB's 20 recommendations were in the provider catalog. Without
+     * a TMDB key, a match or a network, the catalog-based list stays as it is.
+     */
+    private suspend fun recommendedFirst(item: VodItem, catalogBased: List<VodItem>): List<VodItem> {
+        val movie = item.kind == VodKind.MOVIE
+        val recommended = artwork.recommendations(item.title, SimilarTitles.yearOf(item), movie, item.tmdbId)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return catalogBased.also { timber.log.Timber.i("more like this: no TMDB recommendations") }
+        val candidates = repo.vodByTitles(
+            item.playlistId,
+            item.kind.name,
+            recommended.flatMap { listOf(it.title, it.originalTitle) }.filter(String::isNotBlank),
+        )
+        val matched = SimilarTitles.match(item, recommended, candidates, SIMILAR_LIMIT)
+        timber.log.Timber.i("more like this: %d recommended, %d catalog rows, %d matched", recommended.size, candidates.size, matched.size)
+        if (matched.isEmpty()) return catalogBased
+        val rest = catalogBased.filterNot { c -> matched.any { SimilarTitles.sameFilm(it, c) } }
+        return (matched + rest).take(SIMILAR_LIMIT)
     }
 
     private suspend fun enrichFromXtream(vod: VodItem) {
@@ -473,6 +508,7 @@ fun VodGridScreen(
                             title = item.title,
                             year = item.year,
                             posterUrl = item.posterUrl,
+                            posterKey = item.id,
                             rating = item.rating,
                             progress = 0f,
                             onClick = { onDetail(item.id) },
@@ -504,9 +540,6 @@ fun DetailRoute(
     val trailerFailed = stringResource(R.string.trailer_failed)
     val trailerOpeningYoutube = stringResource(R.string.trailer_opening_youtube)
     val trailerYoutubeUnavailable = stringResource(R.string.trailer_unavailable)
-    androidx.compose.runtime.LaunchedEffect(item?.id) {
-        if (item != null) runCatching { playFocus.requestFocus() }
-    }
     Box(Modifier.fillMaxSize().background(colors.background)) {
         if (item?.backdropUrl?.isNotBlank() == true) {
             AsyncImage(item.backdropUrl, null, Modifier.fillMaxSize().alpha(0.22f), contentScale = ContentScale.Crop)
@@ -542,6 +575,15 @@ fun DetailRoute(
             ?.takeIf { it.positionMs > 10_000L && it.fraction < 0.96f }
             ?.positionMs
 
+        // Focus the primary button. Watch history usually arrives just after the item, turning
+        // "Play" into "Resume" + "Play from start"; the focused Play button then left the screen
+        // and focus fell to "Trailer". Keying on the button kind moves focus to the new primary.
+        val hasResume = resumeMovie != null || resumeEpisode != null
+        LaunchedEffect(item.id, hasResume) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { playFocus.requestFocus() }
+        }
+
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
             NovaTopBar(true)
             val seriesMode = item.kind == VodKind.SERIES && vm.episodes.isNotEmpty()
@@ -556,6 +598,7 @@ fun DetailRoute(
                     focusable = false,
                     posterWidth = if (seriesMode) 92.dp else 140.dp,
                     dateLabel = item.dateLabel(),
+                    posterKey = item.id,
                 )
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
@@ -687,14 +730,19 @@ fun DetailRoute(
             } else if (vm.similar.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.more_like_this), color = colors.onBackground, fontSize = 16.sp)
-                LazyHorizontalGrid(
-                    rows = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(450.dp),
+                Spacer(Modifier.height(10.dp))
+                // One row of whole posters with the title printed on each: the old two-row grid
+                // was shorter than a poster, so posters were cropped and their captions cut off.
+                val similarRow = androidx.compose.foundation.lazy.rememberLazyListState()
+                // TMDB's matches arrive after the catalog-based list and go in front of it. A keyed
+                // lazy row keeps its first visible item in place when items are inserted before
+                // it, which left the new matches scrolled off to the left; start from the front.
+                LaunchedEffect(vm.similar.firstOrNull()?.id) { similarRow.scrollToItem(0) }
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = similarRow,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(end = 28.dp, bottom = 8.dp)
+                    contentPadding = PaddingValues(end = 28.dp, bottom = 8.dp),
                 ) {
                     items(vm.similar.size, key = { vm.similar[it].id }, contentType = { "poster" }) { index ->
                         val s = vm.similar[index]
@@ -702,11 +750,13 @@ fun DetailRoute(
                             title = s.title,
                             year = s.year,
                             posterUrl = s.posterUrl,
+                            posterKey = s.id,
                             rating = s.rating,
                             progress = history[s.id]?.fraction ?: 0f,
                             onClick = { onOpen(kind, s.id) },
-                            posterWidth = 112.dp,
+                            posterWidth = 118.dp,
                             dateLabel = s.dateLabel(),
+                            titleOnPoster = true,
                         )
                     }
                 }

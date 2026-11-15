@@ -1834,6 +1834,7 @@ private fun PagedVodPane(
                 title = item.title,
                 year = item.year,
                 posterUrl = item.posterUrl,
+                posterKey = item.id,
                 rating = item.rating,
                 progress = progress[item.id] ?: 0f,
                 onClick = { onClick(item, idx) },

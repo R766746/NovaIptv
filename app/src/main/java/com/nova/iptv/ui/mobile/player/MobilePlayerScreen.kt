@@ -1800,10 +1800,25 @@ private fun OnlineSubtitleSection(vm: PlayerViewModel) {
         )
     }
     hits.forEach { hit ->
+        val match = stringResource(
+            if (hit.confidence == com.nova.iptv.data.player.MatchConfidence.HIGH) {
+                R.string.player_online_subtitle_exact
+            } else {
+                R.string.player_online_subtitle_possible
+            },
+        )
+        val detail = stringResource(
+            R.string.player_online_subtitle_detail,
+            com.nova.iptv.data.player.SubtitleLangs.label(hit.language),
+            java.text.NumberFormat.getIntegerInstance().format(hit.downloads),
+            match,
+        )
+        // Full release name (it tells versions apart), then language, downloads and match.
         SheetRow(
             icon = Icons.Default.ClosedCaption,
-            label = stringResource(R.string.player_online_subtitle_result, hit.label, hit.downloads),
+            label = com.nova.iptv.ui.player.breakableReleaseName(hit.label) + "\n" + detail,
             onClick = { vm.applyOnlineSubtitle(hit) },
+            maxLines = 5,
         )
     }
 }
@@ -1949,6 +1964,7 @@ private fun SheetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    maxLines: Int = 2,
 ) {
     Row(
         modifier = Modifier
@@ -1968,7 +1984,7 @@ private fun SheetRow(
             text = label,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -1,6 +1,6 @@
 # Current Project Status
 
-Last verified: **2026-11-13**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-15**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
@@ -107,6 +107,13 @@ Last verified: **2026-11-13**. This is the current snapshot; inspect source and 
   - Final Stalker links are checked with OkHttp's URL parser (`StalkerStreamUrlPolicy`): all loopback spellings (127/8, `localhost` variants, IPv6 and IPv4-mapped loopback), wildcard and ambiguous numeric hosts are rejected; private-LAN providers stay allowed. No DNS lookup.
   - `store/CONSOLE.md`: declare both Media Playback (`RecordingService`, `CastGatewayService`) and Data Sync (WorkManager) foreground services, matching the manifest.
   - Verified: static checks, `git diff --check`, full Gradle set (603 + 603 unit tests incl. 11 `PlayerRetryPolicyTest` and 6 `StalkerStreamUrlPolicyTest`, 25 `:core-import`, lint 0 errors). Onn 4K: Retry on a failed Xtream live channel during a Wi-Fi outage re-opened the stream (failed again while offline, no crash); playback resumed after Wi-Fi returned (the automatic network-restore retry may have done that). Stalker re-bind not device-tested (no Stalker portal available).
+- **Storage, catalog refresh, subtitles and artwork (2026-11-15; PR #13 merge `629de8a`, follow-up PR below):**
+  - Database growth: the guide search index (`program_fts`) kept every replaced programme; on the Onn release install it was 465 MB of a 579 MB database. `DatabaseMaintenance` merges it after each guide import; Diagnostics shows a storage breakdown and a "Compact now" action. Onn: 579 MB → 121 MB, then stable at ~123 MB across a full refresh. No VACUUM needed (auto_vacuum on).
+  - Movie/series refresh writes in place (unchanged rows skipped, changed rows UPDATEd, new rows appended); a real provider reorder rewrites in 500-row transactions. Onn: an unchanged 66k-movie refresh wrote 0 rows; a single-transaction rewrite (removed) had held the write lock ~85 s.
+  - Subtitles: a longer OpenSubtitles title ("John Wick: Chapter 4 - Hagakure") with the same year is offered as a possible match; result rows show the full release name. Details screens open on Resume for started titles.
+  - "More like this" (TV movies): TMDB recommendations matched to the catalog by title and year, viewer's language first; catalog fallback ignores genres when < 20% of the catalog has them. Titles are printed on the posters. Onn: John Wick 4 (Telugu) showed its sequels and TMDB's picks in order. Not shown for series (the episode list takes that place) and not on phone.
+  - Posters: image servers failing 3 times in a row are skipped by the image loader (rechecked every 30 min); poster-less cards show their title and request a lookup while on screen; the background pass covers empty and dead-server posters newest first, skips titles tried in the last 14 days, and paces each service (Wikipedia now gets an app User-Agent). Onn (debug): a 120-title pass with no HTTP 429s; 18 cards on an unreachable server got posters within 25 s.
+  - Verified: full Gradle set (637 + 637 unit tests, lint 0 errors, androidTest compiles, tv/phone release assemble). Not device-tested: phone (S22), series recommendations, soundbars. Seen on the Onn but not investigated: playback once failed with "insufficient resources" from the hardware decoder while Android Studio screen mirroring was active.
 - **Repository branches (2026-11-13):** GitHub keeps only `main`. Branches whose work was not merged are preserved as `archive/<branch>` tags (13 tags, e.g. `archive/arena/01a043a2-novaiptv` for the unshipped TV "For You" tab, which is not planned). New work goes on a short-lived branch, merges to `main` by PR, and the branch is then deleted.
 - Play Console upload/publication status is not recorded here; verify it in Play Console rather than inferring it from the build or device tests.
 
