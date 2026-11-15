@@ -275,7 +275,7 @@
     <string name="artwork_enrich_none_found">Looked up %1$d titles. None had artwork online. %2$d still missing.</string>
     <string name="artwork_enrich_recently_checked">%1$d titles still have no poster; all were looked up in the last two weeks and no source had one.</string>
     <string name="artwork_enrich_stopped">Poster lookup stopped. Check the connection and try again.</string>
-    <string name="key_press_ok">Press OK to type</string>
+    <string name="key_press_ok">Not set · press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
     <string name="episode_no_description">No episode description from the provider.</string>
@@ -296,6 +296,23 @@
     <string name="sec_appearance">Appearance</string>
     <string name="sec_tv_guide">TV Guide</string>
     <string name="sec_player">Player</string>
+    <string name="sec_subtitles">Subtitles</string>
+    <string name="sec_artwork_keys">Artwork &amp; API keys</string>
+    <string name="player_external_section">External player</string>
+    <string name="unit_seconds">%1$d s</string>
+    <string name="unit_hours">%1$d h</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="size_extra_large">Extra large</string>
+    <string name="parental_groups_row">Locked groups</string>
+    <string name="parental_groups_summary">%1$d of %2$d groups locked</string>
+    <string name="badge_show">Show</string>
+    <string name="badge_hide">Hide</string>
+    <plurals name="unit_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="sec_remote">Remote Control</string>
     <string name="sec_parental">Parental</string>
     <string name="sec_recordings">Recordings</string>
@@ -303,7 +320,7 @@
     <string name="sec_about">About</string>
     <string name="sec_diagnostics">Diagnostics</string>
     <string name="settings_inspector_title">Setting Guide</string>
-    <string name="settings_recommendation">Recommendation</string>
+    <string name="settings_recommendation">Tip</string>
     <string name="sec_backup_restore">Backup &amp; Restore</string>
     <string name="sec_maintenance">Storage &amp; Maintenance</string>
     <string name="sec_danger_zone">Danger Zone</string>
@@ -522,7 +539,7 @@
     <string name="guide_search_empty">No programmes match this search.</string>
     <string name="guide_recording_scheduled">✓ Recording scheduled</string>
 
-    <string name="player_overlay_timeout">Overlay timeout (sec)</string>
+    <string name="player_overlay_timeout">Overlay timeout</string>
     <string name="player_buffer">Buffer size</string>
     <string name="player_live_section">Live TV</string>
     <string name="player_vod_section">Movies &amp; series</string>
@@ -637,7 +654,7 @@
     <string name="mobile_rec_delete_all">Delete all recordings</string>
     <string name="mobile_rec_delete_all_summary">Removes every recording and its file, including anything recording right now. This cannot be undone.</string>
     <string name="mobile_rec_delete_all_confirm">Delete all</string>
-    <string name="rec_padding">Padding (minutes)</string>
+    <string name="rec_padding">Extra minutes before and after</string>
     <string name="rec_delete_watched">Delete completed after watching</string>
     <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
     <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
@@ -791,7 +808,6 @@
     <string name="about_version">Version %1$s (%2$d)</string>
     <string name="about_player_only">Vesper is a player only and does not provide IPTV content.</string>
     <string name="about_memory">Device memory</string>
-    <string name="about_memory_status">RAM %1$s  lowRam=%2$b</string>
     <string name="about_diagnostics">Diagnostics</string>
     <string name="about_privacy">Privacy policy</string>
     <string name="about_terms">Terms of use</string>

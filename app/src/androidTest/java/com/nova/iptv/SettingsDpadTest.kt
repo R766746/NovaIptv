@@ -49,7 +49,7 @@ class SettingsDpadTest {
         // Rail sections as defined by SettingsSection (SettingsScreen.kt). EPG, Subscription
         // and About stopped being sections in a995e96: they are headings inside TV Guide/General.
         listOf(
-            "Playlists", "Appearance", "TV Guide", "Player", "Parental", "Recordings", "General",
+            "Playlists", "Appearance", "TV Guide", "Player", "Subtitles", "Remote Control", "Parental", "Recordings", "General",
         ).forEach { label ->
             // The active section repeats its label as the pane heading; the rail entry comes first.
             rule.onAllNodesWithText(label).onFirst().performScrollTo().assertIsDisplayed()
@@ -63,7 +63,7 @@ class SettingsDpadTest {
         rule.onNodeWithText("No custom sources. The playlist provider source is used when available.")
             .performScrollTo()
             .assertIsDisplayed()
-        rule.onNodeWithText("Press OK to type").performScrollTo().performClick()
+        rule.onNodeWithText("Not set · press OK to type").performScrollTo().performClick()
         rule.onNode(hasSetTextAction()).performTextInput("https://example.com/guide.xml")
         rule.onNodeWithText("https://example.com/guide.xml").assertIsDisplayed()
 
