@@ -282,6 +282,9 @@
     <string name="series_overview_label">SERIES OVERVIEW</string>
     <string name="episode_play_hint">Press OK on an episode to play</string>
     <string name="state_off">Off</string>
+    <string name="lang_stream_default">Stream default</string>
+    <string name="player_audio_language">Audio language</string>
+    <string name="subs_builtin_language">Built-in subtitles</string>
     <string name="play_from_start">Play from start</string>
     <string name="watched_badge">✓ Watched</string>
     <string name="runtime_min">%1$d min</string>
@@ -581,6 +584,13 @@
     <string name="remote_action_picture_in_picture">Picture-in-picture</string>
     <string name="remote_action_context_menu">Context Menu</string>
     <string name="player_picture_in_picture">Picture-in-picture</string>
+    <string name="player_stream_info_show">Show stream info</string>
+    <string name="player_stream_info_hide">Hide stream info</string>
+    <string name="player_stream_info_title">Stream info</string>
+    <string name="player_stream_info_video">Video</string>
+    <string name="player_stream_info_audio">Audio</string>
+    <string name="player_stream_info_dropped">Dropped</string>
+    <string name="player_stream_info_buffer">Buffer</string>
     <string name="player_picture_in_picture_unavailable">Picture-in-picture is not available on this device</string>
     <string name="player_live_buffer">Live buffer</string>
     <string name="player_live_afr">Live auto frame rate</string>

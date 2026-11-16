@@ -1905,6 +1905,20 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(aspect = it) } }
 
+                            val streamDefault = stringResource(R.string.lang_stream_default)
+                            CycleRow(
+                                stringResource(R.string.player_audio_language),
+                                com.nova.iptv.data.player.TrackLanguages.choices,
+                                settings.preferredAudioLanguage,
+                                display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { streamDefault } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Audio language",
+                                        category = "Playback",
+                                        description = "When a channel or title has several audio tracks, this one plays first. You can still change the track in the player.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(preferredAudioLanguage = it) } }
                             ToggleRow(
                                 stringResource(R.string.player_auto_next_episode),
                                 settings.autoPlayNextEpisode,
@@ -2098,6 +2112,21 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(subtitleSize = it) } }
 
+                            val subtitlesOff = stringResource(R.string.state_off)
+                            CycleRow(
+                                stringResource(R.string.subs_builtin_language),
+                                com.nova.iptv.data.player.TrackLanguages.choices,
+                                settings.preferredSubtitleLanguage,
+                                display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { subtitlesOff } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Built-in subtitles",
+                                        category = "Subtitles",
+                                        description = "Turns on the stream's own subtitle track in this language whenever there is one. Off shows only subtitles the stream marks as required.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(preferredSubtitleLanguage = it) } }
+
                             CycleRow(
                                 stringResource(R.string.subs_language),
                                 com.nova.iptv.data.player.SubtitleLangs.codes,
@@ -2105,9 +2134,9 @@ fun SettingsScreen(
                                 display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
-                                        title = "Preferred Subtitles",
+                                        title = "Online subtitle language",
                                         category = "Subtitles",
-                                        description = "Default language track selected when multiple subtitle options exist.",
+                                        description = "Language used when searching OpenSubtitles for movies and series.",
                                     )
                                 },
                             ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }

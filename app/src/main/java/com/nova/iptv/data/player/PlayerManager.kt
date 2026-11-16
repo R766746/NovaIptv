@@ -189,6 +189,12 @@ class PlayerManager @Inject constructor(
             ) { onCellular, capKbps -> onCellular to capKbps }
                 .collect { main?.let(::applyCellularBitrateCap) }
         }
+        scope.launch {
+            settings.settings
+                .map { it.preferredAudioLanguage to it.preferredSubtitleLanguage }
+                .distinctUntilChanged()
+                .collect { main?.let(::applyLanguagePreferences) }
+        }
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.registerDefaultNetworkCallback(networkCallback)
@@ -324,6 +330,7 @@ class PlayerManager @Inject constructor(
             main?.let {
                 applyTunneling(it, EngineKind.LIVE)
                 applyCellularBitrateCap(it)
+                applyLanguagePreferences(it)
             }
             return
         }
@@ -349,6 +356,7 @@ class PlayerManager @Inject constructor(
             )
             player.setMediaItem(item)
             clearTextOverrides(player)
+            applyLanguagePreferences(player)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
             applyTunneling(player, kind)
             applyCellularBitrateCap(player)
@@ -1222,6 +1230,29 @@ class PlayerManager @Inject constructor(
 
     fun currentTracks(): Tracks? = main?.currentTracks
 
+    /** What the main player is decoding now, for the Stream info panel; null when nothing plays. */
+    fun streamStats(): StreamStats? {
+        val player = main ?: return null
+        return runCatching {
+            val video = player.videoFormat
+            val audio = player.audioFormat
+            StreamStats(
+                width = video?.width?.takeIf { it > 0 } ?: 0,
+                height = video?.height?.takeIf { it > 0 } ?: 0,
+                frameRate = video?.frameRate?.takeIf { it > 0f } ?: 0f,
+                videoMime = video?.sampleMimeType,
+                videoCodecs = video?.codecs,
+                videoBitrate = video?.let { maxOf(it.bitrate, it.averageBitrate, it.peakBitrate) } ?: 0,
+                audioMime = audio?.sampleMimeType,
+                audioCodecs = audio?.codecs,
+                audioChannels = audio?.channelCount?.takeIf { it > 0 } ?: 0,
+                audioLanguage = audio?.language,
+                droppedFrames = player.videoDecoderCounters?.droppedBufferCount ?: 0,
+                bufferedMs = player.totalBufferedDuration,
+            )
+        }.getOrNull()
+    }
+
     fun selectAudio(groupIndex: Int, trackIndex: Int) {
         val player = main ?: return
         val groups = player.currentTracks.groups
@@ -1641,6 +1672,22 @@ class PlayerManager @Inject constructor(
             }
             player.trackSelectionParameters = next
         }.onFailure { Timber.w(it, "tunneling apply failed") }
+    }
+
+    /**
+     * Preferred audio and built-in subtitle languages from Settings. A track picked by hand in the
+     * player is an override and still wins for that item. With no subtitle language set, the text
+     * renderer is left as it is, so subtitles stay off unless the stream marks a track as forced.
+     */
+    private fun applyLanguagePreferences(player: ExoPlayer) {
+        val s = settings.settings.value
+        runCatching {
+            val builder = player.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(s.preferredAudioLanguage.ifBlank { null })
+                .setPreferredTextLanguage(s.preferredSubtitleLanguage.ifBlank { null })
+            if (s.preferredSubtitleLanguage.isNotBlank()) builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            player.trackSelectionParameters = builder.build()
+        }
     }
 
     private fun applyCellularBitrateCap(player: ExoPlayer) {

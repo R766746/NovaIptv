@@ -95,6 +95,7 @@ import com.nova.iptv.core.util.RemoteButtonPolicy
 import com.nova.iptv.data.player.MatchConfidence
 import com.nova.iptv.data.player.OnlineSubtitleHit
 import com.nova.iptv.data.player.PlayerManager
+import com.nova.iptv.data.player.StreamStatsFormat
 import com.nova.iptv.data.player.SubtitleLangs
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.Channel
@@ -580,6 +581,8 @@ fun PlayerScreen(
     val subtitleDelayMs by playerManager.currentSubtitleDelayMs.collectAsStateWithLifecycle()
     val colors = LocalNovaPalette.current
     var subMenu by remember { mutableStateOf<String?>(null) }
+    // Kept across channel changes so it can be compared from one stream to the next.
+    var showStreamInfo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val zapFade = remember { Animatable(0f) }
     val playerSurfaceFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -1242,6 +1245,10 @@ fun PlayerScreen(
             }
         }
 
+        if (showStreamInfo) {
+            StreamInfoPanel(playerManager, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 24.dp))
+        }
+
         AnimatedVisibility(state.sheet, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.CenterEnd)) {
             GlassPanel(Modifier.width(300.dp).fillMaxHeight().padding(12.dp)) {
                 Column(
@@ -1424,6 +1431,14 @@ fun PlayerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                            FocusButton(
+                                label = stringResource(if (showStreamInfo) R.string.player_stream_info_hide else R.string.player_stream_info_show),
+                                onClick = {
+                                    showStreamInfo = !showStreamInfo
+                                    onCloseSheet()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             if (pictureInPictureSupported) {
                                 FocusButton(
                                     label = stringResource(R.string.player_picture_in_picture),
@@ -1830,3 +1845,37 @@ private fun OnlineSubtitleRow(hit: OnlineSubtitleHit, onClick: () -> Unit, modif
 /** Release names have no spaces; a zero-width space after each separator lets them wrap there. */
 internal fun breakableReleaseName(name: String): String =
     name.replace(Regex("""([._\-\]\)])"""), "$1​")
+
+/** Corner panel with what is being decoded, refreshed every second while shown. */
+@Composable
+private fun StreamInfoPanel(playerManager: PlayerManager, modifier: Modifier = Modifier) {
+    var stats by remember { mutableStateOf(playerManager.streamStats()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            stats = playerManager.streamStats()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    val current = stats ?: return
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.72f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(stringResource(R.string.player_stream_info_title).uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp, letterSpacing = 1.4.sp)
+        StreamInfoLine(stringResource(R.string.player_stream_info_video), StreamStatsFormat.video(current))
+        StreamInfoLine(stringResource(R.string.player_stream_info_audio), StreamStatsFormat.audio(current))
+        StreamInfoLine(stringResource(R.string.player_stream_info_dropped), current.droppedFrames.toString())
+        StreamInfoLine(stringResource(R.string.player_stream_info_buffer), StreamStatsFormat.buffer(current.bufferedMs))
+    }
+}
+
+@Composable
+private fun StreamInfoLine(label: String, value: String) {
+    Row {
+        Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.width(64.dp))
+        Text(value.ifBlank { "–" }, color = Color.White, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+    }
+}
