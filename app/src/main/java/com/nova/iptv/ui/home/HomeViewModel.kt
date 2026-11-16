@@ -730,6 +730,32 @@ class HomeViewModel @Inject constructor(
                 }
             }
 
+        // A remembered folder that this section does not have (an id saved from another section,
+        // or a folder the provider removed) left no folder selected: no "All · n / total" label,
+        // and Left could not open the folder list. Fall back to All once the list has settled;
+        // the delay lets a category switch finish before the folders are compared.
+        // Only while Home is on screen, so the folder lists are not kept computing behind the player.
+        viewModelScope.launch {
+            state.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    if (!active) return@collectLatest
+                    combine(category, groupsFlow, groupId) { cat, groups, gid -> Triple(cat, groups, gid) }
+                        .distinctUntilChanged()
+                        .collectLatest { (cat, groups, gid) ->
+                            if (cat !in listOf(HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)) return@collectLatest
+                            if (groups.isNullOrEmpty() || gid.startsWith("genre:")) return@collectLatest
+                            if (groups.any { it.id == gid }) return@collectLatest
+                            delay(2_000)
+                            if (category.value == cat && groupId.value == gid && groupsFlow.value?.none { it.id == gid } == true) {
+                                groupId.value = "all"
+                                settingsRepo.update { it.copy(lastGroup = "all") }
+                            }
+                        }
+                }
+        }
+
         viewModelScope.launch {
             state.subscriptionCount
                 .map { it > 0 }

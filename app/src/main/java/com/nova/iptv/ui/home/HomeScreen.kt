@@ -540,7 +540,7 @@ fun HomeScreen(
                 } else null,
                 trailing = {
                     // Status first, buttons after it: the buttons keep their place when a
-                    // status appears or goes away.
+                    // status appears or goes away. (TV Guide lives in the side menu only.)
                     if (syncActive) {
                         Row(
                             Modifier.padding(end = 12.dp),
@@ -575,11 +575,6 @@ fun HomeScreen(
                             )
                         }
                     }
-                    FocusButton(
-                        label = stringResource(R.string.cat_guide),
-                        onClick = { onCategory(HomeCategory.GUIDE) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
                     // Search/sort live in the top bar next to the clock so the
                     // content pane keeps its full height.
                     when (state.category) {
