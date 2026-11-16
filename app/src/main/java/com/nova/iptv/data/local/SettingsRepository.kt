@@ -177,6 +177,7 @@ class SettingsRepository @Inject constructor(
             p[Keys.subtitleLanguage] = next.subtitleLanguage
             p[Keys.preferredAudioLanguage] = next.preferredAudioLanguage
             p[Keys.preferredSubtitleLanguage] = next.preferredSubtitleLanguage
+            p[Keys.liveAutoBackup] = next.liveAutoBackup
             p[Keys.openSubtitlesAuto] = next.openSubtitlesAuto
             p[Keys.groupOrder] = next.groupOrderJson
             p[Keys.strip] = next.nameStripTokens
@@ -394,6 +395,7 @@ class SettingsRepository @Inject constructor(
             subtitleLanguage = getOr(Keys.subtitleLanguage, "en"),
             preferredAudioLanguage = getOr(Keys.preferredAudioLanguage, ""),
             preferredSubtitleLanguage = getOr(Keys.preferredSubtitleLanguage, ""),
+            liveAutoBackup = getOr(Keys.liveAutoBackup, true),
             openSubtitlesAuto = getOr(Keys.openSubtitlesAuto, false),
             groupOrderJson = getOr(Keys.groupOrder, ""),
             nameStripTokens = getOr(Keys.strip, "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264"),
@@ -505,6 +507,7 @@ class SettingsRepository @Inject constructor(
         val subtitleLanguage = stringPreferencesKey("subtitleLanguage")
         val preferredAudioLanguage = stringPreferencesKey("preferredAudioLanguage")
         val preferredSubtitleLanguage = stringPreferencesKey("preferredSubtitleLanguage")
+        val liveAutoBackup = booleanPreferencesKey("liveAutoBackup")
         val openSubtitlesAuto = booleanPreferencesKey("openSubtitlesAuto")
         val groupOrder = stringPreferencesKey("groupOrder")
         val strip = stringPreferencesKey("strip")

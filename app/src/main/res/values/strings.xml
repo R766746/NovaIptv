@@ -584,6 +584,8 @@
     <string name="remote_action_picture_in_picture">Picture-in-picture</string>
     <string name="remote_action_context_menu">Context Menu</string>
     <string name="player_picture_in_picture">Picture-in-picture</string>
+    <string name="player_live_auto_backup">Switch to a backup source</string>
+    <string name="player_backup_switched">Stream failed · playing %1$s from %2$s</string>
     <string name="player_stream_info_show">Show stream info</string>
     <string name="player_stream_info_hide">Hide stream info</string>
     <string name="player_stream_info_title">Stream info</string>

@@ -124,6 +124,8 @@ data class AppSettings(
     val preferredAudioLanguage: String = "",
     /** Built-in subtitle track to turn on automatically; "" = off (only tracks the stream marks as forced/default). */
     val preferredSubtitleLanguage: String = "",
+    /** When a live stream keeps failing, switch to the same channel from another source. */
+    val liveAutoBackup: Boolean = true,
     val openSubtitlesAuto: Boolean = false,
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",

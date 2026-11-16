@@ -183,6 +183,13 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): ChannelEntity?
 
+    /** Id, playlist, name and guide id of every visible channel in an enabled playlist (backup lookup). */
+    @Query(
+        "SELECT c.id AS id, c.playlistId AS playlistId, c.name AS name, c.epgId AS epgId FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId WHERE p.enabled = 1 AND c.hidden = 0",
+    )
+    suspend fun identityRows(): List<com.nova.iptv.core.util.ChannelIdentity>
+
     @Query("SELECT * FROM channels WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<ChannelEntity>
 

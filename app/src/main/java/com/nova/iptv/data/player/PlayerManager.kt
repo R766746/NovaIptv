@@ -100,6 +100,10 @@ class PlayerManager @Inject constructor(
         }
     }
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
+
+    /** Reconnect attempts in a row on the fullscreen live stream; 0 once it plays. */
+    private val _mainLiveFailures = MutableStateFlow(0)
+    val mainLiveFailures: StateFlow<Int> = _mainLiveFailures
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private var lastKnownVodPositionMs: Long = 0L
     private var vodRetryRunnable: Runnable? = null
@@ -319,6 +323,7 @@ class PlayerManager @Inject constructor(
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
         cancelLiveRetry()
+        _mainLiveFailures.value = 0
         cancelVodRetry()
         _error.value = null
         currentAudioDelayMs.value = 0L
@@ -732,6 +737,7 @@ class PlayerManager @Inject constructor(
             return
         }
         liveRetryAttempts[player] = attempt
+        if (role == LivePlayerRole.MAIN) _mainLiveFailures.value = attempt
         val waitMs = when (attempt) {
             1 -> 750L
             2 -> 1_500L
@@ -764,6 +770,7 @@ class PlayerManager @Inject constructor(
 
     private fun livePlayerReady(player: ExoPlayer) {
         cancelLiveRetry(player)
+        if (player === main) _mainLiveFailures.value = 0
         if (player === main && _target.value?.kind.equals("LIVE", true)) {
             _error.value = null
             _isLiveSeekable.value = player.isCurrentMediaItemSeekable
