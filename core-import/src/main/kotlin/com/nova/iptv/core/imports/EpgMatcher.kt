@@ -7,7 +7,7 @@ data class ParsedMatchResult(
     val xmltvId: String,
     val method: Method,
 ) {
-    enum class Method { EXACT_ID, NORMALIZED_NAME, MANUAL }
+    enum class Method { EXACT_ID, NORMALIZED_NAME, COMPACT_NAME, MANUAL }
 }
 
 interface MatchableChannel {
@@ -27,6 +27,18 @@ class EpgMatcher {
         val byExactName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
         val byQualityName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
         val byNormalizedName = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+        // Last resort: letters and digits only, with country/group prefixes removed. A key that two
+        // different guide channels share is dropped, so this pass never picks between them.
+        val byCompact = HashMap<String, ParsedXmltvChannel>(xmltv.size * 2)
+        val ambiguousCompact = HashSet<String>()
+        fun addCompact(key: String, xc: ParsedXmltvChannel) {
+            if (key.length < MIN_COMPACT_LENGTH || key in ambiguousCompact) return
+            val previous = byCompact.putIfAbsent(key, xc)
+            if (previous != null && previous.id != xc.id) {
+                byCompact.remove(key)
+                ambiguousCompact += key
+            }
+        }
 
         xmltv.forEach { xc ->
             xc.displayNames.forEach { displayName ->
@@ -44,6 +56,9 @@ class EpgMatcher {
 
             val idNorm = normalize(xc.id, extraTokens, stripResolution = true)
             if (idNorm.isNotBlank()) byNormalizedName.putIfAbsent(idNorm, xc)
+
+            xc.displayNames.map { compactKey(it, extraTokens) }.distinct().forEach { addCompact(it, xc) }
+            addCompact(compactKey(xmltvIdName(xc.id), extraTokens), xc)
         }
 
         val out = ArrayList<ParsedMatchResult>(channels.size)
@@ -61,10 +76,33 @@ class EpgMatcher {
                 ?: (if (normKey.isNotBlank()) byNormalizedName[normKey] else null)
             if (matched != null) {
                 out += ParsedMatchResult(ch.id, matched.id, ParsedMatchResult.Method.NORMALIZED_NAME)
+                return@forEach
+            }
+            val compact = compactKey(ch.name, extraTokens)
+            if (compact.length >= MIN_COMPACT_LENGTH) {
+                byCompact[compact]?.let { out += ParsedMatchResult(ch.id, it.id, ParsedMatchResult.Method.COMPACT_NAME) }
             }
         }
         return out
     }
+
+    /**
+     * "US: Sky Sports F1 ᴴᴰ" and "SkySports F1" both become "SKYSPORTSF1": a leading 2-4 letter
+     * country/group prefix followed by ':' or '|' is dropped, quality tags are dropped, '&' reads as
+     * AND, and only letters and digits remain.
+     */
+    private fun compactKey(name: String, extraTokens: String): String {
+        var s = name.uppercase(Locale.US)
+        SUPERSCRIPTS.forEach { (from, to) -> s = s.replace(from, to) }
+        s = PREFIX_RE.replace(s, "")
+        s = normalize(s, extraTokens, stripResolution = true)
+        s = s.replace("&", " AND ").replace("+", " PLUS ")
+        return s.filter { it.isLetterOrDigit() }
+    }
+
+    /** "bbcone.uk", "BBCOne.uk@SD", "bbc.one.hd.uk" → the name part, without the country suffix. */
+    private fun xmltvIdName(id: String): String =
+        COUNTRY_SUFFIX_RE.replace(id.substringBefore('@'), "").replace('.', ' ').replace('_', ' ').replace('-', ' ')
 
     private fun exactKey(name: String): String =
         WHITESPACE_RE.replace(name.trim().lowercase(Locale.ROOT), " ")
@@ -89,6 +127,10 @@ class EpgMatcher {
 
     companion object {
         private val BRACKET_RE = Regex("""[\[(].*?[\])]""")
+        private val PREFIX_RE = Regex("""^\s*[A-Z]{2,4}\s*[:|]\s*""")
+        private val COUNTRY_SUFFIX_RE = Regex("""\.[A-Za-z]{2,3}$""")
+        private const val MIN_COMPACT_LENGTH = 3
+        private val SUPERSCRIPTS = listOf("ᵁᴴᴰ" to " UHD ", "ᶠᴴᴰ" to " FHD ", "ᴴᴰ" to " HD ", "ᴿᴬᵂ" to " ", "ʀᴀᴡ" to " ")
         private val WHITESPACE_RE = Regex("""\s+""")
         private val RESOLUTION_TOKENS = listOf("HD", "FHD", "UHD", "4K", "8K")
         private val RESOLUTION_TOKEN_SET = RESOLUTION_TOKENS.toSet()

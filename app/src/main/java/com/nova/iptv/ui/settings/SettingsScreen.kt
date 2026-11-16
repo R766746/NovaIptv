@@ -1,5 +1,15 @@
 package com.nova.iptv.ui.settings
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.SettingsRemote
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.Tune
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.SettingsAccess
 
@@ -48,6 +58,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -156,7 +167,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import javax.inject.Inject
 
-enum class SettingsSection { PLAYLISTS, APPEARANCE, GUIDE, PLAYER, REMOTE, PARENTAL, RECORDINGS, GENERAL }
+enum class SettingsSection { PLAYLISTS, APPEARANCE, GUIDE, PLAYER, SUBTITLES, REMOTE, PARENTAL, RECORDINGS, GENERAL }
 
 data class EpgRefreshUi(val message: String = "", val active: Boolean = false)
 
@@ -1037,60 +1048,71 @@ private fun sectionLabel(sec: SettingsSection): String = when (sec) {
     SettingsSection.APPEARANCE -> stringResource(R.string.sec_appearance)
     SettingsSection.GUIDE -> stringResource(R.string.sec_tv_guide)
     SettingsSection.PLAYER -> stringResource(R.string.sec_player)
+    SettingsSection.SUBTITLES -> stringResource(R.string.sec_subtitles)
     SettingsSection.REMOTE -> stringResource(R.string.sec_remote)
     SettingsSection.PARENTAL -> stringResource(R.string.sec_parental)
     SettingsSection.RECORDINGS -> stringResource(R.string.sec_recordings)
     SettingsSection.GENERAL -> stringResource(R.string.sec_general)
 }
 
+private fun sectionIcon(sec: SettingsSection): androidx.compose.ui.graphics.vector.ImageVector = when (sec) {
+    SettingsSection.PLAYLISTS -> Icons.Outlined.VideoLibrary
+    SettingsSection.APPEARANCE -> Icons.Outlined.Palette
+    SettingsSection.GUIDE -> Icons.Outlined.Tv
+    SettingsSection.PLAYER -> Icons.Outlined.PlayCircle
+    SettingsSection.SUBTITLES -> Icons.Outlined.ClosedCaption
+    SettingsSection.REMOTE -> Icons.Outlined.SettingsRemote
+    SettingsSection.PARENTAL -> Icons.Outlined.Lock
+    SettingsSection.RECORDINGS -> Icons.Outlined.FiberManualRecord
+    SettingsSection.GENERAL -> Icons.Outlined.Tune
+}
+
 private fun defaultSectionHelp(sec: SettingsSection): SettingHelp = when (sec) {
     SettingsSection.PLAYLISTS -> SettingHelp(
-        title = "Playlists & Sources",
+        title = "Playlists",
         category = "Sources",
-        description = "Manage M3U, Xtream Codes, and Stalker IPTV connections. Create custom channel libraries and manage provider connection limits.",
-        recommendation = "Enable Auto-Update on high-speed connections to keep channel lineups up to date.",
+        description = "Add, update and edit M3U, Xtream Codes and Stalker sources, and combine several into one library.",
+        recommendation = "Update a playlist after your provider adds channels or titles.",
     )
     SettingsSection.APPEARANCE -> SettingHelp(
-        title = "Appearance & Theme",
+        title = "Appearance",
         category = "Interface",
-        description = "Customize color themes, accent colors, poster sizes, and UI font scale. Configure TMDB / OMDB metadata keys for rich artwork.",
-        recommendation = "OLED Black provides optimal contrast and lowest power consumption on OLED televisions.",
+        description = "Theme, accent colour, list and poster sizes, clock format, animations and text size.",
     )
     SettingsSection.GUIDE -> SettingHelp(
-        title = "TV Guide (EPG)",
-        category = "Electronic Program Guide",
-        description = "Configure timeline view hours, row height, background video preview, and XMLTV source URLs.",
-        recommendation = "Enable Channel Preview to watch current broadcasts while scrolling through upcoming schedule listings.",
+        title = "TV Guide",
+        category = "Programme guide",
+        description = "How the guide looks, its preview, and where programme data comes from.",
     )
     SettingsSection.PLAYER -> SettingHelp(
-        title = "Video & Audio Playback",
-        category = "ExoPlayer Engine",
-        description = "Configure live and VOD buffer sizes, hardware direct-to-display tunneling, frame rate matching (AFR), and subtitles.",
-        recommendation = "Match TV refresh rate to video (AFR) for smooth judder-free playback. Use Tunneled Playback if 4K streams drop frames.",
+        title = "Player",
+        category = "Playback",
+        description = "Controls, seeking, picture, buffering and frame-rate matching for live TV and for movies and series.",
+    )
+    SettingsSection.SUBTITLES -> SettingHelp(
+        title = "Subtitles",
+        category = "Subtitles",
+        description = "Subtitle size, the language for online subtitles, and an optional OpenSubtitles account.",
     )
     SettingsSection.REMOTE -> SettingHelp(
-        title = "Remote Control Mapping",
-        category = "Navigation & Hardware",
-        description = "Remap TV remote buttons for live playback and VOD. Customize actions for OK, D-pad, Menu, and Color keys.",
-        recommendation = "Set OK Short Press to Show Controls and Long Press to Quick Channel List for fastest navigation.",
+        title = "Remote control",
+        category = "Buttons",
+        description = "Choose what OK, the arrows, Menu and the colour buttons do while watching.",
     )
     SettingsSection.PARENTAL -> SettingHelp(
-        title = "Parental Controls",
-        category = "Security & PIN",
-        description = "Protect sensitive channels and adult groups behind a 4-digit PIN lock.",
-        recommendation = "Keep parental controls enabled and set a memorable 4-digit PIN.",
+        title = "Parental controls",
+        category = "PIN lock",
+        description = "Lock channel and title groups behind a 4-digit PIN.",
     )
     SettingsSection.RECORDINGS -> SettingHelp(
-        title = "DVR & Scheduled Recordings",
-        category = "Storage & DVR",
-        description = "Configure recording storage destination, start/end padding minutes, and automatic retention policies.",
-        recommendation = "Add 3 to 5 minutes of padding to avoid missing overtime in live sports or delayed broadcasts.",
+        title = "Recordings",
+        category = "Storage",
+        description = "Where recordings are saved, extra minutes before and after, and automatic clean-up.",
     )
     SettingsSection.GENERAL -> SettingHelp(
-        title = "System & Maintenance",
-        category = "Maintenance",
-        description = "Configure startup mode, export/restore configuration backups, clear cached data, or view diagnostics.",
-        recommendation = "Regularly export a backup file to safeguard your playlists and custom channel configurations.",
+        title = "General",
+        category = "System",
+        description = "Startup screen, backups, artwork and API keys, storage clean-up and app information.",
     )
 }
 
@@ -1162,6 +1184,7 @@ fun SettingsScreen(
     var resetPinError by remember { mutableStateOf(false) }
     var setPinOpen by remember { mutableStateOf(false) }
     var parentalGroupQuery by remember { mutableStateOf("") }
+    var parentalGroupsOpen by remember { mutableStateOf(false) }
     var epgUrl by remember { mutableStateOf("") }
     var epgPickerUnavailable by remember { mutableStateOf(false) }
     var confirmClearFavorites by remember { mutableStateOf(false) }
@@ -1213,7 +1236,7 @@ fun SettingsScreen(
         Row(Modifier.weight(1f)) {
             TvLazyColumn(
                 Modifier
-                    .width(220.dp)
+                    .width(236.dp)
                     .fillMaxHeight()
                     .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)
             ) {
@@ -1265,10 +1288,17 @@ fun SettingsScreen(
                                 .background(if (active && !focused) colors.accent else Color.Transparent, RoundedCornerShape(2.dp)),
                         )
                         Spacer(Modifier.width(10.dp))
+                        androidx.tv.material3.Icon(
+                            imageVector = sectionIcon(sec),
+                            contentDescription = null,
+                            tint = if (focused) onTint else if (active) colors.accent else colors.muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             label,
                             color = if (focused) onTint else colors.onBackground,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                         )
@@ -1277,7 +1307,7 @@ fun SettingsScreen(
             }
             GlassPanel(
                 Modifier
-                    .weight(1.35f)
+                    .weight(1.7f)
                     .fillMaxHeight()
                     .padding(horizontal = 6.dp, vertical = 12.dp)
                     .focusProperties {
@@ -1352,9 +1382,26 @@ fun SettingsScreen(
                                     },
                                 )
                                 Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.parental_locked_groups), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                                SettingsGroupHeader(stringResource(R.string.parental_locked_groups))
+                                SettingsActionTile(
+                                    title = stringResource(R.string.parental_groups_row),
+                                    subtitle = stringResource(
+                                        R.string.parental_groups_summary,
+                                        groups.count { it in settings.lockedGroups },
+                                        groups.size,
+                                    ),
+                                    badge = stringResource(if (parentalGroupsOpen) R.string.badge_hide else R.string.badge_show),
+                                    onClick = { parentalGroupsOpen = !parentalGroupsOpen },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Locked Groups",
+                                            category = "Locked Categories",
+                                            description = "Opening a channel or title in a locked group asks for the PIN. Show the list to choose groups.",
+                                        )
+                                    },
+                                )
                                 Spacer(Modifier.height(4.dp))
-                                if (groups.size > 15) {
+                                if (parentalGroupsOpen && groups.size > 15) {
                                     KeyRow(
                                         label = stringResource(R.string.parental_filter_groups),
                                         value = parentalGroupQuery,
@@ -1372,7 +1419,7 @@ fun SettingsScreen(
                             }
                         }
                         items(
-                            filteredGroups,
+                            if (parentalGroupsOpen) filteredGroups else emptyList(),
                             key = { "parental-group:$it" },
                             contentType = { "parental-group-toggle" },
                         ) { group ->
@@ -1457,7 +1504,7 @@ fun SettingsScreen(
                                 },
                                 onChange = onThemeChange,
                             )
-                            Text(stringResource(R.string.accent_color), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            SettingsGroupHeader(stringResource(R.string.accent_color))
                             Row {
                                 AccentSwatches.forEach { argb ->
                                     val accentDescription = stringResource(
@@ -1587,74 +1634,13 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(fontScale = it) } }
 
-                            Spacer(Modifier.height(16.dp))
-                            KeyRow(
-                                label = stringResource(R.string.tmdb_key),
-                                value = settings.tmdbKey,
-                                onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "TMDB API Key",
-                                        category = "Metadata",
-                                        description = "Personal v3 API key from themoviedb.org used to fetch high-resolution backdrops, plot summaries, and cast lists.",
-                                        recommendation = "Get a free API key at themoviedb.org/settings/api to unlock rich movie artwork.",
-                                    )
-                                },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            KeyRow(
-                                label = stringResource(R.string.omdb_key),
-                                value = settings.omdbKey,
-                                onChange = { v -> onUpdate { s -> s.copy(omdbKey = v.trim()) } },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OMDb API Key",
-                                        category = "Metadata",
-                                        description = "Optional API key from omdbapi.com used for IMDb ratings, Rotten Tomatoes scores, and awards information.",
-                                        recommendation = "Free keys are available at omdbapi.com.",
-                                    )
-                                },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            SettingsActionTile(
-                                title = stringResource(R.string.tmdb_fill),
-                                subtitle = "Enrich movie and series catalogues with TMDB posters",
-                                badge = if (enrich.running) stringResource(R.string.badge_running) else stringResource(R.string.badge_fetch),
-                                onClick = onFillArtwork,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Enrich Missing Artwork",
-                                        category = "Metadata",
-                                        description = "Scans all imported movies and series in the background and downloads posters and descriptions from TMDB.",
-                                        recommendation = "Run once after adding a large VOD playlist to fill missing poster art.",
-                                    )
-                                },
-                            )
-                            if (enrich.message.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    if (enrich.running) {
-                                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
-                                        Spacer(Modifier.width(10.dp))
-                                    }
-                                    Text(
-                                        enrich.message,
-                                        color = if (enrich.running) colors.accent else colors.muted,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        maxLines = 4,
-                                    )
-                                }
-                            }
                         }
                         SettingsSection.GUIDE -> {
                             CycleRow(
                                 stringResource(R.string.guide_hours),
                                 listOf(2, 4, 6, 12),
                                 settings.epgHours,
+                                display = { stringResource(R.string.unit_hours, it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "Timeline Window",
@@ -1718,7 +1704,7 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(autoplayPreview = it) } }
                             
                             Spacer(Modifier.height(24.dp))
-                            Text(stringResource(R.string.sec_epg).uppercase(), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
+                            SettingsGroupHeader(stringResource(R.string.sec_epg))
                             Spacer(Modifier.height(8.dp))
                             
                             val activePlaylist = playlists.firstOrNull { it.id == settings.lastPlaylistId }
@@ -1778,7 +1764,7 @@ fun SettingsScreen(
                                 Text(epgSourceMessage, color = colors.accent, fontSize = 12.sp)
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.epg_sources), color = colors.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            SettingsGroupHeader(stringResource(R.string.epg_sources))
                             if (epgSources.isEmpty()) {
                                 Text(stringResource(R.string.epg_source_none), color = colors.muted, fontSize = 12.sp)
                             } else {
@@ -1819,6 +1805,7 @@ fun SettingsScreen(
                                 stringResource(R.string.epg_past_days),
                                 listOf(1, 2, 3, 7),
                                 settings.epgPastDays,
+                                display = { pluralStringResource(R.plurals.unit_days, it, it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "EPG Past History Days",
@@ -1833,6 +1820,7 @@ fun SettingsScreen(
                                 stringResource(R.string.epg_timeshift),
                                 listOf(-6, -3, 0, 1, 3, 6),
                                 settings.epgTimeShiftHours,
+                                display = { if (it > 0) "+" + stringResource(R.string.unit_hours, it) else stringResource(R.string.unit_hours, it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "EPG Time Offset",
@@ -1876,6 +1864,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_overlay_timeout),
                                 listOf(3, 5, 8, 12),
                                 settings.overlayTimeoutSec,
+                                display = { stringResource(R.string.unit_seconds, it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "Overlay Timeout",
@@ -1890,6 +1879,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_seek),
                                 listOf(5, 10, 15, 30),
                                 settings.seekStepSec,
+                                display = { stringResource(R.string.unit_seconds, it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "Seek Step",
@@ -1915,20 +1905,20 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(aspect = it) } }
 
+                            val streamDefault = stringResource(R.string.lang_stream_default)
                             CycleRow(
-                                stringResource(R.string.player_sub_size),
-                                listOf(14, 18, 22, 28),
-                                settings.subtitleSize,
+                                stringResource(R.string.player_audio_language),
+                                com.nova.iptv.data.player.TrackLanguages.choices,
+                                settings.preferredAudioLanguage,
+                                display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { streamDefault } },
                                 onFocus = {
                                     currentHelp = SettingHelp(
-                                        title = "Subtitle Size",
-                                        category = "Subtitles",
-                                        description = "Text font size for embedded and downloaded subtitles.",
-                                        recommendation = "18sp or 22sp is easily readable from 10 feet away on a large screen.",
+                                        title = "Audio language",
+                                        category = "Playback",
+                                        description = "When a channel or title has several audio tracks, this one plays first. You can still change the track in the player.",
                                     )
                                 },
-                            ) { onUpdate { s -> s.copy(subtitleSize = it) } }
-
+                            ) { onUpdate { s -> s.copy(preferredAudioLanguage = it) } }
                             ToggleRow(
                                 stringResource(R.string.player_auto_next_episode),
                                 settings.autoPlayNextEpisode,
@@ -1955,6 +1945,188 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(tvHomeContinueWatching = it) } }
 
+                            Spacer(Modifier.height(18.dp))
+                            SettingsGroupHeader(stringResource(R.string.player_live_section))
+                            Spacer(Modifier.height(8.dp))
+
+                            CycleRow(
+                                stringResource(R.string.player_live_buffer),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
+                                settings.liveBufferSize,
+                                display = { bufferSizeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live TV Buffer Size",
+                                        category = "Live Streaming",
+                                        description = "Pre-buffered stream cache size. Larger buffers prevent playback stutter on fluctuating internet connections at the expense of a slight live broadcast delay.",
+                                        recommendation = "Medium (5s) is recommended for most home Wi-Fi networks.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_live_afr),
+                                settings.liveAfr,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Auto Frame Rate (AFR)",
+                                        category = "Live Display",
+                                        description = "Dynamically switches your TV's HDMI display refresh rate (50Hz / 59.94Hz / 60Hz) to match the broadcast feed.",
+                                        recommendation = "Recommended On for smooth, judder-free motion in live sports.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveAfr = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_live_tunnel),
+                                settings.liveTunneling,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Tunneled Playback",
+                                        category = "Hardware Acceleration",
+                                        description = "Hardware direct-to-display tunneling. Decodes video directly to the display processor to reduce CPU overhead and audio drift.",
+                                        recommendation = "Recommended on supported TV chipsets. Turn off if you experience a black screen.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveTunneling = it) } }
+
+                            val liveDelayAuto = stringResource(R.string.live_delay_auto)
+                            CycleRow(
+                                stringResource(R.string.player_live_delay),
+                                listOf(0, 1500, 3000, 5000),
+                                settings.liveTargetOffsetMs,
+                                display = {
+                                    when (it) {
+                                        0 -> liveDelayAuto
+                                        1500 -> "1.5 s"
+                                        else -> stringResource(R.string.unit_seconds, it / 1000)
+                                    }
+                                },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Live Target Delay",
+                                        category = "Live Edge",
+                                        description = "Target latency behind the real-time live edge. Auto optimizes latency dynamically based on network jitter.",
+                                        recommendation = "Auto or 1.5s gives the closest real-time experience.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
+
+                            Spacer(Modifier.height(18.dp))
+                            SettingsGroupHeader(stringResource(R.string.player_vod_section))
+                            Spacer(Modifier.height(8.dp))
+
+                            CycleRow(
+                                stringResource(R.string.player_vod_buffer),
+                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
+                                settings.bufferSize,
+                                display = { bufferSizeLabel(it) },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Buffer Size",
+                                        category = "On-Demand Playback",
+                                        description = "Pre-buffer duration for Movies and TV Series on demand.",
+                                        recommendation = "Medium or Large is recommended for high-bitrate 4K HDR streams.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(bufferSize = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_vod_afr),
+                                settings.afr,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Auto Frame Rate (AFR)",
+                                        category = "Cinema Display",
+                                        description = "Switches your TV to 24p mode (23.976 / 24Hz) to match standard theatrical film frame rates.",
+                                        recommendation = "Recommended On to eliminate 3:2 pulldown judder during movie playback.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(afr = it) } }
+
+                            ToggleRow(
+                                stringResource(R.string.player_vod_tunnel),
+                                settings.vodTunneling,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "VOD Tunneled Playback",
+                                        category = "Hardware Acceleration",
+                                        description = "Direct hardware video tunneling for on-demand playback.",
+                                        recommendation = "Turn off if you experience audio sync issues or black screens.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(vodTunneling = it) } }
+
+                            Spacer(Modifier.height(18.dp))
+                            SettingsGroupHeader(stringResource(R.string.player_external_section))
+                            Spacer(Modifier.height(8.dp))
+
+                            ToggleRow(
+                                stringResource(R.string.player_external_vod_only),
+                                settings.externalPlayerVodOnly,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "External Player VOD Only",
+                                        category = "External Player",
+                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(externalPlayerVodOnly = it) } }
+
+                            KeyRow(
+                                label = stringResource(R.string.player_external_pkg),
+                                value = settings.externalPlayerPackage,
+                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "External Player Package",
+                                        category = "External Player",
+                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad.",
+                                        recommendation = "Leave empty to use the built-in ExoPlayer engine.",
+                                    )
+                                },
+                            )
+                        }
+                        SettingsSection.SUBTITLES -> {
+                            CycleRow(
+                                stringResource(R.string.player_sub_size),
+                                listOf(14, 18, 22, 28),
+                                settings.subtitleSize,
+                                display = {
+                                    stringResource(
+                                        when (it) {
+                                            14 -> R.string.size_small
+                                            18 -> R.string.size_medium
+                                            22 -> R.string.size_large
+                                            else -> R.string.size_extra_large
+                                        },
+                                    )
+                                },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Subtitle Size",
+                                        category = "Subtitles",
+                                        description = "Text font size for embedded and downloaded subtitles.",
+                                        recommendation = "18sp or 22sp is easily readable from 10 feet away on a large screen.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(subtitleSize = it) } }
+
+                            val subtitlesOff = stringResource(R.string.state_off)
+                            CycleRow(
+                                stringResource(R.string.subs_builtin_language),
+                                com.nova.iptv.data.player.TrackLanguages.choices,
+                                settings.preferredSubtitleLanguage,
+                                display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { subtitlesOff } },
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Built-in subtitles",
+                                        category = "Subtitles",
+                                        description = "Turns on the stream's own subtitle track in this language whenever there is one. Off shows only subtitles the stream marks as required.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(preferredSubtitleLanguage = it) } }
+
                             CycleRow(
                                 stringResource(R.string.subs_language),
                                 com.nova.iptv.data.player.SubtitleLangs.codes,
@@ -1962,9 +2134,9 @@ fun SettingsScreen(
                                 display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
                                 onFocus = {
                                     currentHelp = SettingHelp(
-                                        title = "Preferred Subtitles",
+                                        title = "Online subtitle language",
                                         category = "Subtitles",
-                                        description = "Default language track selected when multiple subtitle options exist.",
+                                        description = "Language used when searching OpenSubtitles for movies and series.",
                                     )
                                 },
                             ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }
@@ -2023,167 +2195,7 @@ fun SettingsScreen(
                                 },
                             )
 
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.player_live_section),
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(8.dp))
-
-                            CycleRow(
-                                stringResource(R.string.player_live_buffer),
-                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
-                                settings.liveBufferSize,
-                                display = { bufferSizeLabel(it) },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live TV Buffer Size",
-                                        category = "Live Streaming",
-                                        description = "Pre-buffered stream cache size. Larger buffers prevent playback stutter on fluctuating internet connections at the expense of a slight live broadcast delay.",
-                                        recommendation = "Medium (5s) is recommended for most home Wi-Fi networks.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
-
-                            ToggleRow(
-                                stringResource(R.string.player_live_afr),
-                                settings.liveAfr,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Auto Frame Rate (AFR)",
-                                        category = "Live Display",
-                                        description = "Dynamically switches your TV's HDMI display refresh rate (50Hz / 59.94Hz / 60Hz) to match the broadcast feed.",
-                                        recommendation = "Recommended On for smooth, judder-free motion in live sports.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(liveAfr = it) } }
-
-                            ToggleRow(
-                                stringResource(R.string.player_live_tunnel),
-                                settings.liveTunneling,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Tunneled Playback",
-                                        category = "Hardware Acceleration",
-                                        description = "Hardware direct-to-display tunneling. Decodes video directly to the display processor to reduce CPU overhead and audio drift.",
-                                        recommendation = "Recommended on supported TV chipsets. Turn off if you experience a black screen.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(liveTunneling = it) } }
-
-                            val liveDelayAuto = stringResource(R.string.live_delay_auto)
-                            CycleRow(
-                                stringResource(R.string.player_live_delay),
-                                listOf(0, 1500, 3000, 5000),
-                                settings.liveTargetOffsetMs,
-                                display = {
-                                    when (it) {
-                                        0 -> liveDelayAuto
-                                        1500 -> "1.5s"
-                                        3000 -> "3s"
-                                        5000 -> "5s"
-                                        else -> "${it}ms"
-                                    }
-                                },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Target Delay",
-                                        category = "Live Edge",
-                                        description = "Target latency behind the real-time live edge. Auto optimizes latency dynamically based on network jitter.",
-                                        recommendation = "Auto or 1.5s gives the closest real-time experience.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
-
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.player_vod_section),
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(8.dp))
-
-                            CycleRow(
-                                stringResource(R.string.player_vod_buffer),
-                                listOf(BufferSize.SMALL, BufferSize.MEDIUM, BufferSize.LARGE),
-                                settings.bufferSize,
-                                display = { bufferSizeLabel(it) },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Buffer Size",
-                                        category = "On-Demand Playback",
-                                        description = "Pre-buffer duration for Movies and TV Series on demand.",
-                                        recommendation = "Medium or Large is recommended for high-bitrate 4K HDR streams.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(bufferSize = it) } }
-
-                            ToggleRow(
-                                stringResource(R.string.player_vod_afr),
-                                settings.afr,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Auto Frame Rate (AFR)",
-                                        category = "Cinema Display",
-                                        description = "Switches your TV to 24p mode (23.976 / 24Hz) to match standard theatrical film frame rates.",
-                                        recommendation = "Recommended On to eliminate 3:2 pulldown judder during movie playback.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(afr = it) } }
-
-                            ToggleRow(
-                                stringResource(R.string.player_vod_tunnel),
-                                settings.vodTunneling,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Tunneled Playback",
-                                        category = "Hardware Acceleration",
-                                        description = "Direct hardware video tunneling for on-demand playback.",
-                                        recommendation = "Turn off if you experience audio sync issues or black screens.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(vodTunneling = it) } }
-
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                "EXTERNAL PLAYER",
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(8.dp))
-
-                            ToggleRow(
-                                stringResource(R.string.player_external_vod_only),
-                                settings.externalPlayerVodOnly,
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "External Player VOD Only",
-                                        category = "External Player",
-                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV.",
-                                    )
-                                },
-                            ) { onUpdate { s -> s.copy(externalPlayerVodOnly = it) } }
-
-                            KeyRow(
-                                label = stringResource(R.string.player_external_pkg),
-                                value = settings.externalPlayerPackage,
-                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
-                                onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "External Player Package",
-                                        category = "External Player",
-                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad.",
-                                        recommendation = "Leave empty to use the built-in ExoPlayer engine.",
-                                    )
-                                },
-                            )
+                            Spacer(Modifier.height(4.dp))
                         }
                         SettingsSection.REMOTE -> {
                             val remoteActionLabels = mapOf(
@@ -2206,13 +2218,7 @@ fun SettingsScreen(
                                 RemoteButtonAction.CONTEXT_MENU to stringResource(R.string.remote_action_context_menu),
                             )
 
-                            Text(
-                                stringResource(R.string.remote_header_selection),
-                                color = colors.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
-                            )
+                            SettingsGroupHeader(stringResource(R.string.remote_header_selection))
                             Spacer(Modifier.height(6.dp))
                             CycleRow(
                                 stringResource(R.string.remote_button_ok_short),
@@ -2245,13 +2251,7 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(remoteOkLongAction = it) } }
 
                             Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.remote_header_dpad_live),
-                                color = colors.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
-                            )
+                            SettingsGroupHeader(stringResource(R.string.remote_header_dpad_live))
                             Spacer(Modifier.height(6.dp))
 
                             CycleRow(
@@ -2311,13 +2311,7 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(remoteRightLiveAction = it) } }
 
                             Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.remote_header_dpad_vod),
-                                color = colors.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
-                            )
+                            SettingsGroupHeader(stringResource(R.string.remote_header_dpad_vod))
                             Spacer(Modifier.height(6.dp))
 
                             CycleRow(
@@ -2351,13 +2345,7 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(remoteRightVodAction = it) } }
 
                             Spacer(Modifier.height(18.dp))
-                            Text(
-                                stringResource(R.string.remote_header_menu_color),
-                                color = colors.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
-                            )
+                            SettingsGroupHeader(stringResource(R.string.remote_header_menu_color))
                             Spacer(Modifier.height(6.dp))
 
                             CycleRow(
@@ -2459,8 +2447,9 @@ fun SettingsScreen(
                             Text(
                                 stringResource(R.string.rec_storage_title),
                                 color = colors.onBackground,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 18.dp),
                             )
                             val storedLabel = if (recordingSummary.count == 0) {
                                 stringResource(R.string.rec_storage_empty)
@@ -2477,7 +2466,8 @@ fun SettingsScreen(
                             Text(
                                 listOfNotNull(storedLabel, freeLabel).joinToString(" · "),
                                 color = colors.muted,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 18.dp),
                             )
                             // Used / (used + free) when free is known; otherwise a quiet empty track.
                             val freeBytes = recordingSummary.freeBytes
@@ -2496,7 +2486,7 @@ fun SettingsScreen(
                                 progress = usedRatio,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(end = 12.dp),
+                                    .padding(horizontal = 18.dp),
                             )
                             if (recordingSummary.active > 0 || recordingSummary.scheduled > 0) {
                                 val activityParts = buildList {
@@ -2515,7 +2505,8 @@ fun SettingsScreen(
                                 Text(
                                     activityParts.joinToString(" · "),
                                     color = colors.muted,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
@@ -2616,6 +2607,70 @@ fun SettingsScreen(
                                 )
                             }
 
+                            SettingsCard(title = stringResource(R.string.sec_artwork_keys)) {
+                                KeyRow(
+                                    label = stringResource(R.string.tmdb_key),
+                                    value = settings.tmdbKey,
+                                    onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "TMDB API Key",
+                                            category = "Metadata",
+                                            description = "Personal v3 API key from themoviedb.org used to fetch high-resolution backdrops, plot summaries, and cast lists.",
+                                            recommendation = "Get a free API key at themoviedb.org/settings/api to unlock rich movie artwork.",
+                                        )
+                                    },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                KeyRow(
+                                    label = stringResource(R.string.omdb_key),
+                                    value = settings.omdbKey,
+                                    onChange = { v -> onUpdate { s -> s.copy(omdbKey = v.trim()) } },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "OMDb API Key",
+                                            category = "Metadata",
+                                            description = "Optional API key from omdbapi.com used for IMDb ratings, Rotten Tomatoes scores, and awards information.",
+                                            recommendation = "Free keys are available at omdbapi.com.",
+                                        )
+                                    },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                SettingsActionTile(
+                                    title = stringResource(R.string.tmdb_fill),
+                                    subtitle = "Enrich movie and series catalogues with TMDB posters",
+                                    badge = if (enrich.running) stringResource(R.string.badge_running) else stringResource(R.string.badge_fetch),
+                                    onClick = onFillArtwork,
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Enrich Missing Artwork",
+                                            category = "Metadata",
+                                            description = "Scans all imported movies and series in the background and downloads posters and descriptions from TMDB.",
+                                            recommendation = "Run once after adding a large VOD playlist to fill missing poster art.",
+                                        )
+                                    },
+                                )
+                                if (enrich.message.isNotBlank()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        if (enrich.running) {
+                                            com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(26.dp))
+                                            Spacer(Modifier.width(10.dp))
+                                        }
+                                        Text(
+                                            enrich.message,
+                                            color = if (enrich.running) colors.accent else colors.muted,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            maxLines = 4,
+                                        )
+                                    }
+                                }
+                            }
+
                             SettingsCard(title = stringResource(R.string.sec_maintenance)) {
                                 SettingsActionTile(
                                     title = stringResource(R.string.clear_cache),
@@ -2660,31 +2715,6 @@ fun SettingsScreen(
                                 )
                             }
 
-                            SettingsCard(title = stringResource(R.string.sec_danger_zone)) {
-                                SettingsActionTile(
-                                    title = stringResource(R.string.reset_settings),
-                                    subtitle = stringResource(R.string.reset_settings_sub),
-                                    badge = stringResource(R.string.badge_reset),
-                                    isDanger = true,
-                                    onClick = {
-                                        if (ParentalSettingsPolicy.requiresPin(settings)) {
-                                            resetPinError = false
-                                            resetPinGate = true
-                                        } else {
-                                            confirmResetSettings = true
-                                        }
-                                    },
-                                    onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Reset All Settings",
-                                            category = "Danger Zone",
-                                            description = "Restores all player, guide, and appearance settings back to their factory default values. Your playlists and favorites will NOT be deleted.",
-                                            recommendation = "Use this if you experience unexpected playback issues or wish to start fresh.",
-                                        )
-                                    },
-                                )
-                            }
-
                             SettingsCard(title = stringResource(R.string.sec_subscription)) {
                                 SettingsActionTile(
                                     title = stringResource(R.string.subscription_open),
@@ -2702,21 +2732,12 @@ fun SettingsScreen(
                             }
 
                             SettingsCard(title = stringResource(R.string.sec_about)) {
-                                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                                val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-
                                 Text(
                                     stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
                                     color = colors.onBackground,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
-                                Text(
-                                    stringResource(R.string.about_memory_status, formatBytes(mi.totalMem), LowRam.isLowRam),
-                                    color = colors.muted,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
                                 )
 
                                 SettingsActionTile(
@@ -2763,6 +2784,31 @@ fun SettingsScreen(
                                     },
                                 )
                             }
+
+                            SettingsCard(title = stringResource(R.string.sec_danger_zone)) {
+                                SettingsActionTile(
+                                    title = stringResource(R.string.reset_settings),
+                                    subtitle = stringResource(R.string.reset_settings_sub),
+                                    badge = stringResource(R.string.badge_reset),
+                                    isDanger = true,
+                                    onClick = {
+                                        if (ParentalSettingsPolicy.requiresPin(settings)) {
+                                            resetPinError = false
+                                            resetPinGate = true
+                                        } else {
+                                            confirmResetSettings = true
+                                        }
+                                    },
+                                    onFocus = {
+                                        currentHelp = SettingHelp(
+                                            title = "Reset All Settings",
+                                            category = "Danger Zone",
+                                            description = "Restores all player, guide, and appearance settings back to their factory default values. Your playlists and favorites will NOT be deleted.",
+                                            recommendation = "Use this if you experience unexpected playback issues or wish to start fresh.",
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -2771,7 +2817,7 @@ fun SettingsScreen(
             SettingsInspectorPane(
                 help = currentHelp,
                 modifier = Modifier
-                    .weight(0.95f)
+                    .weight(0.8f)
                     .fillMaxHeight()
                     .padding(start = 6.dp, top = 12.dp, bottom = 12.dp, end = 14.dp),
             )

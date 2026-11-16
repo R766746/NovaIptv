@@ -275,13 +275,16 @@
     <string name="artwork_enrich_none_found">Looked up %1$d titles. None had artwork online. %2$d still missing.</string>
     <string name="artwork_enrich_recently_checked">%1$d titles still have no poster; all were looked up in the last two weeks and no source had one.</string>
     <string name="artwork_enrich_stopped">Poster lookup stopped. Check the connection and try again.</string>
-    <string name="key_press_ok">Press OK to type</string>
+    <string name="key_press_ok">Not set · press OK to type</string>
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
     <string name="episode_no_description">No episode description from the provider.</string>
     <string name="series_overview_label">SERIES OVERVIEW</string>
     <string name="episode_play_hint">Press OK on an episode to play</string>
     <string name="state_off">Off</string>
+    <string name="lang_stream_default">Stream default</string>
+    <string name="player_audio_language">Audio language</string>
+    <string name="subs_builtin_language">Built-in subtitles</string>
     <string name="play_from_start">Play from start</string>
     <string name="watched_badge">✓ Watched</string>
     <string name="runtime_min">%1$d min</string>
@@ -296,6 +299,23 @@
     <string name="sec_appearance">Appearance</string>
     <string name="sec_tv_guide">TV Guide</string>
     <string name="sec_player">Player</string>
+    <string name="sec_subtitles">Subtitles</string>
+    <string name="sec_artwork_keys">Artwork &amp; API keys</string>
+    <string name="player_external_section">External player</string>
+    <string name="unit_seconds">%1$d s</string>
+    <string name="unit_hours">%1$d h</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="size_extra_large">Extra large</string>
+    <string name="parental_groups_row">Locked groups</string>
+    <string name="parental_groups_summary">%1$d of %2$d groups locked</string>
+    <string name="badge_show">Show</string>
+    <string name="badge_hide">Hide</string>
+    <plurals name="unit_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="sec_remote">Remote Control</string>
     <string name="sec_parental">Parental</string>
     <string name="sec_recordings">Recordings</string>
@@ -303,7 +323,7 @@
     <string name="sec_about">About</string>
     <string name="sec_diagnostics">Diagnostics</string>
     <string name="settings_inspector_title">Setting Guide</string>
-    <string name="settings_recommendation">Recommendation</string>
+    <string name="settings_recommendation">Tip</string>
     <string name="sec_backup_restore">Backup &amp; Restore</string>
     <string name="sec_maintenance">Storage &amp; Maintenance</string>
     <string name="sec_danger_zone">Danger Zone</string>
@@ -475,6 +495,7 @@
     <string name="poster_size">Poster size</string>
     <string name="search_posters_hint">Search movies or series…</string>
     <string name="sort_posters">Sort: %1$s</string>
+    <string name="sort_by">Sort by</string>
     <string name="sort_provider">Provider</string>
     <string name="sort_title_az">A–Z</string>
     <string name="sort_newest">Newest</string>
@@ -500,7 +521,7 @@
     <string name="guide_next_day">+ Day</string>
     <string name="guide_search">Search</string>
     <string name="guide_never_refreshed">never</string>
-    <string name="guide_health">EPG in this window: %1$d/%2$d channels (%3$d%%) · Last refresh: %4$s</string>
+    <string name="guide_health">Guide data for %1$d of %2$d channels (%3$d%%) · Updated %4$s</string>
     <string name="guide_no_information">No programme information</string>
     <string name="guide_channel_header">CHANNEL</string>
     <string name="guide_debug_raw_times">raw %1$d → %2$d</string>
@@ -515,14 +536,14 @@
     <string name="epg_refresh_cancelled">EPG refresh cancelled</string>
     <string name="player_open_guide_for_epg">Open TV Guide to refresh or assign EPG.</string>
     <string name="guide_hold_assign">Hold OK or press MENU to assign EPG</string>
-    <string name="guide_preview_paused">Preview paused</string>
+    <string name="guide_preview_paused">Autoplay preview is off</string>
     <string name="guide_catchup_until">Catch-up available until %1$s</string>
     <string name="guide_no_description">No description available.</string>
     <string name="guide_search_title">Search the TV Guide</string>
     <string name="guide_search_empty">No programmes match this search.</string>
     <string name="guide_recording_scheduled">✓ Recording scheduled</string>
 
-    <string name="player_overlay_timeout">Overlay timeout (sec)</string>
+    <string name="player_overlay_timeout">Overlay timeout</string>
     <string name="player_buffer">Buffer size</string>
     <string name="player_live_section">Live TV</string>
     <string name="player_vod_section">Movies &amp; series</string>
@@ -563,6 +584,13 @@
     <string name="remote_action_picture_in_picture">Picture-in-picture</string>
     <string name="remote_action_context_menu">Context Menu</string>
     <string name="player_picture_in_picture">Picture-in-picture</string>
+    <string name="player_stream_info_show">Show stream info</string>
+    <string name="player_stream_info_hide">Hide stream info</string>
+    <string name="player_stream_info_title">Stream info</string>
+    <string name="player_stream_info_video">Video</string>
+    <string name="player_stream_info_audio">Audio</string>
+    <string name="player_stream_info_dropped">Dropped</string>
+    <string name="player_stream_info_buffer">Buffer</string>
     <string name="player_picture_in_picture_unavailable">Picture-in-picture is not available on this device</string>
     <string name="player_live_buffer">Live buffer</string>
     <string name="player_live_afr">Live auto frame rate</string>
@@ -637,10 +665,10 @@
     <string name="mobile_rec_delete_all">Delete all recordings</string>
     <string name="mobile_rec_delete_all_summary">Removes every recording and its file, including anything recording right now. This cannot be undone.</string>
     <string name="mobile_rec_delete_all_confirm">Delete all</string>
-    <string name="rec_padding">Padding (minutes)</string>
+    <string name="rec_padding">Extra minutes before and after</string>
     <string name="rec_delete_watched">Delete completed after watching</string>
     <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
-    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
+    <string name="rec_quality_note">Recordings keep the quality of the live stream; nothing is re-encoded.</string>
     <string name="rec_busy">Recording limit reached. Vesper supports up to two simultaneous recordings.</string>
     <string name="rec_notification_starting">Starting recording…</string>
     <string name="rec_notification_finishing">Finishing recording…</string>
@@ -791,7 +819,6 @@
     <string name="about_version">Version %1$s (%2$d)</string>
     <string name="about_player_only">Vesper is a player only and does not provide IPTV content.</string>
     <string name="about_memory">Device memory</string>
-    <string name="about_memory_status">RAM %1$s  lowRam=%2$b</string>
     <string name="about_diagnostics">Diagnostics</string>
     <string name="about_privacy">Privacy policy</string>
     <string name="about_terms">Terms of use</string>

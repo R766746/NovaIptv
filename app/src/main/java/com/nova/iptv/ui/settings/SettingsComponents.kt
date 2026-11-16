@@ -226,7 +226,7 @@ internal fun PlaylistsPane(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                if (playlistSync.hasKindCounts) {
+                if (playlistSync.hasKindCounts && playlistSync.active) {
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(R.string.playlist_progress_live, playlistSync.liveDone, playlistSync.liveTotal), color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(stringResource(R.string.playlist_progress_movies, playlistSync.moviesDone, playlistSync.moviesTotal), color = colors.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -307,44 +307,48 @@ internal fun PlaylistsPane(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (pl.id in deletingIds) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
-                        Text(
-                            stringResource(R.string.playlists_delete) + "\u2026",
-                            color = colors.danger,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                } else {
-                    FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
-                    FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
-                    if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
-                        FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
-                    }
-                    if (pl.id in refreshingIds) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
-                            Text(
-                                stringResource(R.string.playlist_updating),
-                                color = colors.accent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            FocusButton(
-                                label = stringResource(R.string.action_cancel),
-                                onClick = { onCancelRefresh(pl.id) },
-                            )
+            if (pl.id in deletingIds) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
+                    Text(
+                        stringResource(R.string.playlists_delete) + "…",
+                        color = colors.danger,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (pl.id in refreshingIds) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
+                                Text(
+                                    stringResource(R.string.playlist_updating),
+                                    color = colors.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                FocusButton(
+                                    label = stringResource(R.string.action_cancel),
+                                    onClick = { onCancelRefresh(pl.id) },
+                                )
+                            }
+                        } else {
+                            FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
                         }
-                    } else {
-                        FocusButton(label = stringResource(R.string.playlists_update_now), onClick = { onRefresh(pl) })
+                        FocusButton(label = stringResource(R.string.playlist_source_edit), onClick = { editingSource = pl })
+                        FocusButton(label = stringResource(R.string.channel_editor_action), onClick = { onChannelEditor(pl) })
+                        if (pl.type.isXtreamLike || pl.type == PlaylistType.STALKER) {
+                            FocusButton(label = stringResource(R.string.provider_status_action), onClick = { onProviderStatus(pl) })
+                        }
                     }
+                    Spacer(Modifier.width(24.dp))
+                    // Kept apart from the everyday actions; it still asks for confirmation.
                     FocusButton(
                         label = stringResource(R.string.playlists_delete),
                         onClick = { pendingDelete = pl },
@@ -801,6 +805,83 @@ internal fun ProviderStatusDialog(
     }
 }
 
+/**
+ * The frame every setting row shares: one height, one focus look, OK and Right both act.
+ * (Left is left alone so it still moves focus back to the section list.)
+ */
+@Composable
+private fun SettingRowFrame(
+    onFocusChange: (Boolean) -> Unit,
+    onActivate: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .onFocusChanged { onFocusChange(it.isFocused) }
+            .focusHighlight(
+                focusedScale = 1.0f,
+                cornerRadius = 10.dp,
+                tint = colors.accent.copy(alpha = 0.18f),
+                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                    onActivate()
+                    true
+                } else {
+                    false
+                }
+            }
+            .dpadClickable(onClick = onActivate)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingLabel(label: String, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    Text(
+        label,
+        color = colors.onBackground,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** The current value; "›" says OK or Right moves to the next choice. Solid when the row is focused. */
+@Composable
+private fun ValueChip(text: String, focused: Boolean) {
+    val colors = LocalNovaPalette.current
+    val onTint = inkOn(colors.accent)
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) colors.accent else colors.accent.copy(alpha = 0.14f))
+            .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            color = if (focused) onTint else colors.accent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("›", color = if (focused) onTint else colors.accent.copy(alpha = 0.7f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 internal fun <T> CycleRow(
     label: String,
@@ -810,61 +891,24 @@ internal fun <T> CycleRow(
     onFocus: (() -> Unit)? = null,
     onChange: (T) -> Unit,
 ) {
-    val colors = LocalNovaPalette.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
-            .focusHighlight(
-                focusedScale = 1.0f,
-                cornerRadius = 8.dp,
-                tint = colors.accent.copy(alpha = 0.16f),
-                unfocusedTint = colors.surface2.copy(alpha = 0.30f),
-            )
-            .clip(RoundedCornerShape(8.dp))
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val i = options.indexOf(value).let { if (it < 0) 0 else it }
-                when (event.key) {
-                    Key.DirectionRight -> {
-                        onChange(options[(i + 1) % options.size])
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .dpadClickable {
-                val i = options.indexOf(value).let { if (it < 0) 0 else it }
-                onChange(options[(i + 1) % options.size])
-            }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    var focused by remember { mutableStateOf(false) }
+    SettingRowFrame(
+        onFocusChange = {
+            focused = it
+            if (it) onFocus?.invoke()
+        },
+        onActivate = {
+            val i = options.indexOf(value).let { if (it < 0) 0 else it }
+            onChange(options[(i + 1) % options.size])
+        },
     ) {
-        Text(
-            label,
-            color = colors.onBackground,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.accent.copy(alpha = 0.16f))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-            Text(
-                display(value),
-                color = colors.accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
+        SettingLabel(label, Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
+        ValueChip(display(value), focused)
     }
 }
 
+/** On/Off as a switch, with the word next to it so the state reads at a distance too. */
 @Composable
 internal fun ToggleRow(
     label: String,
@@ -872,16 +916,48 @@ internal fun ToggleRow(
     onFocus: (() -> Unit)? = null,
     onChange: (Boolean) -> Unit,
 ) {
+    val colors = LocalNovaPalette.current
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
-    CycleRow(
-        label = label,
-        options = listOf(false, true),
-        value = value,
-        display = { if (it) on else off },
-        onFocus = onFocus,
-        onChange = onChange,
-    )
+    var focused by remember { mutableStateOf(false) }
+    SettingRowFrame(
+        onFocusChange = {
+            focused = it
+            if (it) onFocus?.invoke()
+        },
+        onActivate = { onChange(!value) },
+    ) {
+        SettingLabel(label, Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
+        Text(
+            if (value) on else off,
+            color = if (value) colors.accent else colors.muted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier
+                .width(46.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(if (value) colors.accent else colors.onBackground.copy(alpha = 0.18f))
+                .border(
+                    width = if (focused) 2.dp else 0.dp,
+                    color = if (focused) colors.onBackground else Color.Transparent,
+                    shape = RoundedCornerShape(13.dp),
+                ),
+            contentAlignment = if (value) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .padding(horizontal = 3.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (value) inkOn(colors.accent) else colors.onBackground.copy(alpha = 0.75f)),
+            )
+        }
+    }
 }
 
 @Composable
@@ -898,14 +974,15 @@ internal fun KeyRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(colors.surface2.copy(alpha = 0.30f))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(label, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        SettingLabel(label, Modifier.weight(1f))
         
         TvTextField(
             value = value,
@@ -916,7 +993,7 @@ internal fun KeyRow(
             visualTransformation = if (secret && !passwordVisible) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             modifier = Modifier
-                .widthIn(min = 180.dp, max = if (secret) 220.dp else 240.dp)
+                .widthIn(min = 220.dp, max = if (secret) 260.dp else 300.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.background.copy(alpha = 0.55f))
                 .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
@@ -971,6 +1048,20 @@ internal fun KeyRow(
     }
 }
 
+/** Title of a group of settings; the same style on every page. */
+@Composable
+internal fun SettingsGroupHeader(text: String, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    Text(
+        text.uppercase(),
+        color = colors.accent,
+        fontSize = 12.sp,
+        letterSpacing = 1.3.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp),
+    )
+}
+
 data class SettingHelp(
     val title: String,
     val description: String,
@@ -989,7 +1080,7 @@ internal fun SettingsInspectorPane(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(20.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1013,7 +1104,7 @@ internal fun SettingsInspectorPane(
             Text(
                 text = help?.title ?: stringResource(R.string.settings_inspector_title),
                 color = colors.onBackground,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
@@ -1069,16 +1160,7 @@ internal fun SettingsCard(
 ) {
     val colors = LocalNovaPalette.current
     Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        if (!title.isNullOrBlank()) {
-            Text(
-                title.uppercase(),
-                color = colors.muted,
-                fontSize = 11.sp,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-            )
-        }
+        if (!title.isNullOrBlank()) SettingsGroupHeader(title)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1122,14 +1204,15 @@ internal fun SettingsActionTile(
             )
             .clip(RoundedCornerShape(10.dp))
             .dpadClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 color = if (focused) onTint else if (isDanger) colors.danger else colors.onBackground,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1139,8 +1222,8 @@ internal fun SettingsActionTile(
                 Text(
                     subtitle,
                     color = if (focused) onTint.copy(alpha = 0.85f) else colors.muted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
+                    fontSize = 13.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1150,12 +1233,12 @@ internal fun SettingsActionTile(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (focused) onTint.copy(alpha = 0.2f) else if (isDanger) colors.danger.copy(alpha = 0.2f) else colors.accent.copy(alpha = 0.16f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
                     badge,
                     color = if (focused) onTint else if (isDanger) colors.danger else colors.accent,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

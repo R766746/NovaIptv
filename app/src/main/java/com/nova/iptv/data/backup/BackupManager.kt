@@ -1,5 +1,7 @@
 package com.nova.iptv.data.backup
 
+import com.nova.iptv.data.player.TrackLanguages
+
 import android.content.Context
 import androidx.room.withTransaction
 import com.nova.iptv.core.util.cancellableRunCatching
@@ -251,6 +253,8 @@ class BackupManager @Inject constructor(
                 "remoteGreenAction" to s.remoteGreenAction.name,
                 "remoteYellowAction" to s.remoteYellowAction.name,
                 "remoteBlueAction" to s.remoteBlueAction.name,
+                "preferredAudioLanguage" to s.preferredAudioLanguage,
+                "preferredSubtitleLanguage" to s.preferredSubtitleLanguage,
             ),
         )
     }
@@ -406,6 +410,10 @@ class BackupManager @Inject constructor(
                         runCatching { com.nova.iptv.domain.model.ListStyle.valueOf(it) }.getOrNull()
                     } ?: current.listStyle,
                     groupOrderJson = payload.settings["groupOrder"] ?: current.groupOrderJson,
+                    preferredAudioLanguage = payload.settings["preferredAudioLanguage"]
+                        ?.takeIf { it.isEmpty() || it in TrackLanguages.codes } ?: current.preferredAudioLanguage,
+                    preferredSubtitleLanguage = payload.settings["preferredSubtitleLanguage"]
+                        ?.takeIf { it.isEmpty() || it in TrackLanguages.codes } ?: current.preferredSubtitleLanguage,
                     remoteOkShortAction = payload.settings["remoteOkShortAction"]?.let {
                         runCatching { com.nova.iptv.domain.model.RemoteButtonAction.valueOf(it) }.getOrNull()
                     } ?: current.remoteOkShortAction,

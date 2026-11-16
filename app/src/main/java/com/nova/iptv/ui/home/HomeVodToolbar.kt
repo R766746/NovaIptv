@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -222,7 +222,7 @@ internal fun VodToolbar(
             )
             Spacer(Modifier.width(8.dp))
             ToolbarIconButton(
-                icon = Icons.Default.MoreVert,
+                icon = Icons.AutoMirrored.Filled.Sort,
                 description = stringResource(
                     R.string.sort_posters,
                     stringResource(if (liveMode && sort == VodSort.NEWEST) R.string.sort_channel_number else sort.labelRes),
@@ -247,9 +247,11 @@ internal fun VodToolbar(
         if (sortOpen) {
             // A focusable Popup renders in its own window layer: the poster
             // grid can never draw over it and the D-pad enters it directly.
+            // Opens below the toolbar, so the menu never covers the buttons it came from.
+            val belowToolbar = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }
             Popup(
-                alignment = Alignment.BottomEnd,
-                offset = IntOffset(0, 10),
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, belowToolbar),
                 onDismissRequest = {
                     sortOpen = false
                     runCatching { sortIconFocus.requestFocus() }
@@ -258,7 +260,15 @@ internal fun VodToolbar(
             ) {
                 GlassPanel(Modifier.width(196.dp)) {
                     Column(Modifier.padding(8.dp)) {
-                        VodSort.entries.forEachIndexed { index, option ->
+                        Text(
+                            stringResource(R.string.sort_by).uppercase(),
+                            color = LocalNovaPalette.current.accent,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 6.dp),
+                        )
+                        VodSort.entries.forEach { option ->
                             SortMenuItem(
                                 label = stringResource(
                                     if (liveMode && option == VodSort.NEWEST) R.string.sort_channel_number else option.labelRes,
@@ -269,7 +279,8 @@ internal fun VodToolbar(
                                     sortOpen = false
                                     runCatching { sortIconFocus.requestFocus() }
                                 },
-                                modifier = if (index == 0) Modifier.focusRequester(firstSortFocus) else Modifier,
+                                // Opens on the current choice, not always the first one.
+                                modifier = if (option == sort) Modifier.focusRequester(firstSortFocus) else Modifier,
                             )
                         }
                     }

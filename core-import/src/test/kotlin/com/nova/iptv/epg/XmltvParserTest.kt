@@ -140,4 +140,51 @@ class EpgMatcherTest {
         assertEquals("sky.hd", matches.getValue("ch-hd").xmltvId)
         assertEquals("bbc1.uk", matches.getValue("ch-bbc").xmltvId)
     }
+
+    @Test
+    fun compactNameMatchesPrefixesPunctuationAndXmltvIds() {
+        data class TestChannel(override val id: String, override val name: String, override val epgId: String) : MatchableChannel
+        val xml = listOf(
+            ParsedXmltvChannel("SkySportsF1.uk", listOf("Sky Sports F1"), ""),
+            ParsedXmltvChannel("bbcone.uk", emptyList(), ""),
+            ParsedXmltvChannel("at.and.t", listOf("A&E"), ""),
+        )
+        val channels = listOf(
+            TestChannel("prefixed", "UK | SKY SPORTS F1 ᴴᴰ", ""),
+            TestChannel("spacing", "US: SkySports F1.", ""),
+            TestChannel("from-id", "BBC One", ""),
+            TestChannel("ampersand", "AFR: A and E", ""),
+        )
+
+        val matches = EpgMatcher().match(channels, xml, "HD,FHD,4K").associateBy { it.channelId }
+
+        assertEquals("SkySportsF1.uk", matches.getValue("prefixed").xmltvId)
+        assertEquals("SkySportsF1.uk", matches.getValue("spacing").xmltvId)
+        assertEquals("bbcone.uk", matches.getValue("from-id").xmltvId)
+        assertEquals("at.and.t", matches.getValue("ampersand").xmltvId)
+    }
+
+    @Test
+    fun compactNameNeverPicksBetweenTwoGuideChannelsThatLookTheSame() {
+        data class TestChannel(override val id: String, override val name: String, override val epgId: String) : MatchableChannel
+        val xml = listOf(
+            ParsedXmltvChannel("star.plus.in", listOf("Star+ Plus"), ""),
+            ParsedXmltvChannel("starplus.us", listOf("Star Plus Plus"), ""),
+        )
+        val channels = listOf(TestChannel("c", "IN: STAR PLUS PLUS", ""))
+
+        val matches = EpgMatcher().match(channels, xml, "HD")
+
+        // Both compact to STARPLUSPLUS; the name pass may still match exactly, but never via a guess.
+        assertTrue(matches.none { it.method == ParsedMatchResult.Method.COMPACT_NAME })
+    }
+
+    @Test
+    fun shortCompactKeysDoNotMatch() {
+        data class TestChannel(override val id: String, override val name: String, override val epgId: String) : MatchableChannel
+        val xml = listOf(ParsedXmltvChannel("e1.uk", listOf("E!"), ""))
+        val channels = listOf(TestChannel("c", "US: E1", ""))
+
+        assertTrue(EpgMatcher().match(channels, xml, "HD").isEmpty())
+    }
 }

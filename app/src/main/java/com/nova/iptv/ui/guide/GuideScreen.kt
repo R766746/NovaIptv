@@ -527,17 +527,20 @@ private fun GuideToolbar(
     resumeTick: Int = 0,
 ) {
     val colors = LocalNovaPalette.current
-    Row(Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    // Two rows: the time/actions row never scrolls, and the category row starts at All Channels,
+    // so focusing All Channels on entry no longer pushes the first action off the left edge.
+    Row(Modifier.fillMaxWidth().height(118.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TvLazyRow(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                item { FocusButton(stringResource(R.string.guide_search), onSearch) }
-                item { FocusButton(stringResource(R.string.guide_previous_day), { onShiftDay(-1) }) }
-                item { FocusButton(stringResource(R.string.guide_earlier), { onShift(-1) }) }
-                item { FocusButton(stringResource(R.string.guide_now), onNow) }
-                item { FocusButton(stringResource(R.string.guide_later), { onShift(1) }) }
-                item { FocusButton(stringResource(R.string.guide_next_day), { onShiftDay(1) }) }
-                item { FocusButton(stringResource(R.string.epg_refresh_now), onRefresh) }
-
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                GuideFilterChip(stringResource(R.string.guide_search), false, onClick = onSearch)
+                GuideFilterChip(stringResource(R.string.guide_previous_day), false) { onShiftDay(-1) }
+                GuideFilterChip(stringResource(R.string.guide_earlier), false) { onShift(-1) }
+                GuideFilterChip(stringResource(R.string.guide_now), false, onClick = onNow)
+                GuideFilterChip(stringResource(R.string.guide_later), false) { onShift(1) }
+                GuideFilterChip(stringResource(R.string.guide_next_day), false) { onShiftDay(1) }
+                GuideFilterChip(stringResource(R.string.epg_refresh_now), false, onClick = onRefresh)
+            }
+            TvLazyRow(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 item {
                     GuideFilterChip(
                         stringResource(R.string.group_all_channels),
@@ -595,6 +598,7 @@ private fun GuideFilterChip(
     val colors = LocalNovaPalette.current
     Box(
         modifier
+            .fillMaxHeight()
             .clip(RoundedCornerShape(7.dp))
             .background(if (selected) colors.accentDim else colors.surface2)
             .glowBorderOnFocus(radius = 7.dp)
@@ -738,18 +742,25 @@ private fun NoInformationCell(
     onAssign: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
-    Row(
+    var focused by remember { mutableStateOf(false) }
+    // One cell, one message. The assign hint shows only on the focused row and sits under the
+    // message, so it no longer reads as a second programme on the other side of the now line.
+    Column(
         modifier
-            .onFocusChanged { if (it.isFocused) onFocused() }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .glowBorderOnFocus(radius = 0.dp)
             .background(colors.surface2.copy(alpha = 0.7f))
             .dpadClickable(onLongPress = onAssign, onClick = onWatch)
             .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp)
-        Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp)
+        Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp, maxLines = 1)
+        if (focused) {
+            Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp, maxLines = 1)
+        }
     }
 }
 
@@ -826,12 +837,16 @@ private fun GuidePreview(
             modifier = Modifier.fillMaxSize(),
         )
         if (!autoPlay) {
-            Text(
-                stringResource(R.string.guide_preview_paused),
-                color = Color.White,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(5.dp),
-            )
+            // Without autoplay the box stays black; say which channel it would show and why not.
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                channel?.let {
+                    Text(it.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(stringResource(R.string.guide_preview_paused), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 2)
+            }
         }
     }
 }

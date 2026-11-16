@@ -322,9 +322,11 @@ fun ChannelRow(
                 fontWeight = FontWeight.Medium,
                 modifier = if (focused) Modifier.basicMarquee() else Modifier,
             )
-            if (style != ListStyle.COMPACT) {
+            // No placeholder line when nothing is on: a blank second line pinned the name to the
+            // top of the row while the number and logo stayed centred.
+            if (style != ListStyle.COMPACT && now != null) {
                 Text(
-                    now?.title ?: " ",
+                    now.title,
                     color = colors.muted,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -415,6 +417,8 @@ fun PosterCard(
      * the title is.
      */
     titleOnPoster: Boolean = false,
+    /** False where the title is already printed next to the poster (the details page). */
+    showCaption: Boolean = true,
     /**
      * The title's catalog id. When set, a card with no usable poster (none, on an image server
      * known to be down, or failing to load) asks [LocalPosterRepair] to look one up.
@@ -524,7 +528,8 @@ fun PosterCard(
                     )
                 }
             }
-            if (rating.isNotBlank()) {
+            val ratingText = com.nova.iptv.core.util.RatingFormat.label(rating)
+            if (ratingText.isNotEmpty()) {
                 Box(
                     Modifier
                         // A title printed on the card takes the bottom, so the rating moves to the top.
@@ -538,11 +543,11 @@ fun PosterCard(
                         .background(Color.Black.copy(alpha = 0.58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text(stringResource(R.string.rating_badge, rating), color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.rating_badge, ratingText), color = Color(0xFFFFC53D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        if (!titleOnPoster) {
+        if (!titleOnPoster && showCaption) {
             Spacer(Modifier.height(8.dp))
             Text(
                 title,

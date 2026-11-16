@@ -120,6 +120,10 @@ data class AppSettings(
     val openSubtitlesUser: String = "",
     val openSubtitlesPassword: String = "",
     val subtitleLanguage: String = "en",
+    /** ISO 639-1 code of the audio track to prefer when a stream has several; "" = the stream's default. */
+    val preferredAudioLanguage: String = "",
+    /** Built-in subtitle track to turn on automatically; "" = off (only tracks the stream marks as forced/default). */
+    val preferredSubtitleLanguage: String = "",
     val openSubtitlesAuto: Boolean = false,
     val groupOrderJson: String = "",
     val nameStripTokens: String = "HD,FHD,4K,UHD,HEVC,50FPS,60FPS,H265,H264",
