@@ -55,6 +55,7 @@ fun ParsedMatchResult.toDomain(): MatchResult = MatchResult(
     method = when (method) {
         ParsedMatchResult.Method.EXACT_ID -> MatchResult.Method.EXACT_ID
         ParsedMatchResult.Method.NORMALIZED_NAME -> MatchResult.Method.NORMALIZED_NAME
+        ParsedMatchResult.Method.COMPACT_NAME -> MatchResult.Method.NORMALIZED_NAME
         ParsedMatchResult.Method.MANUAL -> MatchResult.Method.MANUAL
     },
 )
