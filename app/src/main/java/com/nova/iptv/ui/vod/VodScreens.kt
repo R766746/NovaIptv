@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
@@ -129,7 +130,9 @@ class DetailViewModel @Inject constructor(
     private val xtream: XtreamApi,
     private val artwork: ArtworkResolver,
     private val playerManager: PlayerManager,
+    settings: SettingsRepository,
 ) : ViewModel() {
+    val appSettings = settings.settings
     var item by mutableStateOf<VodItem?>(null)
     var episodes by mutableStateOf<List<Episode>>(emptyList())
     var similar by mutableStateOf<List<VodItem>>(emptyList())
@@ -540,6 +543,7 @@ fun DetailRoute(
     val trailerFailed = stringResource(R.string.trailer_failed)
     val trailerOpeningYoutube = stringResource(R.string.trailer_opening_youtube)
     val trailerYoutubeUnavailable = stringResource(R.string.trailer_unavailable)
+    val appSettings by vm.appSettings.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(colors.background)) {
         if (item?.backdropUrl?.isNotBlank() == true) {
             AsyncImage(item.backdropUrl, null, Modifier.fillMaxSize().alpha(0.22f), contentScale = ContentScale.Crop)
@@ -585,7 +589,17 @@ fun DetailRoute(
         }
 
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
-            NovaTopBar(true)
+            // The page content is inset by 28dp; the bar spans the full width like on every other
+            // screen, so the logo and clock line up with Home and Settings.
+            NovaTopBar(
+                appSettings.clock24h,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val bleed = 28.dp.roundToPx()
+                    val width = constraints.maxWidth + bleed * 2
+                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+                },
+            )
             val seriesMode = item.kind == VodKind.SERIES && vm.episodes.isNotEmpty()
             Row(Modifier.padding(vertical = if (seriesMode) 6.dp else 10.dp)) {
                 PosterCard(
@@ -599,6 +613,7 @@ fun DetailRoute(
                     posterWidth = if (seriesMode) 92.dp else 140.dp,
                     dateLabel = item.dateLabel(),
                     posterKey = item.id,
+                    showCaption = false,
                 )
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f)) {
@@ -613,7 +628,8 @@ fun DetailRoute(
                     Text(
                         listOfNotNull(
                             item.dateLabel().ifBlank { null },
-                            item.rating,
+                            com.nova.iptv.core.util.RatingFormat.label(item.rating).ifEmpty { null }
+                                ?.let { stringResource(R.string.rating_badge, it) },
                             item.durationMin.takeIf { it > 0 }?.let { "$it min" },
                             item.director.takeIf { it.isNotBlank() },
                         ).joinToString("  ·  "),

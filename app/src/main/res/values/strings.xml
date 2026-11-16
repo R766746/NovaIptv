@@ -492,6 +492,7 @@
     <string name="poster_size">Poster size</string>
     <string name="search_posters_hint">Search movies or series…</string>
     <string name="sort_posters">Sort: %1$s</string>
+    <string name="sort_by">Sort by</string>
     <string name="sort_provider">Provider</string>
     <string name="sort_title_az">A–Z</string>
     <string name="sort_newest">Newest</string>
@@ -517,7 +518,7 @@
     <string name="guide_next_day">+ Day</string>
     <string name="guide_search">Search</string>
     <string name="guide_never_refreshed">never</string>
-    <string name="guide_health">EPG in this window: %1$d/%2$d channels (%3$d%%) · Last refresh: %4$s</string>
+    <string name="guide_health">Guide data for %1$d of %2$d channels (%3$d%%) · Updated %4$s</string>
     <string name="guide_no_information">No programme information</string>
     <string name="guide_channel_header">CHANNEL</string>
     <string name="guide_debug_raw_times">raw %1$d → %2$d</string>
@@ -532,7 +533,7 @@
     <string name="epg_refresh_cancelled">EPG refresh cancelled</string>
     <string name="player_open_guide_for_epg">Open TV Guide to refresh or assign EPG.</string>
     <string name="guide_hold_assign">Hold OK or press MENU to assign EPG</string>
-    <string name="guide_preview_paused">Preview paused</string>
+    <string name="guide_preview_paused">Autoplay preview is off</string>
     <string name="guide_catchup_until">Catch-up available until %1$s</string>
     <string name="guide_no_description">No description available.</string>
     <string name="guide_search_title">Search the TV Guide</string>
@@ -657,7 +658,7 @@
     <string name="rec_padding">Extra minutes before and after</string>
     <string name="rec_delete_watched">Delete completed after watching</string>
     <string name="rec_delete_watched_summary">Off by default. Only a completed recording is deleted after it reaches the end in Vesper. Partial, failed, and missing recordings stay until you delete them.</string>
-    <string name="rec_quality_note">Recording quality equals the live stream. Fire Stick devices do not transcode.</string>
+    <string name="rec_quality_note">Recordings keep the quality of the live stream; nothing is re-encoded.</string>
     <string name="rec_busy">Recording limit reached. Vesper supports up to two simultaneous recordings.</string>
     <string name="rec_notification_starting">Starting recording…</string>
     <string name="rec_notification_finishing">Finishing recording…</string>

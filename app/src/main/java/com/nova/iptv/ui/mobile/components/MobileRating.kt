@@ -35,7 +35,7 @@ fun MobileRatingBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = true,
 ) {
-    val value = rating.trim()
+    val value = com.nova.iptv.core.util.RatingFormat.label(rating)
     if (value.isEmpty()) return
     Row(
         modifier = modifier

@@ -243,6 +243,8 @@ fun RecordingsRoute(
                             }
                     }
                 },
+                // Same inset as the text around it; without it the button touched the screen edge.
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
             )
         }
         if (!notificationsEnabled) {
@@ -264,6 +266,7 @@ fun RecordingsRoute(
                             ).show()
                         }
                 },
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
             )
         }
         Text(
@@ -272,7 +275,7 @@ fun RecordingsRoute(
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
         )
-        TvLazyColumn(Modifier.fillMaxSize().padding(20.dp)) {
+        TvLazyColumn(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp)) {
             item(key = "reminder-heading", contentType = "heading") {
                 Text(
                     stringResource(R.string.upcoming_reminders),

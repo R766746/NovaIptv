@@ -1044,7 +1044,8 @@ class HomeViewModel @Inject constructor(
     private fun featuredSubtitle(vod: VodItem): String = buildList {
         if (vod.year > 0) add(vod.year.toString())
         vod.genres.take(2).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
-        if (vod.rating.isNotBlank()) add(vod.rating)
+        com.nova.iptv.core.util.RatingFormat.label(vod.rating).takeIf { it.isNotEmpty() }
+            ?.let { add(context.getString(R.string.rating_badge, it)) }
     }.joinToString(" · ")
 
     /**

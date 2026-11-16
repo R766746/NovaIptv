@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipPrevious
 import com.nova.iptv.MainActivity
 import com.nova.iptv.R
@@ -989,7 +990,21 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlayerControlIcon(Icons.Default.SkipPrevious, stringResource(if (state.isLive) R.string.player_previous_channel else R.string.player_previous), enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true), onClick = onPrevious)
+                        // Outside live TV and episode lists this button goes back to the start, so
+                        // it says so instead of looking like a Previous with nothing before it.
+                        val restartOnly = !state.isLive && !state.hasPreviousEpisode && !state.target?.kind.equals("SERIES", true)
+                        PlayerControlIcon(
+                            if (restartOnly) Icons.Default.Replay else Icons.Default.SkipPrevious,
+                            stringResource(
+                                when {
+                                    state.isLive -> R.string.player_previous_channel
+                                    restartOnly -> R.string.player_start_over
+                                    else -> R.string.player_previous
+                                },
+                            ),
+                            enabled = state.isLive || state.hasPreviousEpisode || !state.target?.kind.equals("SERIES", true),
+                            onClick = onPrevious,
+                        )
                         Spacer(Modifier.width(12.dp))
                         if (state.seekable) {
                             PlayerControlIcon(

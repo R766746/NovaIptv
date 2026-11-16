@@ -539,11 +539,8 @@ fun HomeScreen(
                     }
                 } else null,
                 trailing = {
-                    FocusButton(
-                        label = stringResource(R.string.cat_guide),
-                        onClick = { onCategory(HomeCategory.GUIDE) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
+                    // Status first, buttons after it: the buttons keep their place when a
+                    // status appears or goes away.
                     if (syncActive) {
                         Row(
                             Modifier.padding(end = 12.dp),
@@ -559,22 +556,30 @@ fun HomeScreen(
                                 modifier = Modifier.width(280.dp),
                             )
                         }
-                    } else if (artworkStatus.running) {
+                    } else if (artworkStatus.running &&
+                        (state.category == HomeCategory.MOVIES || state.category == HomeCategory.SERIES)
+                    ) {
+                        // Short on purpose: the counts are in Settings › General. Posters only
+                        // matter on the Movies and Series pages.
                         Row(
                             Modifier.padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CenteredProgressIndicator(Modifier.size(22.dp))
+                            CenteredProgressIndicator(Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                            artworkStatus.message.ifBlank { stringResource(R.string.artwork_finding_posters) },
+                                stringResource(R.string.artwork_finding_posters),
                                 color = colors.muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
-                                modifier = Modifier.width(220.dp),
                             )
                         }
                     }
+                    FocusButton(
+                        label = stringResource(R.string.cat_guide),
+                        onClick = { onCategory(HomeCategory.GUIDE) },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                     // Search/sort live in the top bar next to the clock so the
                     // content pane keeps its full height.
                     when (state.category) {
@@ -1033,6 +1038,9 @@ private fun GroupPane(
         )
         return
     }
+    // The hint shows only while a folder is focused: always on, it sat under the last
+    // half-visible folder and read as if it were drawn over it.
+    var foldersFocused by remember { mutableStateOf(false) }
     Column(modifier.padding(end = 8.dp)) {
         if (reordering) {
             Text(
@@ -1043,7 +1051,11 @@ private fun GroupPane(
                 modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 6.dp),
             )
         }
-        TvLazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+        TvLazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).onFocusChanged { foldersFocused = it.hasFocus },
+            contentPadding = PaddingValues(bottom = 12.dp),
+        ) {
             items(displayed, key = { it.id }, contentType = { "group" }) { g ->
                 var focused by remember { mutableStateOf(false) }
                 val groupRowFocus = remember { FocusRequester() }
@@ -1165,12 +1177,13 @@ private fun GroupPane(
                 }
             }
         }
-        if (!reordering && displayed.any { !GroupOrder.isPinned(it.id) }) {
+        if (!reordering && foldersFocused && displayed.any { !GroupOrder.isPinned(it.id) }) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surface2))
             Text(
                 stringResource(R.string.reorder_hint),
                 color = colors.muted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 2.dp),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 6.dp),
             )
         }
     }
@@ -1330,8 +1343,12 @@ private fun PagedChannelPane(
             pendingFocusIndex = -1
         }
     }
+    // Only a request made while this pane is showing counts. The counter is saved across
+    // navigation, so a pane rebuilt on return from details would otherwise replay an old
+    // request with no remembered item and jump to the first one, over the return target.
+    val refocusOnEntry = remember(listKey) { refocusRequest }
     LaunchedEffect(refocusRequest) {
-        if (refocusRequest > 0 && channels.itemCount > 0) {
+        if (refocusRequest > 0 && refocusRequest != refocusOnEntry && channels.itemCount > 0) {
             pendingFocusIndex = lastFocusedIndex[0].takeIf { it in 0 until channels.itemCount } ?: 0
         }
     }
@@ -1433,7 +1450,8 @@ private fun PagedChannelPane(
         }
         TvLazyColumn(
             state = listState,
-            modifier = modifier.fillMaxSize().padding(end = 16.dp).then(navGate),
+            // Inset on both sides: full width, a focused row used to touch the screen edge.
+            modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).then(navGate),
             contentPadding = PaddingValues(bottom = 24.dp),
             dpadRepeatMs = 120L,
         ) {
@@ -1765,8 +1783,12 @@ private fun PagedVodPane(
         }
     }
     // Returning from the toolbar: refocus the last browsed poster.
+    // Only a request made while this pane is showing counts. The counter is saved across
+    // navigation, so a pane rebuilt on return from details would otherwise replay an old
+    // request with no remembered item and jump to the first one, over the return target.
+    val refocusOnEntry = remember(listKey) { refocusRequest }
     LaunchedEffect(refocusRequest) {
-        if (refocusRequest > 0 && items.itemCount > 0) {
+        if (refocusRequest > 0 && refocusRequest != refocusOnEntry && items.itemCount > 0) {
             val target = lastFocusedIndex[0].takeIf { it in 0 until items.itemCount } ?: 0
             pendingFocusIndex = target
         }
