@@ -206,6 +206,7 @@ class PlayerViewModel @Inject constructor(
     private val providerCoordinator: ProviderConnectionCoordinator,
     private val castMedia: CastMediaGateway,
     private val castStreams: CastStreamGateway,
+    private val backupChannels: com.nova.iptv.data.playlist.BackupChannelFinder,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -230,6 +231,15 @@ class PlayerViewModel @Inject constructor(
     private var retryJob: Job? = null
     /** Bumped on every bind so a Retry lookup that finishes late cannot act on a newer target. */
     private var bindGeneration = 0L
+
+    // Backup source switching for a failing live channel. The chain (channels already tried and
+    // how many switches) lasts until the viewer picks a channel themselves.
+    private val backupTried = mutableSetOf<String>()
+    private var backupSwitches = 0
+    private var bindingBackup = false
+    private var backupJob: Job? = null
+    /** Channel already looked up without finding a backup, so later reconnect failures skip the scan. */
+    private var noBackupForChannelId: String? = null
     private var zapCursorChannel: Channel? = null
     private var pendingZapDelta = 0
     private var episodeQueue: List<Episode> = emptyList()
@@ -293,6 +303,11 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            playerManager.mainLiveFailures.collect { failures ->
+                if (failures >= com.nova.iptv.core.util.BackupSourcePolicy.FAILURES_BEFORE_SWITCH) switchToBackupSource()
+            }
+        }
+        viewModelScope.launch {
             settings.settings
                 .map { Triple(it.parentalEnabled, it.parentalPinHash, it.lockedGroups) }
                 .distinctUntilChanged()
@@ -354,6 +369,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
+        if (!bindingBackup) {
+            backupJob?.cancel()
+            backupTried.clear()
+            backupSwitches = 0
+            noBackupForChannelId = null
+        }
+        bindingBackup = false
         bindGeneration++
         retryJob?.cancel()
         autoNextJob?.cancel()
@@ -1742,6 +1764,39 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The live stream failed and its reconnects are failing too: play the same channel from another
+     * source ([com.nova.iptv.core.util.BackupSourcePolicy]). Locked channels and casting are left alone.
+     */
+    private fun switchToBackupSource() {
+        if (backupJob?.isActive == true) return
+        val current = _state.value
+        val channel = current.channel ?: return
+        if (!current.isLive || current.isCatchup) return
+        if (!settings.settings.value.liveAutoBackup) return
+        if (backupSwitches >= com.nova.iptv.core.util.BackupSourcePolicy.MAX_SWITCHES) return
+        if (castMedia.casting.value != null || noBackupForChannelId == channel.id) return
+        backupJob = viewModelScope.launch {
+            val nextId = runCatching { backupChannels.find(channel.id, backupTried + channel.id) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            val next = nextId?.let { playlists.getChannel(it) }
+            if (_state.value.channel?.id != channel.id) return@launch
+            if (next == null || isChannelLocked(next)) {
+                noBackupForChannelId = channel.id
+                return@launch
+            }
+            backupTried += channel.id
+            backupTried += next.id
+            backupSwitches++
+            val source = playlists.getPlaylist(next.playlistId)?.name.orEmpty().ifBlank { next.groupName }
+            val groupId = _state.value.target?.groupId?.takeIf { next.playlistId == channel.playlistId }
+            bindingBackup = true
+            bind(PlayTarget.live(next.id, next.name, next.number, next.streamUrl, groupId))
+            showTemporaryMessage(context.getString(R.string.player_backup_switched, next.name, source))
         }
     }
 

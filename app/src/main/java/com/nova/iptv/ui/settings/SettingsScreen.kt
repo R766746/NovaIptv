@@ -1965,6 +1965,17 @@ fun SettingsScreen(
                             ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
 
                             ToggleRow(
+                                stringResource(R.string.player_live_auto_backup),
+                                settings.liveAutoBackup,
+                                onFocus = {
+                                    currentHelp = SettingHelp(
+                                        title = "Backup source",
+                                        category = "Live TV",
+                                        description = "If a channel stops and does not come back after two reconnect attempts, Vesper plays the same channel from another playlist, or another version of it (HD, FHD, Backup) in the same playlist. At most three switches.",
+                                    )
+                                },
+                            ) { onUpdate { s -> s.copy(liveAutoBackup = it) } }
+                            ToggleRow(
                                 stringResource(R.string.player_live_afr),
                                 settings.liveAfr,
                                 onFocus = {
