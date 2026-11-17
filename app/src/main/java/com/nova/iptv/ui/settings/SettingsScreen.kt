@@ -11,6 +11,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.Tune
 import com.nova.iptv.domain.contract.EpgCatalog
+import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.SecureStorageException
 import com.nova.iptv.domain.contract.SettingsAccess
 
 import android.app.ActivityManager
@@ -192,6 +194,81 @@ data class RecordingSummary(
     val freeBytes: Long? = null,
 )
 
+/**
+ * Isolates settings mutations, source saves, and secure-storage error handling from
+ * Android framework dependencies so the logic can be verified in pure JVM unit tests.
+ */
+internal class SettingsScreenStateHolder(
+    private val settings: SettingsAccess,
+    private val playlists: PlaylistCatalog,
+    private val onSecureStorageError: () -> Unit,
+) {
+    suspend fun flushSettings(transform: ((AppSettings) -> AppSettings)?) {
+        if (transform == null) return
+        try {
+            settings.update(transform)
+        } catch (e: SecureStorageException) {
+            timber.log.Timber.e(e, "Secure storage failure during settings flush")
+            onSecureStorageError()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            timber.log.Timber.e(e, "Settings flush failed")
+        }
+    }
+
+    suspend fun savePlaylistSource(
+        original: Playlist,
+        desired: Playlist,
+        endpointChanged: Boolean,
+        onReconcile: suspend (Playlist) -> Unit = {},
+        onImport: suspend () -> Result<Playlist> = { Result.success(desired) },
+    ) {
+        try {
+            if (!endpointChanged) {
+                playlists.upsertPlaylist(desired)
+                onReconcile(desired)
+                return
+            }
+            val imported = onImport()
+            imported.onSuccess { refreshed ->
+                val persisted = playlists.getPlaylist(original.id) ?: refreshed
+                val toSave = persisted.copy(
+                    name = desired.name,
+                    userAgent = desired.userAgent.ifBlank { persisted.userAgent },
+                    epgUrl = desired.epgUrl.ifBlank { persisted.epgUrl },
+                    autoUpdate = desired.autoUpdate,
+                    updateIntervalHours = desired.updateIntervalHours,
+                    enabled = desired.enabled,
+                    sortOrder = original.sortOrder,
+                )
+                playlists.upsertPlaylist(toSave)
+                onReconcile(desired)
+            }
+        } catch (e: SecureStorageException) {
+            timber.log.Timber.e(e, "Secure storage failure saving playlist source")
+            onSecureStorageError()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            timber.log.Timber.e(e, "Failed to save playlist source")
+        }
+    }
+
+    suspend fun setPin(pin: String) {
+        try {
+            settings.setPin(pin)
+        } catch (e: SecureStorageException) {
+            timber.log.Timber.e(e, "Secure storage failure during setPin")
+            onSecureStorageError()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            timber.log.Timber.e(e, "setPin failed")
+        }
+    }
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
@@ -345,11 +422,27 @@ class SettingsViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), EpgRefreshUi())
 
+    private fun showSecureStorageError() {
+        viewModelScope.launch(Dispatchers.Main) {
+            android.widget.Toast.makeText(
+                appContext,
+                appContext.getString(R.string.secure_storage_unavailable),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    internal val stateHolder = SettingsScreenStateHolder(
+        settings = settings,
+        playlists = playlists,
+        onSecureStorageError = { showSecureStorageError() },
+    )
+
     init {
         viewModelScope.launch {
             for (signal in updateFlushSignal) {
                 val transform = transformBuffer.drain() ?: continue
-                settings.update(transform)
+                stateHolder.flushSettings(transform)
             }
         }
     }
@@ -365,7 +458,7 @@ class SettingsViewModel @Inject constructor(
     fun resetAllSettings() {
         transformBuffer.clear()
         viewModelScope.launch {
-            settings.update { current -> AppSettings(firstRunDone = current.firstRunDone) }
+            stateHolder.flushSettings { current -> AppSettings(firstRunDone = current.firstRunDone) }
         }
     }
 
@@ -422,85 +515,70 @@ class SettingsViewModel @Inject constructor(
         if (saveJobs[original.id]?.isActive == true || importer.isRefreshing(original.id)) return
         lateinit var saveJob: Job
         saveJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val desired = original.copy(
+                name = draft.name.trim().ifBlank { original.name },
+                url = draft.url.trim(),
+                username = draft.username.trim(),
+                epgUrl = draft.epgUrl.trim(),
+                userAgent = draft.userAgent.trim().ifBlank { Playlist.DEFAULT_UA },
+                autoUpdate = draft.autoUpdate,
+                updateIntervalHours = draft.updateIntervalHours.coerceIn(1, 168),
+                enabled = draft.enabled,
+            )
+            val endpointChanged = when (original.type) {
+                com.nova.iptv.domain.model.PlaylistType.M3U -> desired.url != original.url
+                com.nova.iptv.domain.model.PlaylistType.XTREAM,
+                com.nova.iptv.domain.model.PlaylistType.ONE_STREAM ->
+                    desired.url.trimEnd('/') != original.url.trimEnd('/') ||
+                        desired.username != original.username || draft.password.isNotBlank()
+                com.nova.iptv.domain.model.PlaylistType.STALKER ->
+                    desired.url.trimEnd('/') != original.url.trimEnd('/') ||
+                        desired.username != original.resolvedMac.ifBlank { original.username }
+                com.nova.iptv.domain.model.PlaylistType.FILE -> false
+            }
             try {
-                val desired = original.copy(
-                    name = draft.name.trim().ifBlank { original.name },
-                    url = draft.url.trim(),
-                    username = draft.username.trim(),
-                    epgUrl = draft.epgUrl.trim(),
-                    userAgent = draft.userAgent.trim().ifBlank { Playlist.DEFAULT_UA },
-                    autoUpdate = draft.autoUpdate,
-                    updateIntervalHours = draft.updateIntervalHours.coerceIn(1, 168),
-                    enabled = draft.enabled,
+                stateHolder.savePlaylistSource(
+                    original = original,
+                    desired = desired,
+                    endpointChanged = endpointChanged,
+                    onReconcile = { reconcileActiveSource(it) },
+                    onImport = {
+                        when (original.type) {
+                            com.nova.iptv.domain.model.PlaylistType.M3U -> importer.importRemoteM3u(
+                                name = desired.name,
+                                url = desired.url,
+                                epgUrl = desired.epgUrl,
+                                userAgent = desired.userAgent,
+                                existingId = original.id,
+                                onProgress = {},
+                            )
+                            com.nova.iptv.domain.model.PlaylistType.XTREAM -> importer.importXtream(
+                                name = desired.name,
+                                portal = desired.url,
+                                username = desired.username,
+                                password = draft.password.ifBlank { playlists.resolvedPassword(original) },
+                                existingId = original.id,
+                                onProgress = {},
+                            )
+                            com.nova.iptv.domain.model.PlaylistType.ONE_STREAM -> importer.import1Stream(
+                                name = desired.name,
+                                portal = desired.url,
+                                username = desired.username,
+                                password = draft.password.ifBlank { playlists.resolvedPassword(original) },
+                                existingId = original.id,
+                                onProgress = {},
+                            )
+                            com.nova.iptv.domain.model.PlaylistType.STALKER -> importer.importStalker(
+                                name = desired.name,
+                                portal = desired.url,
+                                macAddress = desired.username,
+                                existingId = original.id,
+                                onProgress = {},
+                            )
+                            com.nova.iptv.domain.model.PlaylistType.FILE -> error("Local source endpoint cannot be edited")
+                        }
+                    },
                 )
-                val endpointChanged = when (original.type) {
-                    com.nova.iptv.domain.model.PlaylistType.M3U -> desired.url != original.url
-                    com.nova.iptv.domain.model.PlaylistType.XTREAM,
-                    com.nova.iptv.domain.model.PlaylistType.ONE_STREAM ->
-                        desired.url.trimEnd('/') != original.url.trimEnd('/') ||
-                            desired.username != original.username || draft.password.isNotBlank()
-                    com.nova.iptv.domain.model.PlaylistType.STALKER ->
-                        desired.url.trimEnd('/') != original.url.trimEnd('/') ||
-                            desired.username != original.resolvedMac.ifBlank { original.username }
-                    com.nova.iptv.domain.model.PlaylistType.FILE -> false
-                }
-                if (!endpointChanged) {
-                    playlists.upsertPlaylist(desired)
-                    reconcileActiveSource(desired)
-                    return@launch
-                }
-
-                val imported = when (original.type) {
-                    com.nova.iptv.domain.model.PlaylistType.M3U -> importer.importRemoteM3u(
-                        name = desired.name,
-                        url = desired.url,
-                        epgUrl = desired.epgUrl,
-                        userAgent = desired.userAgent,
-                        existingId = original.id,
-                        onProgress = {},
-                    )
-                    com.nova.iptv.domain.model.PlaylistType.XTREAM -> importer.importXtream(
-                        name = desired.name,
-                        portal = desired.url,
-                        username = desired.username,
-                        password = draft.password.ifBlank { playlists.resolvedPassword(original) },
-                        existingId = original.id,
-                        onProgress = {},
-                    )
-                    com.nova.iptv.domain.model.PlaylistType.ONE_STREAM -> importer.import1Stream(
-                        name = desired.name,
-                        portal = desired.url,
-                        username = desired.username,
-                        password = draft.password.ifBlank { playlists.resolvedPassword(original) },
-                        existingId = original.id,
-                        onProgress = {},
-                    )
-                    com.nova.iptv.domain.model.PlaylistType.STALKER -> importer.importStalker(
-                        name = desired.name,
-                        portal = desired.url,
-                        macAddress = desired.username,
-                        existingId = original.id,
-                        onProgress = {},
-                    )
-                    com.nova.iptv.domain.model.PlaylistType.FILE -> error("Local source endpoint cannot be edited")
-                }
-                imported.onSuccess { refreshed ->
-                    val persisted = playlists.getPlaylist(original.id) ?: refreshed
-                    // The importer only knows provider values: re-apply what the user typed in the
-                    // dialog (blank means "keep what the import resolved", e.g. an M3U header EPG).
-                    playlists.upsertPlaylist(
-                        persisted.copy(
-                            name = desired.name,
-                            userAgent = desired.userAgent.ifBlank { persisted.userAgent },
-                            epgUrl = desired.epgUrl.ifBlank { persisted.epgUrl },
-                            autoUpdate = desired.autoUpdate,
-                            updateIntervalHours = desired.updateIntervalHours,
-                            enabled = desired.enabled,
-                            sortOrder = original.sortOrder,
-                        ),
-                    )
-                    reconcileActiveSource(desired)
-                }
             } finally {
                 if (saveJobs[original.id] === saveJob) saveJobs.remove(original.id)
             }
@@ -717,7 +795,9 @@ class SettingsViewModel @Inject constructor(
         providerAccounts.setManualLimit(playlistId, limit)
     }
 
-    fun setPin(pin: String) = viewModelScope.launch { settings.setPin(pin) }
+    fun setPin(pin: String) = viewModelScope.launch {
+        stateHolder.setPin(pin)
+    }
 
     fun allowBackupExport(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_EXPORT)
 
