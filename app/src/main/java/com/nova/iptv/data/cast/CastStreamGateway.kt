@@ -4,6 +4,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -12,7 +13,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -35,12 +39,29 @@ import timber.log.Timber
  * endpoints are handled by casting their HLS twin instead — see [CastStreamUrls.hlsVariant].
  */
 @Singleton
-class CastStreamGateway @Inject constructor(
-    @ApplicationContext private val context: Context,
+class CastStreamGateway(
+    private val context: Context? = null,
     private val okHttp: OkHttpClient,
+    private val executorCorePoolSize: Int = CORE_POOL_SIZE,
+    private val executorMaxPoolSize: Int = MAX_POOL_SIZE,
+    private val executorQueueCapacity: Int = QUEUE_CAPACITY,
+    private val headerTimeoutMs: Int = SOCKET_HEADER_TIMEOUT_MS,
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        okHttp: OkHttpClient,
+    ) : this(
+        context = context,
+        okHttp = okHttp,
+        executorCorePoolSize = CORE_POOL_SIZE,
+        executorMaxPoolSize = MAX_POOL_SIZE,
+        executorQueueCapacity = QUEUE_CAPACITY,
+        headerTimeoutMs = SOCKET_HEADER_TIMEOUT_MS,
+    )
 
     private enum class Kind { PLAYLIST, MEDIA, PROGRESSIVE }
+
+    private class HeaderTooLargeException(message: String) : IOException(message)
 
     private class Entry(
         val upstreamUrl: String,
@@ -49,10 +70,14 @@ class CastStreamGateway @Inject constructor(
     )
 
     private val entries = CastTokenRegistry<Entry>()
-    private val worker = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "cast-gateway").apply { isDaemon = true }
-    }
+    @Volatile
+    private var worker: ThreadPoolExecutor? = null
+    @Volatile
+    private var acceptThread: Thread? = null
     private val running = AtomicBoolean(false)
+
+    internal val serverPort: Int get() = port
+    internal val queueSize: Int get() = worker?.queue?.size ?: 0
 
     // Ground truth for "is the TV still playing": the receiver fetches every segment here, so activity
     // that stops means playback stopped — regardless of what the Cast SDK reports. Both signals count as
@@ -123,7 +148,7 @@ class CastStreamGateway @Inject constructor(
             Kind.PROGRESSIVE
         }
         val token = register(upstreamUrl, headers, kind, pinned = true)
-        CastGatewayService.start(context, title)
+        context?.let { CastGatewayService.start(it, title) }
         val ext = CastStreamUrls.extension(upstreamUrl)
         val extSuffix = if (ext.isNotEmpty()) ".$ext" else ""
         val lanUrl = "http://$address:$port/cast/$token$extSuffix"
@@ -163,7 +188,23 @@ class CastStreamGateway @Inject constructor(
         runCatching { server?.close() }
         server = null
         port = 0
-        CastGatewayService.stop(context)
+        runCatching { acceptThread?.interrupt() }
+        acceptThread = null
+        val pool = worker
+        worker = null
+        runCatching { pool?.shutdownNow() }
+        context?.let { ctx ->
+            runCatching { CastGatewayService.stop(ctx) }
+        }
+    }
+
+    internal fun registerEntry(
+        upstreamUrl: String,
+        headers: Map<String, String> = emptyMap(),
+        isPlaylist: Boolean = false,
+    ): String {
+        val kind = if (isPlaylist) Kind.PLAYLIST else Kind.PROGRESSIVE
+        return register(upstreamUrl, headers, kind, pinned = true)
     }
 
     private fun register(
@@ -185,38 +226,124 @@ class CastStreamGateway @Inject constructor(
         return digest.joinToString("") { String.format(Locale.US, "%02x", it) }.take(20)
     }
 
-    private fun ensureServer(): Boolean {
-        if (running.get()) return true
-        return runCatching {
-            val socket = ServerSocket(0)
-            server = socket
-            port = socket.localPort
-            running.set(true)
-            worker.execute {
-                while (running.get()) {
-                    val client = runCatching { socket.accept() }.getOrNull() ?: break
-                    worker.execute { runCatching { handle(client) }.onFailure { Timber.w(it, "cast request failed") } }
-                }
-            }
-            true
-        }.getOrElse {
-            Timber.w(it, "cast gateway could not start")
-            false
+    private fun getOrCreateWorker(): ThreadPoolExecutor {
+        worker?.takeIf { !it.isShutdown }?.let { return it }
+        synchronized(this) {
+            worker?.takeIf { !it.isShutdown }?.let { return it }
+            val threadCount = AtomicLong(0)
+            val pool = ThreadPoolExecutor(
+                executorCorePoolSize,
+                executorMaxPoolSize,
+                60L,
+                TimeUnit.SECONDS,
+                ArrayBlockingQueue(executorQueueCapacity),
+                { r ->
+                    Thread(r, "cast-gateway-worker-${threadCount.incrementAndGet()}").apply {
+                        isDaemon = true
+                    }
+                },
+                ThreadPoolExecutor.AbortPolicy(),
+            )
+            worker = pool
+            return pool
         }
+    }
+
+    internal fun ensureServer(): Boolean {
+        if (running.get() && server?.isClosed == false) return true
+        synchronized(this) {
+            if (running.get() && server?.isClosed == false) return true
+            return runCatching {
+                val socket = ServerSocket(0)
+                server = socket
+                port = socket.localPort
+                running.set(true)
+                getOrCreateWorker()
+                val thread = Thread({
+                    while (running.get() && !socket.isClosed) {
+                        val client = runCatching { socket.accept() }.getOrNull() ?: break
+                        runCatching { client.soTimeout = headerTimeoutMs }
+                        val pool = getOrCreateWorker()
+                        try {
+                            pool.execute {
+                                runCatching { handle(client) }
+                                    .onFailure { Timber.w(it, "cast request failed") }
+                            }
+                        } catch (e: RejectedExecutionException) {
+                            Timber.w("CastStreamGateway worker pool saturated; rejecting client with 503")
+                            rejectWith503(client)
+                        }
+                    }
+                }, "cast-gateway-accept")
+                thread.isDaemon = true
+                acceptThread = thread
+                thread.start()
+                true
+            }.getOrElse {
+                Timber.w(it, "cast gateway could not start")
+                running.set(false)
+                false
+            }
+        }
+    }
+
+    private fun rejectWith503(client: Socket) {
+        runCatching {
+            client.use { s ->
+                val output = BufferedOutputStream(s.getOutputStream())
+                respond(
+                    output = output,
+                    code = 503,
+                    contentType = "text/plain",
+                    body = "Service Unavailable".toByteArray(Charsets.US_ASCII),
+                    extra = mapOf("Retry-After" to "5"),
+                )
+                runCatching { Thread.sleep(20) }
+            }
+        }.onFailure { Timber.w(it, "failed to send 503 response") }
     }
 
     private fun handle(client: Socket) {
         client.use { socket ->
+            socket.soTimeout = headerTimeoutMs
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
-            val requestLine = readLine(input) ?: return
+            val requestLine: String
             val headers = LinkedHashMap<String, String>()
-            while (true) {
-                val line = readLine(input) ?: break
-                if (line.isEmpty()) break
-                val colon = line.indexOf(':')
-                if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+            try {
+                val line = readLine(input) ?: return
+                requestLine = line
+                var totalHeaderBytes = line.length
+                var headerLines = 0
+                while (true) {
+                    val hLine = readLine(input) ?: break
+                    if (hLine.isEmpty()) break
+                    headerLines++
+                    if (headerLines > MAX_HEADER_LINES) {
+                        throw HeaderTooLargeException("Exceeded maximum header lines ($MAX_HEADER_LINES)")
+                    }
+                    totalHeaderBytes += hLine.length
+                    if (totalHeaderBytes > MAX_TOTAL_HEADERS_BYTES) {
+                        throw HeaderTooLargeException("Exceeded maximum total header size ($MAX_TOTAL_HEADERS_BYTES)")
+                    }
+                    val colon = hLine.indexOf(':')
+                    if (colon > 0) {
+                        headers[hLine.substring(0, colon).trim().lowercase()] = hLine.substring(colon + 1).trim()
+                    }
+                }
+            } catch (e: HeaderTooLargeException) {
+                Timber.w(e, "Request headers exceeded limit")
+                respond(output, 431, "text/plain", "Request Header Fields Too Large".toByteArray(), null)
+                runCatching { Thread.sleep(20) }
+                return
+            } catch (e: java.net.SocketTimeoutException) {
+                Timber.d("Client timed out reading headers")
+                return
             }
+
+            // Headers validated. Switch to streaming timeout.
+            runCatching { socket.soTimeout = SOCKET_STREAMING_TIMEOUT_MS }
+
             val parts = requestLine.split(' ')
             // Pin generation at request open: a progressive body can drain for hours after the next
             // share() bumps serveGeneration, and those leftover chunks must keep the old tag.
@@ -326,6 +453,7 @@ class CastStreamGateway @Inject constructor(
                     }
                 }
                 output.flush()
+                runCatching { Thread.sleep(20) }
             }
         }
     }
@@ -379,7 +507,11 @@ class CastStreamGateway @Inject constructor(
             200 -> "OK"
             204 -> "No Content"
             206 -> "Partial Content"
-            else -> "Not Found"
+            404 -> "Not Found"
+            431 -> "Request Header Fields Too Large"
+            502 -> "Bad Gateway"
+            503 -> "Service Unavailable"
+            else -> "Error"
         }
         val head = StringBuilder()
             .append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n")
@@ -404,12 +536,25 @@ class CastStreamGateway @Inject constructor(
             if (next < 0) return out.takeIf { it.isNotEmpty() }?.toString()
             if (next == '\n'.code) return out.toString().trimEnd('\r')
             out.append(next.toChar())
-            if (out.length > MAX_HEADER_LINE) return null
+            if (out.length > MAX_HEADER_LINE) {
+                while (true) {
+                    val rem = input.read()
+                    if (rem < 0 || rem == '\n'.code) break
+                }
+                throw HeaderTooLargeException("Header line exceeded $MAX_HEADER_LINE bytes")
+            }
         }
     }
 
-    private companion object {
+    companion object {
+        const val CORE_POOL_SIZE = 4
+        const val MAX_POOL_SIZE = 16
+        const val QUEUE_CAPACITY = 8
+        const val SOCKET_HEADER_TIMEOUT_MS = 10_000
+        const val SOCKET_STREAMING_TIMEOUT_MS = 0
         const val MAX_HEADER_LINE = 8 * 1024
+        const val MAX_HEADER_LINES = 64
+        const val MAX_TOTAL_HEADERS_BYTES = 32 * 1024
         const val LAN_CACHE_TTL_MS = 30_000L
         const val STREAM_TOUCH_INTERVAL_MS = 60_000L
     }
