@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,24 +47,48 @@ data class ArtworkEnrichStatus(
  * is not reloaded once per poster.
  */
 @Singleton
-class ArtworkEnrichment @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val playlists: PlaylistRepository,
-    private val artwork: ArtworkResolver,
-    private val settings: SettingsRepository,
-    private val posterHosts: PosterHostHealthStore,
-    private val maintenance: DatabaseMaintenance,
+class ArtworkEnrichment internal constructor(
+    @ApplicationContext private val context: Context?,
+    private val playlists: PlaylistRepository?,
+    private val artwork: ArtworkResolver?,
+    private val settings: SettingsRepository?,
+    private val posterHosts: PosterHostHealthStore?,
+    private val maintenance: DatabaseMaintenance?,
+    cacheDir: File,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        playlists: PlaylistRepository,
+        artwork: ArtworkResolver,
+        settings: SettingsRepository,
+        posterHosts: PosterHostHealthStore,
+        maintenance: DatabaseMaintenance,
+    ) : this(
+        context = context,
+        playlists = playlists,
+        artwork = artwork,
+        settings = settings,
+        posterHosts = posterHosts,
+        maintenance = maintenance,
+        cacheDir = context.noBackupFilesDir,
+        ioDispatcher = Dispatchers.IO,
+    )
+
     private val mutex = Mutex()
     private val _status = MutableStateFlow(ArtworkEnrichStatus())
     val status: StateFlow<ArtworkEnrichStatus> = _status.asStateFlow()
 
     val isRunning: Boolean get() = _status.value.running
 
-    private val attempts = ArtworkAttempts(File(context.noBackupFilesDir, "poster_attempts.tsv"))
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = Channel<String>(capacity = QUEUE_SIZE, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val attempts = ArtworkAttempts(File(cacheDir, "poster_attempts.tsv"))
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val queued: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val queue = Channel<String>(
+        capacity = QUEUE_SIZE,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        onUndeliveredElement = { droppedId -> queued.remove(droppedId) },
+    )
     private val pending = ArrayList<VodItem>()
     private val pendingLock = Mutex()
     @Volatile private var lastFlushMs = 0L
@@ -86,13 +111,19 @@ class ArtworkEnrichment @Inject constructor(
     }
 
     /** A card on screen has no usable poster for [vodId]. Cheap and safe to call repeatedly. */
-    fun request(vodId: String) {
-        if (vodId.isBlank()) return
-        if (queued.add(vodId)) queue.trySend(vodId)
+    fun request(vodId: String): Boolean {
+        if (vodId.isBlank()) return false
+        if (!queued.add(vodId)) return false
+        val sent = queue.trySend(vodId)
+        if (!sent.isSuccess) {
+            queued.remove(vodId)
+            return false
+        }
+        return true
     }
 
     /** True when [url] points at an image server known to be down. */
-    fun isDeadPoster(url: String): Boolean = url.isNotBlank() && posterHosts.isDeadUrl(url)
+    fun isDeadPoster(url: String): Boolean = url.isNotBlank() && (posterHosts?.isDeadUrl(url) == true)
 
     suspend fun fillAll(): ArtworkEnrichStatus = run(limit = MANUAL_LIMIT)
 
@@ -100,7 +131,7 @@ class ArtworkEnrichment @Inject constructor(
 
     private suspend fun repairOne(id: String) {
         if (attempts.recentlyTried(id)) return
-        val item = playlists.getVod(id) ?: return
+        val item = playlists?.getVod(id) ?: return
         val hit = lookup(item)
         attempts.markTried(id)
         if (hit != null) pendingLock.withLock { pending += hit }
@@ -108,7 +139,7 @@ class ArtworkEnrichment @Inject constructor(
 
     /** The item with a found poster, or null when no source had one. */
     private suspend fun lookup(item: VodItem): VodItem? {
-        val hit = artwork.find(item.title, item.year.takeIf { it > 0 }, item.kind.name == "MOVIE") ?: return null
+        val hit = artwork?.find(item.title, item.year.takeIf { it > 0 }, item.kind.name == "MOVIE") ?: return null
         if (hit.posterUrl.isBlank() || hit.posterUrl == item.posterUrl || isDeadPoster(hit.posterUrl)) return null
         return item.copy(
             posterUrl = hit.posterUrl,
@@ -125,32 +156,32 @@ class ArtworkEnrichment @Inject constructor(
             pending.toList().also { pending.clear() }
         }
         lastFlushMs = System.currentTimeMillis()
-        runCatching { playlists.saveArtwork(batch) }
+        runCatching { playlists?.saveArtwork(batch) }
             .onSuccess { Timber.i("saved %d looked-up posters", batch.size) }
             .onFailure { Timber.w(it, "could not save posters") }
     }
 
     /** Image-server prefixes as stored in poster links: "http://host:8080/", plus "https://host/" for default ports. */
-    private fun deadHostPrefixes(): List<String> = posterHosts.deadHosts().flatMap { host ->
+    private fun deadHostPrefixes(): List<String> = posterHosts?.deadHosts()?.flatMap { host ->
         val url = "$host/".toHttpUrlOrNull() ?: return@flatMap emptyList()
         val withPort = "${url.scheme}://${url.host}:${url.port}/"
         if (url.port == okhttp3.HttpUrl.defaultPort(url.scheme)) listOf(withPort, "${url.scheme}://${url.host}/") else listOf(withPort)
-    }
+    } ?: emptyList()
 
     private suspend fun run(limit: Int): ArtworkEnrichStatus {
         if (!mutex.tryLock()) return _status.value
         try {
             val pid = resolvePlaylistId()
             val prefixes = deadHostPrefixes()
-            val totalMissing = playlists.countPosterCandidates(pid, prefixes)
+            val totalMissing = playlists?.countPosterCandidates(pid, prefixes) ?: 0
             if (totalMissing == 0) {
-                return publish(ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_all_have_posters)))
+                return publish(ArtworkEnrichStatus(message = context?.getString(R.string.artwork_enrich_all_have_posters).orEmpty()))
             }
             // Newest first, skipping titles looked up recently; page through until enough are found.
             val missing = ArrayList<VodItem>()
             var offset = 0
             while (missing.size < limit && offset < totalMissing) {
-                val page = playlists.posterCandidates(pid, prefixes, PAGE_SIZE, offset)
+                val page = playlists?.posterCandidates(pid, prefixes, PAGE_SIZE, offset) ?: emptyList()
                 if (page.isEmpty()) break
                 offset += page.size
                 page.filterNotTo(missing) { attempts.recentlyTried(it.id) }
@@ -158,13 +189,13 @@ class ArtworkEnrichment @Inject constructor(
             if (missing.size > limit) missing.subList(limit, missing.size).clear()
             if (missing.isEmpty()) {
                 return publish(
-                    ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_recently_checked, totalMissing)),
+                    ArtworkEnrichStatus(message = context?.getString(R.string.artwork_enrich_recently_checked, totalMissing).orEmpty()),
                 )
             }
             publish(
                 ArtworkEnrichStatus(
                     running = true,
-                    message = context.getString(R.string.artwork_enrich_progress, 0, missing.size, 0),
+                    message = context?.getString(R.string.artwork_enrich_progress, 0, missing.size, 0).orEmpty(),
                 ),
             )
             var saved = 0
@@ -188,7 +219,7 @@ class ArtworkEnrichment @Inject constructor(
                     publish(
                         ArtworkEnrichStatus(
                             running = true,
-                            message = context.getString(R.string.artwork_enrich_progress, checked, missing.size, saved),
+                            message = context?.getString(R.string.artwork_enrich_progress, checked, missing.size, saved).orEmpty(),
                         ),
                     )
                 }
@@ -196,30 +227,30 @@ class ArtworkEnrichment @Inject constructor(
             flush(force = true)
             // Each saved poster rewrites its row and so its search-index entry; merge the index back.
             if (saved >= OPTIMIZE_AFTER_SAVES) {
-                runCatching { maintenance.afterCatalogRewrite() }.onFailure { Timber.w(it, "index merge after posters failed") }
+                runCatching { maintenance?.afterCatalogRewrite() }.onFailure { Timber.w(it, "index merge after posters failed") }
             }
-            val still = playlists.countPosterCandidates(pid, deadHostPrefixes())
+            val still = playlists?.countPosterCandidates(pid, deadHostPrefixes()) ?: 0
             val message = when {
-                saved > 0 && still == 0 -> context.getString(R.string.artwork_enrich_saved_complete, saved)
-                saved > 0 -> context.getString(R.string.artwork_enrich_saved_partial, saved, still)
-                else -> context.getString(R.string.artwork_enrich_none_found, missing.size, still)
+                saved > 0 && still == 0 -> context?.getString(R.string.artwork_enrich_saved_complete, saved).orEmpty()
+                saved > 0 -> context?.getString(R.string.artwork_enrich_saved_partial, saved, still).orEmpty()
+                else -> context?.getString(R.string.artwork_enrich_none_found, missing.size, still).orEmpty()
             }
             return publish(ArtworkEnrichStatus(message = message))
         } catch (e: CancellationException) {
-            publish(ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_stopped)))
+            publish(ArtworkEnrichStatus(message = context?.getString(R.string.artwork_enrich_stopped).orEmpty()))
             throw e
         } catch (t: Throwable) {
             Timber.e(t, "artwork enrich failed")
-            return publish(ArtworkEnrichStatus(message = context.getString(R.string.artwork_enrich_stopped)))
+            return publish(ArtworkEnrichStatus(message = context?.getString(R.string.artwork_enrich_stopped).orEmpty()))
         } finally {
             mutex.unlock()
         }
     }
 
     private suspend fun resolvePlaylistId(): String {
-        val last = settings.settings.value.lastPlaylistId
+        val last = settings?.settings?.value?.lastPlaylistId.orEmpty()
         if (last.isNotBlank()) return last
-        return playlists.enabledPlaylists().first().firstOrNull()?.id.orEmpty()
+        return playlists?.enabledPlaylists()?.first()?.firstOrNull()?.id.orEmpty()
     }
 
     private fun publish(status: ArtworkEnrichStatus): ArtworkEnrichStatus {

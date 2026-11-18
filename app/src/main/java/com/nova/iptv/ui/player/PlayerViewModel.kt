@@ -188,6 +188,19 @@ internal object LastChannelPolicy {
         targetId.isBlank() || targetId == history.currentId -> history
         else -> LastChannelHistory(currentId = targetId, previousId = history.currentId)
     }
+
+    /**
+     * A backup stream stands in for the channel that failed: it takes that channel's place in the
+     * history instead of pushing it to "previous", so Recall still goes to the channel the viewer
+     * actually came from, not to the stream that just broke.
+     */
+    fun replaceCurrent(history: LastChannelHistory, targetId: String): LastChannelHistory = when {
+        targetId.isBlank() || targetId == history.currentId -> history
+        else -> LastChannelHistory(
+            currentId = targetId,
+            previousId = history.previousId.takeIf { it != targetId }.orEmpty(),
+        )
+    }
 }
 
 @HiltViewModel
@@ -369,7 +382,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
-        if (!bindingBackup) {
+        val isBackupSwitch = bindingBackup
+        if (!isBackupSwitch) {
             backupJob?.cancel()
             backupTried.clear()
             backupSwitches = 0
@@ -518,7 +532,12 @@ class PlayerViewModel @Inject constructor(
             // Kept for casting: the receiver cannot send these headers itself, so the gateway does.
             castStreamUrl = url.orEmpty()
             castHeaders = headers
-            val lastChannelHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
+            val savedHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
+            val lastChannelHistory = if (isBackupSwitch && channel != null) {
+                LastChannelPolicy.replaceCurrent(savedHistory, channel.id)
+            } else {
+                savedHistory
+            }
             val previousChannelId = if (play.kind.equals("LIVE", true) && channel != null) {
                 LastChannelPolicy.previousFor(channel.id, lastChannelHistory)
             } else ""
@@ -621,10 +640,12 @@ class PlayerViewModel @Inject constructor(
             }
             channel?.let { playedChannel ->
                 settings.update { current ->
-                    val history = LastChannelPolicy.advance(
-                        LastChannelHistory(current.lastChannelId, current.previousChannelId),
-                        playedChannel.id,
-                    )
+                    val saved = LastChannelHistory(current.lastChannelId, current.previousChannelId)
+                    val history = if (isBackupSwitch) {
+                        LastChannelPolicy.replaceCurrent(saved, playedChannel.id)
+                    } else {
+                        LastChannelPolicy.advance(saved, playedChannel.id)
+                    }
                     current.copy(
                         lastChannelId = history.currentId,
                         previousChannelId = history.previousId,

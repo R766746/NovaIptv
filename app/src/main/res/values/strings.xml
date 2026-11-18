@@ -620,6 +620,8 @@
     <string name="parental_enter_pin">Enter PIN</string>
     <string name="parental_wrong">Incorrect PIN</string>
     <string name="parental_set">Set a 4-digit PIN</string>
+    <string name="pin_digits_entered">%1$d of %2$d digits entered</string>
+    <string name="pin_key_backspace">Delete digit</string>
 
     <string name="rec_folder">Storage folder</string>
     <string name="rec_storage_title">Storage used</string>
