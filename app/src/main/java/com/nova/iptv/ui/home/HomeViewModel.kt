@@ -42,6 +42,8 @@ import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.fraction
 import com.nova.iptv.domain.model.isContinueCandidate
 import com.nova.iptv.domain.monetization.PremiumFeature
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -229,6 +231,11 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val cachedHistory = playlists.history(250)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val parentalHistory = combine(cachedHistory, settingsRepo.settings) { history, s ->
+        history to s.asLockSettings()
+    }.map { (history, lock) ->
+        MobileParentalPolicy.filterHistorySuspend(history, lock) { item -> resolveVodFor(item) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val recordingActivity = recordings.observe()
         .map { rows ->
             // One pass for the three things the phone Home needs from these rows: which programmes are
@@ -604,7 +611,7 @@ class HomeViewModel @Inject constructor(
         upstream = combine(
             combine(settingsRepo.settings, playlists.playlists(), category, groupId, playlistId) { a, b, c, d, e -> listOf(a, b, c, d, e) },
             combine(
-                combine(nowNext, cachedHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
+                combine(nowNext, parentalHistory, heroSlides, becauseYouWatched) { a, b, c, d -> listOf(a, b, c, d) },
                 combine(focused, previewChannel, recordingActivity, upNext, openRails) { e, f, g, h, i ->
                     listOf(e, f, g, h, i)
                 }
@@ -895,14 +902,14 @@ class HomeViewModel @Inject constructor(
      */
     private fun observeHeroSlides() {
         viewModelScope.launch {
-            combine(playlistId, cachedHistory) { pid, history -> pid to history }
-                .map { (pid, history) ->
-                    val newest = history.firstOrNull {
-                        it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
-                    }
-                    val signature = "$pid:${history.size}:${newest?.id.orEmpty()}:${((newest?.fraction ?: 0f) * 100).toInt()}"
-                    Triple(pid, history, signature)
+            combine(playlistId, parentalHistory, settingsRepo.settings) { pid, history, s ->
+                val lock = s.asLockSettings()
+                val newest = history.firstOrNull {
+                    it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
                 }
+                val signature = "$pid:${lock.parentalEnabled}:${lock.lockedGroups.hashCode()}:${history.size}:${newest?.id.orEmpty()}:${((newest?.fraction ?: 0f) * 100).toInt()}"
+                Triple(pid, history, signature)
+            }
                 .distinctUntilChangedBy { it.third }
                 .collect { (_, history, _) ->
                     recomputeHeroSlides(history)
@@ -920,9 +927,11 @@ class HomeViewModel @Inject constructor(
                 heroSlides.value = emptyList()
                 return@launch
             }
+            val lock = settingsRepo.settings.value.asLockSettings()
             val slides = buildList {
                 val resume = history.firstOrNull {
-                    (it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES) && it.isContinueCandidate()
+                    (it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES) && it.isContinueCandidate() &&
+                        (!lock.parentalEnabled || resolveVodFor(it)?.let { vod -> !MobileParentalPolicy.isVodLocked(vod, lock) } ?: true)
                 }
                 if (resume != null) {
                     add(
@@ -941,6 +950,7 @@ class HomeViewModel @Inject constructor(
                 val liveChannel = history
                     .firstOrNull { it.kind == WatchKind.LIVE && it.channelId.isNotBlank() }
                     ?.let { playlists.getChannel(it.channelId) }
+                    ?.takeIf { !lock.parentalEnabled || !MobileParentalPolicy.isLocked(it, lock) }
                 if (liveChannel != null) {
                     val now = epg.nowAndNext(liveChannel.id, System.currentTimeMillis())
                     nowNext.value = nowNext.value + (liveChannel.id to now)
@@ -956,19 +966,21 @@ class HomeViewModel @Inject constructor(
                         ),
                     )
                 }
-                playlists.heroVod(pid, VodKind.MOVIE.name)?.let { vod ->
-                    add(
-                        HomeHeroSlide(
-                            id = "featured:${vod.id}",
-                            kind = HomeHeroKind.FEATURED,
-                            title = vod.title,
-                            subtitle = featuredSubtitle(vod),
-                            imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
-                            badge = context.getString(R.string.mobile_home_hero_new_badge),
-                            vod = vod,
-                        ),
-                    )
-                }
+                playlists.heroVod(pid, VodKind.MOVIE.name)
+                    ?.takeIf { !lock.parentalEnabled || !MobileParentalPolicy.isVodLocked(it, lock) }
+                    ?.let { vod ->
+                        add(
+                            HomeHeroSlide(
+                                id = "featured:${vod.id}",
+                                kind = HomeHeroKind.FEATURED,
+                                title = vod.title,
+                                subtitle = featuredSubtitle(vod),
+                                imageUrl = vod.backdropUrl.ifEmpty { vod.posterUrl },
+                                badge = context.getString(R.string.mobile_home_hero_new_badge),
+                                vod = vod,
+                            ),
+                        )
+                    }
             }
             heroSlides.value = slides
         }
@@ -991,7 +1003,8 @@ class HomeViewModel @Inject constructor(
                 it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES
             }
             val seedItem = seed?.let { history -> resolveVodFor(history) }
-            if (seedItem == null) {
+            val lock = settingsRepo.settings.value.asLockSettings()
+            if (seedItem == null || (lock.parentalEnabled && MobileParentalPolicy.isVodLocked(seedItem, lock))) {
                 becauseYouWatched.value = null
                 return@launch
             }
@@ -1040,6 +1053,11 @@ class HomeViewModel @Inject constructor(
                 return@launch
             }
             val series = playlists.getVod(candidate.seriesId)
+            val lock = settingsRepo.settings.value.asLockSettings()
+            if (lock.parentalEnabled && series != null && MobileParentalPolicy.isVodLocked(series, lock)) {
+                upNext.value = null
+                return@launch
+            }
             upNext.value = UpNext(
                 seriesId = candidate.seriesId,
                 seriesTitle = series?.title?.takeIf(String::isNotBlank)

@@ -69,11 +69,12 @@ object M3uParser {
         var lines = 0
         while (!source.exhausted()) {
             if (++lines % 500 == 0 && !isActive()) break
-            val line = (source.readUtf8Line() ?: break).trim()
+            val raw = source.readUtf8Line() ?: break
+            val line = raw.trim().removePrefix("\uFEFF").trim()
             if (line.isEmpty()) continue
             when {
                 line.startsWith("#EXTM3U", true) -> {
-                    val attrs = parseAttrs(line.removePrefix("#EXTM3U"))
+                    val attrs = parseAttrs(line.substring(7))
                     headerUa = attrs["user-agent"].orEmpty()
                     headerEpg = attrs["url-tvg"] ?: attrs["x-tvg-url"] ?: attrs["tvg-url"].orEmpty()
                     headerRef = attrs["http-referrer"] ?: attrs["referrer"] ?: attrs["http-referer"].orEmpty()

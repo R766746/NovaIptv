@@ -39,6 +39,7 @@ import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
@@ -266,10 +267,52 @@ class PlayerViewModel @Inject constructor(
     private var persistJob: Job? = null
     private var pendingPinAction: (() -> Unit)? = null
     private val unlockedChannels = mutableSetOf<String>()
+    private val unlockedVod = mutableSetOf<String>()
 
     fun isChannelLocked(channel: Channel): Boolean {
         if (channel.id in unlockedChannels) return false
         return MobileParentalPolicy.isLocked(channel, settings.settings.value.asLockSettings())
+    }
+
+    fun isVodLocked(vod: VodItem): Boolean {
+        if (vod.id in unlockedVod) return false
+        return MobileParentalPolicy.isVodLocked(vod, settings.settings.value.asLockSettings())
+    }
+
+    suspend fun isEpisodeLocked(targetId: String): Boolean {
+        if (targetId in unlockedVod) return false
+        val lock = settings.settings.value.asLockSettings()
+        val directVod = playlists.getVod(targetId)
+        if (directVod != null) {
+            return if (directVod.id in unlockedVod) false else MobileParentalPolicy.isVodLocked(directVod, lock)
+        }
+        val ep = playlists.getEpisode(targetId)
+        val series = ep?.let { playlists.getVod(it.seriesId) }
+        return if (series != null && series.id in unlockedVod) false
+        else series != null && MobileParentalPolicy.isVodLocked(series, lock)
+    }
+
+    fun gateVod(vodId: String, title: String? = null, onAllowed: () -> Unit) {
+        playerManager.attachablePlayer()?.pause()
+        pendingPinAction = {
+            unlockedVod.add(vodId)
+            onAllowed()
+        }
+        val sentinel = Channel(
+            id = vodId,
+            playlistId = "",
+            number = 0,
+            name = title ?: "Locked Content",
+            groupName = "",
+            logoUrl = "",
+            streamUrl = "",
+            epgId = "",
+        )
+        _state.value = _state.value.copy(
+            pinPromptChannel = sentinel,
+            pinPromptError = false,
+            overlay = true,
+        )
     }
 
     fun gateChannel(channel: Channel, onAllowed: () -> Unit) {
@@ -292,6 +335,7 @@ class PlayerViewModel @Inject constructor(
                 val ch = _state.value.pinPromptChannel
                 if (ch != null) {
                     unlockedChannels.add(ch.id)
+                    unlockedVod.add(ch.id)
                 }
                 val action = pendingPinAction
                 pendingPinAction = null
@@ -326,6 +370,7 @@ class PlayerViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collect {
                     unlockedChannels.clear()
+                    unlockedVod.clear()
                 }
         }
         viewModelScope.launch {
@@ -435,11 +480,31 @@ class PlayerViewModel @Inject constructor(
             }
             when {
                 target.kind.equals("MOVIE", true) -> {
-                    url = playlists.getVod(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                    val vod = playlists.getVod(target.id)
+                    val lock = settings.settings.value.asLockSettings()
+                    if (MobileParentalPolicy.shouldGatePlayback(vod, target.id, unlockedVod, lock)) {
+                        gateVod(target.id, vod?.title) {
+                            bind(target, fromZap)
+                        }
+                        return@launch
+                    }
+                    url = vod?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
                 target.kind.equals("SERIES", true) -> {
-                    val ep = playlists.getEpisode(target.id)
-                        ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                    val directVod = playlists.getVod(target.id)
+                    val ep = if (directVod == null) {
+                        playlists.getEpisode(target.id)
+                            ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                    } else null
+                    val series = directVod ?: ep?.let { playlists.getVod(it.seriesId) }
+                    val lock = settings.settings.value.asLockSettings()
+                    if (MobileParentalPolicy.shouldGatePlayback(series, target.id, unlockedVod, lock)) {
+                        gateVod(target.id, series?.title) {
+                            series?.let { unlockedVod.add(it.id) }
+                            bind(target, fromZap)
+                        }
+                        return@launch
+                    }
                     url = ep?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
             }

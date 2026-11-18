@@ -99,6 +99,8 @@ import com.nova.iptv.ui.home.ContinueWatchingPolicy
 import com.nova.iptv.ui.home.HomeRail
 import com.nova.iptv.ui.home.HomeRecording
 import com.nova.iptv.ui.home.UpNext
+import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
+import com.nova.iptv.ui.mobile.parental.asLockSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -929,9 +931,10 @@ fun MobileHomeScreen(
 
                     // Spotlight. `movies[0]` survives only as the fallback for libraries whose hero
                     // could not be resolved yet, so the screen never loses its top card.
-                    val heroSlides = state.heroSlides
+                    val lockSettings = state.settings.asLockSettings()
+                    val heroSlides = MobileParentalPolicy.filterHeroSlides(state.heroSlides, lockSettings)
                     val fallbackHero = if (movies.itemCount > 0) {
-                        movies[0]?.let { vod ->
+                        movies[0]?.takeIf { !lockSettings.parentalEnabled || !MobileParentalPolicy.isVodLocked(it, lockSettings) }?.let { vod ->
                             listOf(
                                 HomeHeroSlide(
                                     id = "fallback:${vod.id}",
@@ -975,7 +978,9 @@ fun MobileHomeScreen(
                     // Continue Watching — the first row after the spotlight, never below the rails.
                     // Newest row per series, so an evening of episodes is one card with the episode it
                     // points at, not three cards for the same series.
-                    val continueRail = ContinueWatchingPolicy.rail(state.history)
+                    val continueRail = ContinueWatchingPolicy.rail(
+                        MobileParentalPolicy.filterHistory(state.history, lockSettings)
+                    )
                     if (continueRail.isNotEmpty()) {
                         item(key = "continue") {
                             MobileContinueWatchingRail(
