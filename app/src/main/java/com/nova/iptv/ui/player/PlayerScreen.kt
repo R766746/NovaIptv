@@ -1246,7 +1246,8 @@ fun PlayerScreen(
         }
 
         if (showStreamInfo) {
-            StreamInfoPanel(playerManager, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 24.dp))
+            val endPadding = StreamInfoLayoutPolicy.endPaddingDp(state.sheet).dp
+            StreamInfoPanel(playerManager, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = endPadding))
         }
 
         AnimatedVisibility(state.sheet, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.CenterEnd)) {

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.SettingsRemote
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.Tune
+import com.nova.iptv.data.player.ExternalPlayerPolicy
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.SecureStorageException
@@ -203,6 +204,10 @@ internal class SettingsScreenStateHolder(
     private val playlists: PlaylistCatalog,
     private val onSecureStorageError: () -> Unit,
 ) {
+    suspend fun resetAllSettings() {
+        flushSettings { current -> com.nova.iptv.data.local.SettingsResetPolicy.reset(current) }
+    }
+
     suspend fun flushSettings(transform: ((AppSettings) -> AppSettings)?) {
         if (transform == null) return
         try {
@@ -458,7 +463,7 @@ class SettingsViewModel @Inject constructor(
     fun resetAllSettings() {
         transformBuffer.clear()
         viewModelScope.launch {
-            stateHolder.flushSettings { current -> AppSettings(firstRunDone = current.firstRunDone) }
+            stateHolder.resetAllSettings()
         }
     }
 
@@ -2159,20 +2164,20 @@ fun SettingsScreen(
                                     currentHelp = SettingHelp(
                                         title = "External Player VOD Only",
                                         category = "External Player",
-                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV.",
+                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV. Automatically enabled when an external player package is configured.",
                                     )
                                 },
-                            ) { onUpdate { s -> s.copy(externalPlayerVodOnly = it) } }
+                            ) { onUpdate { s -> ExternalPlayerPolicy.onToggleVodOnly(s, it) } }
 
                             KeyRow(
                                 label = stringResource(R.string.player_external_pkg),
                                 value = settings.externalPlayerPackage,
-                                onChange = { v -> onUpdate { s -> s.copy(externalPlayerPackage = v.trim()) } },
+                                onChange = { v -> onUpdate { s -> ExternalPlayerPolicy.onPackageChanged(s, v) } },
                                 onFocus = {
                                     currentHelp = SettingHelp(
                                         title = "External Player Package",
                                         category = "External Player",
-                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad.",
+                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad. Setting a package automatically enables external playback for movies and series.",
                                         recommendation = "Leave empty to use the built-in ExoPlayer engine.",
                                     )
                                 },

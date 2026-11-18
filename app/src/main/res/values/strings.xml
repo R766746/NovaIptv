@@ -611,6 +611,7 @@
     <string name="opensubtitles_password">OpenSubtitles password</string>
     <string name="player_external_pkg">External player package</string>
     <string name="player_external_vod_only">Open movies &amp; series in external player</string>
+    <string name="player_external_vod_only_desc">Automatically enables external playback for on-demand movies and series when an external player package is set.</string>
     <string name="player_live_tunnel">Live tunneled playback</string>
     <string name="player_vod_tunnel">Movie / series tunneled playback</string>
     <string name="live_delay_auto">Auto</string>
@@ -797,6 +798,7 @@
     <string name="backup_restore_unsupported">This backup was created by a newer, unsupported Vesper version</string>
     <string name="backup_restore_password_required">Backup restored. Passwords must be re-entered for: %1$s</string>
     <string name="backup_export_dialog_title">BACK UP TO FILE</string>
+    <string name="backup_export_scope_desc">Backs up playlists, favorites, and portable preferences (appearance, layout, remote bindings, and language preferences). Device-specific storage folders and provider passwords stay local to this device.</string>
     <string name="backup_export_destination_prompt">Choose a destination location on this TV or USB storage:</string>
     <string name="backup_export_saved_to">Backup saved to: %1$s</string>
     <string name="backup_import_dialog_title">RESTORE FROM FILE</string>
@@ -804,7 +806,7 @@
     <string name="backup_import_no_backups">No backup files (.json) found</string>
     <string name="backup_import_no_backups_desc">Place your backup .json file in the Downloads folder or on a USB drive.</string>
     <string name="backup_import_confirm_title">Confirm Restore</string>
-    <string name="backup_import_confirm_desc">Restore playlists, favorites, and settings from %1$s?</string>
+    <string name="backup_import_confirm_desc">Restore playlists, favorites, and portable preferences (appearance, layout, remote bindings, and language preferences) from %1$s? Device-specific storage folders and provider passwords stay local to this device.</string>
     <string name="backup_permission_title">Storage Permission Needed</string>
     <string name="backup_permission_desc">Permission is required to scan and access backup files on your device or USB storage.</string>
     <string name="backup_permission_grant">Grant Permission</string>

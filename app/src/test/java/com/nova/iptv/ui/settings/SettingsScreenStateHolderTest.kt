@@ -269,4 +269,55 @@ class SettingsScreenStateHolderTest {
 
         assertEquals(1, errorCount)
     }
+
+    @Test
+    fun resetAllSettingsResetsPreferencesWhilePreservingDeviceStateAndCredentials() = runBlocking {
+        val initialSettings = AppSettings(
+            theme = com.nova.iptv.domain.model.ThemeName.CINEMA,
+            accentArgb = 0xFF3D8BFD,
+            bufferSize = com.nova.iptv.domain.model.BufferSize.LARGE,
+            remoteOkShortAction = com.nova.iptv.domain.model.RemoteButtonAction.GUIDE,
+            parentalEnabled = true,
+            parentalPinHash = "hashed_pin",
+            parentalPinSalt = "salt",
+            // Preserved fields:
+            firstRunDone = true,
+            recTreeUri = "content://com.android.externalstorage.documents/tree/primary%3ARecordings",
+            lastPlaylistId = "playlist_123",
+            tmdbKey = "tmdb_api_key_xyz",
+            omdbKey = "omdb_api_key_abc",
+            openSubtitlesKey = "os_key_789",
+            openSubtitlesUser = "os_username",
+            openSubtitlesPassword = "os_password",
+        )
+        val fakeSettings = FakeSettingsAccess(initialSettings)
+        val stateHolder = SettingsScreenStateHolder(
+            settings = fakeSettings,
+            playlists = BaseFakePlaylistCatalog(),
+            onSecureStorageError = {},
+        )
+
+        stateHolder.resetAllSettings()
+
+        val after = fakeSettings.currentSettings
+
+        // Preferences reset to defaults
+        assertEquals(com.nova.iptv.domain.model.ThemeName.MIDNIGHT, after.theme)
+        assertEquals(0xFFC9A36A, after.accentArgb)
+        assertEquals(com.nova.iptv.domain.model.BufferSize.MEDIUM, after.bufferSize)
+        assertEquals(com.nova.iptv.domain.model.RemoteButtonAction.SHOW_CONTROLS, after.remoteOkShortAction)
+        assertFalse(after.parentalEnabled)
+        assertEquals("", after.parentalPinHash)
+        assertEquals("", after.parentalPinSalt)
+
+        // Preserved device and credential fields
+        assertTrue(after.firstRunDone)
+        assertEquals("content://com.android.externalstorage.documents/tree/primary%3ARecordings", after.recTreeUri)
+        assertEquals("playlist_123", after.lastPlaylistId)
+        assertEquals("tmdb_api_key_xyz", after.tmdbKey)
+        assertEquals("omdb_api_key_abc", after.omdbKey)
+        assertEquals("os_key_789", after.openSubtitlesKey)
+        assertEquals("os_username", after.openSubtitlesUser)
+        assertEquals("os_password", after.openSubtitlesPassword)
+    }
 }

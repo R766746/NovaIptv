@@ -133,8 +133,10 @@ class SettingsRepository(
             p[Keys.tvHomeContinueWatching] = next.tvHomeContinueWatching
             p[Keys.quickZapBrowseMode] = next.quickZapBrowseMode
             p[Keys.vodTunneling] = next.vodTunneling
-            p[Keys.externalPlayer] = next.externalPlayerPackage
-            p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
+            val externalPkg = next.externalPlayerPackage.trim()
+            val vodOnly = if (externalPkg.isBlank()) false else next.externalPlayerVodOnly
+            p[Keys.externalPlayer] = externalPkg
+            p[Keys.externalPlayerVodOnly] = vodOnly
             p[Keys.remoteOkShortAction] = next.remoteOkShortAction.name
             p[Keys.remoteOkLongAction] = next.remoteOkLongAction.name
             p[Keys.remoteUpAction] = next.remoteUpAction.name
@@ -284,6 +286,10 @@ class SettingsRepository(
     suspend fun reset() {
         store.edit { it.clear() }
         resetPinGuard()
+    }
+
+    suspend fun resetAllSettings() {
+        update { current -> SettingsResetPolicy.reset(current) }
     }
 
     private suspend fun initializePinGuard(preferences: Preferences) {

@@ -2,7 +2,9 @@ package com.nova.iptv.data.backup
 
 import com.nova.iptv.data.local.PendingPlaylistRestoreFlags
 import com.nova.iptv.data.local.PendingRestoreFlagsCodec
+import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.PlaylistType
+import com.nova.iptv.domain.model.ThemeName
 import com.squareup.moshi.Moshi
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
@@ -275,5 +277,56 @@ class BackupPayloadCompatibilityTest {
             ),
             decoded["stk1"],
         )
+    }
+
+    @Test
+    fun settingsExportIncludesSettingsSchemaVersionAndExcludesDeviceStateAndSecrets() {
+        val s = AppSettings(
+            theme = ThemeName.DARK,
+            recTreeUri = "content://com.android.externalstorage.documents/tree/primary%3ARecordings",
+            parentalPinHash = "secret_hash",
+            parentalPinSalt = "secret_salt",
+            tmdbKey = "tmdb_secret",
+            omdbKey = "omdb_secret",
+            openSubtitlesKey = "os_key",
+            openSubtitlesUser = "os_user",
+            openSubtitlesPassword = "os_password",
+        )
+        val map = BackupManager.buildSettingsMap(s)
+        assertEquals("1", map["settingsSchemaVersion"])
+        assertEquals("DARK", map["theme"])
+        assertFalse("recTreeUri must not be exported", map.containsKey("recTreeUri"))
+        assertFalse("parentalPinHash must not be exported", map.containsKey("parentalPinHash"))
+        assertFalse("parentalPinSalt must not be exported", map.containsKey("parentalPinSalt"))
+        assertFalse("tmdbKey must not be exported", map.containsKey("tmdbKey"))
+        assertFalse("omdbKey must not be exported", map.containsKey("omdbKey"))
+        assertFalse("openSubtitlesKey must not be exported", map.containsKey("openSubtitlesKey"))
+        assertFalse("openSubtitlesUser must not be exported", map.containsKey("openSubtitlesUser"))
+        assertFalse("openSubtitlesPassword must not be exported", map.containsKey("openSubtitlesPassword"))
+    }
+
+    @Test
+    fun legacyBackupWithoutSettingsSchemaVersionRestoresGracefully() {
+        val json = """{"version":8,"playlists":[],"favorites":[],"watchlist":[],"channelOverrides":[],"channelStates":[],"settings":{"theme":"CINEMA"}}"""
+        val payload = adapter.fromJson(json)
+        requireNotNull(payload)
+        assertEquals(8, payload.version)
+        assertEquals(1, payload.settingsSchemaVersion)
+        assertEquals("CINEMA", payload.settings["theme"])
+        assertEquals(1, BackupSettingsPolicy.resolveSchemaVersion(payload))
+    }
+
+    @Test
+    fun backupPayloadRoundTripPreservesSettingsSchemaVersion() {
+        val source = BackupPayload(
+            version = 8,
+            settingsSchemaVersion = 1,
+            settings = mapOf("settingsSchemaVersion" to "1", "theme" to "CINEMA"),
+        )
+        val json = adapter.toJson(source)
+        val restored = requireNotNull(adapter.fromJson(json))
+        assertEquals(1, restored.settingsSchemaVersion)
+        assertEquals("1", restored.settings["settingsSchemaVersion"])
+        assertEquals(1, BackupSettingsPolicy.resolveSchemaVersion(restored))
     }
 }

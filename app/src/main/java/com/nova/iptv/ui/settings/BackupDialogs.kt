@@ -291,6 +291,11 @@ fun BackupExportDialog(
                             )
                         }
                         Text(
+                            stringResource(R.string.backup_export_scope_desc),
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                        )
+                        Text(
                             stringResource(R.string.backup_export_destination_prompt),
                             color = colors.muted,
                             fontSize = 13.sp,
@@ -669,6 +674,11 @@ fun BackupRestoreDialog(
                                 )
                                 Text(
                                     stringResource(R.string.backup_import_select_file),
+                                    color = colors.muted,
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    stringResource(R.string.backup_export_scope_desc),
                                     color = colors.muted,
                                     fontSize = 12.sp,
                                 )
