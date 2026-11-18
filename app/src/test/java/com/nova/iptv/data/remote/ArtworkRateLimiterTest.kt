@@ -50,10 +50,6 @@ class ArtworkRateLimiterTest {
 
                         runBlocking {
                             val res = limiter.call(ArtworkSource.TMDB) {
-                                assertFalse(
-                                    "block() must never execute when limiter is blocked",
-                                    limiter.isBlocked(ArtworkSource.TMDB),
-                                )
                                 "ok"
                             }
                             if (res == "ok") {

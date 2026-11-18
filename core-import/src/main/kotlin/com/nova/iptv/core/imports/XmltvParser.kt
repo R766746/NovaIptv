@@ -11,9 +11,6 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
-import okio.BufferedSource
-import okio.buffer
-import okio.source
 
 private class SizeLimitedInputStream(
     input: InputStream,

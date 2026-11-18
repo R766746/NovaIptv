@@ -93,10 +93,38 @@ class PlayerManager @Inject constructor(
     // Keyed by player, not role: one ExoPlayer moves between main and preview on every
     // promotion/demotion, and the stall must be timed across those hand-offs.
     private val stallDetectors = IdentityHashMap<ExoPlayer, LiveStallDetector>()
+    private var isWatchdogScheduled = false
     private val stallTick = object : Runnable {
         override fun run() {
+            if (!StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+                isWatchdogScheduled = false
+                return
+            }
             checkLiveStalls()
-            retryHandler.postDelayed(this, STALL_TICK_MS)
+            if (StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+                retryHandler.postDelayed(this, STALL_TICK_MS)
+            } else {
+                isWatchdogScheduled = false
+            }
+        }
+    }
+
+    internal fun isWatchdogRunning(): Boolean = isWatchdogScheduled
+
+    private fun ensureStallWatchdog() {
+        if (StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+            if (!isWatchdogScheduled) {
+                isWatchdogScheduled = true
+                retryHandler.removeCallbacks(stallTick)
+                retryHandler.postDelayed(stallTick, STALL_TICK_MS)
+            }
+        }
+    }
+
+    private fun checkStallWatchdogGated() {
+        if (!StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+            isWatchdogScheduled = false
+            retryHandler.removeCallbacks(stallTick)
         }
     }
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
@@ -218,7 +246,7 @@ class PlayerManager @Inject constructor(
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.registerDefaultNetworkCallback(networkCallback)
         }
-        retryHandler.postDelayed(stallTick, STALL_TICK_MS)
+        ensureStallWatchdog()
     }
 
     private fun checkLiveStalls() {
@@ -312,6 +340,7 @@ class PlayerManager @Inject constructor(
         return buildPlayer(role = PlayerRole.FULLSCREEN, kind = kind).also { p ->
             main = p
             attachMainListener(p)
+            ensureStallWatchdog()
         }
     }
 
@@ -469,6 +498,7 @@ class PlayerManager @Inject constructor(
         demotedChannelId = _target.value?.let { it.channelId ?: it.id }
         demotedPinPending = demotedChannelId != null
         preview = p
+        ensureStallWatchdog()
         main = null
         engineKind = null
         previewHandoff = false
@@ -536,6 +566,7 @@ class PlayerManager @Inject constructor(
             else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         main = p
         preview = null
+        ensureStallWatchdog()
         previewHandoff = false
         demotedChannelId = null
         demotedPinPending = false
@@ -579,6 +610,7 @@ class PlayerManager @Inject constructor(
         }
         forgetHttp(p)
         budget.releasePreview()
+        checkStallWatchdogGated()
     }
 
     private fun attachMainListener(player: ExoPlayer) {
@@ -1048,7 +1080,10 @@ class PlayerManager @Inject constructor(
             releasePreviewLease()
             return null
         }
-        val p = buildPlayer(role = PlayerRole.PREVIEW).also { preview = it }
+        val p = buildPlayer(role = PlayerRole.PREVIEW).also {
+            preview = it
+            ensureStallWatchdog()
+        }
         attachPreviewListener(p)
         p.volume = if (autoPlay) 1f else 0f
         rememberHeaders(headers)
@@ -1093,6 +1128,7 @@ class PlayerManager @Inject constructor(
         demotedPinPending = false
         _previewAlive.value = false
         budget.releasePreview()
+        checkStallWatchdogGated()
     }
 
     fun createMultiView(count: Int): List<ExoPlayer> {
@@ -1232,6 +1268,7 @@ class PlayerManager @Inject constructor(
         _isLiveSeekable.value = false
         _preferredDisplayModeId.value = 0
         budget.releaseFullscreen()
+        checkStallWatchdogGated()
     }
 
     fun currentPreviewPlayer(): ExoPlayer? = preview
@@ -1252,6 +1289,7 @@ class PlayerManager @Inject constructor(
         }
         _isPlaying.value = false
         _miniPlayerTarget.value = null
+        checkStallWatchdogGated()
     }
 
     fun retry() {

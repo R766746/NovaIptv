@@ -16,7 +16,6 @@ import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.SecureStorageException
 import com.nova.iptv.domain.contract.SettingsAccess
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -1152,53 +1151,30 @@ private fun sectionIcon(sec: SettingsSection): androidx.compose.ui.graphics.vect
     SettingsSection.GENERAL -> Icons.Outlined.Tune
 }
 
-private fun defaultSectionHelp(sec: SettingsSection): SettingHelp = when (sec) {
-    SettingsSection.PLAYLISTS -> SettingHelp(
-        title = "Playlists",
-        category = "Sources",
-        description = "Add, update and edit M3U, Xtream Codes and Stalker sources, and combine several into one library.",
-        recommendation = "Update a playlist after your provider adds channels or titles.",
-    )
-    SettingsSection.APPEARANCE -> SettingHelp(
-        title = "Appearance",
-        category = "Interface",
-        description = "Theme, accent colour, list and poster sizes, clock format, animations and text size.",
-    )
-    SettingsSection.GUIDE -> SettingHelp(
-        title = "TV Guide",
-        category = "Programme guide",
-        description = "How the guide looks, its preview, and where programme data comes from.",
-    )
-    SettingsSection.PLAYER -> SettingHelp(
-        title = "Player",
-        category = "Playback",
-        description = "Controls, seeking, picture, buffering and frame-rate matching for live TV and for movies and series.",
-    )
-    SettingsSection.SUBTITLES -> SettingHelp(
-        title = "Subtitles",
-        category = "Subtitles",
-        description = "Subtitle size, the language for online subtitles, and an optional OpenSubtitles account.",
-    )
-    SettingsSection.REMOTE -> SettingHelp(
-        title = "Remote control",
-        category = "Buttons",
-        description = "Choose what OK, the arrows, Menu and the colour buttons do while watching.",
-    )
-    SettingsSection.PARENTAL -> SettingHelp(
-        title = "Parental controls",
-        category = "PIN lock",
-        description = "Lock channel and title groups behind a 4-digit PIN.",
-    )
-    SettingsSection.RECORDINGS -> SettingHelp(
-        title = "Recordings",
-        category = "Storage",
-        description = "Where recordings are saved, extra minutes before and after, and automatic clean-up.",
-    )
-    SettingsSection.GENERAL -> SettingHelp(
-        title = "General",
-        category = "System",
-        description = "Startup screen, backups, artwork and API keys, storage clean-up and app information.",
-    )
+private fun settingHelp(
+    context: Context,
+    titleRes: Int,
+    descRes: Int,
+    categoryRes: Int? = null,
+    recRes: Int? = null,
+    titleArg: String? = null,
+): SettingHelp = SettingHelp(
+    title = if (titleArg != null) context.getString(titleRes, titleArg) else context.getString(titleRes),
+    description = context.getString(descRes),
+    category = categoryRes?.let { context.getString(it) },
+    recommendation = recRes?.let { context.getString(it) },
+)
+
+private fun defaultSectionHelp(context: Context, sec: SettingsSection): SettingHelp = when (sec) {
+    SettingsSection.PLAYLISTS -> settingHelp(context, R.string.settings_help_playlists_title, R.string.settings_help_playlists_desc, R.string.settings_help_cat_sources, R.string.settings_help_playlists_rec)
+    SettingsSection.APPEARANCE -> settingHelp(context, R.string.settings_help_appearance_title, R.string.settings_help_appearance_desc, R.string.settings_help_cat_interface)
+    SettingsSection.GUIDE -> settingHelp(context, R.string.settings_help_tv_guide_title, R.string.settings_help_tv_guide_desc, R.string.settings_help_cat_programme_guide)
+    SettingsSection.PLAYER -> settingHelp(context, R.string.settings_help_player_title, R.string.settings_help_player_desc, R.string.settings_help_cat_playback)
+    SettingsSection.SUBTITLES -> settingHelp(context, R.string.settings_help_subtitles_title, R.string.settings_help_subtitles_desc, R.string.settings_help_cat_subtitles)
+    SettingsSection.REMOTE -> settingHelp(context, R.string.settings_help_remote_control_title, R.string.settings_help_remote_control_desc, R.string.settings_help_cat_buttons)
+    SettingsSection.PARENTAL -> settingHelp(context, R.string.settings_help_parental_controls_title, R.string.settings_help_parental_controls_desc, R.string.settings_help_cat_pin_lock)
+    SettingsSection.RECORDINGS -> settingHelp(context, R.string.settings_help_recordings_title, R.string.settings_help_recordings_desc, R.string.settings_help_cat_storage)
+    SettingsSection.GENERAL -> settingHelp(context, R.string.settings_help_general_title, R.string.settings_help_general_desc, R.string.settings_help_cat_system)
 }
 
 @Composable
@@ -1255,7 +1231,8 @@ fun SettingsScreen(
     val ctx = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
-    var currentHelp by remember(section) { mutableStateOf(defaultSectionHelp(section)) }
+    val context = LocalContext.current
+    var currentHelp by remember(section) { mutableStateOf(defaultSectionHelp(context, section)) }
     val sidebarFocusRequester = remember { FocusRequester() }
     var contentFocused by remember { mutableStateOf(false) }
 
@@ -1341,7 +1318,7 @@ fun SettingsScreen(
                                     if (sec != SettingsSection.PARENTAL || !ParentalSettingsPolicy.requiresPin(settings)) {
                                         section = sec
                                     }
-                                    currentHelp = defaultSectionHelp(sec)
+                                    currentHelp = defaultSectionHelp(context, sec)
                                 }
                             }
                             .focusHighlight(
@@ -1360,7 +1337,7 @@ fun SettingsScreen(
                                     pinGate = true
                                 } else {
                                     section = sec
-                                    currentHelp = defaultSectionHelp(sec)
+                                    currentHelp = defaultSectionHelp(context, sec)
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -1436,12 +1413,7 @@ fun SettingsScreen(
                                     stringResource(R.string.parental_enable),
                                     settings.parentalEnabled,
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Enable Parental Controls",
-                                            category = "Parental Controls",
-                                            description = "Protect sensitive content and adult channel categories behind a 4-digit security PIN.",
-                                            recommendation = "Enable to prevent unauthorized viewing of restricted channels.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_enable_parental_controls_title, R.string.settings_help_enable_parental_controls_desc, R.string.settings_help_cat_parental_controls, R.string.settings_help_enable_parental_controls_rec)
                                     },
                                 ) { enabled ->
                                     if (enabled && settings.parentalPinHash.isBlank()) {
@@ -1458,12 +1430,7 @@ fun SettingsScreen(
                                     badge = if (settings.parentalPinHash.isBlank()) stringResource(R.string.badge_setup) else stringResource(R.string.badge_change),
                                     onClick = { setPinOpen = true },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Parental Security PIN",
-                                            category = "Security",
-                                            description = "Configure or change the 4-digit PIN required to unlock protected channels and parental settings.",
-                                            recommendation = "Choose a memorable 4-digit numeric code.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_parental_security_pin_title, R.string.settings_help_parental_security_pin_desc, R.string.settings_help_cat_security, R.string.settings_help_parental_security_pin_rec)
                                     },
                                 )
                                 Spacer(Modifier.height(14.dp))
@@ -1478,11 +1445,7 @@ fun SettingsScreen(
                                     badge = stringResource(if (parentalGroupsOpen) R.string.badge_hide else R.string.badge_show),
                                     onClick = { parentalGroupsOpen = !parentalGroupsOpen },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Locked Groups",
-                                            category = "Locked Categories",
-                                            description = "Opening a channel or title in a locked group asks for the PIN. Show the list to choose groups.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_locked_groups_title, R.string.settings_help_locked_groups_desc, R.string.settings_help_cat_locked_categories)
                                     },
                                 )
                                 Spacer(Modifier.height(4.dp))
@@ -1492,11 +1455,7 @@ fun SettingsScreen(
                                         value = parentalGroupQuery,
                                         onChange = { parentalGroupQuery = it },
                                         onFocus = {
-                                            currentHelp = SettingHelp(
-                                                title = "Filter Categories",
-                                                category = "Locked Categories",
-                                                description = "Narrow Live, Movie, and Series categories by name.",
-                                            )
+                                            currentHelp = settingHelp(context, R.string.settings_help_filter_categories_title, R.string.settings_help_filter_categories_desc, R.string.settings_help_cat_locked_categories)
                                         },
                                     )
                                     Spacer(Modifier.height(6.dp))
@@ -1512,11 +1471,7 @@ fun SettingsScreen(
                                 group,
                                 group in settings.lockedGroups,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Lock Group: $group",
-                                        category = "Locked Categories",
-                                        description = "When locked, opening channels or VOD titles in this category requires entering your parental PIN.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_lock_group_title, R.string.settings_help_lock_group_desc, R.string.settings_help_cat_locked_categories, null, titleArg = group)
                                 },
                             ) { locked ->
                                 onUpdate { s ->
@@ -1580,12 +1535,7 @@ fun SettingsScreen(
                                 settings.theme,
                                 display = { themeLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Appearance Theme",
-                                        category = "Interface",
-                                        description = "Select your preferred visual style and background contrast.",
-                                        recommendation = "OLED Black gives deepest contrast and is easiest on the eyes in dark viewing rooms.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_appearance_theme_title, R.string.settings_help_appearance_theme_desc, R.string.settings_help_cat_interface, R.string.settings_help_appearance_theme_rec)
                                 },
                                 onChange = onThemeChange,
                             )
@@ -1609,12 +1559,7 @@ fun SettingsScreen(
                                             }
                                             .onFocusChanged {
                                                 if (it.isFocused) {
-                                                    currentHelp = SettingHelp(
-                                                        title = "Accent Color",
-                                                        category = "Interface",
-                                                        description = "Sets the primary highlight color for focused controls, badges, and progress bars.",
-                                                        recommendation = "Brand Gold (#C9A36A) provides 7.9:1 WCAG contrast against dark backgrounds.",
-                                                    )
+                                                    currentHelp = settingHelp(context, R.string.settings_help_accent_color_title, R.string.settings_help_accent_color_desc, R.string.settings_help_cat_interface, R.string.settings_help_accent_color_rec)
                                                 }
                                             }
                                             .glowBorderOnFocus(radius = 14.dp)
@@ -1628,12 +1573,7 @@ fun SettingsScreen(
                                 settings.listStyle,
                                 display = { listStyleLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Channel List Style",
-                                        category = "Interface",
-                                        description = "Choose between standard item layout or compact rows with higher information density.",
-                                        recommendation = "Compact is great for large provider lineups with hundreds of channels.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_channel_list_style_title, R.string.settings_help_channel_list_style_desc, R.string.settings_help_cat_interface, R.string.settings_help_channel_list_style_rec)
                                 },
                             ) { onUpdate { s -> s.copy(listStyle = it) } }
 
@@ -1643,12 +1583,7 @@ fun SettingsScreen(
                                 settings.posterSize,
                                 display = { posterSizeLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Poster Card Size",
-                                        category = "Interface",
-                                        description = "Controls the dimensions of movie and series posters in VOD catalogues.",
-                                        recommendation = "Medium provides an ideal balance of visual fidelity and visible grid rows.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_poster_card_size_title, R.string.settings_help_poster_card_size_desc, R.string.settings_help_cat_interface, R.string.settings_help_poster_card_size_rec)
                                 },
                             ) { onUpdate { s -> s.copy(posterSize = it) } }
 
@@ -1656,11 +1591,7 @@ fun SettingsScreen(
                                 stringResource(R.string.show_numbers),
                                 settings.showNumbers,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Channel Numbers",
-                                        category = "Interface",
-                                        description = "Display sequential stream numbers alongside channel titles in channel lists.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_channel_numbers_title, R.string.settings_help_channel_numbers_desc, R.string.settings_help_cat_interface)
                                 },
                             ) { onUpdate { s -> s.copy(showNumbers = it) } }
 
@@ -1668,12 +1599,7 @@ fun SettingsScreen(
                                 stringResource(R.string.normalize_category_names),
                                 settings.normalizeCategoryNames,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Category Names",
-                                        category = "Interface",
-                                        description = "Display provider category names in a consistent case (for example SPORTS becomes Sports). Stored names and grouping are unchanged; channel and network acronyms such as BBC, HD and 4K are preserved.",
-                                        recommendation = "Recommended On for providers with inconsistent ALL-CAPS and mixed-case categories.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_category_names_title, R.string.settings_help_category_names_desc, R.string.settings_help_cat_interface, R.string.settings_help_category_names_rec)
                                 },
                             ) { onUpdate { s -> s.copy(normalizeCategoryNames = it) } }
 
@@ -1681,11 +1607,7 @@ fun SettingsScreen(
                                 stringResource(R.string.clock_24h),
                                 settings.clock24h,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "24-Hour Clock",
-                                        category = "Interface",
-                                        description = "Show the top-bar clock in 24-hour military format instead of 12-hour AM/PM.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_24_hour_clock_title, R.string.settings_help_24_hour_clock_desc, R.string.settings_help_cat_interface)
                                 },
                             ) { onUpdate { s -> s.copy(clock24h = it) } }
 
@@ -1695,12 +1617,7 @@ fun SettingsScreen(
                                 settings.animSpeed,
                                 display = { animSpeedLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Animation Speed",
-                                        category = "Interface",
-                                        description = "Control the speed of screen transitions, drawer slides, and focus scaling animations.",
-                                        recommendation = "Normal provides smooth easing. Off gives instantaneous navigation on low-power TV sticks.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_animation_speed_title, R.string.settings_help_animation_speed_desc, R.string.settings_help_cat_interface, R.string.settings_help_animation_speed_rec)
                                 },
                             ) { onUpdate { s -> s.copy(animSpeed = it) } }
 
@@ -1710,12 +1627,7 @@ fun SettingsScreen(
                                 settings.fontScale,
                                 display = { "${(it * 100).toInt()}%" },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "UI Font Scale",
-                                        category = "Interface",
-                                        description = "Scale interface typography up or down for optimal viewing distance from your screen.",
-                                        recommendation = "Increase to 110% or 125% if sitting far from your television.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_ui_font_scale_title, R.string.settings_help_ui_font_scale_desc, R.string.settings_help_cat_interface, R.string.settings_help_ui_font_scale_rec)
                                 },
                             ) { onUpdate { s -> s.copy(fontScale = it) } }
 
@@ -1727,12 +1639,7 @@ fun SettingsScreen(
                                 settings.epgHours,
                                 display = { stringResource(R.string.unit_hours, it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Timeline Window",
-                                        category = "TV Guide",
-                                        description = "Number of broadcast hours displayed horizontally across the TV Guide timeline grid.",
-                                        recommendation = "4 hours is recommended for standard TV viewing.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_timeline_window_title, R.string.settings_help_timeline_window_desc, R.string.settings_help_cat_tv_guide, R.string.settings_help_timeline_window_rec)
                                 },
                             ) { onUpdate { s -> s.copy(epgHours = it) } }
 
@@ -1742,12 +1649,7 @@ fun SettingsScreen(
                                 settings.epgRowHeight,
                                 display = { epgRowHeightLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Channel Row Height",
-                                        category = "TV Guide",
-                                        description = "Vertical height of channel rows in the electronic program guide.",
-                                        recommendation = "Compact fits more channels per screen; Comfortable gives larger program titles.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_channel_row_height_title, R.string.settings_help_channel_row_height_desc, R.string.settings_help_cat_tv_guide, R.string.settings_help_channel_row_height_rec)
                                 },
                             ) { onUpdate { s -> s.copy(epgRowHeight = it) } }
 
@@ -1755,11 +1657,7 @@ fun SettingsScreen(
                                 stringResource(R.string.guide_grid_lines),
                                 settings.epgGridLines,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Time Grid Lines",
-                                        category = "TV Guide",
-                                        description = "Display vertical divider lines between half-hour blocks on the guide schedule timeline.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_time_grid_lines_title, R.string.settings_help_time_grid_lines_desc, R.string.settings_help_cat_tv_guide)
                                 },
                             ) { onUpdate { s -> s.copy(epgGridLines = it) } }
 
@@ -1767,12 +1665,7 @@ fun SettingsScreen(
                                 stringResource(R.string.guide_preview),
                                 settings.preview,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Channel Preview",
-                                        category = "TV Guide",
-                                        description = "Displays the currently highlighted channel's live broadcast in the background while browsing the guide.",
-                                        recommendation = "Recommended On for seamless TV channel browsing.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_channel_preview_title, R.string.settings_help_channel_preview_desc, R.string.settings_help_cat_tv_guide, R.string.settings_help_channel_preview_rec)
                                 },
                             ) { onUpdate { s -> s.copy(preview = it) } }
 
@@ -1780,11 +1673,7 @@ fun SettingsScreen(
                                 stringResource(R.string.guide_autoplay),
                                 settings.autoplayPreview,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Autoplay Preview",
-                                        category = "TV Guide",
-                                        description = "Automatically tunes and plays audio/video when lingering on a channel in the TV Guide.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_autoplay_preview_title, R.string.settings_help_autoplay_preview_desc, R.string.settings_help_cat_tv_guide)
                                 },
                             ) { onUpdate { s -> s.copy(autoplayPreview = it) } }
                             
@@ -1809,12 +1698,7 @@ fun SettingsScreen(
                                 value = epgUrl,
                                 onChange = { epgUrl = it },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "XMLTV EPG Source URL",
-                                        category = "EPG Sources",
-                                        description = "Custom XMLTV EPG URL (.xml or .xml.gz) or local file path to supplement channel schedules.",
-                                        recommendation = "Add multiple sources if your IPTV provider has incomplete guide data.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_xmltv_epg_source_url_title, R.string.settings_help_xmltv_epg_source_url_desc, R.string.settings_help_cat_epg_sources, R.string.settings_help_xmltv_epg_source_url_rec)
                                 },
                             )
                             FlowRow(
@@ -1866,11 +1750,7 @@ fun SettingsScreen(
                                 stringResource(R.string.epg_update_start),
                                 settings.updateEpgOnStart,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Update EPG On Start",
-                                        category = "EPG Sync",
-                                        description = "Silently check and download fresh EPG schedules every time the app launches.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_update_epg_on_start_title, R.string.settings_help_update_epg_on_start_desc, R.string.settings_help_cat_epg_sync)
                                 },
                             ) { onUpdate { s -> s.copy(updateEpgOnStart = it) } }
 
@@ -1878,11 +1758,7 @@ fun SettingsScreen(
                                 stringResource(R.string.epg_update_playlist),
                                 settings.updateEpgOnPlaylistChange,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Update on Playlist Switch",
-                                        category = "EPG Sync",
-                                        description = "Automatically fetch the corresponding EPG source whenever switching to another active playlist.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_update_on_playlist_switch_title, R.string.settings_help_update_on_playlist_switch_desc, R.string.settings_help_cat_epg_sync)
                                 },
                             ) { onUpdate { s -> s.copy(updateEpgOnPlaylistChange = it) } }
 
@@ -1892,12 +1768,7 @@ fun SettingsScreen(
                                 settings.epgPastDays,
                                 display = { pluralStringResource(R.plurals.unit_days, it, it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "EPG Past History Days",
-                                        category = "EPG Retention",
-                                        description = "How many days of past TV schedule to retain for catchup and reverse timeline browsing.",
-                                        recommendation = "Set to 3 or 7 days if your provider supports catchup / replay.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_epg_past_history_days_title, R.string.settings_help_epg_past_history_days_desc, R.string.settings_help_cat_epg_retention, R.string.settings_help_epg_past_history_days_rec)
                                 },
                             ) { onUpdate { s -> s.copy(epgPastDays = it) } }
 
@@ -1907,12 +1778,7 @@ fun SettingsScreen(
                                 settings.epgTimeShiftHours,
                                 display = { if (it > 0) "+" + stringResource(R.string.unit_hours, it) else stringResource(R.string.unit_hours, it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "EPG Time Offset",
-                                        category = "EPG Sync",
-                                        description = "Shift schedule timings forward or backward by hours if your provider streams from a different timezone.",
-                                        recommendation = "Use 0 if your provider streams in your local timezone.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_epg_time_offset_title, R.string.settings_help_epg_time_offset_desc, R.string.settings_help_cat_epg_sync, R.string.settings_help_epg_time_offset_rec)
                                 },
                             ) { onUpdate { s -> s.copy(epgTimeShiftHours = it) } }
 
@@ -1922,11 +1788,7 @@ fun SettingsScreen(
                                 badge = if (epgRefresh.active) stringResource(R.string.badge_syncing) else stringResource(R.string.badge_sync),
                                 onClick = { onEpgNow(ctx) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Refresh TV Guide",
-                                        category = "EPG Sync",
-                                        description = "Manually download and re-index the latest program guide schedules from all active sources.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_refresh_tv_guide_title, R.string.settings_help_refresh_tv_guide_desc, R.string.settings_help_cat_epg_sync)
                                 },
                             )
                             if (epgRefresh.active || epgRefresh.message.isNotBlank()) {
@@ -1951,12 +1813,7 @@ fun SettingsScreen(
                                 settings.overlayTimeoutSec,
                                 display = { stringResource(R.string.unit_seconds, it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Overlay Timeout",
-                                        category = "Player Controls",
-                                        description = "Duration in seconds before playback controls, channel banner, and progress bar fade off-screen during playback.",
-                                        recommendation = "5 seconds is recommended for comfortable reading.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_overlay_timeout_title, R.string.settings_help_overlay_timeout_desc, R.string.settings_help_cat_player_controls, R.string.settings_help_overlay_timeout_rec)
                                 },
                             ) { onUpdate { s -> s.copy(overlayTimeoutSec = it) } }
 
@@ -1966,12 +1823,7 @@ fun SettingsScreen(
                                 settings.seekStepSec,
                                 display = { stringResource(R.string.unit_seconds, it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Seek Step",
-                                        category = "Playback",
-                                        description = "Seconds to jump forward or backward when pressing Left / Right arrows during on-demand video.",
-                                        recommendation = "10 or 15 seconds allows quick navigation past intros.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_seek_step_title, R.string.settings_help_seek_step_desc, R.string.settings_help_cat_playback, R.string.settings_help_seek_step_rec)
                                 },
                             ) { onUpdate { s -> s.copy(seekStepSec = it) } }
 
@@ -1981,12 +1833,7 @@ fun SettingsScreen(
                                 settings.aspect,
                                 display = { aspectLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Aspect Ratio",
-                                        category = "Display",
-                                        description = "Scaling mode applied to video output: Fit (maintain aspect ratio), Zoom (crop to screen), or Stretch (fill entire display).",
-                                        recommendation = "Fit is recommended to preserve intended aspect ratio without distortion.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_aspect_ratio_title, R.string.settings_help_aspect_ratio_desc, R.string.settings_help_cat_display, R.string.settings_help_aspect_ratio_rec)
                                 },
                             ) { onUpdate { s -> s.copy(aspect = it) } }
 
@@ -1997,23 +1844,14 @@ fun SettingsScreen(
                                 settings.preferredAudioLanguage,
                                 display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { streamDefault } },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Audio language",
-                                        category = "Playback",
-                                        description = "When a channel or title has several audio tracks, this one plays first. You can still change the track in the player.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_audio_language_title, R.string.settings_help_audio_language_desc, R.string.settings_help_cat_playback)
                                 },
                             ) { onUpdate { s -> s.copy(preferredAudioLanguage = it) } }
                             ToggleRow(
                                 stringResource(R.string.player_auto_next_episode),
                                 settings.autoPlayNextEpisode,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Auto-play Next Episode",
-                                        category = "Series",
-                                        description = "Automatically loads and plays the subsequent episode when the current TV show episode finishes.",
-                                        recommendation = "Recommended On for continuous series binge-watching.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_auto_play_next_episode_title, R.string.settings_help_auto_play_next_episode_desc, R.string.settings_help_cat_series, R.string.settings_help_auto_play_next_episode_rec)
                                 },
                             ) { onUpdate { s -> s.copy(autoPlayNextEpisode = it) } }
 
@@ -2021,12 +1859,7 @@ fun SettingsScreen(
                                 stringResource(R.string.tv_home_continue_watching),
                                 settings.tvHomeContinueWatching,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Continue Watching Row",
-                                        category = "Home Screen",
-                                        description = "Shows resume tiles for recently viewed movies and episodes directly on your TV home screen.",
-                                        recommendation = "When parental controls are active, adult and PIN-locked titles are automatically excluded.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_continue_watching_row_title, R.string.settings_help_continue_watching_row_desc, R.string.settings_help_cat_home_screen, R.string.settings_help_continue_watching_row_rec)
                                 },
                             ) { onUpdate { s -> s.copy(tvHomeContinueWatching = it) } }
 
@@ -2040,12 +1873,7 @@ fun SettingsScreen(
                                 settings.liveBufferSize,
                                 display = { bufferSizeLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live TV Buffer Size",
-                                        category = "Live Streaming",
-                                        description = "Pre-buffered stream cache size. Larger buffers prevent playback stutter on fluctuating internet connections at the expense of a slight live broadcast delay.",
-                                        recommendation = "Medium (5s) is recommended for most home Wi-Fi networks.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_live_tv_buffer_size_title, R.string.settings_help_live_tv_buffer_size_desc, R.string.settings_help_cat_live_streaming, R.string.settings_help_live_tv_buffer_size_rec)
                                 },
                             ) { onUpdate { s -> s.copy(liveBufferSize = it) } }
 
@@ -2053,23 +1881,14 @@ fun SettingsScreen(
                                 stringResource(R.string.player_live_auto_backup),
                                 settings.liveAutoBackup,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Backup source",
-                                        category = "Live TV",
-                                        description = "If a channel stops and does not come back after two reconnect attempts, Vesper plays the same channel from another playlist, or another version of it (HD, FHD, Backup) in the same playlist. At most three switches.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_backup_source_title, R.string.settings_help_backup_source_desc, R.string.settings_help_cat_live_tv)
                                 },
                             ) { onUpdate { s -> s.copy(liveAutoBackup = it) } }
                             ToggleRow(
                                 stringResource(R.string.player_live_afr),
                                 settings.liveAfr,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Auto Frame Rate (AFR)",
-                                        category = "Live Display",
-                                        description = "Dynamically switches your TV's HDMI display refresh rate (50Hz / 59.94Hz / 60Hz) to match the broadcast feed.",
-                                        recommendation = "Recommended On for smooth, judder-free motion in live sports.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_live_auto_frame_rate_afr_title, R.string.settings_help_live_auto_frame_rate_afr_desc, R.string.settings_help_cat_live_display, R.string.settings_help_live_auto_frame_rate_afr_rec)
                                 },
                             ) { onUpdate { s -> s.copy(liveAfr = it) } }
 
@@ -2077,12 +1896,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_live_tunnel),
                                 settings.liveTunneling,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Tunneled Playback",
-                                        category = "Hardware Acceleration",
-                                        description = "Hardware direct-to-display tunneling. Decodes video directly to the display processor to reduce CPU overhead and audio drift.",
-                                        recommendation = "Recommended on supported TV chipsets. Turn off if you experience a black screen.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_live_tunneled_playback_title, R.string.settings_help_live_tunneled_playback_desc, R.string.settings_help_cat_hardware_acceleration, R.string.settings_help_live_tunneled_playback_rec)
                                 },
                             ) { onUpdate { s -> s.copy(liveTunneling = it) } }
 
@@ -2099,12 +1913,7 @@ fun SettingsScreen(
                                     }
                                 },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Live Target Delay",
-                                        category = "Live Edge",
-                                        description = "Target latency behind the real-time live edge. Auto optimizes latency dynamically based on network jitter.",
-                                        recommendation = "Auto or 1.5s gives the closest real-time experience.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_live_target_delay_title, R.string.settings_help_live_target_delay_desc, R.string.settings_help_cat_live_edge, R.string.settings_help_live_target_delay_rec)
                                 },
                             ) { onUpdate { s -> s.copy(liveTargetOffsetMs = it) } }
 
@@ -2118,12 +1927,7 @@ fun SettingsScreen(
                                 settings.bufferSize,
                                 display = { bufferSizeLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Buffer Size",
-                                        category = "On-Demand Playback",
-                                        description = "Pre-buffer duration for Movies and TV Series on demand.",
-                                        recommendation = "Medium or Large is recommended for high-bitrate 4K HDR streams.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_vod_buffer_size_title, R.string.settings_help_vod_buffer_size_desc, R.string.settings_help_cat_on_demand_playback, R.string.settings_help_vod_buffer_size_rec)
                                 },
                             ) { onUpdate { s -> s.copy(bufferSize = it) } }
 
@@ -2131,12 +1935,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_vod_afr),
                                 settings.afr,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Auto Frame Rate (AFR)",
-                                        category = "Cinema Display",
-                                        description = "Switches your TV to 24p mode (23.976 / 24Hz) to match standard theatrical film frame rates.",
-                                        recommendation = "Recommended On to eliminate 3:2 pulldown judder during movie playback.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_vod_auto_frame_rate_afr_title, R.string.settings_help_vod_auto_frame_rate_afr_desc, R.string.settings_help_cat_cinema_display, R.string.settings_help_vod_auto_frame_rate_afr_rec)
                                 },
                             ) { onUpdate { s -> s.copy(afr = it) } }
 
@@ -2144,12 +1943,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_vod_tunnel),
                                 settings.vodTunneling,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "VOD Tunneled Playback",
-                                        category = "Hardware Acceleration",
-                                        description = "Direct hardware video tunneling for on-demand playback.",
-                                        recommendation = "Turn off if you experience audio sync issues or black screens.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_vod_tunneled_playback_title, R.string.settings_help_vod_tunneled_playback_desc, R.string.settings_help_cat_hardware_acceleration, R.string.settings_help_vod_tunneled_playback_rec)
                                 },
                             ) { onUpdate { s -> s.copy(vodTunneling = it) } }
 
@@ -2161,11 +1955,7 @@ fun SettingsScreen(
                                 stringResource(R.string.player_external_vod_only),
                                 settings.externalPlayerVodOnly,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "External Player VOD Only",
-                                        category = "External Player",
-                                        description = "Launch external player only for movies and TV series, retaining the internal ExoPlayer for Live TV. Automatically enabled when an external player package is configured.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_external_player_vod_only_title, R.string.settings_help_external_player_vod_only_desc, R.string.settings_help_cat_external_player)
                                 },
                             ) { onUpdate { s -> ExternalPlayerPolicy.onToggleVodOnly(s, it) } }
 
@@ -2174,12 +1964,7 @@ fun SettingsScreen(
                                 value = settings.externalPlayerPackage,
                                 onChange = { v -> onUpdate { s -> ExternalPlayerPolicy.onPackageChanged(s, v) } },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "External Player Package",
-                                        category = "External Player",
-                                        description = "Android app package to launch for playback. Common options: org.videolan.vlc, com.brouken.player (Just Player), com.mxtech.videoplayer.ad. Setting a package automatically enables external playback for movies and series.",
-                                        recommendation = "Leave empty to use the built-in ExoPlayer engine.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_external_player_package_title, R.string.settings_help_external_player_package_desc, R.string.settings_help_cat_external_player, R.string.settings_help_external_player_package_rec)
                                 },
                             )
                         }
@@ -2199,12 +1984,7 @@ fun SettingsScreen(
                                     )
                                 },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Subtitle Size",
-                                        category = "Subtitles",
-                                        description = "Text font size for embedded and downloaded subtitles.",
-                                        recommendation = "18sp or 22sp is easily readable from 10 feet away on a large screen.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_subtitle_size_title, R.string.settings_help_subtitle_size_desc, R.string.settings_help_cat_subtitles, R.string.settings_help_subtitle_size_rec)
                                 },
                             ) { onUpdate { s -> s.copy(subtitleSize = it) } }
 
@@ -2215,11 +1995,7 @@ fun SettingsScreen(
                                 settings.preferredSubtitleLanguage,
                                 display = { com.nova.iptv.data.player.TrackLanguages.label(it).ifBlank { subtitlesOff } },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Built-in subtitles",
-                                        category = "Subtitles",
-                                        description = "Turns on the stream's own subtitle track in this language whenever there is one. Off shows only subtitles the stream marks as required.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_built_in_subtitles_title, R.string.settings_help_built_in_subtitles_desc, R.string.settings_help_cat_subtitles)
                                 },
                             ) { onUpdate { s -> s.copy(preferredSubtitleLanguage = it) } }
 
@@ -2229,11 +2005,7 @@ fun SettingsScreen(
                                 settings.subtitleLanguage.ifBlank { "en" },
                                 display = { com.nova.iptv.data.player.SubtitleLangs.label(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Online subtitle language",
-                                        category = "Subtitles",
-                                        description = "Language used when searching OpenSubtitles for movies and series.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_online_subtitle_language_title, R.string.settings_help_online_subtitle_language_desc, R.string.settings_help_cat_subtitles)
                                 },
                             ) { onUpdate { s -> s.copy(subtitleLanguage = it) } }
 
@@ -2241,12 +2013,7 @@ fun SettingsScreen(
                                 stringResource(R.string.subs_auto),
                                 settings.openSubtitlesAuto,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OpenSubtitles Auto-Download",
-                                        category = "Subtitles",
-                                        description = "Automatically searches and downloads subtitles from OpenSubtitles.com if the video lacks embedded tracks.",
-                                        recommendation = if (BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()) "Built-in API key active." else "Requires custom API key below.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_opensubtitles_auto_download_title, R.string.settings_help_opensubtitles_auto_download_desc, R.string.settings_help_cat_subtitles)
                                 },
                             ) { onUpdate { s -> s.copy(openSubtitlesAuto = it) } }
 
@@ -2255,12 +2022,7 @@ fun SettingsScreen(
                                 value = settings.openSubtitlesKey,
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesKey = v.trim()) } },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OpenSubtitles API Key",
-                                        category = "Subtitles API",
-                                        description = "Personal Consumer API key from opensubtitles.com. Leave empty to use the application's built-in key.",
-                                        recommendation = "Free API keys can be requested at opensubtitles.com/api.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_opensubtitles_api_key_title, R.string.settings_help_opensubtitles_api_key_desc, R.string.settings_help_cat_subtitles_api, R.string.settings_help_opensubtitles_api_key_rec)
                                 },
                             )
 
@@ -2269,11 +2031,7 @@ fun SettingsScreen(
                                 value = settings.openSubtitlesUser,
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesUser = v.trim()) } },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OpenSubtitles Account",
-                                        category = "Subtitles Account",
-                                        description = "Log in with your OpenSubtitles account for higher daily download limits and VIP ad-free subtitle access.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_opensubtitles_account_title, R.string.settings_help_opensubtitles_account_desc, R.string.settings_help_cat_subtitles_account)
                                 },
                             )
 
@@ -2283,11 +2041,7 @@ fun SettingsScreen(
                                 onChange = { v -> onUpdate { s -> s.copy(openSubtitlesPassword = v) } },
                                 secret = true,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OpenSubtitles Password",
-                                        category = "Subtitles Account",
-                                        description = "Your OpenSubtitles account password. Stored securely on device.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_opensubtitles_password_title, R.string.settings_help_opensubtitles_password_desc, R.string.settings_help_cat_subtitles_account)
                                 },
                             )
 
@@ -2322,12 +2076,7 @@ fun SettingsScreen(
                                 settings.remoteOkShortAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OK / Center (Short Press)",
-                                        category = "Selection Key",
-                                        description = "Action triggered when clicking the center OK or Select button during playback.",
-                                        recommendation = "Show Playback Controls is standard TV behavior.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_ok_center_short_press_title, R.string.settings_help_ok_center_short_press_desc, R.string.settings_help_cat_selection_key, R.string.settings_help_ok_center_short_press_rec)
                                 },
                             ) { onUpdate { s -> s.copy(remoteOkShortAction = it) } }
 
@@ -2337,12 +2086,7 @@ fun SettingsScreen(
                                 settings.remoteOkLongAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "OK / Center (Long Press)",
-                                        category = "Selection Key",
-                                        description = "Action triggered when pressing and holding the OK button for 0.5 seconds.",
-                                        recommendation = "Quick Channel List enables instant zap browsing.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_ok_center_long_press_title, R.string.settings_help_ok_center_long_press_desc, R.string.settings_help_cat_selection_key, R.string.settings_help_ok_center_long_press_rec)
                                 },
                             ) { onUpdate { s -> s.copy(remoteOkLongAction = it) } }
 
@@ -2356,11 +2100,7 @@ fun SettingsScreen(
                                 settings.remoteUpAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Up Arrow (Live TV)",
-                                        category = "D-Pad Live",
-                                        description = "Action triggered when pressing Up on your remote during live broadcast playback.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_up_arrow_live_tv_title, R.string.settings_help_up_arrow_live_tv_desc, R.string.settings_help_cat_d_pad_live)
                                 },
                             ) { onUpdate { s -> s.copy(remoteUpAction = it) } }
 
@@ -2370,11 +2110,7 @@ fun SettingsScreen(
                                 settings.remoteDownAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Down Arrow (Live TV)",
-                                        category = "D-Pad Live",
-                                        description = "Action triggered when pressing Down on your remote during live broadcast playback.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_down_arrow_live_tv_title, R.string.settings_help_down_arrow_live_tv_desc, R.string.settings_help_cat_d_pad_live)
                                 },
                             ) { onUpdate { s -> s.copy(remoteDownAction = it) } }
 
@@ -2384,11 +2120,7 @@ fun SettingsScreen(
                                 settings.remoteLeftLiveAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Left Arrow (Live TV)",
-                                        category = "D-Pad Live",
-                                        description = "Action triggered when pressing Left on your remote during live broadcast playback.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_left_arrow_live_tv_title, R.string.settings_help_left_arrow_live_tv_desc, R.string.settings_help_cat_d_pad_live)
                                 },
                             ) { onUpdate { s -> s.copy(remoteLeftLiveAction = it) } }
 
@@ -2398,11 +2130,7 @@ fun SettingsScreen(
                                 settings.remoteRightLiveAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Right Arrow (Live TV)",
-                                        category = "D-Pad Live",
-                                        description = "Action triggered when pressing Right on your remote during live broadcast playback.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_right_arrow_live_tv_title, R.string.settings_help_right_arrow_live_tv_desc, R.string.settings_help_cat_d_pad_live)
                                 },
                             ) { onUpdate { s -> s.copy(remoteRightLiveAction = it) } }
 
@@ -2416,12 +2144,7 @@ fun SettingsScreen(
                                 settings.remoteLeftVodAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Left Arrow (VOD)",
-                                        category = "D-Pad Movies & Series",
-                                        description = "Action triggered when pressing Left during on-demand video playback.",
-                                        recommendation = "Seek Backward is recommended.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_left_arrow_vod_title, R.string.settings_help_left_arrow_vod_desc, R.string.settings_help_cat_d_pad_movies_series, R.string.settings_help_left_arrow_vod_rec)
                                 },
                             ) { onUpdate { s -> s.copy(remoteLeftVodAction = it) } }
 
@@ -2431,12 +2154,7 @@ fun SettingsScreen(
                                 settings.remoteRightVodAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Right Arrow (VOD)",
-                                        category = "D-Pad Movies & Series",
-                                        description = "Action triggered when pressing Right during on-demand video playback.",
-                                        recommendation = "Seek Forward is recommended.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_right_arrow_vod_title, R.string.settings_help_right_arrow_vod_desc, R.string.settings_help_cat_d_pad_movies_series, R.string.settings_help_right_arrow_vod_rec)
                                 },
                             ) { onUpdate { s -> s.copy(remoteRightVodAction = it) } }
 
@@ -2450,11 +2168,7 @@ fun SettingsScreen(
                                 settings.remoteMenuAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Menu / Info Key",
-                                        category = "Special Buttons",
-                                        description = "Action triggered when pressing Menu, Guide, or Info on your TV remote.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_menu_info_key_title, R.string.settings_help_menu_info_key_desc, R.string.settings_help_cat_special_buttons)
                                 },
                             ) { onUpdate { s -> s.copy(remoteMenuAction = it) } }
 
@@ -2464,11 +2178,7 @@ fun SettingsScreen(
                                 settings.remoteRedAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Red Button",
-                                        category = "Color Shortcuts",
-                                        description = "Shortcut assigned to the Red button on traditional European and IPTV remotes.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_red_button_title, R.string.settings_help_red_button_desc, R.string.settings_help_cat_color_shortcuts)
                                 },
                             ) { onUpdate { s -> s.copy(remoteRedAction = it) } }
 
@@ -2478,11 +2188,7 @@ fun SettingsScreen(
                                 settings.remoteGreenAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Green Button",
-                                        category = "Color Shortcuts",
-                                        description = "Shortcut assigned to the Green button on your TV remote.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_green_button_title, R.string.settings_help_green_button_desc, R.string.settings_help_cat_color_shortcuts)
                                 },
                             ) { onUpdate { s -> s.copy(remoteGreenAction = it) } }
 
@@ -2492,11 +2198,7 @@ fun SettingsScreen(
                                 settings.remoteYellowAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Yellow Button",
-                                        category = "Color Shortcuts",
-                                        description = "Shortcut assigned to the Yellow button on your TV remote.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_yellow_button_title, R.string.settings_help_yellow_button_desc, R.string.settings_help_cat_color_shortcuts)
                                 },
                             ) { onUpdate { s -> s.copy(remoteYellowAction = it) } }
 
@@ -2506,11 +2208,7 @@ fun SettingsScreen(
                                 settings.remoteBlueAction,
                                 display = { remoteActionLabels.getValue(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Blue Button",
-                                        category = "Color Shortcuts",
-                                        description = "Shortcut assigned to the Blue button on your TV remote.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_blue_button_title, R.string.settings_help_blue_button_desc, R.string.settings_help_cat_color_shortcuts)
                                 },
                             ) { onUpdate { s -> s.copy(remoteBlueAction = it) } }
                         }
@@ -2531,12 +2229,7 @@ fun SettingsScreen(
                                     else onUpdate { s -> s.copy(recTreeUri = "") }
                                 },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Recording Storage Location",
-                                        category = "DVR Storage",
-                                        description = "Folder on internal storage or attached USB drive where scheduled and live stream recordings will be saved.",
-                                        recommendation = "External USB storage formatted as FAT32 or exFAT is recommended for extended recording capacity.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_recording_storage_location_title, R.string.settings_help_recording_storage_location_desc, R.string.settings_help_cat_dvr_storage, R.string.settings_help_recording_storage_location_rec)
                                 },
                             )
                             Spacer(Modifier.height(10.dp))
@@ -2612,12 +2305,7 @@ fun SettingsScreen(
                                 settings.recPaddingMin,
                                 display = { "${it} min" },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Recording Padding Minutes",
-                                        category = "DVR Schedule",
-                                        description = "Additional buffer minutes added before start time and after end time of scheduled recordings.",
-                                        recommendation = "3 or 5 minutes prevents missed endings during live sports or broadcast overruns.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_recording_padding_minutes_title, R.string.settings_help_recording_padding_minutes_desc, R.string.settings_help_cat_dvr_schedule, R.string.settings_help_recording_padding_minutes_rec)
                                 },
                             ) { onUpdate { s -> s.copy(recPaddingMin = it) } }
 
@@ -2625,12 +2313,7 @@ fun SettingsScreen(
                                 stringResource(R.string.rec_delete_watched),
                                 settings.recDeleteWatched,
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Auto-Delete Watched",
-                                        category = "DVR Retention",
-                                        description = "Automatically deletes recorded programs once watched in full to reclaim storage space.",
-                                        recommendation = "Turn on if recording to limited internal TV flash storage.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_auto_delete_watched_title, R.string.settings_help_auto_delete_watched_desc, R.string.settings_help_cat_dvr_retention, R.string.settings_help_auto_delete_watched_rec)
                                 },
                             ) { onUpdate { s -> s.copy(recDeleteWatched = it) } }
                         }
@@ -2641,12 +2324,7 @@ fun SettingsScreen(
                                 settings.startupMode,
                                 display = { startupLabel(it) },
                                 onFocus = {
-                                    currentHelp = SettingHelp(
-                                        title = "Startup Screen",
-                                        category = "System",
-                                        description = "Screen presented when the application launches: Last Played Channel, TV Guide, or Home Dashboard.",
-                                        recommendation = "Last Channel gives an instant cable TV feel upon turning on.",
-                                    )
+                                    currentHelp = settingHelp(context, R.string.settings_help_startup_screen_title, R.string.settings_help_startup_screen_desc, R.string.settings_help_cat_system, R.string.settings_help_startup_screen_rec)
                                 },
                             ) { onUpdate { s -> s.copy(startupMode = it) } }
 
@@ -2669,12 +2347,7 @@ fun SettingsScreen(
                                         }
                                     },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Export Backup",
-                                            category = "Backup & Data",
-                                            description = "Exports all playlists, custom channels, locked groups, and settings into a JSON backup file.",
-                                            recommendation = "Save backup files to external USB storage or network share for safekeeping.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_export_backup_title, R.string.settings_help_export_backup_desc, R.string.settings_help_cat_backup_data, R.string.settings_help_export_backup_rec)
                                     },
                                 )
 
@@ -2694,11 +2367,7 @@ fun SettingsScreen(
                                         }
                                     },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Restore Backup",
-                                            category = "Backup & Data",
-                                            description = "Restores all configurations and saved playlists from a previously exported JSON backup file.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_restore_backup_title, R.string.settings_help_restore_backup_desc, R.string.settings_help_cat_backup_data)
                                     },
                                 )
                             }
@@ -2709,12 +2378,7 @@ fun SettingsScreen(
                                     value = settings.tmdbKey,
                                     onChange = { v -> onUpdate { s -> s.copy(tmdbKey = v.trim()) } },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "TMDB API Key",
-                                            category = "Metadata",
-                                            description = "Personal v3 API key from themoviedb.org used to fetch high-resolution backdrops, plot summaries, and cast lists.",
-                                            recommendation = "Get a free API key at themoviedb.org/settings/api to unlock rich movie artwork.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_tmdb_api_key_title, R.string.settings_help_tmdb_api_key_desc, R.string.settings_help_cat_metadata, R.string.settings_help_tmdb_api_key_rec)
                                     },
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -2723,12 +2387,7 @@ fun SettingsScreen(
                                     value = settings.omdbKey,
                                     onChange = { v -> onUpdate { s -> s.copy(omdbKey = v.trim()) } },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "OMDb API Key",
-                                            category = "Metadata",
-                                            description = "Optional API key from omdbapi.com used for IMDb ratings, Rotten Tomatoes scores, and awards information.",
-                                            recommendation = "Free keys are available at omdbapi.com.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_omdb_api_key_title, R.string.settings_help_omdb_api_key_desc, R.string.settings_help_cat_metadata, R.string.settings_help_omdb_api_key_rec)
                                     },
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -2738,12 +2397,7 @@ fun SettingsScreen(
                                     badge = if (enrich.running) stringResource(R.string.badge_running) else stringResource(R.string.badge_fetch),
                                     onClick = onFillArtwork,
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Enrich Missing Artwork",
-                                            category = "Metadata",
-                                            description = "Scans all imported movies and series in the background and downloads posters and descriptions from TMDB.",
-                                            recommendation = "Run once after adding a large VOD playlist to fill missing poster art.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_enrich_missing_artwork_title, R.string.settings_help_enrich_missing_artwork_desc, R.string.settings_help_cat_metadata, R.string.settings_help_enrich_missing_artwork_rec)
                                     },
                                 )
                                 if (enrich.message.isNotBlank()) {
@@ -2774,11 +2428,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_clear),
                                     onClick = onClearCaches,
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Clear Storage Cache",
-                                            category = "Maintenance",
-                                            description = "Frees up local TV flash storage by clearing cached channel logos, poster thumbnails, and temporary network data.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_clear_storage_cache_title, R.string.settings_help_clear_storage_cache_desc, R.string.settings_help_cat_maintenance)
                                     },
                                 )
 
@@ -2788,11 +2438,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_reset),
                                     onClick = { confirmClearFavorites = true },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Clear Favorites",
-                                            category = "Maintenance",
-                                            description = "Removes all channels from your saved favorites list.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_clear_favorites_title, R.string.settings_help_clear_favorites_desc, R.string.settings_help_cat_maintenance)
                                     },
                                 )
 
@@ -2802,11 +2448,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_reset),
                                     onClick = { confirmClearHistory = true },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Clear Watch History",
-                                            category = "Maintenance",
-                                            description = "Clears resume points and playback progress for all movies and TV shows.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_clear_watch_history_title, R.string.settings_help_clear_watch_history_desc, R.string.settings_help_cat_maintenance)
                                     },
                                 )
                             }
@@ -2818,11 +2460,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_manage),
                                     onClick = onSubscription,
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Subscription & Pro Features",
-                                            category = "Licensing",
-                                            description = "Preview planned Premium features. Premium is coming in a future update; purchases are not available in this free release.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_subscription_pro_features_title, R.string.settings_help_subscription_pro_features_desc, R.string.settings_help_cat_licensing)
                                     },
                                 )
                             }
@@ -2842,11 +2480,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_run),
                                     onClick = onDiagnostics,
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Hardware Diagnostics",
-                                            category = "Diagnostics",
-                                            description = "Runs comprehensive checks on available memory, network ping/bandwidth, and device hardware video decoders.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_hardware_diagnostics_title, R.string.settings_help_hardware_diagnostics_desc, R.string.settings_help_cat_diagnostics)
                                     },
                                 )
 
@@ -2896,12 +2530,7 @@ fun SettingsScreen(
                                         }
                                     },
                                     onFocus = {
-                                        currentHelp = SettingHelp(
-                                            title = "Reset All Settings",
-                                            category = "Danger Zone",
-                                            description = "Restores all player, guide, and appearance settings back to their factory default values. Your playlists and favorites will NOT be deleted.",
-                                            recommendation = "Use this if you experience unexpected playback issues or wish to start fresh.",
-                                        )
+                                        currentHelp = settingHelp(context, R.string.settings_help_reset_all_settings_title, R.string.settings_help_reset_all_settings_desc, R.string.settings_help_cat_danger_zone, R.string.settings_help_reset_all_settings_rec)
                                     },
                                 )
                             }

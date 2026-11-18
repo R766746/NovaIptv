@@ -91,13 +91,10 @@ fun LocalMediaBrowser(
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
 
-    val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(
-            Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.READ_MEDIA_AUDIO,
-        )
-    } else {
+    val requiredPermissions = if (Build.VERSION.SDK_INT <= 32) {
         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    } else {
+        emptyArray()
     }
 
     var hasPermission by remember {
