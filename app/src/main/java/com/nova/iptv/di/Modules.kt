@@ -13,6 +13,7 @@ import com.nova.iptv.data.billing.MonetizationConfig
 import com.nova.iptv.data.billing.RevenueCatBillingGateway
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
+import com.nova.iptv.domain.contract.SecureStorageException
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistRepositoryImpl
 import com.nova.iptv.data.remote.ItunesApi
@@ -50,9 +51,9 @@ object DatabaseModule {
         Room.databaseBuilder(context, NovaDatabase::class.java, "nova.db")
             .addMigrations(
                 *NovaDatabase.migrations { playlistId, password ->
-                    check(
-                        passwordVault.preserveLegacyPasswordForMigration(playlistId, password),
-                    ) { "Credential migration storage is unavailable" }
+                    if (!passwordVault.preserveLegacyPasswordForMigration(playlistId, password)) {
+                        throw SecureStorageException("Credential migration storage is unavailable for playlist $playlistId")
+                    }
                 },
             )
             .build()

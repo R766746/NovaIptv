@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.nova.iptv.domain.contract.SecureStorageException
 import com.nova.iptv.data.local.dao.ChannelDao
 import com.nova.iptv.data.local.dao.ChannelGroupPositionDao
 import com.nova.iptv.data.local.dao.ChannelOverrideDao
@@ -173,7 +174,15 @@ abstract class NovaDatabase : RoomDatabase() {
                     val idColumn = cursor.getColumnIndexOrThrow("id")
                     val passwordColumn = cursor.getColumnIndexOrThrow("passwordEnc")
                     while (cursor.moveToNext()) {
-                        storeLegacyPassword(cursor.getString(idColumn), cursor.getString(passwordColumn))
+                        val id = cursor.getString(idColumn)
+                        val password = cursor.getString(passwordColumn)
+                        try {
+                            storeLegacyPassword(id, password)
+                        } catch (e: SecureStorageException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            throw SecureStorageException("Failed to secure legacy password for playlist $id", t)
+                        }
                     }
                 }
                 db.execSQL(
