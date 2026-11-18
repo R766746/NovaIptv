@@ -5,8 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -161,7 +162,7 @@ class PinDialogTest {
 
         assertEquals(listOf("1234"), submitted)
         rule.onNodeWithText("Incorrect PIN").assertIsDisplayed()
-        rule.onNode(hasSetTextAction()).assertTextEquals("")
+        assertEquals("", rule.onNode(hasSetTextAction()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text ?: "")
 
         // 2nd attempt: type "5678" while error already true
         rule.onNode(hasSetTextAction()).performTextInput("5678")
@@ -170,10 +171,10 @@ class PinDialogTest {
         assertEquals(listOf("1234", "5678"), submitted)
         rule.onNodeWithText("Incorrect PIN").assertIsDisplayed()
         // Cleared again after 2nd consecutive failure and allow immediate re-entry
-        rule.onNode(hasSetTextAction()).assertTextEquals("")
+        assertEquals("", rule.onNode(hasSetTextAction()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text ?: "")
 
         // 3rd attempt: immediate re-entry
         rule.onNode(hasSetTextAction()).performTextInput("9999")
-        rule.onNode(hasSetTextAction()).assertTextEquals("••••")
+        assertEquals("••••", rule.onNode(hasSetTextAction()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text ?: "")
     }
 }
