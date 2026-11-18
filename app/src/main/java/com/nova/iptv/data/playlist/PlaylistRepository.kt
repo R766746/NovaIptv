@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.take
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -279,6 +280,38 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun migrateStalkerMacsToVault(): Int
 }
 
+object PlaylistPagingPolicy {
+    fun channelConfig(
+        pageSize: Int = 80,
+        initialLoadSize: Int = 160,
+        prefetchDistance: Int = 80,
+    ): PagingConfig {
+        val maxSize = maxOf(pageSize * 8, pageSize + 2 * prefetchDistance)
+        return PagingConfig(
+            pageSize = pageSize,
+            initialLoadSize = initialLoadSize,
+            prefetchDistance = prefetchDistance,
+            enablePlaceholders = false,
+            maxSize = maxSize,
+        )
+    }
+
+    fun vodConfig(
+        pageSize: Int = 160,
+        initialLoadSize: Int = 320,
+        prefetchDistance: Int = 160,
+    ): PagingConfig {
+        val maxSize = maxOf(pageSize * 8, pageSize + 2 * prefetchDistance)
+        return PagingConfig(
+            pageSize = pageSize,
+            initialLoadSize = initialLoadSize,
+            prefetchDistance = prefetchDistance,
+            enablePlaceholders = false,
+            maxSize = maxSize,
+        )
+    }
+}
+
 @Singleton
 class PlaylistRepositoryImpl(
     db: NovaDatabase? = null,
@@ -323,6 +356,7 @@ class PlaylistRepositoryImpl(
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
     private val macCache = ConcurrentHashMap<String, String>()
+    private val scopeResolutionCache = ConcurrentHashMap<String, Flow<ScopeResolution>>()
 
     private fun overrideFlow(playlistId: String): Flow<Map<String, ChannelOverrideEntity>> =
         db.channelOverrides().observeByPlaylist(playlistId).map { rows -> rows.associateBy { it.channelId } }
@@ -442,7 +476,7 @@ class PlaylistRepositoryImpl(
         rows.map { resolvedChannel(it, overrides, creds) }
     }
 
-    private data class ScopeResolution(
+    internal data class ScopeResolution(
         val overrides: Map<String, ChannelOverrideEntity>,
         val credentials: Map<String, XtreamCreds>,
     )
@@ -462,6 +496,13 @@ class PlaylistRepositoryImpl(
                     credentials = values.associate { it.first to it.third },
                 )
             }
+        }
+    }
+
+    internal fun cachedScopeResolution(sources: List<Playlist>): Flow<ScopeResolution> {
+        val key = sources.joinToString(";") { "${it.id}:${it.enabled}:${it.username}:${it.url}" }
+        return scopeResolutionCache.computeIfAbsent(key) {
+            scopeResolution(sources)
         }
     }
 
@@ -542,16 +583,11 @@ class PlaylistRepositoryImpl(
                     ORDER BY $order
                 """.trimIndent()
             }
-            Pager(
-                PagingConfig(
-                    pageSize = 80,
-                    initialLoadSize = 160,
-                    prefetchDistance = 80,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
-                val resolution = scopeResolution(sources).first()
+            val pagerFlow = Pager(
+                PlaylistPagingPolicy.channelConfig(),
+            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow
+            val resolutionFlow = cachedScopeResolution(sources)
+            combine(pagerFlow, resolutionFlow.take(1)) { page, resolution ->
                 page.map { row ->
                     resolvedChannel(
                         row,
@@ -744,16 +780,11 @@ class PlaylistRepositoryImpl(
                 query = query,
                 sort = sort,
             )
-            Pager(
-                PagingConfig(
-                    pageSize = 160,
-                    initialLoadSize = 320,
-                    prefetchDistance = 160,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) }.flow.map { rows ->
-                val resolution = scopeResolution(sources).first()
+            val pagerFlow = Pager(
+                PlaylistPagingPolicy.vodConfig(),
+            ) { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) }.flow
+            val resolutionFlow = cachedScopeResolution(sources)
+            combine(pagerFlow, resolutionFlow.take(1)) { rows, resolution ->
                 rows.map { row ->
                     XtreamUrls.playable(
                         row.toModel(),
@@ -1328,6 +1359,7 @@ class PlaylistRepositoryImpl(
     override suspend fun upsertPlaylist(playlist: Playlist) {
         credsCache.remove(playlist.id)
         macCache.remove(playlist.id)
+        scopeResolutionCache.clear()
         if (playlist.resolvedPassword.isNotBlank()) {
             val currentPw = vault.getPassword(playlist.id)
             if (currentPw != playlist.resolvedPassword) {
@@ -1413,6 +1445,7 @@ class PlaylistRepositoryImpl(
         gate.withDeletionAdmission(id) {
             credsCache.remove(id)
             macCache.remove(id)
+            scopeResolutionCache.clear()
             genreIdfCache.keys.removeIf { it.startsWith("$id:") || it.startsWith("${id}_") }
             val scheduledRecordings = db.recordings().byPlaylist(id)
             db.deletePlaylistRows(id)
@@ -1453,6 +1486,7 @@ class PlaylistRepositoryImpl(
             }
         credsCache.remove(playlist.id)
         macCache.remove(playlist.id)
+        scopeResolutionCache.clear()
         genreIdfCache.keys.removeIf { it.startsWith("${playlist.id}:") || it.startsWith("${playlist.id}_") }
         // Refresh reconciliation must include hidden rows; otherwise a refresh
         // silently unhides them and loses their preserved local state.
