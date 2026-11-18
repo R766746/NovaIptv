@@ -364,6 +364,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okio)
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.androidx.junit)

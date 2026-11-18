@@ -208,6 +208,12 @@ class PlayerManager @Inject constructor(
                 .distinctUntilChanged()
                 .collect { main?.let(::applyLanguagePreferences) }
         }
+        scope.launch {
+            settings.settings
+                .map { it.liveTunneling to it.vodTunneling }
+                .distinctUntilChanged()
+                .collect { main?.let { player -> applyTunneling(player, engineKind) } }
+        }
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.registerDefaultNetworkCallback(networkCallback)

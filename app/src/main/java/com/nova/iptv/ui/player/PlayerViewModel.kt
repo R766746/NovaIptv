@@ -478,6 +478,7 @@ class PlayerViewModel @Inject constructor(
                 }
                 return@launch
             }
+            var resolvedEpisode: Episode? = null
             when {
                 target.kind.equals("MOVIE", true) -> {
                     val vod = playlists.getVod(target.id)
@@ -496,6 +497,7 @@ class PlayerViewModel @Inject constructor(
                         playlists.getEpisode(target.id)
                             ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
                     } else null
+                    resolvedEpisode = ep
                     val series = directVod ?: ep?.let { playlists.getVod(it.seriesId) }
                     val lock = settings.settings.value.asLockSettings()
                     if (MobileParentalPolicy.shouldGatePlayback(series, target.id, unlockedVod, lock)) {
@@ -509,8 +511,7 @@ class PlayerViewModel @Inject constructor(
                 }
             }
             if (target.kind.equals("SERIES", true)) {
-                val episode = playlists.getEpisode(target.id)
-                    ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                val episode = resolvedEpisode
                 if (episode != null) {
                     episodeQueue = runCatching { playlists.episodes(episode.seriesId).first() }.getOrDefault(emptyList())
                     episodeIndex = episodeQueue.indexOfFirst { it.id == episode.id }

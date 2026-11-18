@@ -64,8 +64,66 @@ class VodPageQueryTest {
     fun genreIsTrimmedAndBound() {
         val query = VodPageQuery.build(scopeId = "pl1", kind = "MOVIE", genre = "  Action  ")
         assertBound(query)
-        assertTrue(query.sql.contains("TRIM(v.genresCsv) = ?"))
+        assertTrue(query.sql.contains("(',' || REPLACE(REPLACE(v.genresCsv, ', ', ','), ' ,', ',') || ',') LIKE '%,' || ? || ',%'"))
         assertEquals(listOf<Any>("pl1", "MOVIE", "Action"), query.args)
+    }
+
+    @Test
+    fun multiGenreExactTokenMatchingInSqlite() {
+        // BUG-29: Verify exact token matching matches "Action" and "Thriller" in "Action, Thriller",
+        // but does NOT match substring "Act".
+        java.sql.DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE vod (
+                        pk INTEGER PRIMARY KEY,
+                        playlistId TEXT,
+                        kind TEXT,
+                        genresCsv TEXT,
+                        watchlist INTEGER,
+                        title TEXT,
+                        addedMs INTEGER,
+                        xtreamId TEXT
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    INSERT INTO vod (pk, playlistId, kind, genresCsv, watchlist, title, addedMs, xtreamId)
+                    VALUES (1, 'pl1', 'MOVIE', 'Action, Thriller', 0, 'Die Hard', 0, '101')
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    INSERT INTO vod (pk, playlistId, kind, genresCsv, watchlist, title, addedMs, xtreamId)
+                    VALUES (2, 'pl1', 'MOVIE', 'Drama', 0, 'The Godfather', 0, '102')
+                    """.trimIndent(),
+                )
+            }
+
+            fun queryGenre(genre: String): List<String> {
+                val page = VodPageQuery.build(scopeId = "pl1", kind = "MOVIE", genre = genre)
+                val results = mutableListOf<String>()
+                conn.prepareStatement(page.sql).use { ps ->
+                    page.args.forEachIndexed { index, arg ->
+                        ps.setObject(index + 1, arg)
+                    }
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            results.add(rs.getString("title"))
+                        }
+                    }
+                }
+                return results
+            }
+
+            assertEquals(listOf("Die Hard"), queryGenre("Action"))
+            assertEquals(listOf("Die Hard"), queryGenre("Thriller"))
+            assertEquals(emptyList<String>(), queryGenre("Act"))
+            assertEquals(emptyList<String>(), queryGenre("ill"))
+            assertEquals(listOf("The Godfather"), queryGenre("Drama"))
+        }
     }
 
     @Test

@@ -51,7 +51,7 @@ internal object VodPageQuery {
             args += it
         }
         genre?.takeIf(String::isNotBlank)?.let {
-            clauses += "TRIM(v.genresCsv) = ?"
+            clauses += "(',' || REPLACE(REPLACE(v.genresCsv, ', ', ','), ' ,', ',') || ',') LIKE '%,' || ? || ',%'"
             args += it.trim()
         }
         if (continueWatching) {
