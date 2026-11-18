@@ -104,6 +104,15 @@ class PlayerManager @Inject constructor(
     /** Reconnect attempts in a row on the fullscreen live stream; 0 once it plays. */
     private val _mainLiveFailures = MutableStateFlow(0)
     val mainLiveFailures: StateFlow<Int> = _mainLiveFailures
+    internal val lifecyclePolicy = BackgroundPlaybackPolicy()
+
+    val pausedByBackground: Boolean
+        get() = lifecyclePolicy.pausedByBackground
+
+    @Volatile
+    var isCasting: Boolean = false
+
+    private var isInternalLifecyclePause = false
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private var lastKnownVodPositionMs: Long = 0L
     private var vodRetryRunnable: Runnable? = null
@@ -322,6 +331,7 @@ class PlayerManager @Inject constructor(
     }
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
+        lifecyclePolicy.reset()
         cancelLiveRetry()
         _mainLiveFailures.value = 0
         cancelVodRetry()
@@ -446,6 +456,7 @@ class PlayerManager @Inject constructor(
      */
     fun returnLiveToPreview(hostAlwaysAutoplays: Boolean = true): Boolean {
         val p = main ?: return false
+        lifecyclePolicy.reset()
         if (_target.value?.kind.equals("LIVE", true) != true) return false
         if (!settings.settings.value.preview) return false
         previewUrl = _target.value?.url ?: previewUrl
@@ -627,6 +638,9 @@ class PlayerManager @Inject constructor(
                 applyAfr(player)
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!isInternalLifecyclePause) {
+                    lifecyclePolicy.reset()
+                }
                 if (player === main && _target.value?.kind.equals("LIVE", true) == false) {
                     if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
                         startVodWatchdog(player)
@@ -1146,16 +1160,53 @@ class PlayerManager @Inject constructor(
         if (!keepBudget) budget.releaseMultiView()
     }
 
-    fun onActivityStop(configChange: Boolean) {
+    fun onActivityStop(keepPlaying: Boolean, isCasting: Boolean = this.isCasting) {
         releasePreview()
         releaseMultiView()
-        if (!configChange) {
+        val playWhenReady = main?.playWhenReady == true
+        val decision = lifecyclePolicy.onActivityStop(keepPlaying, playWhenReady, isCasting)
+        if (decision.shouldPause) {
             cancelLiveRetry(main)
-            main?.playWhenReady = false
+            isInternalLifecyclePause = true
+            try {
+                main?.playWhenReady = false
+            } finally {
+                isInternalLifecyclePause = false
+            }
         }
     }
 
+    fun onActivityStart(inPip: Boolean = false, isCasting: Boolean = this.isCasting) {
+        val hasPlayer = main != null
+        val decision = lifecyclePolicy.onActivityStart(hasPlayer, inPip, isCasting)
+        if (decision.shouldResume) {
+            isInternalLifecyclePause = true
+            try {
+                main?.playWhenReady = true
+            } finally {
+                isInternalLifecyclePause = false
+            }
+        }
+    }
+
+    fun pause() {
+        lifecyclePolicy.reset()
+        main?.playWhenReady = false
+    }
+
+    fun resume() {
+        lifecyclePolicy.reset()
+        main?.playWhenReady = true
+    }
+
+    fun userPauseOrPlay(play: Boolean) {
+        lifecyclePolicy.reset()
+        val p = attachablePlayer() ?: return
+        p.playWhenReady = play
+    }
+
     fun releaseMain() {
+        lifecyclePolicy.reset()
         val dying = main
         cancelLiveRetry(dying)
         cancelVodRetry()
@@ -1177,13 +1228,15 @@ class PlayerManager @Inject constructor(
         budget.releaseFullscreen()
     }
 
-    fun currentPreviewPlayer(): ExoPlayer? = preview    fun currentMainPlayer(): ExoPlayer? = main
+    fun currentPreviewPlayer(): ExoPlayer? = preview
+    fun currentMainPlayer(): ExoPlayer? = main
 
     /** Channel a player demoted from fullscreen is still showing, or null when there is none. */
     fun demotedPreviewChannelId(): String? = demotedChannelId.takeIf { preview != null }
 
     /** Frees decoder/buffer pressure immediately while navigation disposes the view. */
     fun stopMain() {
+        lifecyclePolicy.reset()
         cancelLiveRetry(main)
         cancelVodRetry()
         main?.runCatching {

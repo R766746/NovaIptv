@@ -963,7 +963,8 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePlayback() {
         val player = playerManager.attachablePlayer() ?: return
-        if (player.isPlaying) player.pause() else player.play()
+        val willPlay = !player.isPlaying
+        playerManager.userPauseOrPlay(willPlay)
         bumpOverlay()
     }
 
@@ -1658,6 +1659,7 @@ class PlayerViewModel @Inject constructor(
             var wasCasting = false
             castMedia.casting.collect { handoff ->
                 val nowCasting = handoff != null
+                playerManager.isCasting = nowCasting
                 // Snapshot the TV's position BEFORE the session disappears so we can resume from there.
                 if (wasCasting && !nowCasting) {
                     castMonitorJob?.cancel()

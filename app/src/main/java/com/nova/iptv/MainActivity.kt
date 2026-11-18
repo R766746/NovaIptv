@@ -182,6 +182,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        playerManager.onActivityStart(inPip = isInPictureInPictureMode)
+    }
+
     override fun onStop() {
         super.onStop()
         // Entering explicit PiP also stops the Activity on some TV firmware.
