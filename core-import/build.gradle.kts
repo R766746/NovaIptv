@@ -13,6 +13,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 
 dependencies {
     implementation(libs.okio)
+    // Pure Kotlin/JVM: the similarity matcher for guide channels (domain.smart.SmartEpgMatcher).
+    implementation(project(":core-domain"))
     testImplementation(libs.junit)
     testImplementation(libs.okio)
 

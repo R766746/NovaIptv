@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +42,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +82,8 @@ internal fun VodToolbar(
     contentHasFocus: Boolean = false,
     resumeTick: Int = 0,
     onExit: () -> Unit = {},
+    /** Opens the cross-catalogue Ask Vesper search with what is typed here. */
+    onSearchAll: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
@@ -90,6 +95,7 @@ internal fun VodToolbar(
     val searchIconFocus = remember { FocusRequester() }
     val clearSearchFocus = remember { FocusRequester() }
     val sortIconFocus = remember { FocusRequester() }
+    val askAllFocus = remember { FocusRequester() }
     val firstSortFocus = remember { FocusRequester() }
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
@@ -140,7 +146,7 @@ internal fun VodToolbar(
                 val code = event.nativeKeyEvent.keyCode
                 when {
                     searchFocused && code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown -> {
-                        runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
+                        runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else askAllFocus.requestFocus() }
                         true
                     }
                     else -> false
@@ -160,12 +166,12 @@ internal fun VodToolbar(
                         .focusRequester(searchFieldFocus)
                         .focusProperties {
                             canFocus = toolbarFocusEnabled
-                            right = if (query.isNotEmpty()) clearSearchFocus else searchIconFocus
+                            right = if (query.isNotEmpty()) clearSearchFocus else askAllFocus
                         }
                         .onPreviewKeyEvent { event ->
                             val code = event.nativeKeyEvent.keyCode
                             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && event.type == KeyEventType.KeyDown) {
-                                runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else searchIconFocus.requestFocus() }
+                                runCatching { if (query.isNotEmpty()) clearSearchFocus.requestFocus() else askAllFocus.requestFocus() }
                                 true
                             } else false
                         }
@@ -193,11 +199,28 @@ internal fun VodToolbar(
                         focusEnabled = toolbarFocusEnabled,
                         modifier = Modifier
                             .focusRequester(clearSearchFocus)
-                            .focusProperties { left = searchFieldFocus; right = searchIconFocus },
+                            .focusProperties { left = searchFieldFocus; right = askAllFocus },
                     )
                 }
                 Spacer(Modifier.width(8.dp))
             }
+            // For remotes without a SEARCH key: the way from a tab into the cross-catalogue search.
+            AskAllButton(
+                expanded = searchOpen,
+                onClick = {
+                    keyboard?.hide()
+                    onSearchAll(query)
+                },
+                focusEnabled = toolbarFocusEnabled,
+                modifier = Modifier
+                    .focusRequester(askAllFocus)
+                    .focusProperties {
+                        canFocus = toolbarFocusEnabled
+                        if (searchOpen) left = if (query.isNotEmpty()) clearSearchFocus else searchFieldFocus
+                        right = searchIconFocus
+                    },
+            )
+            Spacer(Modifier.width(8.dp))
             ToolbarIconButton(
                 icon = Icons.Default.Search,
                 description = stringResource(R.string.cd_search),
@@ -216,7 +239,7 @@ internal fun VodToolbar(
                     .focusRequester(searchIconFocus)
                     .focusProperties {
                         canFocus = toolbarFocusEnabled
-                        if (searchOpen) left = searchFieldFocus
+                        left = askAllFocus
                         right = sortIconFocus
                     },
             )
@@ -286,6 +309,57 @@ internal fun VodToolbar(
                     }
                 }
             }
+        }
+    }
+}
+
+/** "Search all (Ask Vesper)": the full label while the search field is open, the icon otherwise. */
+@Composable
+private fun AskAllButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    focusEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNovaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val onTint = inkOn(colors.accent)
+    val label = stringResource(R.string.search_all_ask_vesper)
+    Row(
+        modifier
+            .height(42.dp)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
+            .testTag("search_all_ask_vesper")
+            .focusProperties { canFocus = focusEnabled }
+            .onFocusChanged { focused = it.isFocused }
+            .focusHighlight(
+                focusedScale = 1.05f,
+                cornerRadius = 0.dp,
+                tint = colors.accent,
+                unfocusedTint = colors.surface2.copy(alpha = 0.45f),
+                showBorder = false,
+            )
+            .dpadClickable(onClick = onClick)
+            .padding(horizontal = if (expanded) 12.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            tint = if (focused) onTint else colors.accent,
+            modifier = Modifier.size(20.dp),
+        )
+        if (expanded) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label,
+                color = if (focused) onTint else colors.onBackground,
+                fontSize = 13.sp,
+                maxLines = 1,
+            )
         }
     }
 }

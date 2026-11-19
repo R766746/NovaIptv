@@ -68,7 +68,7 @@ internal fun CategoryPane(
 ) {
     val colors = LocalNovaPalette.current
     val cats = listOf(
-        HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES, HomeCategory.GUIDE,
+        HomeCategory.HOME, HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES, HomeCategory.GUIDE,
         HomeCategory.RECORDINGS, HomeCategory.MULTIVIEW,
         HomeCategory.SETTINGS,
     )

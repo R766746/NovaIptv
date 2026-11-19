@@ -335,7 +335,8 @@ fun NovaNav(
                             if (reminder.playNow) Routes.player(PlayTarget.live(reminder.channelId))
                             else reminder.programId.takeIf { it.isNotBlank() }?.let(Routes::guideProgram) ?: Routes.Guide
                         } ?: when (readySettings.startupMode) {
-                            StartupMode.HOME -> Routes.Home
+                            // Home opens on the Home tab, Live TV on the channel list (HomeViewModel).
+                            StartupMode.HOME, StartupMode.LIVE_TV -> Routes.Home
                             StartupMode.FAVORITES -> Routes.HomeFavorites
                             StartupMode.GUIDE -> Routes.Guide
                             // Never open fullscreen on cold start: a bad last
@@ -364,6 +365,18 @@ fun NovaNav(
                             parentalGate.openVod(id) { nav.navigate(Routes.detail(kind, id)) }
                         },
                         onExit = { exit = true },
+                        onResumeHistory = { history ->
+                            // Continue Watching on the Home tab: resume in place, behind the PIN gate.
+                            when (history.kind) {
+                                com.nova.iptv.domain.model.WatchKind.MOVIE -> parentalGate.openVod(history.targetId) {
+                                    nav.navigate(Routes.player(PlayTarget.vod(id = history.targetId, title = history.title, resumeMs = history.positionMs)))
+                                }
+                                com.nova.iptv.domain.model.WatchKind.SERIES -> parentalGate.playEpisode(history.targetId) {
+                                    nav.navigate(Routes.player(PlayTarget.episode(id = history.targetId, title = history.title, resumeMs = history.positionMs)))
+                                }
+                                else -> Unit
+                            }
+                        },
                     )
                 }
                 composable(Routes.HomeFavorites) {
@@ -384,6 +397,18 @@ fun NovaNav(
                         },
                         openFavoritesOnStart = true,
                         onExit = { exit = true },
+                        onResumeHistory = { history ->
+                            // Continue Watching on the Home tab: resume in place, behind the PIN gate.
+                            when (history.kind) {
+                                com.nova.iptv.domain.model.WatchKind.MOVIE -> parentalGate.openVod(history.targetId) {
+                                    nav.navigate(Routes.player(PlayTarget.vod(id = history.targetId, title = history.title, resumeMs = history.positionMs)))
+                                }
+                                com.nova.iptv.domain.model.WatchKind.SERIES -> parentalGate.playEpisode(history.targetId) {
+                                    nav.navigate(Routes.player(PlayTarget.episode(id = history.targetId, title = history.title, resumeMs = history.positionMs)))
+                                }
+                                else -> Unit
+                            }
+                        },
                     )
                 }
                 composable(Routes.Guide) {
@@ -473,7 +498,10 @@ fun NovaNav(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable(Routes.Search) {
+                composable(
+                    Routes.SearchWithQuery,
+                    arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" }),
+                ) {
                     SearchRoute(
                         onPlay = { target ->
                             val channelId = target.channelId ?: target.id.takeIf { target.kind.equals("LIVE", true) }

@@ -12,10 +12,12 @@
     <string name="cat_multiview">Multi-view</string>
     <string name="cat_search">Search</string>
     <string name="cat_settings">Settings</string>
+    <string name="cat_home">Home</string>
 
     <!-- Groups -->
     <string name="group_favorites">Favorites</string>
     <string name="group_all_channels">All Channels</string>
+    <string name="mobile_home_tonight">Tonight for you</string>
     <string name="group_recent">Recently Watched</string>
     <string name="group_all">All</string>
     <string name="group_continue">Continue Watching</string>
@@ -196,6 +198,7 @@
     <string name="player_video_format_bitrate">%1$dp · %2$d kbps</string>
     <string name="player_no_playable_url">No playable URL</string>
     <string name="player_live_disconnected">Live stream disconnected. Press Retry to reconnect.</string>
+    <string name="player_error_decoder">This TV\'s video decoder isn\'t responding. Restart the TV, then try again.</string>
     <string name="player_error_stalker_resolution">Could not open this portal stream. Check the portal and MAC, then retry.</string>
     <string name="player_archive_unavailable">Archive unavailable for this channel</string>
     <string name="player_previous_channel_unavailable">Previous channel is no longer available</string>
@@ -1025,7 +1028,6 @@
     <string name="mobile_live_no_guide">No guide data</string>
     <string name="mobile_live_program_now">Now</string>
     <string name="mobile_live_guide_window">Guide: next %1$d h</string>
-    <string name="mobile_search_placeholder">Search channels, movies, series…</string>
     <string name="mobile_search_action">Search</string>
     <string name="mobile_search_clear">Clear search</string>
     <string name="mobile_search_idle">Search channels, movies, and series</string>
@@ -1108,6 +1110,7 @@
     <string name="startup_last">Last channel</string>
     <string name="startup_favorites">Favorites</string>
     <string name="startup_guide">TV Guide</string>
+    <string name="startup_live_tv">Live TV</string>
     <string name="row_compact">Compact</string>
     <string name="row_normal">Normal</string>
     <string name="row_tall">Tall</string>
@@ -1470,7 +1473,7 @@
     <string name="settings_help_auto_delete_watched_desc">Automatically deletes recorded programs once watched in full to reclaim storage space.</string>
     <string name="settings_help_auto_delete_watched_rec">Turn on if recording to limited internal TV flash storage.</string>
     <string name="settings_help_startup_screen_title">Startup Screen</string>
-    <string name="settings_help_startup_screen_desc">Screen presented when the application launches: Last Played Channel, TV Guide, or Home Dashboard.</string>
+    <string name="settings_help_startup_screen_desc">Screen presented when the application launches: the Home tab (Ask Vesper, Continue Watching, Tonight and your Watchlist), Live TV, your Favorites, the TV Guide, or the last tab you used.</string>
     <string name="settings_help_startup_screen_rec">Last Channel gives an instant cable TV feel upon turning on.</string>
     <string name="settings_help_export_backup_title">Export Backup</string>
     <string name="settings_help_export_backup_desc">Exports all playlists, custom channels, locked groups, and settings into a JSON backup file.</string>
@@ -1499,4 +1502,41 @@
     <string name="settings_help_reset_all_settings_title">Reset All Settings</string>
     <string name="settings_help_reset_all_settings_desc">Restores all player, guide, and appearance settings back to their factory default values. Your playlists and favorites will NOT be deleted.</string>
     <string name="settings_help_reset_all_settings_rec">Use this if you experience unexpected playback issues or wish to start fresh.</string>
+
+    <!-- Ask Vesper (on-device smart search) and the TV Home tab -->
+    <string name="ask_vesper_title">Ask Vesper</string>
+    <string name="ask_vesper_hint">Ask Vesper — try “90s movies”, “live sports”, “comedy series”</string>
+    <string name="ask_vesper_private">On-device · Private</string>
+    <string name="ask_vesper_try">Try</string>
+    <string name="ask_chip_90s_movies">90s movies</string>
+    <string name="ask_chip_comedy_series">Comedy series</string>
+    <string name="ask_chip_live_sports">Live sports</string>
+    <string name="ask_chip_kids">Kids</string>
+    <string name="search_all_ask_vesper">Search all (Ask Vesper)</string>
+    <string name="tv_home_continue">Continue Watching</string>
+    <string name="tv_home_tonight">Tonight · Picked for You</string>
+    <string name="tv_home_watchlist">From Your Watchlist</string>
+    <string name="tv_home_live">Live</string>
+    <string name="tv_home_empty">Watch something or save a title to your Watchlist and this page fills in for you.</string>
+    <string name="tonight_reason_on_now">On now</string>
+    <string name="tonight_reason_watchlist">From your Watchlist</string>
+    <string name="tonight_reason_favorite">Favorite</string>
+    <string name="tonight_reason_genre">Watched genre</string>
+    <string name="tonight_reason_often">Often watched</string>
+    <string name="tonight_reason_watched_category">Watched category</string>
+
+    <!-- Settings › General: on-device smart features -->
+    <string name="smart_features_title">On-Device Smart Features</string>
+    <string name="smart_features_badge">On-device</string>
+    <string name="smart_features_cat">On-device smart features</string>
+    <string name="smart_features_privacy">Everything below runs 100% on this device. No subscription, no account, and nothing is uploaded to the cloud.</string>
+    <string name="smart_search_title">Ask Vesper Smart Search</string>
+    <string name="smart_search_desc">Type the way you talk: “90s movies”, “live sports”, “comedy series”, “kids”. Vesper understands decades, genres and Live/Movies/Series, and suggests close matches for typos.</string>
+    <string name="smart_search_rec">Use the search bar on Home, or Search all (Ask Vesper) in the Live TV, Movies and Series search.</string>
+    <string name="smart_guide_title">Smart Guide Matching</string>
+    <string name="smart_guide_desc">Links channels to the TV Guide even when names differ (“UK: Sky Sport Football 4K” and “Sky Sports Football”), without ever matching a different channel number.</string>
+    <string name="smart_backup_title">Adaptive Backup Stream Health</string>
+    <string name="smart_backup_desc">Remembers which streams recently failed on this device and tries healthier backup sources first. Kept in memory only, never stream addresses.</string>
+    <string name="smart_tonight_title">Tonight Picks</string>
+    <string name="smart_tonight_desc">Picks for tonight from your favorites, the channels and genres you watch, and your Watchlist, always within your parental controls.</string>
 </resources>

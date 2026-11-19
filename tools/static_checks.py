@@ -73,6 +73,8 @@ DEFAULT_TYPES = {
     "Enum", "Exception", "Float", "IllegalArgumentException", "IllegalStateException",
     "Int", "Iterable", "List", "Long", "Map", "MutableList", "MutableMap", "MutableSet",
     "Nothing", "Number", "Pair", "Regex", "RuntimeException", "Sequence", "Set", "Short",
+    # kotlin.ranges (default import)
+    "IntRange", "LongRange", "CharRange", "ClosedRange",
     "String", "StringBuilder", "Throwable", "Triple", "Unit", "UnsupportedOperationException",
     "System", "Math", "Integer", "Long", "Objects", "Deprecated", "Suppress", "JvmStatic",
     "JvmField", "JvmOverloads", "Volatile", "Synchronized", "Transient", "Strictfp",

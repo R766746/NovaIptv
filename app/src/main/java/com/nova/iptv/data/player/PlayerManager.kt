@@ -32,6 +32,7 @@ import com.nova.iptv.core.network.CellularStreamingPolicy
 import com.nova.iptv.core.perf.LowRam
 import com.nova.iptv.core.perf.MultiViewPlaybackPolicy
 import com.nova.iptv.core.perf.PlayerBudget
+import com.nova.iptv.core.util.BackupSourcePolicy
 import com.nova.iptv.core.util.UserErrorKind
 import com.nova.iptv.core.perf.ConnectionLease
 import com.nova.iptv.core.perf.ConnectionSource
@@ -70,6 +71,7 @@ class PlayerManager @Inject constructor(
     private val budget: PlayerBudget,
     private val okHttp: OkHttpClient,
     private val coordinator: ProviderConnectionCoordinator,
+    private val streamHealth: StreamHealthMonitor = StreamHealthMonitor(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val cellularObserver = CellularNetworkObserver(context)
@@ -630,11 +632,24 @@ class PlayerManager @Inject constructor(
                 Timber.e(error, "main player error")
                 val target = _target.value
                 val isLive = target?.kind.equals("LIVE", true)
-                if (isLive && player === main) {
+                if (isLive && player === main && PlaybackRetryPolicy.isDecoderStartFailure(error.errorCode)) {
+                    // The box could not start a decoder: reconnecting to the same stream cannot
+                    // help. Say so, and let the player try one other copy of the channel straight
+                    // away (an FHD copy can decode where a 4K one cannot); a backup that starts
+                    // clears this message.
+                    cancelLiveRetry(player)
+                    _error.value = context.getString(com.nova.iptv.R.string.player_error_decoder)
+                    _mainLiveFailures.value = maxOf(_mainLiveFailures.value, BackupSourcePolicy.FAILURES_BEFORE_SWITCH)
+                } else if (isLive && player === main) {
                     // IPTV servers commonly close a live connection without
                     // warning. Re-prepare the same item instead of leaving the
                     // viewer stopped after a transient network failure.
                     scheduleLiveRetry(player, LivePlayerRole.MAIN)
+                } else if (!isLive && player === main && target != null && PlaybackRetryPolicy.isDecoderStartFailure(error.errorCode)) {
+                    cancelVodWatchdog()
+                    cancelVodRetry()
+                    runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }?.let { lastKnownVodPositionMs = it }
+                    _error.value = context.getString(com.nova.iptv.R.string.player_error_decoder)
                 } else if (!isLive && player === main && target != null) {
                     cancelVodWatchdog()
                     val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
@@ -790,7 +805,10 @@ class PlayerManager @Inject constructor(
             return
         }
         liveRetryAttempts[player] = attempt
-        if (role == LivePlayerRole.MAIN) _mainLiveFailures.value = attempt
+        if (role == LivePlayerRole.MAIN) {
+            _mainLiveFailures.value = attempt
+            mainLiveChannelId()?.let(streamHealth::failed)
+        }
         val waitMs = when (attempt) {
             1 -> 750L
             2 -> 1_500L
@@ -823,12 +841,19 @@ class PlayerManager @Inject constructor(
 
     private fun livePlayerReady(player: ExoPlayer) {
         cancelLiveRetry(player)
-        if (player === main) _mainLiveFailures.value = 0
+        if (player === main) {
+            _mainLiveFailures.value = 0
+            mainLiveChannelId()?.let(streamHealth::started)
+        }
         if (player === main && _target.value?.kind.equals("LIVE", true)) {
             _error.value = null
             _isLiveSeekable.value = player.isCurrentMediaItemSeekable
         }
     }
+
+    /** The fullscreen live channel's id, for stream-health records (never its URL). */
+    private fun mainLiveChannelId(): String? =
+        _target.value?.takeIf { it.kind.equals("LIVE", true) }?.let { it.channelId ?: it.id }?.takeIf(String::isNotBlank)
 
     private fun isCurrentLivePlayer(player: ExoPlayer, role: LivePlayerRole): Boolean =
         when (role) {

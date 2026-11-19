@@ -1,5 +1,6 @@
 package com.nova.iptv.core.imports
 
+import com.nova.iptv.domain.smart.SmartEpgMatcher
 import java.util.Locale
 
 data class ParsedMatchResult(
@@ -7,7 +8,7 @@ data class ParsedMatchResult(
     val xmltvId: String,
     val method: Method,
 ) {
-    enum class Method { EXACT_ID, NORMALIZED_NAME, COMPACT_NAME, MANUAL }
+    enum class Method { EXACT_ID, NORMALIZED_NAME, COMPACT_NAME, SIMILAR_NAME, MANUAL }
 }
 
 interface MatchableChannel {
@@ -61,6 +62,11 @@ class EpgMatcher {
             addCompact(compactKey(xmltvIdName(xc.id), extraTokens), xc)
         }
 
+        // Built only if some channel reaches the similarity pass.
+        val similarIndex by lazy {
+            SmartEpgMatcher.Index(xmltv.map { SmartEpgMatcher.GuideChannel(it.id, it.displayNames) })
+        }
+
         val out = ArrayList<ParsedMatchResult>(channels.size)
         channels.forEach { ch ->
             val exactId = ch.epgId.takeIf { it.isNotBlank() }?.let { byId[it.lowercase(Locale.ROOT)] }
@@ -80,7 +86,16 @@ class EpgMatcher {
             }
             val compact = compactKey(ch.name, extraTokens)
             if (compact.length >= MIN_COMPACT_LENGTH) {
-                byCompact[compact]?.let { out += ParsedMatchResult(ch.id, it.id, ParsedMatchResult.Method.COMPACT_NAME) }
+                val byKey = byCompact[compact]
+                if (byKey != null) {
+                    out += ParsedMatchResult(ch.id, byKey.id, ParsedMatchResult.Method.COMPACT_NAME)
+                    return@forEach
+                }
+            }
+            // Similarity pass for names the key passes miss ("Sky Sport Football 4K" vs "Sky Sports
+            // Football"). High threshold, clear lead over the runner-up, digits must agree.
+            similarIndex.bestMatch(ch.name)?.let {
+                out += ParsedMatchResult(ch.id, it.guideId, ParsedMatchResult.Method.SIMILAR_NAME)
             }
         }
         return out

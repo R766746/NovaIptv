@@ -1,5 +1,6 @@
 package com.nova.iptv.core.util
 
+import com.nova.iptv.domain.smart.StreamHealthTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -12,6 +13,21 @@ class BackupSourcePolicyTest {
         val key = BackupSourcePolicy.nameKey("Sky Sports F1")
         assertEquals(key, BackupSourcePolicy.nameKey("UK | SKY SPORTS F1 FHD"))
         assertEquals(key, BackupSourcePolicy.nameKey("US: Sky-Sports F1 ᴴᴰ [Backup]"))
+    }
+
+    @Test
+    fun `a backup that just failed on this device is tried after a healthy one`() {
+        val current = ch("a1", "p1", "Sky Sports F1", "skyf1.uk")
+        val otherProvider = ch("b1", "p2", "UK: Sky Sports F1", "skyf1.uk")   // best by preference
+        val sibling = ch("a2", "p1", "Sky Sports F1 FHD", "skyf1.uk")
+        val tracker = StreamHealthTracker()
+        assertEquals("b1", BackupSourcePolicy.pick(current, listOf(sibling, otherProvider), emptySet()) { tracker.health(it.id) }?.id)
+
+        tracker.recordFailure("b1")
+        tracker.recordSuccess("a2")
+        assertEquals("a2", BackupSourcePolicy.pick(current, listOf(sibling, otherProvider), emptySet()) { tracker.health(it.id) }?.id)
+        // Still offered once nothing better is left.
+        assertEquals("b1", BackupSourcePolicy.pick(current, listOf(sibling, otherProvider), setOf("a2")) { tracker.health(it.id) }?.id)
     }
 
     @Test
@@ -46,5 +62,11 @@ class BackupSourcePolicyTest {
         assertNull(BackupSourcePolicy.pick(current, listOf(ch("b1", "p2", "E")), emptySet()))
         val same = ch("a1", "p1", "Discovery")
         assertNull(BackupSourcePolicy.pick(same, listOf(same), emptySet()))
+    }
+
+    @Test
+    fun onlyOneAutomaticSwitchPerChosenChannel() {
+        // A failed backup ends in the error card (Retry / Guide), not a chain of channel hops.
+        assertEquals(1, BackupSourcePolicy.MAX_SWITCHES)
     }
 }

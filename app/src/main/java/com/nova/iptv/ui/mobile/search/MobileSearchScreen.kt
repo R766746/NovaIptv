@@ -2,6 +2,8 @@ package com.nova.iptv.ui.mobile.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,7 +96,7 @@ fun MobileSearchScreen(
                 value = state.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.mobile_search_placeholder)) },
+                placeholder = { Text(stringResource(R.string.ask_vesper_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = {
                     Icon(
                         Icons.Default.Search,
@@ -125,11 +129,14 @@ fun MobileSearchScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             when {
-                !state.hasQuery -> MobileEmptyState(
-                    modifier = Modifier.weight(1f),
-                    message = stringResource(R.string.mobile_search_idle),
-                    icon = Icons.Default.Search,
-                )
+                !state.hasQuery -> Column(Modifier.weight(1f)) {
+                    AskVesperSuggestions(onPick = onQueryChange)
+                    MobileEmptyState(
+                        modifier = Modifier.weight(1f),
+                        message = stringResource(R.string.mobile_search_idle),
+                        icon = Icons.Default.Search,
+                    )
+                }
 
                 state.tooShort -> MobileEmptyState(
                     modifier = Modifier.weight(1f),
@@ -343,6 +350,39 @@ fun MobileSearchChannelCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Quick-try queries and the "On-device · Private" note under an empty search box. */
+@Composable
+private fun AskVesperSuggestions(onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            com.nova.iptv.ui.home.AskVesperChips.forEach { chip ->
+                val label = stringResource(chip)
+                SuggestionChip(onClick = { onPick(label) }, label = { Text(label) })
+            }
+        }
+        Row(
+            Modifier.padding(top = 6.dp, start = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.ask_vesper_private),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

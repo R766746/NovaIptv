@@ -125,4 +125,17 @@ class PlaybackRetryPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `a decoder that will not start is a device problem, not a stream to reconnect`() {
+        // Onn 4K: c2.amlogic.avc.decoder start times out (0x80000000) until the box restarts.
+        assertTrue(PlaybackRetryPolicy.isDecoderStartFailure(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+        assertTrue(PlaybackRetryPolicy.isDecoderStartFailure(PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED))
+        assertFalse(PlaybackRetryPolicy.isRetryable(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+
+        // Network and mid-stream decode errors keep their own handling.
+        assertFalse(PlaybackRetryPolicy.isDecoderStartFailure(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        assertFalse(PlaybackRetryPolicy.isDecoderStartFailure(PlaybackException.ERROR_CODE_DECODING_FAILED))
+        assertFalse(PlaybackRetryPolicy.isDecoderStartFailure(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW))
+    }
 }

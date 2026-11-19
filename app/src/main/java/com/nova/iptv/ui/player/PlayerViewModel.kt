@@ -251,6 +251,9 @@ class PlayerViewModel @Inject constructor(
     private val backupTried = mutableSetOf<String>()
     private var backupSwitches = 0
     private var bindingBackup = false
+
+    /** The live target the viewer chose; Retry goes back to it after an automatic backup switch. */
+    private var chosenTarget: PlayTarget? = null
     private var backupJob: Job? = null
     /** Channel already looked up without finding a backup, so later reconnect failures skip the scan. */
     private var noBackupForChannelId: String? = null
@@ -435,6 +438,7 @@ class PlayerViewModel @Inject constructor(
             noBackupForChannelId = null
         }
         bindingBackup = false
+        if (!isBackupSwitch) chosenTarget = target
         bindGeneration++
         retryJob?.cancel()
         autoNextJob?.cancel()
@@ -728,7 +732,9 @@ class PlayerViewModel @Inject constructor(
             else if (play.kind.equals("LIVE", true)) bumpOverlay()
             // Live/catch-up only. Writing a zero-progress VOD row here used to
             // wipe a real Continue Watching position every time the player opened.
-            if (play.kind.equals("LIVE", true) || play.kind.equals("CATCHUP", true)) {
+            // An automatic backup switch is not the viewer's choice: it stays out of the history
+            // (Continue Watching filled up with every copy the player tried).
+            if (!isBackupSwitch && (play.kind.equals("LIVE", true) || play.kind.equals("CATCHUP", true))) {
                 playlists.recordWatch(
                     WatchHistory(
                         id = newId(),
@@ -2085,6 +2091,13 @@ class PlayerViewModel @Inject constructor(
      * previous channel when a switch failed.
      */
     fun retry() {
+        // After an automatic backup switch failed too, Retry means the channel the viewer picked.
+        val chosen = chosenTarget
+        val current = _state.value.target
+        if (backupSwitches > 0 && chosen != null && current != null && chosen != current) {
+            bind(chosen, fromZap = false)
+            return
+        }
         val requestedTarget = _state.value.target ?: run {
             playerManager.retry()
             return

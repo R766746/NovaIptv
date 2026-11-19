@@ -19,6 +19,9 @@ object Routes {
     const val Detail = "detail/{kind}/{id}"
     const val Recordings = "recordings"
     const val Search = "search"
+
+    /** [Search] with an optional query to run immediately (Ask Vesper chips). */
+    const val SearchWithQuery = "search?q={q}"
     const val Settings = "settings"
     const val AddPlaylist = "addPlaylist"
     const val MultiView = "multiView"
@@ -38,6 +41,8 @@ object Routes {
     }
 
     fun detail(kind: String, id: String): String = "detail/$kind/${Uri.encode(id)}"
+
+    fun search(query: String = ""): String = if (query.isBlank()) Search else "search?q=${Uri.encode(query)}"
 
     fun guideProgram(programId: String): String = "guide/program/${Uri.encode(programId)}"
 }
