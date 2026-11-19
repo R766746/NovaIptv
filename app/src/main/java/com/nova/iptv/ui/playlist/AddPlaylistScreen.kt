@@ -1,5 +1,7 @@
 package com.nova.iptv.ui.playlist
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -403,6 +405,7 @@ class AddPlaylistViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddPlaylistRoute(
     onDone: () -> Unit,
@@ -460,15 +463,18 @@ fun AddPlaylistRoute(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Header
-            Row(
+            // Header. Title and buttons share one line when they fit (TV); on a narrow phone the
+            // buttons move to their own line instead of squeezing "LIST PLAYLISTS" (or the title)
+            // until it breaks mid-word.
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(Modifier.padding(end = 12.dp)) {
                     Text(
                         stringResource(R.string.app_mark),
                         color = colors.accent,
@@ -855,6 +861,8 @@ private fun ListPlaylistsButton(onClick: () -> Unit) {
             color = colors.onBackground,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
         )
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForward,

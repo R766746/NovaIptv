@@ -1,5 +1,6 @@
 package com.nova.iptv.data.cast
 
+import com.nova.iptv.data.network.GracefulSocketClose
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.BufferedInputStream
@@ -298,7 +299,7 @@ class CastStreamGateway(
                     body = "Service Unavailable".toByteArray(Charsets.US_ASCII),
                     extra = mapOf("Retry-After" to "5"),
                 )
-                runCatching { Thread.sleep(20) }
+                GracefulSocketClose.closeAfterResponse(s)
             }
         }.onFailure { Timber.w(it, "failed to send 503 response") }
     }
