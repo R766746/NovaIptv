@@ -641,6 +641,11 @@ PR-8 (Roadmap Polish & Features)    : IMP-19 + IMP-20 + IMP-21 + IMP-22
 
 *(Notice: Every single P0 and P1 fix is engineered to work cleanly against **Room Schema v18** with **zero destructive migrations**.)*
 
+### 5.1 Roadmap Note (v1.1.0): `security-crypto:1.1.0` Replacement Plan
+- **Goal:** Replace `androidx.security:security-crypto:1.1.0` (`EncryptedSharedPreferences` / `MasterKey`) with `AndroidKeyStore` (`KeyGenerator`) + `androidx.datastore:datastore-tink`.
+- **Strategy:** Retain the `PasswordVault` interface and `CredentialStore` contract. On first run under v1.1.0, read existing entries from `nova_vault` (`EncryptedSharedPreferences`), import them into the Tink-backed DataStore, verify durability, and delete the legacy `nova_vault` prefs file.
+- **Rollback Safety:** No new plaintext fallbacks (`nova_vault_fallback` writes are removed in v1.0.9 / BUG-05). Encrypted storage failure during migration rolls back cleanly without dropping columns or writing plaintext credentials.
+
 ---
 
 ## 6. Risk Register & Regression Prevention

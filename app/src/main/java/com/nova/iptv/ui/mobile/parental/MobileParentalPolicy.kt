@@ -4,6 +4,9 @@ import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.domain.model.AppSettings
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.VodItem
+import com.nova.iptv.domain.model.WatchHistory
+import com.nova.iptv.domain.model.WatchKind
+import com.nova.iptv.ui.home.HomeHeroSlide
 
 /**
  * What "locked" means on the phone and TV navigation gates.
@@ -46,6 +49,90 @@ object MobileParentalPolicy {
     /** True when this program belongs to a locked channel. Programs carry their channel's group. */
     fun isLockedProgram(channelGroup: String?, settings: LockSettings): Boolean =
         settings.parentalEnabled && !channelGroup.isNullOrBlank() && channelGroup in settings.lockedGroups
+
+    /**
+     * Determines whether playback of a VOD movie or episode must be blocked at the playback boundary.
+     * Returns true if parental controls are active, the item is locked, and it has not been unlocked
+     * for the current session.
+     */
+    fun shouldGatePlayback(
+        vod: VodItem?,
+        targetId: String,
+        unlockedSessionItems: Set<String>,
+        settings: LockSettings,
+    ): Boolean {
+        if (!settings.parentalEnabled) return false
+        if (targetId in unlockedSessionItems) return false
+        if (vod == null) return false
+        if (vod.id in unlockedSessionItems) return false
+        return isVodLocked(vod, settings)
+    }
+
+    /**
+     * Filters [history] for Mobile Home Continue Watching.
+     * When parental controls are enabled, hides any VOD item (Movie or Series)
+     * whose resolved [VodItem] is locked under [isVodLocked].
+     * When parental controls are disabled, all items remain visible.
+     */
+    fun filterHistory(
+        history: List<WatchHistory>,
+        settings: LockSettings,
+        resolveVod: (WatchHistory) -> VodItem? = { null },
+    ): List<WatchHistory> {
+        if (!settings.parentalEnabled) return history
+        return history.filterNot { item ->
+            if (item.kind == WatchKind.MOVIE || item.kind == WatchKind.SERIES) {
+                val vod = resolveVod(item)
+                vod != null && isVodLocked(vod, settings)
+            } else {
+                false
+            }
+        }
+    }
+
+    /**
+     * Suspending variant of [filterHistory] for callers resolving VOD items via coroutines.
+     */
+    suspend fun filterHistorySuspend(
+        history: List<WatchHistory>,
+        settings: LockSettings,
+        resolveVod: suspend (WatchHistory) -> VodItem?,
+    ): List<WatchHistory> {
+        if (!settings.parentalEnabled) return history
+        val visible = ArrayList<WatchHistory>(history.size)
+        for (item in history) {
+            if (item.kind == WatchKind.MOVIE || item.kind == WatchKind.SERIES) {
+                val vod = resolveVod(item)
+                if (vod == null || !isVodLocked(vod, settings)) {
+                    visible.add(item)
+                }
+            } else {
+                visible.add(item)
+            }
+        }
+        return visible
+    }
+
+    /**
+     * Filters [slides] for Mobile Home Hero rails.
+     * When parental controls are enabled, hides any hero slide whose VOD item
+     * or channel is locked under parental policy.
+     * When parental controls are disabled, all slides remain visible.
+     */
+    fun filterHeroSlides(
+        slides: List<HomeHeroSlide>,
+        settings: LockSettings,
+        resolveVod: (WatchHistory) -> VodItem? = { null },
+    ): List<HomeHeroSlide> {
+        if (!settings.parentalEnabled) return slides
+        return slides.filterNot { slide ->
+            val vod = slide.vod ?: slide.history?.let(resolveVod)
+            if (vod != null && isVodLocked(vod, settings)) return@filterNot true
+            val channel = slide.channel
+            if (channel != null && isLocked(channel, settings)) return@filterNot true
+            false
+        }
+    }
 }
 
 /**

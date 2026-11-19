@@ -138,7 +138,9 @@ class MainActivity : ComponentActivity() {
             val posterRepair = androidx.compose.runtime.remember {
                 object : com.nova.iptv.ui.components.PosterRepair {
                     override fun isDead(url: String) = artworkEnrichment.isDeadPoster(url)
-                    override fun request(vodId: String) = artworkEnrichment.request(vodId)
+                    override fun request(vodId: String) {
+                        artworkEnrichment.request(vodId)
+                    }
                 }
             }
             androidx.compose.runtime.CompositionLocalProvider(
@@ -178,6 +180,11 @@ class MainActivity : ComponentActivity() {
         ) {
             enterPlayerPictureInPicture(pipTitle)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        playerManager.onActivityStart(inPip = isInPictureInPictureMode)
     }
 
     override fun onStop() {

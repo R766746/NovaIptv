@@ -26,6 +26,8 @@ enum class MobileSourceType {
  */
 internal object MobileSetupPairingPolicy {
     const val MAX_FAILED_ATTEMPTS = 5
+    const val GLOBAL_MAX_FAILED_ATTEMPTS = 50
+    const val CLIENT_BLOCK_DURATION_MS = 60_000L
     const val MAX_HEADER_BYTES = 8 * 1024
     const val MAX_BODY_BYTES = 64 * 1024
     const val MAX_CONCURRENT_CLIENTS = 8
@@ -193,7 +195,7 @@ data class MobileSetupPayload(
         private val moshi: Moshi by lazy {
             Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         }
-        private val mapAdapter by lazy {
+        internal val mapAdapter by lazy {
             val type = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
             moshi.adapter<Map<String, Any?>>(type)
         }
@@ -232,6 +234,40 @@ data class MobileSetupPayload(
                     macAddress = getString("macAddress", "mac"),
                     title = getString("title"),
                     code = getString("code", "pairingCode", "pairing_code"),
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
+internal data class EncryptedSetupRequest(
+    val clientPublicKey: String = "",
+    val sessionNonce: String = "",
+    val iv: String = "",
+    val ciphertext: String = "",
+    val tag: String = "",
+) {
+    companion object {
+        fun fromJson(jsonStr: String): EncryptedSetupRequest? {
+            if (jsonStr.isBlank()) return null
+            return try {
+                val map = MobileSetupPayload.mapAdapter.fromJson(jsonStr) ?: return null
+                val clientPublicKey = map["clientPublicKey"]?.toString()?.trim() ?: return null
+                val sessionNonce = map["sessionNonce"]?.toString()?.trim() ?: return null
+                val iv = map["iv"]?.toString()?.trim() ?: return null
+                val ciphertext = map["ciphertext"]?.toString()?.trim() ?: return null
+                val tag = map["tag"]?.toString()?.trim() ?: return null
+                if (clientPublicKey.isEmpty() || sessionNonce.isEmpty() || iv.isEmpty() || ciphertext.isEmpty() || tag.isEmpty()) {
+                    return null
+                }
+                EncryptedSetupRequest(
+                    clientPublicKey = clientPublicKey,
+                    sessionNonce = sessionNonce,
+                    iv = iv,
+                    ciphertext = ciphertext,
+                    tag = tag,
                 )
             } catch (_: Exception) {
                 null

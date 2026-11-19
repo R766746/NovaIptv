@@ -54,27 +54,16 @@ jobs:
           dirname "$SDKMANAGER" >> "$GITHUB_PATH"
 
       - uses: gradle/actions/setup-gradle@v4
-      - name: Assemble app variants
-        # Gradle output is only visible in the raw job log, which the REST API cannot read
-        # (it redirects to blob storage). Mirror the compiler errors into step annotations so
-        # a failed build is diagnosable from the PR without downloading anything.
+      - name: Check git diff
+        run: git diff --check
+      - name: Run static checks
+        run: python3 tools/static_checks.py
+      - name: Run core module unit tests
+        run: ./gradlew :core-domain:test :core-import:test --stacktrace
+      - name: Run app unit tests
         run: |
           set +e
-          ./gradlew :app:assembleDebug :app:assembleBenchmark assembleRelease --no-parallel --stacktrace > /tmp/assemble.log 2>&1
-          code=$?
-          set -e
-          echo "gradle exit code: $code"
-          grep -nE "^e: |error: |Execution failed for task|FAILURE: |What went wrong|> Task .* FAILED|Unresolved reference|Type mismatch|No parameter with name|Not enough information|Too many arguments" \
-            /tmp/assemble.log | head -n 40 > /tmp/assemble.errs || true
-          while IFS= read -r line; do
-            printf '::error ::%s\n' "$line"
-          done < /tmp/assemble.errs
-          tail -n 40 /tmp/assemble.log
-          exit $code
-      - name: Run unit tests
-        run: |
-          set +e
-          ./gradlew testDebugUnitTest --stacktrace > /tmp/unit.log 2>&1
+          ./gradlew :app:testTvDebugUnitTest :app:testPhoneDebugUnitTest --stacktrace > /tmp/unit.log 2>&1
           code=$?
           set -e
           echo "gradle exit code: $code"
@@ -101,6 +90,23 @@ jobs:
           done < /tmp/androidtest-compile.errs
           tail -n 40 /tmp/androidtest-compile.log
           exit $code
+      - name: Assemble app debug variants
+        # Gradle output is only visible in the raw job log, which the REST API cannot read
+        # (it redirects to blob storage). Mirror the compiler errors into step annotations so
+        # a failed build is diagnosable from the PR without downloading anything.
+        run: |
+          set +e
+          ./gradlew :app:assembleTvDebug :app:assemblePhoneDebug --no-parallel --stacktrace > /tmp/assemble.log 2>&1
+          code=$?
+          set -e
+          echo "gradle exit code: $code"
+          grep -nE "^e: |error: |Execution failed for task|FAILURE: |What went wrong|> Task .* FAILED|Unresolved reference|Type mismatch|No parameter with name|Not enough information|Too many arguments" \
+            /tmp/assemble.log | head -n 40 > /tmp/assemble.errs || true
+          while IFS= read -r line; do
+            printf '::error ::%s\n' "$line"
+          done < /tmp/assemble.errs
+          tail -n 40 /tmp/assemble.log
+          exit $code
       - name: Upload verification reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -109,13 +115,13 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/test-results/
+            core-import/build/reports/tests/
+            core-import/build/test-results/
           if-no-files-found: ignore
 
-  # Lint is informational during release prep. Keep it isolated so a slow lint task cannot
-  # consume the verification job's execution budget after build, unit, and androidTest compilation pass.
+  # Lint is blocking. Both TV and Phone debug lint are verified.
   lint:
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -144,14 +150,16 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           dirname "$SDKMANAGER" >> "$GITHUB_PATH"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run TV debug lint
-        run: ./gradlew :app:lintTvDebug --stacktrace
+      - name: Run TV and Phone debug lint
+        run: ./gradlew :app:lintTvDebug :app:lintPhoneDebug --stacktrace
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-tvDebug.*
+          path: |
+            app/build/reports/lint-results-tvDebug.*
+            app/build/reports/lint-results-phoneDebug.*
           if-no-files-found: ignore
 
   instrumentation:

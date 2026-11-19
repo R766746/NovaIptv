@@ -62,7 +62,10 @@ import com.nova.iptv.data.local.DatabaseMaintenance
 import java.util.concurrent.ConcurrentHashMap
 
 import com.nova.iptv.domain.contract.CatalogSearch
+import com.nova.iptv.domain.contract.CredentialStore
 import com.nova.iptv.domain.contract.PlaylistCatalog
+import com.nova.iptv.domain.contract.SecureStorageException
+import com.nova.iptv.data.local.dao.PlaylistDao
 
 private const val SAVE_BATCH = 500
 
@@ -134,6 +137,8 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         watchlist: Boolean = false,
         query: String = "",
         sort: CatalogSort = CatalogSort.PROVIDER,
+        /** True for the full-screen Movies/Series grids: see [PlaylistPagingPolicy.vodConfig]. */
+        stablePositions: Boolean = false,
     ): Flow<PagingData<VodItem>>
 
     /**
@@ -276,17 +281,81 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun migrateStalkerMacsToVault(): Int
 }
 
+/**
+ * Paging for the channel list and the movie/series grid.
+ *
+ * Placeholders are off and pages are never dropped (`MAX_SIZE_UNBOUNDED`). Dropping pages without
+ * placeholders removes rows from the front of the list, so every later row changes index; the TV
+ * grid keys posters by index, shows "position / total" by index and returns to the poster you
+ * opened by index. A bounded `maxSize` made scrolling jump backwards and stopped search results
+ * at 640 (BUG-12 follow-up, seen on the Onn). Rows are small; a long scroll keeps a few thousand.
+ */
+object PlaylistPagingPolicy {
+    fun channelConfig(
+        pageSize: Int = 80,
+        initialLoadSize: Int = 160,
+        prefetchDistance: Int = 80,
+    ): PagingConfig = PagingConfig(
+        pageSize = pageSize,
+        initialLoadSize = initialLoadSize,
+        prefetchDistance = prefetchDistance,
+        enablePlaceholders = false,
+        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+    )
+
+    /**
+     * [placeholders] is for the full-screen Movies/Series grids. Without placeholders, a reload of
+     * the list (Room reloads it whenever a movie row changes, e.g. when a poster is repaired while
+     * you browse) restarts the list at the item you were on, so every index shifts: scrolling
+     * jumped backwards and the "n / total" counter dropped. With placeholders the list always has
+     * the real number of rows and each row keeps its position; rows not loaded yet are null. Short
+     * rails keep the old behaviour so they do not become catalogue-long rows of blanks.
+     */
+    fun vodConfig(
+        pageSize: Int = 160,
+        initialLoadSize: Int = 320,
+        prefetchDistance: Int = 160,
+        placeholders: Boolean = false,
+    ): PagingConfig = PagingConfig(
+        pageSize = pageSize,
+        initialLoadSize = initialLoadSize,
+        prefetchDistance = prefetchDistance,
+        enablePlaceholders = placeholders,
+        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+    )
+}
+
 @Singleton
-class PlaylistRepositoryImpl @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val db: NovaDatabase,
-    private val vault: PasswordVault,
-    private val settings: SettingsRepository,
-    private val recordingRepository: RecordingRepository,
+class PlaylistRepositoryImpl(
+    db: NovaDatabase? = null,
+    private val vault: CredentialStore,
+    settings: SettingsRepository? = null,
+    recordingRepository: RecordingRepository? = null,
     private val gate: PlaylistOperationGate = PlaylistOperationGate(),
-    private val maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
+    maintenance: DatabaseMaintenance? = db?.let { DatabaseMaintenance(it) },
     private val posterHosts: com.nova.iptv.data.remote.PosterHostHealthStore? = null,
+    playlistDao: PlaylistDao? = db?.playlists(),
 ) : PlaylistRepository {
+    private val dbInstance: NovaDatabase? = db
+    private val db: NovaDatabase get() = checkNotNull(dbInstance) { "NovaDatabase is required" }
+    private val pDao: PlaylistDao = playlistDao ?: dbInstance?.playlists() ?: error("PlaylistDao is required")
+    private val settingsInstance: SettingsRepository? = settings
+    private val settings: SettingsRepository get() = checkNotNull(settingsInstance) { "SettingsRepository is required" }
+    private val recordingRepositoryInstance: RecordingRepository? = recordingRepository
+    private val recordingRepository: RecordingRepository get() = checkNotNull(recordingRepositoryInstance) { "RecordingRepository is required" }
+    private val maintenanceInstance: DatabaseMaintenance? = maintenance
+    private val maintenance: DatabaseMaintenance get() = checkNotNull(maintenanceInstance) { "DatabaseMaintenance is required" }
+
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        db: NovaDatabase,
+        vault: PasswordVault,
+        settings: SettingsRepository,
+        recordingRepository: RecordingRepository,
+        gate: PlaylistOperationGate = PlaylistOperationGate(),
+        maintenance: DatabaseMaintenance = DatabaseMaintenance(db),
+        posterHosts: com.nova.iptv.data.remote.PosterHostHealthStore? = null,
+    ) : this(db, vault, settings, recordingRepository, gate, maintenance, posterHosts)
 
     /**
      * True when a refresh should keep the stored poster: the provider still lists a poster on an
@@ -300,6 +369,7 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     private val credsCache = ConcurrentHashMap<String, XtreamCreds>()
     private val macCache = ConcurrentHashMap<String, String>()
+    private val scopeResolutionCache = ConcurrentHashMap<String, Flow<ScopeResolution>>()
 
     private fun overrideFlow(playlistId: String): Flow<Map<String, ChannelOverrideEntity>> =
         db.channelOverrides().observeByPlaylist(playlistId).map { rows -> rows.associateBy { it.channelId } }
@@ -319,7 +389,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     private suspend fun loadCreds(playlistId: String): XtreamCreds {
         if (playlistId.isBlank()) return XtreamCreds.None
         credsCache[playlistId]?.let { return it }
-        val e = db.playlists().byId(playlistId) ?: return XtreamCreds.None
+        val e = pDao.byId(playlistId) ?: return XtreamCreds.None
         var pass = vault.getPassword(playlistId)
         if (pass.isBlank() && e.username.isNotBlank()) {
             val sample = db.channels().byPlaylistLimited(playlistId, 8)
@@ -354,7 +424,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override fun playlists(): Flow<List<Playlist>> =
-        db.playlists().observeAll().map { list -> list.map { e -> mapPlaylistEntity(e) } }
+        pDao.observeAll().map { list -> list.map { e -> mapPlaylistEntity(e) } }
 
     override fun enabledPlaylists(): Flow<List<Playlist>> =
         playlists().map { rows -> rows.filter(Playlist::enabled) }
@@ -419,7 +489,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         rows.map { resolvedChannel(it, overrides, creds) }
     }
 
-    private data class ScopeResolution(
+    internal data class ScopeResolution(
         val overrides: Map<String, ChannelOverrideEntity>,
         val credentials: Map<String, XtreamCreds>,
     )
@@ -439,6 +509,13 @@ class PlaylistRepositoryImpl @Inject constructor(
                     credentials = values.associate { it.first to it.third },
                 )
             }
+        }
+    }
+
+    internal fun cachedScopeResolution(sources: List<Playlist>): Flow<ScopeResolution> {
+        val key = sources.joinToString(";") { "${it.id}:${it.enabled}:${it.username}:${it.url}" }
+        return scopeResolutionCache.computeIfAbsent(key) {
+            scopeResolution(sources)
         }
     }
 
@@ -519,23 +596,16 @@ class PlaylistRepositoryImpl @Inject constructor(
                     ORDER BY $order
                 """.trimIndent()
             }
-            Pager(
-                PagingConfig(
-                    pageSize = 80,
-                    initialLoadSize = 160,
-                    prefetchDistance = 80,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow.map { page ->
-                val resolution = scopeResolution(sources).first()
-                page.map { row ->
-                    resolvedChannel(
-                        row,
-                        resolution.overrides,
-                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
-                    )
-                }
+            LiveResolvedPaging.flow(
+                config = PlaylistPagingPolicy.channelConfig(),
+                resolution = cachedScopeResolution(sources),
+                sourceFactory = { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) },
+            ) { row, resolution ->
+                resolvedChannel(
+                    row,
+                    resolution.overrides,
+                    resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                )
             }
         }
     }
@@ -670,6 +740,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         watchlist: Boolean,
         query: String,
         sort: CatalogSort,
+        stablePositions: Boolean,
     ): Flow<PagingData<VodItem>> = pagedVodFlow(
         playlistId = playlistId,
         kind = kind,
@@ -678,6 +749,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         watchlistOnly = watchlist,
         query = query,
         sort = sort,
+        stablePositions = stablePositions,
     )
 
     override fun pagedWatchlist(
@@ -708,6 +780,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         watchlistOnly: Boolean,
         query: String,
         sort: CatalogSort,
+        stablePositions: Boolean = false,
     ): Flow<PagingData<VodItem>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
@@ -721,22 +794,15 @@ class PlaylistRepositoryImpl @Inject constructor(
                 query = query,
                 sort = sort,
             )
-            Pager(
-                PagingConfig(
-                    pageSize = 160,
-                    initialLoadSize = 320,
-                    prefetchDistance = 160,
-                    enablePlaceholders = false,
-                    maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
-                ),
-            ) { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) }.flow.map { rows ->
-                val resolution = scopeResolution(sources).first()
-                rows.map { row ->
-                    XtreamUrls.playable(
-                        row.toModel(),
-                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
-                    )
-                }
+            LiveResolvedPaging.flow(
+                config = PlaylistPagingPolicy.vodConfig(placeholders = stablePositions),
+                resolution = cachedScopeResolution(sources),
+                sourceFactory = { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) },
+            ) { row, resolution ->
+                XtreamUrls.playable(
+                    row.toModel(),
+                    resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                )
             }
         }
     }
@@ -1266,7 +1332,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         return result
     }
 
-    override suspend fun getPlaylist(id: String): Playlist? = db.playlists().byId(id)?.let { mapPlaylistEntity(it) }
+    override suspend fun getPlaylist(id: String): Playlist? = pDao.byId(id)?.let { mapPlaylistEntity(it) }
 
     override suspend fun getChannel(id: String): Channel? {
         val e = db.channels().byId(id) ?: return null
@@ -1305,36 +1371,46 @@ class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun upsertPlaylist(playlist: Playlist) {
         credsCache.remove(playlist.id)
         macCache.remove(playlist.id)
+        scopeResolutionCache.clear()
         if (playlist.resolvedPassword.isNotBlank()) {
-            check(
-                vault.getPassword(playlist.id) == playlist.resolvedPassword ||
-                    (vault.putPassword(playlist.id, playlist.resolvedPassword) &&
-                        vault.getPassword(playlist.id) == playlist.resolvedPassword),
-            ) { "Secure credential storage is unavailable" }
+            val currentPw = vault.getPassword(playlist.id)
+            if (currentPw != playlist.resolvedPassword) {
+                val ok = vault.putPassword(playlist.id, playlist.resolvedPassword) &&
+                    vault.getPassword(playlist.id) == playlist.resolvedPassword
+                if (!ok) {
+                    throw SecureStorageException("Secure credential storage is unavailable")
+                }
+            }
         }
         val entityToSave = if (playlist.type == PlaylistType.STALKER) {
             val mac = playlist.resolvedMac.ifBlank { playlist.username }
             if (mac.isNotBlank()) {
-                vault.putMac(playlist.id, mac)
+                val currentMac = vault.getMac(playlist.id)
+                if (currentMac != mac) {
+                    val ok = vault.putMac(playlist.id, mac)
+                    if (!ok) {
+                        throw SecureStorageException("Secure credential storage is unavailable")
+                    }
+                }
             }
             playlist.copy(username = "", resolvedMac = mac)
         } else {
             playlist
         }
-        db.playlists().upsert(PlaylistEntity.from(entityToSave))
+        pDao.upsert(PlaylistEntity.from(entityToSave))
     }
 
     override suspend fun movePlaylist(id: String, direction: Int) {
         if (direction == 0) return
         db.withTransaction {
-            val ordered = db.playlists().all()
+            val ordered = pDao.all()
             val from = ordered.indexOfFirst { it.id == id }
             if (from < 0) return@withTransaction
             val to = (from + direction.coerceIn(-1, 1)).coerceIn(0, ordered.lastIndex)
             if (from == to) return@withTransaction
             val moved = ordered.toMutableList().apply { add(to, removeAt(from)) }
             moved.forEachIndexed { index, playlist ->
-                db.playlists().updateSortOrder(playlist.id, index)
+                pDao.updateSortOrder(playlist.id, index)
             }
         }
     }
@@ -1343,7 +1419,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         val libraryId = id?.takeIf(String::isNotBlank) ?: newId()
         val cleanName = name.trim().take(80)
         require(cleanName.isNotBlank()) { "library_name_required" }
-        val existingIds = db.playlists().all().mapTo(hashSetOf()) { it.id }
+        val existingIds = pDao.all().mapTo(hashSetOf()) { it.id }
         val members = playlistIds.distinct().filter(existingIds::contains)
         require(members.isNotEmpty()) { "library_source_required" }
         db.withTransaction {
@@ -1381,6 +1457,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         gate.withDeletionAdmission(id) {
             credsCache.remove(id)
             macCache.remove(id)
+            scopeResolutionCache.clear()
             genreIdfCache.keys.removeIf { it.startsWith("$id:") || it.startsWith("${id}_") }
             val scheduledRecordings = db.recordings().byPlaylist(id)
             db.deletePlaylistRows(id)
@@ -1389,7 +1466,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             settings.clearProviderConnectionLimits(id)
             settings.clearPendingRestoreFlags(id)
             scheduledRecordings.forEach { rec -> recordingRepository.cancelScheduledTrigger(rec.id) }
-            val remaining = db.playlists().all().firstOrNull { it.enabled }?.id.orEmpty()
+            val remaining = pDao.all().firstOrNull { it.enabled }?.id.orEmpty()
             settings.update { s ->
                 s.copy(
                     lastPlaylistId = if (s.lastPlaylistId == id) remaining else s.lastPlaylistId,
@@ -1416,23 +1493,27 @@ class PlaylistRepositoryImpl @Inject constructor(
         onKindProgress: ((live: Int, movies: Int, series: Int, liveTotal: Int, moviesTotal: Int, seriesTotal: Int) -> Unit)?,
     ) {
         gate.withImportAdmission(playlist.id) {
-            if (!isNew && db.playlists().byId(playlist.id) == null) {
+            if (!isNew && pDao.byId(playlist.id) == null) {
                 throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} does not exist in database")
             }
         credsCache.remove(playlist.id)
         macCache.remove(playlist.id)
+        scopeResolutionCache.clear()
         genreIdfCache.keys.removeIf { it.startsWith("${playlist.id}:") || it.startsWith("${playlist.id}_") }
         // Refresh reconciliation must include hidden rows; otherwise a refresh
         // silently unhides them and loses their preserved local state.
         val existing = db.channels().allByPlaylist(playlist.id)
-        val existingPlaylist = db.playlists().byId(playlist.id)?.toModel()
+        val existingPlaylist = pDao.byId(playlist.id)?.toModel()
         val pass = plaintextPassword.ifBlank { vault.getPassword(playlist.id) }
         val isXtreamLike = playlist.type.isXtreamLike
         if (isXtreamLike && pass.isNotBlank()) {
-            check(
-                vault.getPassword(playlist.id) == pass ||
-                    (vault.putPassword(playlist.id, pass) && vault.getPassword(playlist.id) == pass),
-            ) { "Secure credential storage is unavailable" }
+            val currentPw = vault.getPassword(playlist.id)
+            if (currentPw != pass) {
+                val ok = vault.putPassword(playlist.id, pass) && vault.getPassword(playlist.id) == pass
+                if (!ok) {
+                    throw SecureStorageException("Secure credential storage is unavailable")
+                }
+            }
         }
         val storedChannels = if (isXtreamLike) {
             channels.map { it.copy(streamUrl = XtreamUrls.redact(it.streamUrl, playlist.username, pass)) }
@@ -1448,7 +1529,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         } else if (playlist.type == PlaylistType.STALKER) {
             val mac = playlist.resolvedMac.ifBlank { playlist.username }
             if (mac.isNotBlank()) {
-                vault.putMac(playlist.id, mac)
+                val currentMac = vault.getMac(playlist.id)
+                if (currentMac != mac) {
+                    val ok = vault.putMac(playlist.id, mac)
+                    if (!ok) {
+                        throw SecureStorageException("Secure credential storage is unavailable")
+                    }
+                }
             }
             playlist.copy(username = "", resolvedMac = mac)
         } else playlist
@@ -1530,10 +1617,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
         report(0, 0, 0)
         db.withTransaction {
-            if (!isNew && db.playlists().byId(playlist.id) == null) {
+            if (!isNew && pDao.byId(playlist.id) == null) {
                 throw kotlinx.coroutines.CancellationException("Playlist ${playlist.id} does not exist in database")
             }
-            db.playlists().upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
+            pDao.upsert(PlaylistEntity.from(storedPlaylist.copy(lastUpdate = System.currentTimeMillis())))
             overrideMoves.forEach { (fromId, toId) ->
                 db.channelOverrides().reassign(fromId, toId, playlist.id)
                 db.channelGroupPositions().reassign(fromId, toId, playlist.id)
@@ -1717,7 +1804,7 @@ class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun channelByNumber(playlistId: String, number: Int): Channel? {
         val scopeIds = BrowsingScopeId.libraryId(playlistId)
             ?.let { db.playlistLibraries().enabledSourceIds(it) }
-            ?: if (playlistId == "all") db.playlists().enabledIds() else listOf(playlistId)
+            ?: if (playlistId == "all") pDao.enabledIds() else listOf(playlistId)
         if (scopeIds.isEmpty()) return null
         
         val entity = db.channels().byResolvedNumberIn(scopeIds, number) ?: return null
@@ -2060,13 +2147,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         }
 
     override suspend fun migrateStalkerMacsToVault(): Int {
-        val allPlaylists = db.playlists().all()
+        val allPlaylists = pDao.all()
         var migrated = 0
         for (p in allPlaylists) {
             if (p.type == "STALKER" && p.username.isNotBlank()) {
                 val mac = p.username
                 if (vault.putMac(p.id, mac)) {
-                    db.playlists().clearUsername(p.id)
+                    pDao.clearUsername(p.id)
                     macCache.remove(p.id)
                     credsCache.remove(p.id)
                     migrated++

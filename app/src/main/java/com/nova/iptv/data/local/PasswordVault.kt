@@ -13,34 +13,27 @@ import javax.inject.Singleton
 /**
  * Xtream passwords, OpenSubtitles login, and other secrets.
  * Never persist these in Room or plain DataStore.
+ *
+ * Roadmap note (v1.1.0): Migrate from androidx.security:security-crypto (EncryptedSharedPreferences / MasterKey)
+ * to AndroidKeyStore (KeyGenerator) + androidx.datastore:datastore-tink, performing a one-time import
+ * and deletion of the legacy "nova_vault" shared preferences file.
  */
 @Singleton
-class PasswordVault @Inject constructor(
-    @ApplicationContext context: Context,
+class PasswordVault internal constructor(
+    private val prefs: SharedPreferences?,
+    private val legacyFallback: SharedPreferences,
+    val usingFallback: Boolean = (prefs == null),
 ) : CredentialStore {
-    val usingFallback: Boolean
-    private val prefs: SharedPreferences?
-    private val legacyFallback = context.getSharedPreferences("nova_vault_fallback", Context.MODE_PRIVATE)
 
-    init {
-        val created = runCatching {
-            val key = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "nova_vault",
-                key,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }
-        usingFallback = created.isFailure
-        prefs = created.getOrNull()
-        created.exceptionOrNull()?.let { err ->
-            Timber.e(err, "EncryptedSharedPreferences unavailable; secret writes are disabled")
-        }
-    }
+    @Inject constructor(
+        @ApplicationContext context: Context,
+    ) : this(
+        prefs = createEncryptedPrefs(context),
+        legacyFallback = context.getSharedPreferences("nova_vault_fallback", Context.MODE_PRIVATE),
+    )
+
+    override val isSecureStorageAvailable: Boolean
+        get() = !usingFallback && prefs != null
 
     override fun putPassword(playlistId: String, password: String): Boolean =
         putSecret("pw_$playlistId", password)
@@ -49,16 +42,16 @@ class PasswordVault @Inject constructor(
 
     /**
      * Used only while removing the plaintext Room column in the v6 -> v7
-     * migration. If Android Keystore is temporarily unavailable, retaining the
-     * already-plaintext legacy value here prevents an unrecoverable startup
-     * loop. Normal secret writes remain disabled in fallback mode.
+     * migration. If encrypted storage is unavailable or failing, we do NOT write
+     * credentials to plaintext preferences. Returning false allows Room to safely roll
+     * back the transaction and retain the v6 database intact.
      */
     fun preserveLegacyPasswordForMigration(playlistId: String, password: String): Boolean {
+        if (password.isBlank()) return true
         val key = "pw_$playlistId"
         if (getSecret(key) == password) return true
-        if (putSecret(key, password) && getSecret(key) == password) return true
-        if (!usingFallback) return false
-        return legacyFallback.edit().putString(key, password).commit() && getSecret(key) == password
+        if (!isSecureStorageAvailable || prefs == null) return false
+        return putSecret(key, password) && getSecret(key) == password
     }
 
     override fun deletePassword(playlistId: String) {
@@ -83,16 +76,27 @@ class PasswordVault @Inject constructor(
         prefs?.getString(key, "")?.takeIf(String::isNotBlank)
             ?: legacyFallback.getString(key, "").orEmpty()
 
-    /** Durably moves secrets written by old versions out of plaintext preferences. */
+    /**
+     * Durably moves secrets written by old versions out of plaintext preferences.
+     * Each migrated key is immediately deleted from legacy fallback upon verified write.
+     *
+     * A non-blank encrypted value always wins: it was written after the plaintext copy (the
+     * plaintext store is only written by old versions while the Keystore was down), so the
+     * plaintext copy is stale. It is deleted without touching the encrypted value; otherwise an
+     * old password would replace one the user changed later and the provider login would fail.
+     */
     fun migrateLegacySecrets(): Int {
         val securePrefs = prefs ?: return 0
         var migrated = 0
         legacyFallback.all.forEach { (key, rawValue) ->
             val value = rawValue as? String ?: return@forEach
             if (value.isBlank()) return@forEach
-            val secured = securePrefs.getString(key, "").orEmpty().isNotBlank() ||
-                securePrefs.edit().putString(key, value).commit()
-            if (secured && legacyFallback.edit().remove(key).commit()) migrated++
+            val existing = securePrefs.getString(key, "").orEmpty()
+            val verified = existing.isNotBlank() ||
+                (securePrefs.edit().putString(key, value).commit() && securePrefs.getString(key, "") == value)
+            if (verified && legacyFallback.edit().remove(key).commit()) {
+                migrated++
+            }
         }
         return migrated
     }
@@ -104,5 +108,20 @@ class PasswordVault @Inject constructor(
 
     companion object {
         const val OPENSUBTITLES = "opensubtitles_password"
+
+        private fun createEncryptedPrefs(context: Context): SharedPreferences? = runCatching {
+            val key = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                "nova_vault",
+                key,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }.onFailure { err ->
+            Timber.e(err, "EncryptedSharedPreferences unavailable; secret writes are disabled")
+        }.getOrNull()
     }
 }

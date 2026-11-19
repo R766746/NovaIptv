@@ -190,6 +190,22 @@ interface ChannelDao {
     )
     suspend fun identityRows(): List<com.nova.iptv.core.util.ChannelIdentity>
 
+    /** Id, playlist, name and guide id of visible channels in enabled playlists matching [epgId], excluding [excludeId]. */
+    @Query(
+        "SELECT c.id AS id, c.playlistId AS playlistId, c.name AS name, c.epgId AS epgId FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.enabled = 1 AND c.hidden = 0 AND c.id != :excludeId AND c.epgId = :epgId COLLATE NOCASE",
+    )
+    suspend fun identityRowsByEpgId(epgId: String, excludeId: String): List<com.nova.iptv.core.util.ChannelIdentity>
+
+    /** Id, playlist, name and guide id of visible channels in enabled playlists matching [groupName], excluding [excludeId]. */
+    @Query(
+        "SELECT c.id AS id, c.playlistId AS playlistId, c.name AS name, c.epgId AS epgId FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.enabled = 1 AND c.hidden = 0 AND c.id != :excludeId AND c.groupName = :groupName",
+    )
+    suspend fun identityRowsByGroup(groupName: String, excludeId: String): List<com.nova.iptv.core.util.ChannelIdentity>
+
     @Query("SELECT * FROM channels WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<ChannelEntity>
 

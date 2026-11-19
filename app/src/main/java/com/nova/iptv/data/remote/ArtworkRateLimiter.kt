@@ -30,11 +30,13 @@ class ArtworkRateLimiter(
     private val now: () -> Long = System::currentTimeMillis,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
+    // Written under the coroutine mutex or the object monitor and read without either, so every
+    // field is volatile: a 429 recorded on one thread must stop calls on all the others.
     private class State {
         val mutex = Mutex()
-        var nextAllowedAt = 0L
-        var blockedUntil = 0L
-        var backoffMs = 0L
+        @Volatile var nextAllowedAt = 0L
+        @Volatile var blockedUntil = 0L
+        @Volatile var backoffMs = 0L
     }
 
     private val states = ArtworkSource.entries.associateWith { State() }
@@ -44,12 +46,17 @@ class ArtworkRateLimiter(
     /** Runs [block] when [source] may be called; null when the source is backing off or refused. */
     suspend fun <T> call(source: ArtworkSource, block: suspend () -> T): T? {
         val state = states.getValue(source)
+        if (now() < state.blockedUntil) return null
         state.mutex.withLock {
             if (now() < state.blockedUntil) return null
             val wait = state.nextAllowedAt - now()
-            if (wait > 0) sleep(wait)
+            if (wait > 0) {
+                sleep(wait)
+                if (now() < state.blockedUntil) return null
+            }
             state.nextAllowedAt = now() + source.minIntervalMs
         }
+        if (now() < state.blockedUntil) return null
         return try {
             block().also { synchronized(state) { state.backoffMs = 0L } }
         } catch (e: HttpException) {

@@ -36,7 +36,7 @@ Open this folder in Android Studio with SDK 36 installed. Use the Gradle wrapper
 
 Historical reports and review artifacts are preserved under [`docs/archive/`](docs/archive/README.md) and are excluded from routine audits and TODO discovery. Use current source, tests, `AGENTS.md`, and `STATUS.md` instead.
 
-- [Current release notes — 1.0.8](docs/RELEASE_NOTES_1.0.8.md)
+- [Current release notes — 1.0.9](docs/RELEASE_NOTES_1.0.9.md)
 - [Play listing copy](store/PLAY_LISTING.md)
 - [Play Console checklist](store/CONSOLE.md)
 - [Data Safety draft](store/DATA_SAFETY.md) — subscription fields apply only after subscription support is enabled

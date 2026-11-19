@@ -65,43 +65,12 @@ class TvSearchProvider : ContentProvider() {
             } ?: settingsRepo.settings.value
         }
 
-        // Both arms are FTS lanes with the `pk IN (SELECT rowid …)` shape: the previous
-        // `WHERE name LIKE '%query%'` version could not use any index and swept both tables
-        // on every keystroke of the TV search dialog.
-        val match = FtsSearchQuery.prefix(query)
-        if (match.isBlank()) return matrix
-
-        val (parentalClause, parentalArgs) = ParentalSearchPolicy.channelWhereClause(
+        val statement = buildQuery(
+            query = query,
             parentalEnabled = appSettings.parentalEnabled,
             lockedGroups = appSettings.lockedGroups,
-        )
-        val (vodParentalClause, vodParentalArgs) = ParentalSearchPolicy.vodWhereClause(
-            parentalEnabled = appSettings.parentalEnabled,
-            lockedGroups = appSettings.lockedGroups,
-            tableAlias = "v",
-        )
-
-        val sql = """
-            SELECT c.id, c.name AS title, COALESCE(NULLIF(o.customGroupName, ''), c.groupName) AS subtitle, c.logoUrl AS image, 'channel' AS itemType
-            FROM channels c
-            LEFT JOIN channel_overrides o ON o.channelId = c.id
-            WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND c.hidden = 0 $parentalClause
-            UNION ALL
-            SELECT v.id, v.title,
-                   CASE WHEN v.kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
-                   v.posterUrl,
-                   CASE WHEN v.kind = 'SERIES' THEN 'series' ELSE 'movie' END
-            FROM vod v
-            WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?) $vodParentalClause
-            LIMIT 30
-        """.trimIndent()
-        val args = arrayOf<Any>(
-            match,
-            *parentalArgs.toTypedArray(),
-            match,
-            *vodParentalArgs.toTypedArray(),
-        )
-        val cursor = db.channels().searchCursor(SimpleSQLiteQuery(sql, args))
+        ) ?: return matrix
+        val cursor = db.channels().searchCursor(SimpleSQLiteQuery(statement.sql, statement.args))
 
         cursor.use { c ->
             while (c.moveToNext()) {
@@ -122,4 +91,51 @@ class TvSearchProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = 0
+
+    companion object {
+        data class SearchStatement(val sql: String, val args: Array<Any>)
+
+        fun buildQuery(
+            query: String,
+            parentalEnabled: Boolean = false,
+            lockedGroups: Set<String> = emptySet(),
+        ): SearchStatement? {
+            val match = FtsSearchQuery.prefix(query)
+            if (match.isBlank()) return null
+
+            val (parentalClause, parentalArgs) = ParentalSearchPolicy.channelWhereClause(
+                parentalEnabled = parentalEnabled,
+                lockedGroups = lockedGroups,
+            )
+            val (vodParentalClause, vodParentalArgs) = ParentalSearchPolicy.vodWhereClause(
+                parentalEnabled = parentalEnabled,
+                lockedGroups = lockedGroups,
+                tableAlias = "v",
+            )
+
+            val sql = """
+                SELECT c.id, c.name AS title, COALESCE(NULLIF(o.customGroupName, ''), c.groupName) AS subtitle, c.logoUrl AS image, 'channel' AS itemType
+                FROM channels c
+                INNER JOIN playlists p ON p.id = c.playlistId AND p.enabled = 1
+                LEFT JOIN channel_overrides o ON o.channelId = c.id
+                WHERE c.pk IN (SELECT rowid FROM channel_fts WHERE channel_fts MATCH ?) AND c.hidden = 0 $parentalClause
+                UNION ALL
+                SELECT v.id, v.title,
+                       CASE WHEN v.kind = 'SERIES' THEN 'Series' ELSE 'Movie' END,
+                       v.posterUrl,
+                       CASE WHEN v.kind = 'SERIES' THEN 'series' ELSE 'movie' END
+                FROM vod v
+                INNER JOIN playlists p ON p.id = v.playlistId AND p.enabled = 1
+                WHERE v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?) $vodParentalClause
+                LIMIT 30
+            """.trimIndent()
+            val args = arrayOf<Any>(
+                match,
+                *parentalArgs.toTypedArray(),
+                match,
+                *vodParentalArgs.toTypedArray(),
+            )
+            return SearchStatement(sql, args)
+        }
+    }
 }

@@ -107,4 +107,38 @@ class M3uParserTest {
         assertEquals("http://local-referrer.com/", ch2.referrer)
         assertEquals("GlobalUA/1.0", ch2.userAgent)
     }
+
+    @Test
+    fun utf8BomHandlingInM3uStream() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val content = """
+            #EXTM3U url-tvg="http://epg.example/guide.xml" user-agent="CustomPlayer/2.0" http-referrer="http://origin.example/"
+            #EXTINF:-1 tvg-id="ch1" tvg-name="Channel One" group-title="Entertainment",Channel One HD
+            http://stream.example/live/ch1.m3u8
+            #EXTINF:-1 tvg-id="ch2" tvg-name="Channel Two" group-title="Sports",Channel Two HD
+            http://stream.example/live/ch2.m3u8
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        val fullBytes = bom + content
+        val parsed = java.io.ByteArrayInputStream(fullBytes).use {
+            M3uParser.parse(it, "bom_test")
+        }
+
+        assertEquals("http://epg.example/guide.xml", parsed.headerEpgUrl)
+        assertEquals("CustomPlayer/2.0", parsed.headerUserAgent)
+        assertEquals("http://origin.example/", parsed.headerReferrer)
+        assertEquals(2, parsed.channels.size)
+
+        val ch1 = parsed.channels[0]
+        assertEquals("Channel One HD", ch1.name)
+        assertEquals("ch1", ch1.epgId)
+        assertEquals("Entertainment", ch1.groupName)
+        assertEquals("http://stream.example/live/ch1.m3u8", ch1.streamUrl)
+
+        val ch2 = parsed.channels[1]
+        assertEquals("Channel Two HD", ch2.name)
+        assertEquals("ch2", ch2.epgId)
+        assertEquals("Sports", ch2.groupName)
+        assertEquals("http://stream.example/live/ch2.m3u8", ch2.streamUrl)
+    }
 }

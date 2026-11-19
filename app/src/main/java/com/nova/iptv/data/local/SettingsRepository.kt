@@ -39,17 +39,22 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+import com.nova.iptv.domain.contract.CredentialStore
+import com.nova.iptv.domain.contract.SecureStorageException
 import com.nova.iptv.domain.contract.SettingsAccess
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "nova_settings")
 
 @Singleton
-class SettingsRepository @Inject constructor(
-    @ApplicationContext context: Context,
-    private val vault: PasswordVault,
+class SettingsRepository(
+    private val store: DataStore<Preferences>,
+    private val vault: CredentialStore,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : SettingsAccess {
-    private val store = context.settingsStore
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        vault: PasswordVault,
+    ) : this(context.settingsStore, vault)
     private val settingsWriteLock = Mutex()
     private val pinAttemptLock = Mutex()
     private var pinGuardInitialized = false
@@ -84,10 +89,14 @@ class SettingsRepository @Inject constructor(
             if (next.openSubtitlesPassword.isBlank()) {
                 vault.deleteSecret(PasswordVault.OPENSUBTITLES)
             } else {
-                check(
-                    vault.getSecret(PasswordVault.OPENSUBTITLES) == next.openSubtitlesPassword ||
-                        vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword),
-                ) { "Secure credential storage is unavailable" }
+                val current = vault.getSecret(PasswordVault.OPENSUBTITLES)
+                if (current != next.openSubtitlesPassword) {
+                    val saved = vault.putSecret(PasswordVault.OPENSUBTITLES, next.openSubtitlesPassword) &&
+                        vault.getSecret(PasswordVault.OPENSUBTITLES) == next.openSubtitlesPassword
+                    if (!saved) {
+                        throw SecureStorageException("Secure credential storage is unavailable")
+                    }
+                }
             }
             p[Keys.theme] = next.theme.name
             p[Keys.accent] = next.accentArgb
@@ -124,8 +133,10 @@ class SettingsRepository @Inject constructor(
             p[Keys.tvHomeContinueWatching] = next.tvHomeContinueWatching
             p[Keys.quickZapBrowseMode] = next.quickZapBrowseMode
             p[Keys.vodTunneling] = next.vodTunneling
-            p[Keys.externalPlayer] = next.externalPlayerPackage
-            p[Keys.externalPlayerVodOnly] = next.externalPlayerVodOnly
+            val externalPkg = next.externalPlayerPackage.trim()
+            val vodOnly = if (externalPkg.isBlank()) false else next.externalPlayerVodOnly
+            p[Keys.externalPlayer] = externalPkg
+            p[Keys.externalPlayerVodOnly] = vodOnly
             p[Keys.remoteOkShortAction] = next.remoteOkShortAction.name
             p[Keys.remoteOkLongAction] = next.remoteOkLongAction.name
             p[Keys.remoteUpAction] = next.remoteUpAction.name
@@ -275,6 +286,10 @@ class SettingsRepository @Inject constructor(
     suspend fun reset() {
         store.edit { it.clear() }
         resetPinGuard()
+    }
+
+    suspend fun resetAllSettings() {
+        update { current -> SettingsResetPolicy.reset(current) }
     }
 
     private suspend fun initializePinGuard(preferences: Preferences) {

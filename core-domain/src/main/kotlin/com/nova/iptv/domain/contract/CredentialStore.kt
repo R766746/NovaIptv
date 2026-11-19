@@ -6,6 +6,8 @@ package com.nova.iptv.domain.contract
  * and prevent credentials from ever leaking to Room, logs, routes, or backups.
  */
 interface CredentialStore {
+    val isSecureStorageAvailable: Boolean get() = true
+
     fun putSecret(key: String, value: String): Boolean
     fun getSecret(key: String): String
     fun deleteSecret(key: String)

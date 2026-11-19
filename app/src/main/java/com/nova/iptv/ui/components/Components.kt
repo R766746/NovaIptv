@@ -55,6 +55,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -602,18 +606,27 @@ fun PinDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
     error: Boolean,
+    attempts: Int = 0,
+    errorKey: Any? = null,
 ) {
     val colors = LocalNovaPalette.current
     var value by remember { mutableStateOf("") }
     val firstDigitFocus = remember { FocusRequester() }
-    LaunchedEffect(error) {
+    LaunchedEffect(error, attempts, errorKey) {
         if (error) value = ""
     }
     fun appendDigit(digit: Int) {
-        if (value.length >= 4) return
+        if (value.length >= 4) {
+            value = digit.toString()
+            return
+        }
         val next = value + digit.toString()
-        value = next
-        if (next.length == 4) onSubmit(next)
+        if (next.length == 4) {
+            value = ""
+            onSubmit(next)
+        } else {
+            value = next
+        }
     }
     fun deleteDigit() {
         if (value.isNotEmpty()) value = value.dropLast(1)
@@ -652,11 +665,15 @@ fun PinDialog(
                 ) {
                     Text(title, color = colors.onBackground, fontSize = 18.sp)
                     Spacer(Modifier.height(12.dp))
+                    val digitsEnteredDesc = stringResource(R.string.pin_digits_entered, value.length, 4)
                     Text(
                         "•".repeat(value.length).padEnd(4, '·'),
                         color = colors.accent,
                         fontSize = 28.sp,
                         letterSpacing = 8.sp,
+                        modifier = Modifier.semantics {
+                            contentDescription = digitsEnteredDesc
+                        },
                     )
                     if (error) {
                         Text(stringResource(R.string.parental_wrong), color = colors.danger, fontSize = 13.sp)
@@ -697,9 +714,18 @@ private fun PinKey(label: String, onClick: () -> Unit, modifier: Modifier = Modi
     val colors = LocalNovaPalette.current
     var focused by remember { mutableStateOf(false) }
     val onTint = inkOn(colors.accent)
+    val keyDesc = when (label) {
+        "⌫" -> stringResource(R.string.pin_key_backspace)
+        "C" -> stringResource(R.string.action_cancel)
+        else -> label
+    }
     Box(
         modifier
             .size(64.dp)
+            .semantics {
+                role = Role.Button
+                contentDescription = keyDesc
+            }
             .onFocusChanged { focused = it.isFocused }
             .focusHighlight(
                 focusedScale = 1.04f,

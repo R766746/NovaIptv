@@ -55,6 +55,7 @@ import com.nova.iptv.R
 import com.nova.iptv.data.player.TrailerIds
 import com.nova.iptv.data.player.TrailerSource
 import com.nova.iptv.ui.vod.TrailerEmbed
+import com.nova.iptv.ui.vod.TrailerWebSecurity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -266,20 +267,27 @@ private fun createTrailerWebView(
     return WebView(context).apply {
         layoutParams = params
         setBackgroundColor(AndroidColor.BLACK)
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.cacheMode = WebSettings.LOAD_NO_CACHE
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.userAgentString =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                TrailerWebSecurity.shouldOverrideUrl(request.url?.toString())
+
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
+                TrailerWebSecurity.shouldOverrideUrl(url)
 
             override fun onPageFinished(view: WebView, url: String?) {
                 onPageLoaded?.invoke()

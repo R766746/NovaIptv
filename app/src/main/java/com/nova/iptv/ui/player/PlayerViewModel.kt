@@ -39,6 +39,7 @@ import com.nova.iptv.data.player.headersFor
 import com.nova.iptv.data.player.StreamResolver
 import com.nova.iptv.data.recordings.RecordingRetentionPolicy
 import com.nova.iptv.domain.model.Channel
+import com.nova.iptv.domain.model.VodItem
 import com.nova.iptv.domain.model.PlaylistType
 import com.nova.iptv.domain.model.AspectMode
 import com.nova.iptv.domain.model.AppSettings
@@ -188,6 +189,19 @@ internal object LastChannelPolicy {
         targetId.isBlank() || targetId == history.currentId -> history
         else -> LastChannelHistory(currentId = targetId, previousId = history.currentId)
     }
+
+    /**
+     * A backup stream stands in for the channel that failed: it takes that channel's place in the
+     * history instead of pushing it to "previous", so Recall still goes to the channel the viewer
+     * actually came from, not to the stream that just broke.
+     */
+    fun replaceCurrent(history: LastChannelHistory, targetId: String): LastChannelHistory = when {
+        targetId.isBlank() || targetId == history.currentId -> history
+        else -> LastChannelHistory(
+            currentId = targetId,
+            previousId = history.previousId.takeIf { it != targetId }.orEmpty(),
+        )
+    }
 }
 
 @HiltViewModel
@@ -253,10 +267,52 @@ class PlayerViewModel @Inject constructor(
     private var persistJob: Job? = null
     private var pendingPinAction: (() -> Unit)? = null
     private val unlockedChannels = mutableSetOf<String>()
+    private val unlockedVod = mutableSetOf<String>()
 
     fun isChannelLocked(channel: Channel): Boolean {
         if (channel.id in unlockedChannels) return false
         return MobileParentalPolicy.isLocked(channel, settings.settings.value.asLockSettings())
+    }
+
+    fun isVodLocked(vod: VodItem): Boolean {
+        if (vod.id in unlockedVod) return false
+        return MobileParentalPolicy.isVodLocked(vod, settings.settings.value.asLockSettings())
+    }
+
+    suspend fun isEpisodeLocked(targetId: String): Boolean {
+        if (targetId in unlockedVod) return false
+        val lock = settings.settings.value.asLockSettings()
+        val directVod = playlists.getVod(targetId)
+        if (directVod != null) {
+            return if (directVod.id in unlockedVod) false else MobileParentalPolicy.isVodLocked(directVod, lock)
+        }
+        val ep = playlists.getEpisode(targetId)
+        val series = ep?.let { playlists.getVod(it.seriesId) }
+        return if (series != null && series.id in unlockedVod) false
+        else series != null && MobileParentalPolicy.isVodLocked(series, lock)
+    }
+
+    fun gateVod(vodId: String, title: String? = null, onAllowed: () -> Unit) {
+        playerManager.attachablePlayer()?.pause()
+        pendingPinAction = {
+            unlockedVod.add(vodId)
+            onAllowed()
+        }
+        val sentinel = Channel(
+            id = vodId,
+            playlistId = "",
+            number = 0,
+            name = title ?: "Locked Content",
+            groupName = "",
+            logoUrl = "",
+            streamUrl = "",
+            epgId = "",
+        )
+        _state.value = _state.value.copy(
+            pinPromptChannel = sentinel,
+            pinPromptError = false,
+            overlay = true,
+        )
     }
 
     fun gateChannel(channel: Channel, onAllowed: () -> Unit) {
@@ -279,6 +335,7 @@ class PlayerViewModel @Inject constructor(
                 val ch = _state.value.pinPromptChannel
                 if (ch != null) {
                     unlockedChannels.add(ch.id)
+                    unlockedVod.add(ch.id)
                 }
                 val action = pendingPinAction
                 pendingPinAction = null
@@ -313,6 +370,7 @@ class PlayerViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collect {
                     unlockedChannels.clear()
+                    unlockedVod.clear()
                 }
         }
         viewModelScope.launch {
@@ -369,7 +427,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bind(target: PlayTarget, fromZap: Boolean = false) {
-        if (!bindingBackup) {
+        val isBackupSwitch = bindingBackup
+        if (!isBackupSwitch) {
             backupJob?.cancel()
             backupTried.clear()
             backupSwitches = 0
@@ -419,19 +478,46 @@ class PlayerViewModel @Inject constructor(
                 }
                 return@launch
             }
+            var resolvedEpisode: Episode? = null
             when {
                 target.kind.equals("MOVIE", true) -> {
-                    url = playlists.getVod(target.id)?.streamUrl?.takeIf { it.isNotBlank() } ?: url
+                    val vod = playlists.getVod(target.id)
+                    val lock = settings.settings.value.asLockSettings()
+                    if (MobileParentalPolicy.shouldGatePlayback(vod, target.id, unlockedVod, lock)) {
+                        gateVod(target.id, vod?.title) {
+                            bind(target, fromZap)
+                        }
+                        return@launch
+                    }
+                    url = vod?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
                 target.kind.equals("SERIES", true) -> {
-                    val ep = playlists.getEpisode(target.id)
-                        ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                    val firstEpisodeOf: suspend (String) -> Episode? = { seriesId ->
+                        runCatching { playlists.episodes(seriesId).firstOrNull()?.firstOrNull() }.getOrNull()
+                    }
+                    val lookup = SeriesTargetResolver.lookup(
+                        targetId = target.id,
+                        getVod = { playlists.getVod(it) },
+                        getEpisode = { playlists.getEpisode(it) },
+                        firstEpisodeOf = firstEpisodeOf,
+                    )
+                    val series = lookup.directSeries ?: lookup.episode?.let { playlists.getVod(it.seriesId) }
+                    val lock = settings.settings.value.asLockSettings()
+                    if (MobileParentalPolicy.shouldGatePlayback(series, target.id, unlockedVod, lock)) {
+                        gateVod(target.id, series?.title) {
+                            series?.let { unlockedVod.add(it.id) }
+                            bind(target, fromZap)
+                        }
+                        return@launch
+                    }
+                    // After the gate: a series-id target plays the series' first episode.
+                    val ep = SeriesTargetResolver.episodeToPlay(lookup, target.id, firstEpisodeOf)
+                    resolvedEpisode = ep
                     url = ep?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
             }
             if (target.kind.equals("SERIES", true)) {
-                val episode = playlists.getEpisode(target.id)
-                    ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
+                val episode = resolvedEpisode
                 if (episode != null) {
                     episodeQueue = runCatching { playlists.episodes(episode.seriesId).first() }.getOrDefault(emptyList())
                     episodeIndex = episodeQueue.indexOfFirst { it.id == episode.id }
@@ -518,7 +604,12 @@ class PlayerViewModel @Inject constructor(
             // Kept for casting: the receiver cannot send these headers itself, so the gateway does.
             castStreamUrl = url.orEmpty()
             castHeaders = headers
-            val lastChannelHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
+            val savedHistory = LastChannelHistory(s.lastChannelId, s.previousChannelId)
+            val lastChannelHistory = if (isBackupSwitch && channel != null) {
+                LastChannelPolicy.replaceCurrent(savedHistory, channel.id)
+            } else {
+                savedHistory
+            }
             val previousChannelId = if (play.kind.equals("LIVE", true) && channel != null) {
                 LastChannelPolicy.previousFor(channel.id, lastChannelHistory)
             } else ""
@@ -621,10 +712,12 @@ class PlayerViewModel @Inject constructor(
             }
             channel?.let { playedChannel ->
                 settings.update { current ->
-                    val history = LastChannelPolicy.advance(
-                        LastChannelHistory(current.lastChannelId, current.previousChannelId),
-                        playedChannel.id,
-                    )
+                    val saved = LastChannelHistory(current.lastChannelId, current.previousChannelId)
+                    val history = if (isBackupSwitch) {
+                        LastChannelPolicy.replaceCurrent(saved, playedChannel.id)
+                    } else {
+                        LastChannelPolicy.advance(saved, playedChannel.id)
+                    }
                     current.copy(
                         lastChannelId = history.currentId,
                         previousChannelId = history.previousId,
@@ -877,7 +970,8 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePlayback() {
         val player = playerManager.attachablePlayer() ?: return
-        if (player.isPlaying) player.pause() else player.play()
+        val willPlay = !player.isPlaying
+        playerManager.userPauseOrPlay(willPlay)
         bumpOverlay()
     }
 
@@ -1572,6 +1666,7 @@ class PlayerViewModel @Inject constructor(
             var wasCasting = false
             castMedia.casting.collect { handoff ->
                 val nowCasting = handoff != null
+                playerManager.isCasting = nowCasting
                 // Snapshot the TV's position BEFORE the session disappears so we can resume from there.
                 if (wasCasting && !nowCasting) {
                     castMonitorJob?.cancel()

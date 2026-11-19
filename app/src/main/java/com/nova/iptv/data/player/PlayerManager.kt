@@ -93,10 +93,38 @@ class PlayerManager @Inject constructor(
     // Keyed by player, not role: one ExoPlayer moves between main and preview on every
     // promotion/demotion, and the stall must be timed across those hand-offs.
     private val stallDetectors = IdentityHashMap<ExoPlayer, LiveStallDetector>()
+    private var isWatchdogScheduled = false
     private val stallTick = object : Runnable {
         override fun run() {
+            if (!StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+                isWatchdogScheduled = false
+                return
+            }
             checkLiveStalls()
-            retryHandler.postDelayed(this, STALL_TICK_MS)
+            if (StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+                retryHandler.postDelayed(this, STALL_TICK_MS)
+            } else {
+                isWatchdogScheduled = false
+            }
+        }
+    }
+
+    internal fun isWatchdogRunning(): Boolean = isWatchdogScheduled
+
+    private fun ensureStallWatchdog() {
+        if (StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+            if (!isWatchdogScheduled) {
+                isWatchdogScheduled = true
+                retryHandler.removeCallbacks(stallTick)
+                retryHandler.postDelayed(stallTick, STALL_TICK_MS)
+            }
+        }
+    }
+
+    private fun checkStallWatchdogGated() {
+        if (!StallWatchdogPolicy.shouldRun(main != null, preview != null)) {
+            isWatchdogScheduled = false
+            retryHandler.removeCallbacks(stallTick)
         }
     }
     private val liveRetryAttempts = IdentityHashMap<ExoPlayer, Int>()
@@ -104,6 +132,15 @@ class PlayerManager @Inject constructor(
     /** Reconnect attempts in a row on the fullscreen live stream; 0 once it plays. */
     private val _mainLiveFailures = MutableStateFlow(0)
     val mainLiveFailures: StateFlow<Int> = _mainLiveFailures
+    internal val lifecyclePolicy = BackgroundPlaybackPolicy()
+
+    val pausedByBackground: Boolean
+        get() = lifecyclePolicy.pausedByBackground
+
+    @Volatile
+    var isCasting: Boolean = false
+
+    private var isInternalLifecyclePause = false
     private val liveRetryRunnables = IdentityHashMap<ExoPlayer, Runnable>()
     private var lastKnownVodPositionMs: Long = 0L
     private var vodRetryRunnable: Runnable? = null
@@ -199,11 +236,17 @@ class PlayerManager @Inject constructor(
                 .distinctUntilChanged()
                 .collect { main?.let(::applyLanguagePreferences) }
         }
+        scope.launch {
+            settings.settings
+                .map { it.liveTunneling to it.vodTunneling }
+                .distinctUntilChanged()
+                .collect { main?.let { player -> applyTunneling(player, engineKind) } }
+        }
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.registerDefaultNetworkCallback(networkCallback)
         }
-        retryHandler.postDelayed(stallTick, STALL_TICK_MS)
+        ensureStallWatchdog()
     }
 
     private fun checkLiveStalls() {
@@ -297,6 +340,7 @@ class PlayerManager @Inject constructor(
         return buildPlayer(role = PlayerRole.FULLSCREEN, kind = kind).also { p ->
             main = p
             attachMainListener(p)
+            ensureStallWatchdog()
         }
     }
 
@@ -322,6 +366,7 @@ class PlayerManager @Inject constructor(
     }
 
     fun play(target: PlayTarget, headers: Map<String, String>) {
+        lifecyclePolicy.reset()
         cancelLiveRetry()
         _mainLiveFailures.value = 0
         cancelVodRetry()
@@ -446,12 +491,15 @@ class PlayerManager @Inject constructor(
      */
     fun returnLiveToPreview(hostAlwaysAutoplays: Boolean = true): Boolean {
         val p = main ?: return false
+        lifecyclePolicy.reset()
         if (_target.value?.kind.equals("LIVE", true) != true) return false
         if (!settings.settings.value.preview) return false
+        _mainLiveFailures.value = 0
         previewUrl = _target.value?.url ?: previewUrl
         demotedChannelId = _target.value?.let { it.channelId ?: it.id }
         demotedPinPending = demotedChannelId != null
         preview = p
+        ensureStallWatchdog()
         main = null
         engineKind = null
         previewHandoff = false
@@ -519,6 +567,7 @@ class PlayerManager @Inject constructor(
             else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         main = p
         preview = null
+        ensureStallWatchdog()
         previewHandoff = false
         demotedChannelId = null
         demotedPinPending = false
@@ -562,6 +611,7 @@ class PlayerManager @Inject constructor(
         }
         forgetHttp(p)
         budget.releasePreview()
+        checkStallWatchdogGated()
     }
 
     private fun attachMainListener(player: ExoPlayer) {
@@ -627,6 +677,9 @@ class PlayerManager @Inject constructor(
                 applyAfr(player)
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!isInternalLifecyclePause) {
+                    lifecyclePolicy.reset()
+                }
                 if (player === main && _target.value?.kind.equals("LIVE", true) == false) {
                     if (playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
                         startVodWatchdog(player)
@@ -1028,7 +1081,10 @@ class PlayerManager @Inject constructor(
             releasePreviewLease()
             return null
         }
-        val p = buildPlayer(role = PlayerRole.PREVIEW).also { preview = it }
+        val p = buildPlayer(role = PlayerRole.PREVIEW).also {
+            preview = it
+            ensureStallWatchdog()
+        }
         attachPreviewListener(p)
         p.volume = if (autoPlay) 1f else 0f
         rememberHeaders(headers)
@@ -1073,6 +1129,7 @@ class PlayerManager @Inject constructor(
         demotedPinPending = false
         _previewAlive.value = false
         budget.releasePreview()
+        checkStallWatchdogGated()
     }
 
     fun createMultiView(count: Int): List<ExoPlayer> {
@@ -1146,18 +1203,58 @@ class PlayerManager @Inject constructor(
         if (!keepBudget) budget.releaseMultiView()
     }
 
-    fun onActivityStop(configChange: Boolean) {
+    fun onActivityStop(keepPlaying: Boolean, isCasting: Boolean = this.isCasting) {
         releasePreview()
         releaseMultiView()
-        if (!configChange) {
+        val playWhenReady = main?.playWhenReady == true
+        val decision = lifecyclePolicy.onActivityStop(keepPlaying, playWhenReady, isCasting)
+        if (decision.shouldPause) {
             cancelLiveRetry(main)
-            main?.playWhenReady = false
+            isInternalLifecyclePause = true
+            try {
+                main?.playWhenReady = false
+            } finally {
+                isInternalLifecyclePause = false
+            }
         }
     }
 
+    fun onActivityStart(inPip: Boolean = false, isCasting: Boolean = this.isCasting) {
+        val hasPlayer = main != null
+        val decision = lifecyclePolicy.onActivityStart(hasPlayer, inPip, isCasting)
+        if (decision.shouldResume) {
+            isInternalLifecyclePause = true
+            try {
+                main?.playWhenReady = true
+            } finally {
+                isInternalLifecyclePause = false
+            }
+        }
+    }
+
+    fun pause() {
+        lifecyclePolicy.reset()
+        main?.playWhenReady = false
+    }
+
+    fun resume() {
+        lifecyclePolicy.reset()
+        main?.playWhenReady = true
+    }
+
+    fun userPauseOrPlay(play: Boolean) {
+        lifecyclePolicy.reset()
+        val p = attachablePlayer() ?: return
+        p.playWhenReady = play
+    }
+
     fun releaseMain() {
+        lifecyclePolicy.reset()
         val dying = main
         cancelLiveRetry(dying)
+        // A failure count left from a stream that is gone would make the next player screen
+        // switch to a backup source as soon as it starts observing.
+        _mainLiveFailures.value = 0
         cancelVodRetry()
         dying?.runCatching {
             stop()
@@ -1175,16 +1272,20 @@ class PlayerManager @Inject constructor(
         _isLiveSeekable.value = false
         _preferredDisplayModeId.value = 0
         budget.releaseFullscreen()
+        checkStallWatchdogGated()
     }
 
-    fun currentPreviewPlayer(): ExoPlayer? = preview    fun currentMainPlayer(): ExoPlayer? = main
+    fun currentPreviewPlayer(): ExoPlayer? = preview
+    fun currentMainPlayer(): ExoPlayer? = main
 
     /** Channel a player demoted from fullscreen is still showing, or null when there is none. */
     fun demotedPreviewChannelId(): String? = demotedChannelId.takeIf { preview != null }
 
     /** Frees decoder/buffer pressure immediately while navigation disposes the view. */
     fun stopMain() {
+        lifecyclePolicy.reset()
         cancelLiveRetry(main)
+        _mainLiveFailures.value = 0
         cancelVodRetry()
         main?.runCatching {
             playWhenReady = false
@@ -1193,6 +1294,7 @@ class PlayerManager @Inject constructor(
         }
         _isPlaying.value = false
         _miniPlayerTarget.value = null
+        checkStallWatchdogGated()
     }
 
     fun retry() {

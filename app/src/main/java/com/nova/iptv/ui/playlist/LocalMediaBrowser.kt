@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.playlist
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -91,6 +92,8 @@ fun LocalMediaBrowser(
     val colors = LocalNovaPalette.current
     val context = LocalContext.current
 
+    // Android 13+ split storage access by media type: without these, MediaStore returns no other
+    // app's videos or audio and the browser shows empty folders.
     val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         arrayOf(
             Manifest.permission.READ_MEDIA_VIDEO,
@@ -125,9 +128,14 @@ fun LocalMediaBrowser(
         }
     }
 
+    // The add-playlist screen hosts this inside a vertically scrolling column, where fillMaxSize
+    // has no height to fill and the file grids (weight(1f)) collapse to nothing: the counts showed
+    // but no files were listed. A fixed share of the screen gives the grids real space to scroll.
+    val browserHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .height(browserHeight)
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
         // Header

@@ -35,6 +35,7 @@ import javax.inject.Singleton
 @JsonClass(generateAdapter = true)
 data class BackupPayload(
     val version: Int = 8,
+    val settingsSchemaVersion: Int = 1,
     val playlists: List<BackupPlaylist> = emptyList(),
     val libraries: List<BackupLibrary> = emptyList(),
     val favorites: List<String> = emptyList(),
@@ -223,6 +224,8 @@ class BackupManager @Inject constructor(
         }
         val s = settings.loadedSettings.filterNotNull().first()
         return BackupPayload(
+            version = CURRENT_BACKUP_VERSION,
+            settingsSchemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION,
             playlists = pls,
             libraries = playlists.libraries().first().map { library ->
                 BackupLibrary(library.id, library.name, library.playlistIds)
@@ -233,35 +236,14 @@ class BackupManager @Inject constructor(
             channelStates = channelStates,
             channelPositions = channelPositions,
             virtualGroups = virtualGroups,
-            settings = mapOf(
-                "theme" to s.theme.name,
-                "accent" to s.accentArgb.toString(),
-                "clock24h" to s.clock24h.toString(),
-                "startup" to s.startupMode.name,
-                "listStyle" to s.listStyle.name,
-                "groupOrder" to s.groupOrderJson,
-                "remoteOkShortAction" to s.remoteOkShortAction.name,
-                "remoteOkLongAction" to s.remoteOkLongAction.name,
-                "remoteUpAction" to s.remoteUpAction.name,
-                "remoteDownAction" to s.remoteDownAction.name,
-                "remoteLeftLiveAction" to s.remoteLeftLiveAction.name,
-                "remoteRightLiveAction" to s.remoteRightLiveAction.name,
-                "remoteLeftVodAction" to s.remoteLeftVodAction.name,
-                "remoteRightVodAction" to s.remoteRightVodAction.name,
-                "remoteMenuAction" to s.remoteMenuAction.name,
-                "remoteRedAction" to s.remoteRedAction.name,
-                "remoteGreenAction" to s.remoteGreenAction.name,
-                "remoteYellowAction" to s.remoteYellowAction.name,
-                "remoteBlueAction" to s.remoteBlueAction.name,
-                "preferredAudioLanguage" to s.preferredAudioLanguage,
-                "preferredSubtitleLanguage" to s.preferredSubtitleLanguage,
-            ),
+            settings = buildSettingsMap(s),
         )
     }
 
     private suspend fun applyBackupPayload(json: String): RestoreResult {
         val payload = adapter.fromJson(json) ?: error("bad backup")
         BackupVersionPolicy.requireSupported(payload.version)
+        val unusedSettingsSchema = BackupSettingsPolicy.resolveSchemaVersion(payload)
         val playlistsRequiringPassword = mutableListOf<String>()
         val unsyncedPlaylistIds = linkedSetOf<String>()
         payload.playlists.forEach { bp ->
@@ -468,10 +450,41 @@ class BackupManager @Inject constructor(
     companion object {
         internal const val CURRENT_BACKUP_VERSION = 8
         internal const val MIN_BACKUP_VERSION = 1
+        internal const val CURRENT_SETTINGS_SCHEMA_VERSION = 1
         internal const val CHANNEL_STATE_BACKUP_VERSION = 5
         internal const val CHANNEL_CUSTOMIZATION_BACKUP_VERSION = 8
         internal const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
+
+        internal fun buildSettingsMap(s: com.nova.iptv.domain.model.AppSettings): Map<String, String> = mapOf(
+            "settingsSchemaVersion" to CURRENT_SETTINGS_SCHEMA_VERSION.toString(),
+            "theme" to s.theme.name,
+            "accent" to s.accentArgb.toString(),
+            "clock24h" to s.clock24h.toString(),
+            "startup" to s.startupMode.name,
+            "listStyle" to s.listStyle.name,
+            "groupOrder" to s.groupOrderJson,
+            "remoteOkShortAction" to s.remoteOkShortAction.name,
+            "remoteOkLongAction" to s.remoteOkLongAction.name,
+            "remoteUpAction" to s.remoteUpAction.name,
+            "remoteDownAction" to s.remoteDownAction.name,
+            "remoteLeftLiveAction" to s.remoteLeftLiveAction.name,
+            "remoteRightLiveAction" to s.remoteRightLiveAction.name,
+            "remoteLeftVodAction" to s.remoteLeftVodAction.name,
+            "remoteRightVodAction" to s.remoteRightVodAction.name,
+            "remoteMenuAction" to s.remoteMenuAction.name,
+            "remoteRedAction" to s.remoteRedAction.name,
+            "remoteGreenAction" to s.remoteGreenAction.name,
+            "remoteYellowAction" to s.remoteYellowAction.name,
+            "remoteBlueAction" to s.remoteBlueAction.name,
+            "preferredAudioLanguage" to s.preferredAudioLanguage,
+            "preferredSubtitleLanguage" to s.preferredSubtitleLanguage,
+        )
     }
+}
+
+internal object BackupSettingsPolicy {
+    fun resolveSchemaVersion(payload: BackupPayload): Int =
+        payload.settings["settingsSchemaVersion"]?.toIntOrNull() ?: payload.settingsSchemaVersion
 }
 
 internal object BackupVersionPolicy {

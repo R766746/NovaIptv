@@ -3,6 +3,7 @@ package com.nova.iptv.ui.mobile.parental
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,13 +45,15 @@ fun MobilePinDialog(
     error: Boolean,
     message: String? = null,
     confirmLabel: String? = null,
+    attempts: Int = 0,
+    errorKey: Any? = null,
 ) {
     var value by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     val mobileHaptics = rememberMobileHaptics()
 
     // A rejected PIN clears the field: the prompt stays open, the user retypes.
-    LaunchedEffect(error) {
+    LaunchedEffect(error, attempts, errorKey) {
         if (error) {
             mobileHaptics.reject()
             value = ""
@@ -85,6 +88,16 @@ fun MobilePinDialog(
                         keyboardType = KeyboardType.NumberPassword,
                         imeAction = ImeAction.Done,
                     ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (value.length >= 4) {
+                                val submitted = value
+                                value = ""
+                                mobileHaptics.confirm()
+                                onSubmit(submitted)
+                            }
+                        },
+                    ),
                     supportingText = if (error) {
                         { Text(stringResource(R.string.parental_wrong)) }
                     } else {
@@ -97,8 +110,10 @@ fun MobilePinDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val submitted = value
+                    value = ""
                     mobileHaptics.confirm()
-                    onSubmit(value)
+                    onSubmit(submitted)
                 },
                 enabled = value.length >= 4,
             ) {
