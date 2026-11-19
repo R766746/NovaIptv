@@ -1,215 +1,220 @@
 package com.nova.iptv.data.local
 
-import android.content.SharedPreferences
+import androidx.datastore.core.CorruptionException
+import com.nova.iptv.data.local.vault.AesGcmVaultCipher
+import com.nova.iptv.data.local.vault.DataStoreSecretStore
+import com.nova.iptv.data.local.vault.LegacyVaultSource
+import com.nova.iptv.data.local.vault.SecretsSerializer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
+/**
+ * The vault's real DataStore + AES-256-GCM code, with a software key standing in for the
+ * AndroidKeyStore key (the Keystore itself is exercised on devices).
+ */
 class PasswordVaultTest {
 
-    private class FakeSharedPreferences : SharedPreferences {
-        private val values = mutableMapOf<String, Any>()
+    @get:Rule
+    val tmp = TemporaryFolder()
 
-        override fun getAll(): MutableMap<String, *> = HashMap(values)
+    private fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
-        override fun getString(key: String, defValue: String?): String? =
-            values[key] as? String ?: defValue
+    private fun newStore(key: SecretKey = newKey(), file: File = File(tmp.newFolder(), "vault.bin")) =
+        DataStoreSecretStore.create(file, AesGcmVaultCipher { key }) to file
 
-        override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? =
-            @Suppress("UNCHECKED_CAST")
-            values[key] as? MutableSet<String> ?: defValues
+    /** In-memory stand-in for the v1.0.x `nova_vault` / `nova_vault_fallback` files. */
+    private class FakeLegacy(
+        encrypted: Map<String, String> = emptyMap(),
+        fallback: Map<String, String> = emptyMap(),
+        private val encryptedReadable: Boolean = true,
+    ) : LegacyVaultSource {
+        val encrypted = encrypted.toMutableMap()
+        val fallback = fallback.toMutableMap()
+        var encryptedPresent = encrypted.isNotEmpty()
+        var fallbackPresent = fallback.isNotEmpty()
+        var writes = 0
 
-        override fun getInt(key: String, defValue: Int): Int =
-            values[key] as? Int ?: defValue
-
-        override fun getLong(key: String, defValue: Long): Long =
-            values[key] as? Long ?: defValue
-
-        override fun getFloat(key: String, defValue: Float): Float =
-            values[key] as? Float ?: defValue
-
-        override fun getBoolean(key: String, defValue: Boolean): Boolean =
-            values[key] as? Boolean ?: defValue
-
-        override fun contains(key: String): Boolean = values.containsKey(key)
-
-        override fun edit(): SharedPreferences.Editor = FakeEditor(this)
-
-        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-
-        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-
-        private class FakeEditor(private val parent: FakeSharedPreferences) : SharedPreferences.Editor {
-            private val pending = mutableMapOf<String, Any?>()
-            private var clearPending = false
-
-            override fun putString(key: String, value: String?): SharedPreferences.Editor {
-                pending[key] = value
-                return this
-            }
-
-            override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor {
-                pending[key] = values
-                return this
-            }
-
-            override fun putInt(key: String, value: Int): SharedPreferences.Editor {
-                pending[key] = value
-                return this
-            }
-
-            override fun putLong(key: String, value: Long): SharedPreferences.Editor {
-                pending[key] = value
-                return this
-            }
-
-            override fun putFloat(key: String, value: Float): SharedPreferences.Editor {
-                pending[key] = value
-                return this
-            }
-
-            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor {
-                pending[key] = value
-                return this
-            }
-
-            override fun remove(key: String): SharedPreferences.Editor {
-                pending[key] = null
-                return this
-            }
-
-            override fun clear(): SharedPreferences.Editor {
-                clearPending = true
-                return this
-            }
-
-            override fun commit(): Boolean {
-                apply()
-                return true
-            }
-
-            override fun apply() {
-                if (clearPending) {
-                    parent.values.clear()
-                    clearPending = false
-                }
-                for ((k, v) in pending) {
-                    if (v == null) {
-                        parent.values.remove(k)
-                    } else {
-                        parent.values[k] = v
-                    }
-                }
-                pending.clear()
-            }
+        override val encryptedExists get() = encryptedPresent
+        override val fallbackExists get() = fallbackPresent
+        override fun readEncrypted() = if (!encryptedPresent) emptyMap() else if (encryptedReadable) encrypted.toMap() else null
+        override fun readFallback() = if (fallbackPresent) fallback.toMap() else emptyMap()
+        override fun get(key: String) =
+            (if (encryptedPresent && encryptedReadable) encrypted[key] else null)?.takeIf(String::isNotBlank)
+                ?: (if (fallbackPresent) fallback[key] else null).orEmpty()
+        override fun remove(key: String) {
+            encrypted.remove(key)
+            fallback.remove(key)
+        }
+        override fun deleteEncrypted(): Boolean {
+            encrypted.clear(); encryptedPresent = false; return true
+        }
+        override fun deleteFallback(): Boolean {
+            fallback.clear(); fallbackPresent = false; return true
         }
     }
 
     @Test
-    fun whenEncryptedStorageIsUnavailablePreserveLegacyReturnsFalseAndWritesNothingToFallback() {
-        val legacyFallback = FakeSharedPreferences()
-        // prefs is null, simulating Keystore / EncryptedSharedPreferences initialization failure
-        val vault = PasswordVault(
-            prefs = null,
-            legacyFallback = legacyFallback,
-            usingFallback = true,
-        )
-
-        assertFalse("Secure storage availability flag must be false", vault.isSecureStorageAvailable)
-
-        val result = vault.preserveLegacyPasswordForMigration("test-playlist", "top-secret-password")
-
-        assertFalse("Preserve legacy password must return false when encrypted storage is unavailable", result)
-        assertTrue(
-            "legacyFallback (nova_vault_fallback) MUST NOT receive any plaintext entries",
-            legacyFallback.all.isEmpty(),
-        )
-        assertEquals("", vault.getSecret("pw_test-playlist"))
-    }
-
-    @Test
-    fun whenEncryptedStorageIsAvailablePreserveLegacyWritesToEncryptedStorage() {
-        val securePrefs = FakeSharedPreferences()
-        val legacyFallback = FakeSharedPreferences()
-        val vault = PasswordVault(
-            prefs = securePrefs,
-            legacyFallback = legacyFallback,
-            usingFallback = false,
-        )
+    fun secretsRoundTripThroughTheEncryptedDataStore() {
+        val (store, file) = newStore()
+        val vault = PasswordVault(store, FakeLegacy())
 
         assertTrue(vault.isSecureStorageAvailable)
+        assertFalse(vault.usingFallback)
+        assertTrue(vault.putPassword("p1", "s3cret-pässword"))
+        assertTrue(vault.putMac("p2", "00:1A:79:00:00:01"))
+        assertTrue(vault.putSecret(PasswordVault.OPENSUBTITLES, "os-pass"))
 
-        val result = vault.preserveLegacyPasswordForMigration("test-playlist", "valid-secret")
+        assertEquals("s3cret-pässword", vault.getPassword("p1"))
+        assertEquals("00:1A:79:00:00:01", vault.getMac("p2"))
+        assertEquals("os-pass", vault.getSecret(PasswordVault.OPENSUBTITLES))
 
-        assertTrue("Preserve legacy password must return true when write succeeds", result)
-        assertEquals("valid-secret", securePrefs.getString("pw_test-playlist", null))
-        assertTrue("Fallback prefs must remain completely empty", legacyFallback.all.isEmpty())
+        // Durable on disk, and nothing readable in the file itself.
+        assertEquals("s3cret-pässword", store.readFromDisk()["pw_p1"])
+        val raw = file.readBytes()
+        for (needle in listOf("s3cret", "pw_p1", "00:1A:79", "os-pass", "opensubtitles")) {
+            assertFalse("'$needle' must not appear in the vault file", String(raw, Charsets.ISO_8859_1).contains(needle))
+        }
+
+        vault.deletePassword("p1")
+        assertEquals("", vault.getPassword("p1"))
+        assertFalse(store.readFromDisk().containsKey("pw_p1"))
     }
 
     @Test
-    fun whenEncryptedStorageIsAvailablePreExistingFallbackKeysAreMigratedAndImmediatelyDeleted() {
-        val securePrefs = FakeSharedPreferences()
-        val legacyFallback = FakeSharedPreferences()
+    fun theVaultFileCannotBeReadWithAnotherKey() {
+        val (store, file) = newStore()
+        assertTrue(PasswordVault(store, FakeLegacy()).putPassword("p1", "secret"))
 
-        // Seed pre-existing keys in nova_vault_fallback from older versions
-        legacyFallback.edit()
-            .putString("pw_playlist1", "pass1")
-            .putString("pw_playlist2", "pass2")
-            .commit()
-
-        val vault = PasswordVault(
-            prefs = securePrefs,
-            legacyFallback = legacyFallback,
-            usingFallback = false,
-        )
-
-        val migratedCount = vault.migrateLegacySecrets()
-
-        assertEquals("Must migrate exactly 2 legacy secrets", 2, migratedCount)
-        assertEquals("pass1", securePrefs.getString("pw_playlist1", null))
-        assertEquals("pass2", securePrefs.getString("pw_playlist2", null))
-
-        // Immediately deleted from nova_vault_fallback
-        assertNull("Key 1 must be deleted from fallback", legacyFallback.getString("pw_playlist1", null))
-        assertNull("Key 2 must be deleted from fallback", legacyFallback.getString("pw_playlist2", null))
-        assertTrue("Legacy fallback prefs must be empty after migration", legacyFallback.all.isEmpty())
+        val otherKey = SecretsSerializer(AesGcmVaultCipher { newKey() })
+        try {
+            otherKey.readBlob(file.readBytes())
+            fail("Expected CorruptionException")
+        } catch (expected: CorruptionException) {
+            // authentication failure, not garbage
+        }
     }
 
     @Test
-    fun staleFallbackNeverOverwritesANewerEncryptedSecret() {
-        val securePrefs = FakeSharedPreferences()
-        val legacyFallback = FakeSharedPreferences()
-        // An old build saved "old-pass" in plaintext while the Keystore was down; the user later
-        // changed the password, which went to encrypted storage.
-        legacyFallback.edit().putString("pw_playlist1", "old-pass").commit()
-        securePrefs.edit().putString("pw_playlist1", "new-pass").commit()
-        val vault = PasswordVault(
-            prefs = securePrefs,
-            legacyFallback = legacyFallback,
-            usingFallback = false,
+    fun encodingRoundTripsAndRejectsGarbage() {
+        val map = mapOf("pw_a" to "x", "mac:b" to "", "unicode" to "ü€😀")
+        assertEquals(map, SecretsSerializer.decode(SecretsSerializer.encode(map)))
+        val bytes = SecretsSerializer.encode(map)
+        try {
+            SecretsSerializer.decode(bytes.copyOf(bytes.size - 2))
+            fail("Expected a decode failure")
+        } catch (expected: java.io.IOException) {
+        }
+        assertArrayEquals(SecretsSerializer.encode(emptyMap()), SecretsSerializer.encode(emptyMap()))
+    }
+
+    @Test
+    fun legacyVaultIsImportedVerifiedAndDeleted() {
+        val (store, _) = newStore()
+        val legacy = FakeLegacy(
+            encrypted = mapOf("pw_a" to "enc-a", "mac:b" to "00:11", PasswordVault.OPENSUBTITLES to "os"),
+            // Plaintext copies from old versions are older than the encrypted vault.
+            fallback = mapOf("pw_a" to "stale-a", "pw_c" to "c-only-in-fallback", "pw_blank" to ""),
         )
+        val vault = PasswordVault(store, legacy)
+
+        // Before the move, reads already find the old secrets.
+        assertEquals("enc-a", vault.getPassword("a"))
+        assertEquals("c-only-in-fallback", vault.getPassword("c"))
+
+        assertEquals(4, vault.migrateLegacySecrets())
+
+        val onDisk = store.readFromDisk()
+        assertEquals("enc-a", onDisk["pw_a"])
+        assertEquals("00:11", onDisk["mac:b"])
+        assertEquals("os", onDisk[PasswordVault.OPENSUBTITLES])
+        assertEquals("c-only-in-fallback", onDisk["pw_c"])
+        assertFalse(onDisk.containsKey("pw_blank"))
+        assertFalse("legacy nova_vault deleted", legacy.encryptedExists)
+        assertFalse("legacy nova_vault_fallback deleted", legacy.fallbackExists)
+
+        // Second start-up: nothing left to do.
+        assertEquals(0, vault.migrateLegacySecrets())
+        assertEquals("enc-a", vault.getPassword("a"))
+    }
+
+    @Test
+    fun aNewerVaultValueIsNeverOverwrittenByALegacyCopy() {
+        val (store, _) = newStore()
+        val vault = PasswordVault(store, FakeLegacy())
+        assertTrue(vault.putPassword("a", "changed-later"))
+
+        val legacy = FakeLegacy(encrypted = mapOf("pw_a" to "old"), fallback = mapOf("pw_a" to "older"))
+        val upgraded = PasswordVault(store, legacy)
+        assertEquals(0, upgraded.migrateLegacySecrets())
+        assertEquals("changed-later", upgraded.getPassword("a"))
+        assertFalse(legacy.encryptedExists)
+        assertFalse(legacy.fallbackExists)
+    }
+
+    @Test
+    fun anUnreadableLegacyVaultIsKeptForALaterAttempt() {
+        val (store, _) = newStore()
+        val legacy = FakeLegacy(
+            encrypted = mapOf("pw_a" to "enc-a"),
+            fallback = mapOf("pw_c" to "c"),
+            encryptedReadable = false,
+        )
+        val vault = PasswordVault(store, legacy)
 
         assertEquals(1, vault.migrateLegacySecrets())
-
-        assertEquals("new-pass", securePrefs.getString("pw_playlist1", null))
-        assertEquals("new-pass", vault.getSecret("pw_playlist1"))
-        assertNull("The stale plaintext copy must be deleted", legacyFallback.getString("pw_playlist1", null))
+        assertEquals("c", store.readFromDisk()["pw_c"])
+        assertFalse(legacy.fallbackExists)
+        assertTrue("nova_vault must be kept when it cannot be read", legacy.encryptedExists)
     }
 
     @Test
-    fun blankPasswordIsNoOp() {
-        val securePrefs = FakeSharedPreferences()
-        val legacyFallback = FakeSharedPreferences()
-        val vault = PasswordVault(
-            prefs = securePrefs,
-            legacyFallback = legacyFallback,
-            usingFallback = false,
-        )
+    fun keystoreUnavailableDegradesWithoutWritingAnything() {
+        val legacy = FakeLegacy(encrypted = mapOf("pw_a" to "enc-a"), fallback = mapOf("pw_c" to "c"))
+        val vault = PasswordVault(store = null, legacy = legacy)
 
-        assertTrue(vault.preserveLegacyPasswordForMigration("blank", ""))
-        assertTrue(securePrefs.all.isEmpty())
-        assertTrue(legacyFallback.all.isEmpty())
+        assertFalse(vault.isSecureStorageAvailable)
+        assertTrue(vault.usingFallback)
+        assertFalse(vault.putPassword("new", "secret"))
+        assertFalse(vault.putSecret(PasswordVault.OPENSUBTITLES, "x"))
+        assertFalse(vault.preserveLegacyPasswordForMigration("v6", "from-room"))
+        assertEquals(0, vault.migrateLegacySecrets())
+
+        // Nothing written or deleted; existing secrets stay readable.
+        assertEquals(mapOf("pw_a" to "enc-a"), legacy.encrypted)
+        assertEquals(mapOf("pw_c" to "c"), legacy.fallback)
+        assertTrue(legacy.encryptedExists && legacy.fallbackExists)
+        assertEquals("enc-a", vault.getPassword("a"))
+        assertEquals("", vault.getPassword("new"))
+    }
+
+    @Test
+    fun deletingASecretAlsoRemovesItsLegacyCopy() {
+        val (store, _) = newStore()
+        val legacy = FakeLegacy(encrypted = mapOf("pw_a" to "enc-a", "pw_keep" to "k"))
+        val vault = PasswordVault(store, legacy)
+
+        vault.deletePassword("a")
+        assertEquals("", vault.getPassword("a"))
+        assertEquals("k", vault.getPassword("keep"))
+    }
+
+    @Test
+    fun roomV6PasswordIsPreservedDurably() {
+        val (store, _) = newStore()
+        val vault = PasswordVault(store, FakeLegacy())
+
+        assertTrue(vault.preserveLegacyPasswordForMigration("v6", "from-room"))
+        assertEquals("from-room", store.readFromDisk()["pw_v6"])
+        assertTrue("blank password is a no-op", vault.preserveLegacyPasswordForMigration("blank", ""))
+        assertFalse(store.readFromDisk().containsKey("pw_blank"))
     }
 }

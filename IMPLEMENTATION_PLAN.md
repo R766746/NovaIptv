@@ -645,6 +645,7 @@ PR-8 (Roadmap Polish & Features)    : IMP-19 + IMP-20 + IMP-21 + IMP-22
 - **Goal:** Replace `androidx.security:security-crypto:1.1.0` (`EncryptedSharedPreferences` / `MasterKey`) with `AndroidKeyStore` (`KeyGenerator`) + `androidx.datastore:datastore-tink`.
 - **Strategy:** Retain the `PasswordVault` interface and `CredentialStore` contract. On first run under v1.1.0, read existing entries from `nova_vault` (`EncryptedSharedPreferences`), import them into the Tink-backed DataStore, verify durability, and delete the legacy `nova_vault` prefs file.
 - **Rollback Safety:** No new plaintext fallbacks (`nova_vault_fallback` writes are removed in v1.0.9 / BUG-05). Encrypted storage failure during migration rolls back cleanly without dropping columns or writing plaintext credentials.
+- **Status (2026-11-19, v1.1.0 Track 2):** implemented with AndroidKeyStore AES-256-GCM + DataStore 1.1.1 (`OkioStorage`) instead of `datastore-tink` (1.3.0 needs Kotlin 2.2) or Tink `AndroidKeysetManager` (falls back to a cleartext keyset when the Keystore fails). `security-crypto` remains only in `LegacyVault.kt` for the upgrade import; remove in v1.2.0. See `STATUS.md`.
 
 ---
 

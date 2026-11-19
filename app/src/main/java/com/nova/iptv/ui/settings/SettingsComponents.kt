@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.settings
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -590,11 +591,16 @@ internal fun PlaylistSourceDialog(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)),
             contentAlignment = Alignment.Center,
         ) {
+            // Taller than a 1080p TV screen (540 dp): without a height cap and scrolling, the rows
+            // below "Auto-update interval" and the Cancel / Save buttons were laid out off-screen
+            // and the remote could not reach them. A focused row is scrolled into view.
             Column(
                 Modifier
                     .width(680.dp)
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.92f).dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(colors.surface2)
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
             ) {
                 Text(

@@ -337,6 +337,7 @@ dependencies {
 
     implementation(libs.navigation.compose)
     implementation(libs.datastore.preferences)
+    implementation(libs.datastore.core.okio)
 
     implementation(libs.retrofit)
     implementation(libs.retrofit.moshi)
@@ -350,6 +351,8 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.startup.runtime)
     implementation(libs.timber)
+    // Legacy reader only (data/local/vault/LegacyVault.kt): imports the v1.0.x EncryptedSharedPreferences
+    // vault into the AndroidKeyStore-backed DataStore vault. Remove in v1.2.0.
     implementation(libs.security.crypto)
     implementation(libs.profileinstaller)
     implementation(libs.coroutines.android)
