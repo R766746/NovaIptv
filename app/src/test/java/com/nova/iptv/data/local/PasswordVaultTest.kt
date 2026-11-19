@@ -178,6 +178,27 @@ class PasswordVaultTest {
     }
 
     @Test
+    fun staleFallbackNeverOverwritesANewerEncryptedSecret() {
+        val securePrefs = FakeSharedPreferences()
+        val legacyFallback = FakeSharedPreferences()
+        // An old build saved "old-pass" in plaintext while the Keystore was down; the user later
+        // changed the password, which went to encrypted storage.
+        legacyFallback.edit().putString("pw_playlist1", "old-pass").commit()
+        securePrefs.edit().putString("pw_playlist1", "new-pass").commit()
+        val vault = PasswordVault(
+            prefs = securePrefs,
+            legacyFallback = legacyFallback,
+            usingFallback = false,
+        )
+
+        assertEquals(1, vault.migrateLegacySecrets())
+
+        assertEquals("new-pass", securePrefs.getString("pw_playlist1", null))
+        assertEquals("new-pass", vault.getSecret("pw_playlist1"))
+        assertNull("The stale plaintext copy must be deleted", legacyFallback.getString("pw_playlist1", null))
+    }
+
+    @Test
     fun blankPasswordIsNoOp() {
         val securePrefs = FakeSharedPreferences()
         val legacyFallback = FakeSharedPreferences()

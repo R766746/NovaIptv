@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -298,14 +299,24 @@ class AddPlaylistViewModel @Inject constructor(
     var mobileServerQr by mutableStateOf<ImageBitmap?>(null)
     var isMobileServerRunning by mutableStateOf(false)
     var mobileSetupMessage by mutableStateOf<String?>(null)
+    /**
+     * Name of the playlist the phone sent. The setup server stops itself right after a successful
+     * send (single-use pairing), and without this the screen fell back to its "no network" state
+     * while the import was still running.
+     */
+    var mobileSetupReceived by mutableStateOf<String?>(null)
     private var mobileServer: MobileSetupServer? = null
 
     fun startMobileSetup(context: Context, onDone: () -> Unit, onPlayTarget: ((PlayTarget) -> Unit)?) {
         if (mobileServer != null && isMobileServerRunning) return
         mobileSetupMessage = null
+        mobileSetupReceived = null
         val server = MobileSetupServer(context) { payload ->
             viewModelScope.launch {
-                mobileSetupMessage = "Received: ${payload.name.ifBlank { payload.type.name }}"
+                // A single stream plays straight away; only playlist imports get the "adding" state.
+                if (payload.type != MobileSourceType.SINGLE_STREAM) {
+                    mobileSetupReceived = payload.name.ifBlank { payload.type.name }
+                }
                 when (payload.type) {
                     MobileSourceType.M3U -> {
                         importM3u(payload.name, payload.url, payload.epgUrl, payload.userAgent, onDone)
@@ -336,7 +347,7 @@ class AddPlaylistViewModel @Inject constructor(
         }
         server.onStopped = {
             viewModelScope.launch {
-                stopMobileSetup(keepMessage = lockedOut)
+                stopMobileSetup(keepMessage = lockedOut, keepReceived = mobileSetupReceived != null)
             }
         }
         val url = server.start()
@@ -357,7 +368,7 @@ class AddPlaylistViewModel @Inject constructor(
         }
     }
 
-    fun stopMobileSetup(keepMessage: Boolean = false) {
+    fun stopMobileSetup(keepMessage: Boolean = false, keepReceived: Boolean = false) {
         val currentServer = mobileServer
         mobileServer = null
         currentServer?.onStopped = null
@@ -368,6 +379,9 @@ class AddPlaylistViewModel @Inject constructor(
         isMobileServerRunning = false
         if (!keepMessage) {
             mobileSetupMessage = null
+        }
+        if (!keepReceived) {
+            mobileSetupReceived = null
         }
     }
 
@@ -1247,6 +1261,54 @@ private fun MobileLoginForm(
                     ) {
                         innerContent()
                     }
+                }
+            }
+        } else if (vm.mobileSetupReceived != null) {
+            // The phone's playlist arrived and the single-use setup server has closed: say so while
+            // the import runs (its progress shows below), instead of a "no network" message.
+            val importFailed = vm.error != null
+            val importing = vm.progress?.active == true
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(64.dp)
+                        .background(colors.surface2, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (importFailed) Icons.Default.Wifi else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = if (importFailed) colors.danger else colors.accent,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+                Text(
+                    stringResource(
+                        if (importFailed) R.string.mobile_setup_import_failed else R.string.mobile_setup_received,
+                        vm.mobileSetupReceived.orEmpty(),
+                    ),
+                    color = colors.onBackground,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+                // Hidden while the import runs, so a second send cannot start a parallel import.
+                if (!importing) {
+                    FocusButton(
+                        label = stringResource(
+                            if (importFailed) R.string.mobile_setup_send_again else R.string.mobile_setup_again,
+                        ),
+                        onClick = {
+                            vm.error = null
+                            vm.startMobileSetup(context, onDone, onPlayTarget)
+                        },
+                    )
                 }
             }
         } else {

@@ -109,6 +109,31 @@ class BackupChannelFinderTest {
     }
 
     @Test
+    fun sameProviderCopyDoesNotHideAnotherProvidersCopyInADifferentGroup() = runBlocking {
+        // Playlist A has a second copy of BBC One (same guide id, same group); playlist B lists it
+        // under another group with no guide id. Failover must try provider B first.
+        val current = channel("a-bbc1", playlistId = "pl-a", name = "BBC One", groupName = "UK", epgId = "bbc1.uk")
+        val sameProvider = identity("a-bbc1-copy", playlistId = "pl-a", name = "BBC One", epgId = "bbc1.uk")
+        val otherProvider = identity("b-bbc1", playlistId = "pl-b", name = "BBC One HD", epgId = "")
+        val fullScanCalled = AtomicBoolean(false)
+
+        val finder = BackupChannelFinder(
+            channelProvider = { id -> if (id == current.id) current else null },
+            epgCandidateProvider = { _, _ -> listOf(sameProvider) },
+            groupCandidateProvider = { _, _ -> listOf(sameProvider) },
+            fullCandidateProvider = {
+                fullScanCalled.set(true)
+                listOf(identity(current.id, playlistId = "pl-a", name = "BBC One", epgId = "bbc1.uk"), sameProvider, otherProvider)
+            },
+        )
+
+        assertEquals("b-bbc1", finder.find(current.id, tried = emptySet()))
+        assertTrue("A same-provider match must fall through to the full scan", fullScanCalled.get())
+        // Once provider B has been tried, the same-provider copy is still used.
+        assertEquals("a-bbc1-copy", finder.find(current.id, tried = setOf("b-bbc1")))
+    }
+
+    @Test
     fun excludesFailedChannelIdAndTriedIds() = runBlocking {
         val currentChannel = channel("ch-failed", playlistId = "pl-1", epgId = "guide.ch", name = "Channel")
 

@@ -64,7 +64,7 @@ class VodPageQueryTest {
     fun genreIsTrimmedAndBound() {
         val query = VodPageQuery.build(scopeId = "pl1", kind = "MOVIE", genre = "  Action  ")
         assertBound(query)
-        assertTrue(query.sql.contains("(',' || REPLACE(REPLACE(v.genresCsv, ', ', ','), ' ,', ',') || ',') LIKE '%,' || ? || ',%'"))
+        assertTrue(query.sql.contains("instr(',' || REPLACE(REPLACE(REPLACE(TRIM(v.genresCsv), ' ,', ','), ', ', ','), ', ', ',') || ',', ',' || ? || ',') > 0"))
         assertEquals(listOf<Any>("pl1", "MOVIE", "Action"), query.args)
     }
 
@@ -123,6 +123,14 @@ class VodPageQueryTest {
             assertEquals(emptyList<String>(), queryGenre("Act"))
             assertEquals(emptyList<String>(), queryGenre("ill"))
             assertEquals(listOf("The Godfather"), queryGenre("Drama"))
+
+            // A folder whose name has a comma opens with its own titles (it used to open empty).
+            assertEquals(listOf("Die Hard"), queryGenre("Action, Thriller"))
+            assertEquals(listOf("Die Hard"), queryGenre("Action ,Thriller"))
+            assertEquals(emptyList<String>(), queryGenre("Thriller, Action"))
+            // LIKE wildcards in a category name are plain characters.
+            assertEquals(emptyList<String>(), queryGenre("%"))
+            assertEquals(emptyList<String>(), queryGenre("_rama"))
         }
     }
 

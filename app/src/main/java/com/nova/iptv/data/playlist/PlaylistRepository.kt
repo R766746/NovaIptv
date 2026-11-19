@@ -48,7 +48,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.take
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -138,6 +137,8 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         watchlist: Boolean = false,
         query: String = "",
         sort: CatalogSort = CatalogSort.PROVIDER,
+        /** True for the full-screen Movies/Series grids: see [PlaylistPagingPolicy.vodConfig]. */
+        stablePositions: Boolean = false,
     ): Flow<PagingData<VodItem>>
 
     /**
@@ -280,36 +281,48 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun migrateStalkerMacsToVault(): Int
 }
 
+/**
+ * Paging for the channel list and the movie/series grid.
+ *
+ * Placeholders are off and pages are never dropped (`MAX_SIZE_UNBOUNDED`). Dropping pages without
+ * placeholders removes rows from the front of the list, so every later row changes index; the TV
+ * grid keys posters by index, shows "position / total" by index and returns to the poster you
+ * opened by index. A bounded `maxSize` made scrolling jump backwards and stopped search results
+ * at 640 (BUG-12 follow-up, seen on the Onn). Rows are small; a long scroll keeps a few thousand.
+ */
 object PlaylistPagingPolicy {
     fun channelConfig(
         pageSize: Int = 80,
         initialLoadSize: Int = 160,
         prefetchDistance: Int = 80,
-    ): PagingConfig {
-        val maxSize = maxOf(pageSize * 8, pageSize + 2 * prefetchDistance)
-        return PagingConfig(
-            pageSize = pageSize,
-            initialLoadSize = initialLoadSize,
-            prefetchDistance = prefetchDistance,
-            enablePlaceholders = false,
-            maxSize = maxSize,
-        )
-    }
+    ): PagingConfig = PagingConfig(
+        pageSize = pageSize,
+        initialLoadSize = initialLoadSize,
+        prefetchDistance = prefetchDistance,
+        enablePlaceholders = false,
+        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+    )
 
+    /**
+     * [placeholders] is for the full-screen Movies/Series grids. Without placeholders, a reload of
+     * the list (Room reloads it whenever a movie row changes, e.g. when a poster is repaired while
+     * you browse) restarts the list at the item you were on, so every index shifts: scrolling
+     * jumped backwards and the "n / total" counter dropped. With placeholders the list always has
+     * the real number of rows and each row keeps its position; rows not loaded yet are null. Short
+     * rails keep the old behaviour so they do not become catalogue-long rows of blanks.
+     */
     fun vodConfig(
         pageSize: Int = 160,
         initialLoadSize: Int = 320,
         prefetchDistance: Int = 160,
-    ): PagingConfig {
-        val maxSize = maxOf(pageSize * 8, pageSize + 2 * prefetchDistance)
-        return PagingConfig(
-            pageSize = pageSize,
-            initialLoadSize = initialLoadSize,
-            prefetchDistance = prefetchDistance,
-            enablePlaceholders = false,
-            maxSize = maxSize,
-        )
-    }
+        placeholders: Boolean = false,
+    ): PagingConfig = PagingConfig(
+        pageSize = pageSize,
+        initialLoadSize = initialLoadSize,
+        prefetchDistance = prefetchDistance,
+        enablePlaceholders = placeholders,
+        maxSize = PagingConfig.MAX_SIZE_UNBOUNDED,
+    )
 }
 
 @Singleton
@@ -583,18 +596,16 @@ class PlaylistRepositoryImpl(
                     ORDER BY $order
                 """.trimIndent()
             }
-            val pagerFlow = Pager(
-                PlaylistPagingPolicy.channelConfig(),
-            ) { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) }.flow
-            val resolutionFlow = cachedScopeResolution(sources)
-            combine(pagerFlow, resolutionFlow.take(1)) { page, resolution ->
-                page.map { row ->
-                    resolvedChannel(
-                        row,
-                        resolution.overrides,
-                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
-                    )
-                }
+            LiveResolvedPaging.flow(
+                config = PlaylistPagingPolicy.channelConfig(),
+                resolution = cachedScopeResolution(sources),
+                sourceFactory = { db.channels().pagingSource(SimpleSQLiteQuery(sql, args.toTypedArray())) },
+            ) { row, resolution ->
+                resolvedChannel(
+                    row,
+                    resolution.overrides,
+                    resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                )
             }
         }
     }
@@ -729,6 +740,7 @@ class PlaylistRepositoryImpl(
         watchlist: Boolean,
         query: String,
         sort: CatalogSort,
+        stablePositions: Boolean,
     ): Flow<PagingData<VodItem>> = pagedVodFlow(
         playlistId = playlistId,
         kind = kind,
@@ -737,6 +749,7 @@ class PlaylistRepositoryImpl(
         watchlistOnly = watchlist,
         query = query,
         sort = sort,
+        stablePositions = stablePositions,
     )
 
     override fun pagedWatchlist(
@@ -767,6 +780,7 @@ class PlaylistRepositoryImpl(
         watchlistOnly: Boolean,
         query: String,
         sort: CatalogSort,
+        stablePositions: Boolean = false,
     ): Flow<PagingData<VodItem>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
@@ -780,17 +794,15 @@ class PlaylistRepositoryImpl(
                 query = query,
                 sort = sort,
             )
-            val pagerFlow = Pager(
-                PlaylistPagingPolicy.vodConfig(),
-            ) { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) }.flow
-            val resolutionFlow = cachedScopeResolution(sources)
-            combine(pagerFlow, resolutionFlow.take(1)) { rows, resolution ->
-                rows.map { row ->
-                    XtreamUrls.playable(
-                        row.toModel(),
-                        resolution.credentials[row.playlistId] ?: XtreamCreds.None,
-                    )
-                }
+            LiveResolvedPaging.flow(
+                config = PlaylistPagingPolicy.vodConfig(placeholders = stablePositions),
+                resolution = cachedScopeResolution(sources),
+                sourceFactory = { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) },
+            ) { row, resolution ->
+                XtreamUrls.playable(
+                    row.toModel(),
+                    resolution.credentials[row.playlistId] ?: XtreamCreds.None,
+                )
             }
         }
     }

@@ -494,6 +494,7 @@ class PlayerManager @Inject constructor(
         lifecyclePolicy.reset()
         if (_target.value?.kind.equals("LIVE", true) != true) return false
         if (!settings.settings.value.preview) return false
+        _mainLiveFailures.value = 0
         previewUrl = _target.value?.url ?: previewUrl
         demotedChannelId = _target.value?.let { it.channelId ?: it.id }
         demotedPinPending = demotedChannelId != null
@@ -1251,6 +1252,9 @@ class PlayerManager @Inject constructor(
         lifecyclePolicy.reset()
         val dying = main
         cancelLiveRetry(dying)
+        // A failure count left from a stream that is gone would make the next player screen
+        // switch to a backup source as soon as it starts observing.
+        _mainLiveFailures.value = 0
         cancelVodRetry()
         dying?.runCatching {
             stop()
@@ -1281,6 +1285,7 @@ class PlayerManager @Inject constructor(
     fun stopMain() {
         lifecyclePolicy.reset()
         cancelLiveRetry(main)
+        _mainLiveFailures.value = 0
         cancelVodRetry()
         main?.runCatching {
             playWhenReady = false

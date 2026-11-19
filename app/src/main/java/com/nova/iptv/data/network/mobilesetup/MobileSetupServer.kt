@@ -301,9 +301,12 @@ class MobileSetupServer internal constructor(
                                     """{"error":"Invalid pairing PIN or corrupted payload"}"""
                                 }
                                 sendJsonResponse(output, 401, errorMsg)
+                            } else if (!sessionConsumed.compareAndSet(false, true)) {
+                                // Another valid send won the race while this one was decrypting:
+                                // the pairing is single-use, so only the first one is imported.
+                                sendJsonResponse(output, 410, """{"error":"Pairing session already consumed"}""")
                             } else {
                                 rateState.failures.set(0)
-                                sessionConsumed.set(true)
                                 onPayloadReceived(decryptedPayload)
                                 sendJsonResponse(output, 200, """{"success":true,"message":"Playlist received by Vesper"}""")
                                 scope.launch {

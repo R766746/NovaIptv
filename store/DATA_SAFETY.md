@@ -25,7 +25,8 @@ Recordings remain in the folder the user selects. In-app backup export omits pas
 |---|---|---|
 | `MANAGE_EXTERNAL_STORAGE` | `tv` only | Android TV devices lack the system `DocumentsUI` document picker. The TV flavor provides an in-app file browser so users can export and restore backup JSON files to/from local storage or connected USB drives. On Android 11+ (API 30+), direct file access requires `MANAGE_EXTERNAL_STORAGE`. It is requested at runtime only within the backup/restore dialogs when no system picker is present. |
 | Standard Storage / SAF | `phone` | The phone flavor relies strictly on the Android Storage Access Framework (SAF) system document picker (`ACTION_OPEN_DOCUMENT`, `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT_TREE`). It does not declare or request `MANAGE_EXTERNAL_STORAGE`. |
-| Unused permissions removed | All | `WRITE_EPG_DATA`, `READ_MEDIA_VIDEO`, and `READ_MEDIA_AUDIO` are not declared. All media playback streams directly via player URIs or user-selected SAF file descriptors. |
+| `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` | All (Android 13+) | The Local Media screen lists the user's own video and audio files on the device or a connected USB drive so they can be played in Vesper. Requested at runtime only when the user opens Local Media. Files are read on the device for playback only; nothing is uploaded or shared. Android 12 and lower use `READ_EXTERNAL_STORAGE` (max SDK 32) for the same screen. |
+| Unused permissions removed | All | `WRITE_EPG_DATA` is not declared. |
 
 ## Future subscription review
 

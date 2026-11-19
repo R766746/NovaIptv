@@ -19,6 +19,13 @@ import com.nova.iptv.domain.model.VodKind
  * - `?` placeholders appear in SQL order, so the ORDER BY source-position argument is appended last.
  */
 internal object VodPageQuery {
+    /** `v.genresCsv` trimmed, with the spaces around each comma removed. */
+    private const val NORMALISED_GENRES =
+        "REPLACE(REPLACE(REPLACE(TRIM(v.genresCsv), ' ,', ','), ', ', ','), ', ', ',')"
+
+    /** The same normalisation for a genre or folder name. */
+    internal fun normaliseGenres(value: String): String =
+        value.trim().split(',').joinToString(",") { it.trim() }
 
     /** A statement plus the arguments that fill its `?` placeholders, in SQL order. */
     data class Page(val sql: String, val args: List<Any>)
@@ -51,8 +58,13 @@ internal object VodPageQuery {
             args += it
         }
         genre?.takeIf(String::isNotBlank)?.let {
-            clauses += "(',' || REPLACE(REPLACE(v.genresCsv, ', ', ','), ' ,', ',') || ',') LIKE '%,' || ? || ',%'"
-            args += it.trim()
+            // Folder names are a title's whole genre text ("Action, Adventure"); a title may list
+            // several genres. Both sides drop the spaces around commas, then the folder name must
+            // appear as whole comma-separated tokens: "Action" matches "Action, Thriller", and
+            // "Action, Adventure" matches its own folder. instr() rather than LIKE, so a "%" or "_"
+            // in a provider's category name is an ordinary character, not a wildcard.
+            clauses += "instr(',' || $NORMALISED_GENRES || ',', ',' || ? || ',') > 0"
+            args += normaliseGenres(it)
         }
         if (continueWatching) {
             // `String?` will not go into `MutableList<Any>`, so take the non-null form once instead of

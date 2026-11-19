@@ -492,13 +492,16 @@ class PlayerViewModel @Inject constructor(
                     url = vod?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
                 target.kind.equals("SERIES", true) -> {
-                    val directVod = playlists.getVod(target.id)
-                    val ep = if (directVod == null) {
-                        playlists.getEpisode(target.id)
-                            ?: runCatching { playlists.episodes(target.id).firstOrNull()?.firstOrNull() }.getOrNull()
-                    } else null
-                    resolvedEpisode = ep
-                    val series = directVod ?: ep?.let { playlists.getVod(it.seriesId) }
+                    val firstEpisodeOf: suspend (String) -> Episode? = { seriesId ->
+                        runCatching { playlists.episodes(seriesId).firstOrNull()?.firstOrNull() }.getOrNull()
+                    }
+                    val lookup = SeriesTargetResolver.lookup(
+                        targetId = target.id,
+                        getVod = { playlists.getVod(it) },
+                        getEpisode = { playlists.getEpisode(it) },
+                        firstEpisodeOf = firstEpisodeOf,
+                    )
+                    val series = lookup.directSeries ?: lookup.episode?.let { playlists.getVod(it.seriesId) }
                     val lock = settings.settings.value.asLockSettings()
                     if (MobileParentalPolicy.shouldGatePlayback(series, target.id, unlockedVod, lock)) {
                         gateVod(target.id, series?.title) {
@@ -507,6 +510,9 @@ class PlayerViewModel @Inject constructor(
                         }
                         return@launch
                     }
+                    // After the gate: a series-id target plays the series' first episode.
+                    val ep = SeriesTargetResolver.episodeToPlay(lookup, target.id, firstEpisodeOf)
+                    resolvedEpisode = ep
                     url = ep?.streamUrl?.takeIf { it.isNotBlank() } ?: url
                 }
             }

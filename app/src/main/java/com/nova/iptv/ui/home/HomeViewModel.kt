@@ -303,6 +303,7 @@ class HomeViewModel @Inject constructor(
             watchlist = request.groupId == "watchlist",
             query = request.query,
             sort = request.sort,
+            stablePositions = true,
         )
     }.cachedIn(viewModelScope)
 
@@ -317,6 +318,7 @@ class HomeViewModel @Inject constructor(
             watchlist = request.groupId == "watchlist",
             query = request.query,
             sort = request.sort,
+            stablePositions = true,
         )
     }.cachedIn(viewModelScope)
 

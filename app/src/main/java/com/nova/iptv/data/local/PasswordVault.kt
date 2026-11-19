@@ -79,6 +79,11 @@ class PasswordVault internal constructor(
     /**
      * Durably moves secrets written by old versions out of plaintext preferences.
      * Each migrated key is immediately deleted from legacy fallback upon verified write.
+     *
+     * A non-blank encrypted value always wins: it was written after the plaintext copy (the
+     * plaintext store is only written by old versions while the Keystore was down), so the
+     * plaintext copy is stale. It is deleted without touching the encrypted value; otherwise an
+     * old password would replace one the user changed later and the provider login would fail.
      */
     fun migrateLegacySecrets(): Int {
         val securePrefs = prefs ?: return 0
@@ -86,7 +91,8 @@ class PasswordVault internal constructor(
         legacyFallback.all.forEach { (key, rawValue) ->
             val value = rawValue as? String ?: return@forEach
             if (value.isBlank()) return@forEach
-            val verified = (securePrefs.getString(key, "") == value) ||
+            val existing = securePrefs.getString(key, "").orEmpty()
+            val verified = existing.isNotBlank() ||
                 (securePrefs.edit().putString(key, value).commit() && securePrefs.getString(key, "") == value)
             if (verified && legacyFallback.edit().remove(key).commit()) {
                 migrated++

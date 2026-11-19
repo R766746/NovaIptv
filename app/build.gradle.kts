@@ -363,6 +363,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.paging.testing)
     testImplementation(libs.okio)
     testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 

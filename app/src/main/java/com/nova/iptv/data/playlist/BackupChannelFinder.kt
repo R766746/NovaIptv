@@ -55,12 +55,16 @@ class BackupChannelFinder internal constructor(
         if (epgCandidates.isNotEmpty() || groupCandidates.isNotEmpty()) {
             val combined = (epgCandidates + groupCandidates).distinctBy { it.id }
             val match = BackupSourcePolicy.pick(identity, combined, tried)
-            if (match != null) {
+            // Only another playlist's copy is final here. Every guide-id match is in step 1, so a
+            // cross-playlist match now is the best rank left. A same-playlist copy is not: another
+            // provider may list the channel under a different group, which only the full scan
+            // sees, and the policy tries another provider before the one that is failing.
+            if (match != null && match.playlistId != current.playlistId) {
                 return@withContext match.id
             }
         }
 
-        // 3. Fallback to full table scan only if EPG and group queries yielded no backup match
+        // 3. Full table scan when the indexed lookups found no other provider's copy
         BackupSourcePolicy.pick(identity, fullCandidateProvider(), tried)?.id
     }
 }

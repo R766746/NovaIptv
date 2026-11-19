@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
@@ -26,30 +25,24 @@ import java.util.concurrent.atomic.AtomicInteger
 class PlaylistPagingAndScopeResolutionTest {
 
     @Test
-    fun pagingConfigsAreBoundedAndSatisfyPaging3Constraints() {
-        // BUG-12: Channel paging config
-        val channelConfig = PlaylistPagingPolicy.channelConfig()
-        assertNotEquals(
-            "Channel paging maxSize must not be unbounded",
-            PagingConfig.MAX_SIZE_UNBOUNDED,
-            channelConfig.maxSize,
-        )
-        assertTrue(
-            "Channel paging maxSize (${channelConfig.maxSize}) must be >= pageSize + 2 * prefetchDistance (${channelConfig.pageSize + 2 * channelConfig.prefetchDistance})",
-            channelConfig.maxSize >= channelConfig.pageSize + 2 * channelConfig.prefetchDistance,
-        )
+    fun pagingNeverDropsRowsSoIndicesStayStable() {
+        // Without placeholders, a bounded maxSize drops rows from the front and shifts every later
+        // index; the TV grid keys, counts and restores posters by index (scrolling jumped back and
+        // search stopped at 640 on the Onn). Both lists must keep every loaded row.
+        for (config in listOf(PlaylistPagingPolicy.channelConfig(), PlaylistPagingPolicy.vodConfig())) {
+            assertEquals(PagingConfig.MAX_SIZE_UNBOUNDED, config.maxSize)
+            assertEquals(false, config.enablePlaceholders)
+            assertTrue(config.initialLoadSize >= config.pageSize)
+        }
+    }
 
-        // BUG-12: VOD paging config
-        val vodConfig = PlaylistPagingPolicy.vodConfig()
-        assertNotEquals(
-            "VOD paging maxSize must not be unbounded",
-            PagingConfig.MAX_SIZE_UNBOUNDED,
-            vodConfig.maxSize,
-        )
-        assertTrue(
-            "VOD paging maxSize (${vodConfig.maxSize}) must be >= pageSize + 2 * prefetchDistance (${vodConfig.pageSize + 2 * vodConfig.prefetchDistance})",
-            vodConfig.maxSize >= vodConfig.pageSize + 2 * vodConfig.prefetchDistance,
-        )
+    @Test
+    fun movieAndSeriesGridsKeepPositionsAcrossReloads() {
+        // The full-screen grids opt into placeholders: a reload (e.g. a repaired poster) keeps
+        // every row at its index and the list reports the real number of matches.
+        val grid = PlaylistPagingPolicy.vodConfig(placeholders = true)
+        assertEquals(true, grid.enablePlaceholders)
+        assertEquals(PagingConfig.MAX_SIZE_UNBOUNDED, grid.maxSize)
     }
 
     @Test
