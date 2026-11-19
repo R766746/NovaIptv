@@ -202,9 +202,10 @@ class CastStreamGatewayTest {
             w3.write("GET /cast/$token.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             w3.flush()
 
-            // Wait until socket 3 is enqueued (queue is full)
-            var attempts = 0
-            while (gw.queueSize < 1 && attempts++ < 100) {
+            // Wait until socket 3 is enqueued (queue is full). A deadline rather than a fixed
+            // number of 10 ms polls: under a loaded CI machine the accept thread can lag.
+            val queuedBy = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (gw.queueSize < 1 && System.nanoTime() < queuedBy) {
                 Thread.sleep(10)
             }
             assertEquals(1, gw.queueSize)
@@ -212,7 +213,12 @@ class CastStreamGatewayTest {
             // Socket 4: pool is maxed out and queue is full -> 503 rejection
             val s4 = Socket("127.0.0.1", gw.serverPort)
             sockets.add(s4)
-            s4.soTimeout = 2_000
+            s4.soTimeout = 5_000
+            // Send a request like a real client: the 503 must still arrive intact even though
+            // the gateway never reads it (it used to be lost to a connection reset under load).
+            val w4 = OutputStreamWriter(s4.getOutputStream(), Charsets.US_ASCII)
+            w4.write("GET /cast/$token.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            w4.flush()
 
             val r4 = BufferedReader(InputStreamReader(s4.getInputStream(), Charsets.US_ASCII))
             val line4 = r4.readLine()

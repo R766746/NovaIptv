@@ -1,5 +1,11 @@
 package com.nova.iptv.ui.playlist
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.platform.LocalConfiguration
 import android.Manifest
 import android.content.pm.PackageManager
@@ -19,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
@@ -132,6 +137,7 @@ fun LocalMediaBrowser(
     // has no height to fill and the file grids (weight(1f)) collapse to nothing: the counts showed
     // but no files were listed. A fixed share of the screen gives the grids real space to scroll.
     val browserHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val grantFocus = remember { FocusRequester() }
     Column(
         Modifier
             .fillMaxWidth()
@@ -154,6 +160,13 @@ fun LocalMediaBrowser(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.action_cancel),
                     onClick = onBack,
+                    // The back arrow sits top-left and the permission buttons are centred, so a
+                    // plain focus search found nothing below it: Down did nothing on TV.
+                    modifier = if (!hasPermission) {
+                        Modifier.focusProperties { down = grantFocus }
+                    } else {
+                        Modifier
+                    },
                 )
 
                 Column {
@@ -188,6 +201,7 @@ fun LocalMediaBrowser(
             PermissionRequiredCard(
                 onGrant = { permissionLauncher.launch(requiredPermissions) },
                 onBack = onBack,
+                grantFocus = grantFocus,
             )
         } else {
             // Tabs Row
@@ -699,10 +713,12 @@ private fun SearchField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PermissionRequiredCard(
     onGrant: () -> Unit,
     onBack: () -> Unit,
+    grantFocus: FocusRequester,
 ) {
     val colors = LocalNovaPalette.current
     Box(
@@ -711,10 +727,13 @@ private fun PermissionRequiredCard(
             .padding(top = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
+        // At most 480 dp, but never wider than the screen: a fixed 480 dp ran past a phone's
+        // edge and cut off Cancel.
         GlassPanel(
             Modifier
-                .width(480.dp)
-                .padding(20.dp),
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .padding(vertical = 20.dp),
         ) {
             Column(
                 Modifier
@@ -755,13 +774,15 @@ private fun PermissionRequiredCard(
 
                 Spacer(Modifier.height(8.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Side by side when they fit, stacked on a narrow phone.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     FocusButton(
                         label = stringResource(R.string.local_media_grant_permission),
                         onClick = onGrant,
+                        modifier = Modifier.focusRequester(grantFocus),
                     )
                     FocusButton(
                         label = stringResource(R.string.action_cancel),
@@ -812,10 +833,11 @@ private fun FocusIconButton(
     icon: ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
     Box(
-        Modifier
+        modifier
             .size(48.dp)
             .clip(CircleShape)
             .background(colors.surface2)

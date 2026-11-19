@@ -1,5 +1,6 @@
 package com.nova.iptv.data.network.mobilesetup
 
+import com.nova.iptv.data.network.GracefulSocketClose
 import android.content.Context
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.CoroutineScope
@@ -324,10 +325,9 @@ class MobileSetupServer internal constructor(
         } catch (e: Exception) {
             Timber.d(e, "Error handling client connection")
         } finally {
-            try {
-                Thread.sleep(15)
-                client.close()
-            } catch (_: Exception) {}
+            // Some answers (e.g. 429 to a throttled client) are sent before the request is read;
+            // a plain close would then reset the connection and the phone could lose the answer.
+            GracefulSocketClose.closeAfterResponse(client)
             if (triggerLockoutStop) {
                 onLockedOut?.invoke()
                 stop()
