@@ -6,9 +6,22 @@ import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
+import com.nova.iptv.nav.TvLazyRow
+import com.nova.iptv.nav.focusHighlight
+import com.nova.iptv.ui.components.LogoTile
+import com.nova.iptv.ui.components.PosterCard
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,12 +32,15 @@ import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +72,6 @@ import com.nova.iptv.domain.usecase.SearchCatalogUseCase
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.EmptyState
-import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.ui.theme.LocalNovaPalette
@@ -77,11 +92,13 @@ import javax.inject.Inject
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
+    savedStateHandle: androidx.lifecycle.SavedStateHandle,
     search: SearchCatalogUseCase,
     settings: SettingsRepository,
     playlists: PlaylistRepository,
 ) : ViewModel() {
-    val query = MutableStateFlow("")
+    /** Starts with the Ask Vesper chip's query when one opened the screen. */
+    val query = MutableStateFlow(savedStateHandle.get<String>("q").orEmpty())
 
     val clock24h = settings.settings
 
@@ -132,9 +149,32 @@ fun SearchRoute(
     val text by vm.query.collectAsStateWithLifecycle()
     val colors = LocalNovaPalette.current
     val focus = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+    // Opened from a chip: focus the results, not the keyboard, so the query runs immediately.
+    val openedWithQuery = remember { text.isNotBlank() }
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        runCatching { focus.requestFocus() }
+        if (!openedWithQuery) runCatching { focus.requestFocus() }
+    }
+    val firstResultFocus = remember { FocusRequester() }
+    // Until the viewer presses a key, focus follows the first result: more lanes (Movies, Series,
+    // close matches) arrive after the first one and can change which row is first.
+    var userMoved by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val firstHitKey = searchRows(hits).values.firstOrNull()?.firstOrNull()?.let { it.kind + it.id }
+    var firstResultHasFocus by remember { mutableStateOf(false) }
+    // Results take focus when a chip (here or on Home) supplied the query, not while typing.
+    var autoFocusResults by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openedWithQuery) }
+    LaunchedEffect(autoFocusResults, firstHitKey) {
+        if (autoFocusResults && firstHitKey != null && !userMoved) {
+            // The first card sits in a row inside the results list and is composed a frame or two
+            // later: keep asking briefly until it really has focus.
+            repeat(FIRST_RESULT_FOCUS_ATTEMPTS) {
+                if (firstResultHasFocus || userMoved) return@LaunchedEffect
+                withFrameNanos { }
+                runCatching { firstResultFocus.requestFocus() }
+                kotlinx.coroutines.delay(FIRST_RESULT_FOCUS_RETRY_MS)
+            }
+        }
     }
     val ctx = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -150,6 +190,7 @@ fun SearchRoute(
             .fillMaxSize()
             .background(colors.background)
             .onPreviewKeyEvent {
+                if (it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) userMoved = true
                 if (it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_SEARCH) {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -168,8 +209,11 @@ fun SearchRoute(
                 .padding(horizontal = 28.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .background(colors.surface2, RoundedCornerShape(8.dp))
+                // Visible when D-pad Up comes back from the results.
+                .border(1.dp, if (fieldFocused) colors.accent else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
                 .padding(14.dp)
-                .focusRequester(focus),
+                .focusRequester(focus)
+                .onFocusChanged { fieldFocused = it.isFocused },
             textStyle = TextStyle(color = colors.onBackground, fontSize = 18.sp),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
@@ -177,7 +221,7 @@ fun SearchRoute(
             decorationBox = { inner ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if (text.isEmpty()) Text(stringResource(R.string.search_hint), color = colors.muted, fontSize = 16.sp)
+                        if (text.isEmpty()) Text(stringResource(R.string.ask_vesper_hint), color = colors.muted, fontSize = 16.sp, maxLines = 1)
                         inner()
                     }
                     if (text.isNotEmpty()) {
@@ -198,13 +242,42 @@ fun SearchRoute(
             },
         )
         when {
-            text.isBlank() -> EmptyState(stringResource(R.string.empty_search), "")
+            text.isBlank() -> Column(Modifier.padding(horizontal = 28.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.ask_vesper_try),
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                    com.nova.iptv.ui.home.AskVesperChips.forEach { chip ->
+                        val label = stringResource(chip)
+                        com.nova.iptv.ui.home.AskChip(
+                            label = label,
+                            onClick = {
+                                vm.query.value = label
+                                autoFocusResults = true
+                                userMoved = false
+                            },
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    com.nova.iptv.ui.home.PrivateTag()
+                }
+                EmptyState(stringResource(R.string.empty_search), "")
+            }
             hits.isEmpty() -> EmptyState(stringResource(R.string.empty_search_none, text), "")
             else -> {
-                TvLazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-                    val groups = hits.groupBy { it.kind }
+                // One horizontal row per category: posters for titles, logos for channels.
+                val groups = searchRows(hits)
+                val firstHit = groups.values.firstOrNull()?.firstOrNull()
+                TvLazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 28.dp, bottom = 32.dp),
+                ) {
                     groups.forEach { (kind, list) ->
-                        item(contentType = "search-header") {
+                        item(key = "row-$kind", contentType = "search-row") {
                             val heading = when (kind) {
                                 "channel" -> stringResource(R.string.search_channels)
                                 "program" -> stringResource(R.string.search_programs)
@@ -212,27 +285,53 @@ fun SearchRoute(
                                 "series" -> stringResource(R.string.search_series)
                                 else -> kind.uppercase()
                             }
-                            Text(
-                                heading,
-                                color = colors.muted,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-                            )
-                        }
-                        items(list, key = { it.kind + it.id }, contentType = { "search-${it.kind}" }) { hit ->
-                            FocusButton(
-                                label = "${hit.title}  ${hit.subtitle}",
-                                onClick = {
-                                    when (hit.kind) {
-                                        "channel" -> onPlay(PlayTarget.live(hit.id, hit.title))
-                                        "movie" -> onDetail("movie", hit.id)
-                                        "series" -> onDetail("series", hit.id)
-                                        else -> onPlay(PlayTarget.live(hit.id, hit.title))
+                            Column {
+                                Text(
+                                    heading,
+                                    color = colors.muted,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.4.sp,
+                                    modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 2.dp),
+                                )
+                                TvLazyRow(
+                                    modifier = Modifier.focusRestorer(),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    items(list, key = { it.kind + it.id }, contentType = { "search-${it.kind}" }) { hit ->
+                                        val open = {
+                                            when (hit.kind) {
+                                                "channel" -> onPlay(PlayTarget.live(hit.id, hit.title))
+                                                "movie" -> onDetail("movie", hit.id)
+                                                "series" -> onDetail("series", hit.id)
+                                                else -> onPlay(PlayTarget.live(hit.id, hit.title))
+                                            }
+                                        }
+                                        val cardModifier = if (hit === firstHit) {
+                                            Modifier
+                                                .focusRequester(firstResultFocus)
+                                                .onFocusChanged { firstResultHasFocus = it.isFocused }
+                                        } else {
+                                            Modifier
+                                        }
+                                        if (hit.kind == "movie" || hit.kind == "series") {
+                                            PosterCard(
+                                                title = hit.title,
+                                                year = hit.subtitle.toIntOrNull() ?: 0,
+                                                posterUrl = hit.artwork,
+                                                progress = 0f,
+                                                onClick = open,
+                                                modifier = cardModifier,
+                                                posterWidth = 110.dp,
+                                                posterKey = hit.id,
+                                            )
+                                        } else {
+                                            SearchLogoCard(hit = hit, onClick = open, modifier = cardModifier)
+                                        }
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -241,3 +340,54 @@ fun SearchRoute(
     }
 }
 
+/** Channel or programme result: logo in a 16:9 frame, name and subtitle below. */
+@Composable
+private fun SearchLogoCard(hit: com.nova.iptv.domain.model.SearchHit, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalNovaPalette.current
+    Column(Modifier.width(176.dp)) {
+        Box(
+            modifier
+                .width(176.dp)
+                .height(99.dp)
+                .focusHighlight(focusedScale = 1.05f, cornerRadius = 10.dp, tint = colors.surface2, unfocusedTint = colors.surface2.copy(alpha = 0.55f))
+                .dpadClickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            LogoTile(
+                name = hit.title,
+                logoUrl = hit.artwork,
+                logoText = "",
+                logoColor = if (hit.logoColor != 0) hit.logoColor else colors.accent.toArgb(),
+                size = 60.dp,
+            )
+        }
+        Text(
+            hit.title,
+            color = colors.onBackground,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (hit.subtitle.isNotBlank()) {
+            Text(hit.subtitle, color = colors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private const val FIRST_RESULT_FOCUS_ATTEMPTS = 12
+private const val FIRST_RESULT_FOCUS_RETRY_MS = 50L
+
+/**
+ * Results grouped into rows in a fixed order. Lanes arrive one after another (Live first, then
+ * titles, then close matches), so ordering by arrival would move rows under the viewer's focus.
+ */
+private fun searchRows(hits: List<com.nova.iptv.domain.model.SearchHit>): Map<String, List<com.nova.iptv.domain.model.SearchHit>> {
+    val byKind = hits.groupBy { it.kind }
+    val ordered = LinkedHashMap<String, List<com.nova.iptv.domain.model.SearchHit>>()
+    for (kind in SEARCH_ROW_ORDER) byKind[kind]?.let { ordered[kind] = it }
+    byKind.forEach { (kind, list) -> if (kind !in ordered) ordered[kind] = list }
+    return ordered
+}
+
+private val SEARCH_ROW_ORDER = listOf("channel", "program", "movie", "series")

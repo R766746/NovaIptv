@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
@@ -590,6 +591,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterTitleOverlay(
 
 @Composable
 fun CategoryIcon(cat: HomeCategory): ImageVector = when (cat) {
+    HomeCategory.HOME -> Icons.Outlined.Home
     HomeCategory.LIVE -> Icons.Outlined.LiveTv
     HomeCategory.MOVIES -> Icons.Outlined.Movie
     HomeCategory.SERIES -> Icons.Outlined.VideoLibrary
@@ -1083,6 +1085,7 @@ fun ConfirmDialog(
 }
 
 fun categoryLabel(cat: HomeCategory): Int = when (cat) {
+    HomeCategory.HOME -> R.string.cat_home
     HomeCategory.LIVE -> R.string.cat_live
     HomeCategory.MOVIES -> R.string.cat_movies
     HomeCategory.SERIES -> R.string.cat_series

@@ -1,5 +1,6 @@
 package com.nova.iptv.ui.mobile.home
 
+import com.nova.iptv.domain.smart.TonightPick
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -1086,6 +1087,42 @@ fun MobileHomeScreen(
                             }
                         }
                     }
+                    }
+
+                    // "Tonight for you": on-device picks from the guide and the catalogue, ranked by this
+                    // viewer's history. Already parental-filtered; hidden when there is nothing to show.
+                    if (!state.firstRun && state.tonight.isNotEmpty()) {
+                        item(key = "tonight") {
+                            Column {
+                                MobileHomeRailHeader(title = stringResource(R.string.mobile_home_tonight))
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(
+                                        state.tonight,
+                                        key = { pick ->
+                                            when (pick) {
+                                                is TonightPick.Live -> "live:${pick.channel.id}:${pick.program?.id.orEmpty()}"
+                                                is TonightPick.Vod -> "vod:${pick.vod.id}"
+                                            }
+                                        },
+                                    ) { pick ->
+                                        when (pick) {
+                                            is TonightPick.Live -> MobileChannelCard(
+                                                channel = pick.channel,
+                                                now = pick.program,
+                                                recording = pick.program?.id?.let { it in state.activeRecordingProgramIds } == true,
+                                                clock24h = state.settings.clock24h,
+                                                onClick = { onChannelClick(pick.channel) },
+                                            )
+                                            is TonightPick.Vod -> MobileVodCard(vod = pick.vod, onClick = { onVodClick(pick.vod) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // "Because you watched …" — the row names its seed so the reason is visible.

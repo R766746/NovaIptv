@@ -81,6 +81,7 @@ fun aspectLabel(v: AspectMode): String = stringResource(
 fun startupLabel(v: StartupMode): String = stringResource(
     when (v) {
         StartupMode.HOME -> R.string.startup_home
+        StartupMode.LIVE_TV -> R.string.startup_live_tv
         StartupMode.LAST_CHANNEL -> R.string.startup_last
         StartupMode.FAVORITES -> R.string.startup_favorites
         StartupMode.GUIDE -> R.string.startup_guide

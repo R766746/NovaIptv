@@ -1,5 +1,7 @@
 package com.nova.iptv.core.util
 
+import com.nova.iptv.domain.smart.HealthAwareRanking
+import com.nova.iptv.domain.smart.StreamHealth
 import java.util.Locale
 
 /** The fields needed to tell whether two channels carry the same programme feed. */
@@ -19,7 +21,12 @@ data class ChannelIdentity(
  * channels stay distinct ("+" reads as PLUS), and very short names never match on name alone.
  */
 object BackupSourcePolicy {
-    const val MAX_SWITCHES = 3
+    /**
+     * Automatic switches per channel the viewer picks. One: when the backup fails too, the player
+     * stops and offers Retry (the viewer's own channel) and the Guide instead of hopping on through
+     * every copy of the channel.
+     */
+    const val MAX_SWITCHES = 1
 
     /** Reconnect attempts in a row on the same stream before looking for another one. */
     const val FAILURES_BEFORE_SWITCH = 2
@@ -34,11 +41,22 @@ object BackupSourcePolicy {
         return s.filter { it.isLetterOrDigit() }
     }
 
-    fun pick(current: ChannelIdentity, candidates: List<ChannelIdentity>, tried: Set<String>): ChannelIdentity? {
+    /**
+     * The best other copy of [current], or null. Preference: another provider first, then a
+     * guide-id match over a name match. [health] (on-device record of recent starts/failures)
+     * puts a copy that failed in the last few minutes last and, at equal preference, the copy
+     * that has been playing well first; with no health data the order is unchanged.
+     */
+    fun pick(
+        current: ChannelIdentity,
+        candidates: List<ChannelIdentity>,
+        tried: Set<String>,
+        health: (ChannelIdentity) -> StreamHealth = { StreamHealth.UNKNOWN },
+    ): ChannelIdentity? {
         val currentEpg = current.epgId.trim().lowercase(Locale.ROOT)
         val currentKey = nameKey(current.name).takeIf { it.length >= MIN_KEY_LENGTH }
         if (currentEpg.isEmpty() && currentKey == null) return null
-        return candidates
+        val ranked = candidates
             .asSequence()
             .filter { it.id != current.id && it.id !in tried }
             .mapNotNull { other ->
@@ -49,7 +67,8 @@ object BackupSourcePolicy {
                 val rank = (if (other.playlistId != current.playlistId) 0 else 2) + (if (epgMatch) 0 else 1)
                 rank to other
             }
-            .sortedBy { it.first }
+            .toList()
+        return HealthAwareRanking.order(ranked, rank = { it.first }, health = { health(it.second) })
             .firstOrNull()
             ?.second
     }

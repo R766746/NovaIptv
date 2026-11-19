@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Timer
@@ -1174,6 +1176,32 @@ fun MobileSettingsScreen(
                         iconTint = novaColors().muted,
                         onClick = { openUrl(context, R.string.feedback_url) },
                     )
+                }
+            }
+
+            // --- 9. ON-DEVICE SMART FEATURES: information only, at the very end of the list ---
+            item {
+                MobileSettingsGroup(title = stringResource(R.string.smart_features_title)) {
+                    Text(
+                        text = stringResource(R.string.smart_features_privacy),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                    listOf(
+                        Triple(R.string.smart_search_title, R.string.smart_search_desc, Icons.Default.Search),
+                        Triple(R.string.smart_guide_title, R.string.smart_guide_desc, Icons.Default.Schedule),
+                        Triple(R.string.smart_backup_title, R.string.smart_backup_desc, Icons.Default.Refresh),
+                        Triple(R.string.smart_tonight_title, R.string.smart_tonight_desc, Icons.Default.Star),
+                    ).forEachIndexed { index, (titleRes, descRes, icon) ->
+                        if (index > 0) MobileSettingsDivider()
+                        MobileSettingsRow(
+                            title = stringResource(titleRes),
+                            summary = stringResource(descRes),
+                            icon = icon,
+                            summaryMaxLines = Int.MAX_VALUE,
+                        )
+                    }
                 }
             }
         }

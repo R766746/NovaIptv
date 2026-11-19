@@ -1,5 +1,17 @@
 package com.nova.iptv.ui.home
 
+import kotlinx.coroutines.flow.flow
+import com.nova.iptv.domain.smart.TonightPick
+import com.nova.iptv.domain.smart.TonightCurator
+import com.nova.iptv.domain.smart.liveChannelId
+import com.nova.iptv.domain.smart.TimeIntent
+import com.nova.iptv.domain.smart.SearchIntent
+import com.nova.iptv.domain.smart.ParentalGate
+import com.nova.iptv.domain.smart.SearchKind
+import com.nova.iptv.domain.model.StartupMode
+import com.nova.iptv.domain.usecase.SearchCatalogUseCase
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.catch
 import android.content.Context
 
 import androidx.lifecycle.ViewModel
@@ -121,6 +133,8 @@ data class HomeUiState(
     val heroSlides: List<HomeHeroSlide> = emptyList(),
     /** Personalised VOD rail; null when the library or the history cannot support one. */
     val becauseYouWatched: BecauseYouWatched? = null,
+    /** "Tonight" picks from the viewer's own history and the guide; parental-filtered. Empty hides the rail. */
+    val tonight: List<TonightPick> = emptyList(),
     /** The episode after the last one this viewer finished, or null. */
     val upNext: UpNext? = null,
     /**
@@ -135,6 +149,24 @@ data class HomeUiState(
     val genreSeriesRail: String? = null,
     /** Recording and scheduled rows for the Recordings rail; empty when nothing is recording. */
     val recordings: List<HomeRecording> = emptyList(),
+)
+
+/** One card of the TV Home "Continue Watching" row. */
+sealed interface TvContinueItem {
+    val history: WatchHistory
+
+    /** A film or episode in progress. */
+    data class Title(override val history: WatchHistory) : TvContinueItem
+
+    /** A live channel watched recently. */
+    data class Live(val channel: Channel, override val history: WatchHistory) : TvContinueItem
+}
+
+/** What the TV Home tab shows besides Tonight. Empty lists hide their rows. */
+@Immutable
+data class TvHomeData(
+    val continueItems: List<TvContinueItem> = emptyList(),
+    val watchlist: List<VodItem> = emptyList(),
 )
 
 /**
@@ -197,6 +229,7 @@ class HomeViewModel @Inject constructor(
     private val xtreamApi: XtreamApi,
     private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     private val artwork: ArtworkResolver,
+    private val search: SearchCatalogUseCase,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -209,6 +242,8 @@ class HomeViewModel @Inject constructor(
     private val isLoading = MutableStateFlow(true)
     private val heroSlides = MutableStateFlow<List<HomeHeroSlide>>(emptyList())
     private val becauseYouWatched = MutableStateFlow<BecauseYouWatched?>(null)
+    private val tonight = MutableStateFlow<List<TonightPick>>(emptyList())
+    private var tonightJob: Job? = null
     private val upNext = MutableStateFlow<UpNext?>(null)
     private var focusedEpgJob: Job? = null
     private var railEpgJob: Job? = null
@@ -295,38 +330,75 @@ class HomeViewModel @Inject constructor(
     val moviesPaging = combine(playlistId, groupId, movieQuery, movieSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }.flatMapLatest { request ->
-        playlists.pagedVod(
-            playlistId = request.playlistId,
-            kind = VodKind.MOVIE.name,
-            genre = request.groupId.removePrefix("genre:").takeIf { request.groupId.startsWith("genre:") },
-            continueWatching = request.groupId == "continue",
-            watchlist = request.groupId == "watchlist",
-            query = request.query,
-            sort = request.sort,
-            stablePositions = true,
-        )
+        smartCategoryPaging(request, SearchKind.MOVIE, resolve = { playlists.getVod(it) }) {
+            playlists.pagedVod(
+                playlistId = request.playlistId,
+                kind = VodKind.MOVIE.name,
+                genre = request.groupId.removePrefix("genre:").takeIf { request.groupId.startsWith("genre:") },
+                continueWatching = request.groupId == "continue",
+                watchlist = request.groupId == "watchlist",
+                query = request.query,
+                sort = request.sort,
+                stablePositions = true,
+            )
+        }
     }.cachedIn(viewModelScope)
 
     val seriesPaging = combine(playlistId, groupId, seriesQuery, seriesSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }.flatMapLatest { request ->
-        playlists.pagedVod(
-            playlistId = request.playlistId,
-            kind = VodKind.SERIES.name,
-            genre = request.groupId.removePrefix("genre:").takeIf { request.groupId.startsWith("genre:") },
-            continueWatching = request.groupId == "continue",
-            watchlist = request.groupId == "watchlist",
-            query = request.query,
-            sort = request.sort,
-            stablePositions = true,
-        )
+        smartCategoryPaging(request, SearchKind.SERIES, resolve = { playlists.getVod(it) }) {
+            playlists.pagedVod(
+                playlistId = request.playlistId,
+                kind = VodKind.SERIES.name,
+                genre = request.groupId.removePrefix("genre:").takeIf { request.groupId.startsWith("genre:") },
+                continueWatching = request.groupId == "continue",
+                watchlist = request.groupId == "watchlist",
+                query = request.query,
+                sort = request.sort,
+                stablePositions = true,
+            )
+        }
     }.cachedIn(viewModelScope)
 
     val livePaging = combine(playlistId, groupId, liveQuery, liveSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }
-        .flatMapLatest { request -> playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort) }
+        .flatMapLatest { request ->
+            smartCategoryPaging(request, SearchKind.LIVE, resolve = { playlists.getChannel(it) }) {
+                playlists.pagedChannels(request.playlistId, request.groupId, request.query, request.sort)
+            }
+        }
         .cachedIn(viewModelScope)
+
+    /**
+     * The search box in the top bar of Live TV, Movies and Series. A plain title keeps the tab's own
+     * paged folder search; a phrase ("90s comedy", "live sports") or a misspelling with few exact
+     * matches is answered by [SearchCatalogUseCase.categoryHits] for this tab, on the device and
+     * parental-filtered.
+     */
+    private fun <T : Any> smartCategoryPaging(
+        request: MoviePageRequest,
+        scope: SearchKind,
+        resolve: suspend (String) -> T?,
+        normal: () -> Flow<PagingData<T>>,
+    ): Flow<PagingData<T>> {
+        if (request.query.isBlank() || request.playlistId.isBlank()) return normal()
+        return flow {
+            val hits = try {
+                search.categoryHits(request.playlistId, request.query, scope)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (hits == null) {
+                emitAll(normal())
+            } else {
+                emit(PagingData.from(withContext(Dispatchers.IO) { hits.mapNotNull { resolve(it.id) } }))
+            }
+        }
+    }
 
     /**
      * Phone Home rails. They deliberately ignore the catalog group filter: `groupId` belongs to the
@@ -618,7 +690,7 @@ class HomeViewModel @Inject constructor(
                     listOf(e, f, g, h, i)
                 }
             ) { s2a, s2b -> s2a + s2b },
-            combine(groupsFlow, isLoading, genrePicks) { groups, loading, picks -> Triple(groups, loading, picks) },
+            combine(groupsFlow, isLoading, genrePicks, tonight) { groups, loading, picks, t -> Triple(groups, loading, picks to t) },
         ) { s1, s2, s3 ->
             val settings = s1[0] as AppSettings
             val configuredPlaylists = s1[1] as List<Playlist>
@@ -640,7 +712,8 @@ class HomeViewModel @Inject constructor(
             val groups = s3.first.orEmpty()
             // Still loading while a playlist is selected but its groups have not arrived yet.
             val loading = s3.second || (s3.first == null && pid.isNotBlank())
-            val genreRailPicks = s3.third
+            val genreRailPicks = s3.third.first
+            val tonightPicks = s3.third.second
 
             HomeUiState(
                 settings = settings,
@@ -659,6 +732,7 @@ class HomeViewModel @Inject constructor(
                 isLoading = loading,
                 heroSlides = hero,
                 becauseYouWatched = because,
+                tonight = tonightPicks,
                 upNext = upNext,
                 openRails = rails,
                 genreMovieRail = genreRailPicks.first,
@@ -696,6 +770,10 @@ class HomeViewModel @Inject constructor(
     }
 
     init {
+        observeTonight()
+    }
+
+    init {
         // Restore durable browser state, then continuously reconcile the active
         // playlist. Settings can change while this ViewModel is alive and a
         // deleted playlist must never leave Paging attached to a stale ID.
@@ -707,8 +785,13 @@ class HomeViewModel @Inject constructor(
             movieSort.value = s.movieSort
             seriesSort.value = s.seriesSort
             liveSort.value = s.liveSort
-            if (s.lastCategory in listOf(HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)) {
-                category.value = s.lastCategory
+            category.value = when (s.startupMode) {
+                // "Home" opens the Home tab; "Live TV" opens the channel list.
+                StartupMode.HOME -> HomeCategory.HOME
+                StartupMode.LIVE_TV -> HomeCategory.LIVE
+                else -> s.lastCategory.takeIf {
+                    it in listOf(HomeCategory.HOME, HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)
+                } ?: category.value
             }
             groupId.value = s.lastGroup.ifBlank { "all" }
 
@@ -950,8 +1033,8 @@ class HomeViewModel @Inject constructor(
                     )
                 }
                 val liveChannel = history
-                    .firstOrNull { it.kind == WatchKind.LIVE && it.channelId.isNotBlank() }
-                    ?.let { playlists.getChannel(it.channelId) }
+                    .firstOrNull { it.kind == WatchKind.LIVE && it.liveChannelId().isNotBlank() }
+                    ?.let { playlists.getChannel(it.liveChannelId()) }
                     ?.takeIf { !lock.parentalEnabled || !MobileParentalPolicy.isLocked(it, lock) }
                 if (liveChannel != null) {
                     val now = epg.nowAndNext(liveChannel.id, System.currentTimeMillis())
@@ -987,6 +1070,150 @@ class HomeViewModel @Inject constructor(
             heroSlides.value = slides
         }
     }
+
+    /**
+     * Rebuilds "Tonight" when the playlist, the parental settings, the favourites or the shape of
+     * the history change, and every [TONIGHT_REFRESH_MS] as the evening moves on. Playback progress
+     * ticks do not trigger it (the signature ignores positions).
+     */
+    private fun observeTonight() {
+        viewModelScope.launch {
+            val ticker = flow {
+                while (true) {
+                    emit(Unit)
+                    delay(TONIGHT_REFRESH_MS)
+                }
+            }
+            // Saving a title or a favourite changes the picks too, not only new history.
+            val saved = combine(watchlistCounts, liveFavoriteCount) { counts, favorites ->
+                listOf(counts.first, counts.second, favorites).joinToString(":")
+            }
+            combine(playlistId, parentalHistory, settingsRepo.settings, saved, ticker) { pid, history, s, savedSig, _ ->
+                val lock = s.asLockSettings()
+                val signature = "$pid:${lock.parentalEnabled}:${lock.lockedGroups.hashCode()}:" + savedSig + ":" +
+                    history.take(TONIGHT_HISTORY).joinToString(",") { it.id }
+                Triple(pid, history, signature + ":" + System.currentTimeMillis() / TONIGHT_REFRESH_MS)
+            }
+                .distinctUntilChangedBy { it.third }
+                .collectLatest { (pid, history, _) -> recomputeTonight(pid, history) }
+        }
+    }
+
+    /**
+     * On-device "Tonight" picks ([TonightCurator]): the guide for the viewer's favourite and recently
+     * watched channels, plus titles similar to what they finish, ranked by their own history. Every
+     * candidate passes [MobileParentalPolicy] first, so locked channels, groups and genres never
+     * appear while parental controls are on. Nothing leaves the device and nothing is logged.
+     */
+    private suspend fun recomputeTonight(pid: String, history: List<WatchHistory>) {
+        if (pid.isBlank()) {
+            tonight.value = emptyList()
+            return
+        }
+        val picks = runCatching {
+            withContext(Dispatchers.IO) {
+                val lock = settingsRepo.settings.value.asLockSettings()
+                val now = System.currentTimeMillis()
+                val windowEnd = SearchIntent(raw = "", keywordQuery = "", timeIntent = TimeIntent.TONIGHT)
+                    .timeWindow(now, java.time.ZoneId.systemDefault())!!.last
+                val favorites = playlists.favorites(pid).first().take(TONIGHT_CHANNELS)
+                val watched = history.asSequence()
+                    .filter { it.kind == WatchKind.LIVE }
+                    .map { it.liveChannelId() }
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .take(TONIGHT_CHANNELS)
+                    .toList()
+                    .mapNotNull { playlists.getChannel(it) }
+                val channels = (favorites + watched).distinctBy { it.id }.take(TONIGHT_CHANNELS)
+                val programs = channels.flatMap { ch -> epg.programsFor(ch.id, now, windowEnd).map { ch to it } }
+                // No guide for these channels: the curator falls back to the channels themselves,
+                // plus a few from the channel groups this viewer watches most.
+                val groupChannels = if (programs.isNotEmpty()) emptyList() else {
+                    watched.groupingBy { it.groupName }.eachCount().entries
+                        .sortedByDescending { it.value }
+                        .take(TONIGHT_GROUPS)
+                        .flatMap { (group, _) ->
+                            playlists.channelsByGroup(pid, group).first().filterNot { it.hidden }.take(TONIGHT_PER_GROUP)
+                        }
+                }
+                val watchlist = loadWatchlist(pid, lock, TONIGHT_WATCHLIST)
+                val historyVod = history.asSequence()
+                    .filter { it.kind == WatchKind.MOVIE || it.kind == WatchKind.SERIES }
+                    .take(TONIGHT_HISTORY)
+                    .toList()
+                    .mapNotNull { h -> resolveVodFor(h)?.let { h.targetId to it } }
+                    .toMap()
+                val vodCandidates = historyVod.values.distinctBy { it.id }.take(TONIGHT_SEEDS)
+                    .flatMap { playlists.similarVod(it, TONIGHT_SIMILAR) }
+                val gate = object : ParentalGate {
+                    override fun isChannelBlocked(channel: Channel) = MobileParentalPolicy.isLocked(channel, lock)
+                    override fun isVodBlocked(vod: VodItem) = MobileParentalPolicy.isVodLocked(vod, lock)
+                }
+                TonightCurator.curate(
+                    TonightCurator.Input(
+                        nowMs = now,
+                        windowEndMs = windowEnd,
+                        programs = programs,
+                        vodCandidates = vodCandidates,
+                        history = history,
+                        historyVod = historyVod,
+                        parental = gate,
+                        channels = channels + groupChannels,
+                        watchlist = watchlist,
+                    ),
+                )
+            }
+        }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else emptyList() }
+        tonight.value = picks
+    }
+
+    /** Saved titles, newest first as stored, without anything parental controls lock. */
+    private suspend fun loadWatchlist(
+        pid: String,
+        lock: com.nova.iptv.ui.mobile.parental.LockSettings,
+        limit: Int,
+    ): List<VodItem> =
+        playlists.watchlistIds(pid).asSequence().take(limit * 2).toList()
+            .mapNotNull { playlists.getVod(it) }
+            .filterNot { MobileParentalPolicy.isVodLocked(it, lock) }
+            .take(limit)
+
+    /**
+     * Rows for the TV Home tab: Continue Watching (titles in progress plus the last few live
+     * channels) and the Watchlist. Built from [parentalHistory], so locked titles never appear, and
+     * locked channels and saved titles are filtered here too.
+     */
+    val tvHome: StateFlow<TvHomeData> = combine(
+        playlistId,
+        parentalHistory,
+        settingsRepo.settings.map { it.parentalEnabled to it.lockedGroups }.distinctUntilChanged(),
+        watchlistCounts,
+    ) { pid, history, _, _ -> pid to history }
+        .map { (pid, history) ->
+            val lock = settingsRepo.settings.value.asLockSettings()
+            if (pid.isBlank()) return@map TvHomeData()
+            withContext(Dispatchers.IO) {
+                val titles = ContinueWatchingPolicy.rail(history).map { TvContinueItem.Title(it) }
+                val live = history.asSequence()
+                    .filter { it.kind == WatchKind.LIVE && it.liveChannelId().isNotBlank() }
+                    .distinctBy { it.liveChannelId() }
+                    .take(TV_HOME_LIVE * 2)
+                    .toList()
+                    .mapNotNull { h ->
+                        playlists.getChannel(h.liveChannelId())
+                            ?.takeUnless { it.hidden || MobileParentalPolicy.isLocked(it, lock) }
+                            ?.let { TvContinueItem.Live(it, h) }
+                    }
+                    .take(TV_HOME_LIVE)
+                TvHomeData(
+                    continueItems = (titles + live).sortedByDescending { it.history.watchedAt }.take(TV_HOME_CONTINUE),
+                    watchlist = loadWatchlist(pid, lock, TV_HOME_WATCHLIST),
+                )
+            }
+        }
+        .catch { emit(TvHomeData()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TvHomeData())
 
     /**
      * "Because you watched X" for the most recent VOD history entry that still resolves to a catalog
@@ -1410,6 +1637,18 @@ private const val RAIL_EPG_LIMIT = 20
 
 /** "Because you watched …" sizes: below the minimum the rail is not worth a row. */
 private const val BECAUSE_LIMIT = 12
+
+private const val TONIGHT_REFRESH_MS = 15 * 60_000L
+private const val TONIGHT_CHANNELS = 30
+private const val TONIGHT_HISTORY = 20
+private const val TONIGHT_SEEDS = 3
+private const val TONIGHT_SIMILAR = 12
+private const val TONIGHT_WATCHLIST = 20
+private const val TONIGHT_GROUPS = 2
+private const val TONIGHT_PER_GROUP = 8
+private const val TV_HOME_LIVE = 4
+private const val TV_HOME_CONTINUE = 15
+private const val TV_HOME_WATCHLIST = 30
 private const val BECAUSE_MIN_ITEMS = 6
 
 private data class VodGroupSnapshot(

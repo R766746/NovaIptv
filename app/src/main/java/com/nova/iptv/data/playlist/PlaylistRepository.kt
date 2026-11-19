@@ -1,5 +1,9 @@
 package com.nova.iptv.data.playlist
 
+import java.util.Locale
+import kotlinx.coroutines.withContext
+import com.nova.iptv.domain.smart.TextSimilarity
+import com.nova.iptv.domain.smart.SmartSearchInterpreter
 import android.content.Context
 import com.nova.iptv.core.util.ParentalSearchPolicy
 import com.nova.iptv.core.util.newId
@@ -81,6 +85,10 @@ private const val CATEGORY_POOL = 200
  * enough that every lane stays a single-digit-millisecond FTS probe.
  */
 private const val SEARCH_PREVIEW_LIMIT = 30
+private const val FUZZY_PROBE_LIMIT = 200
+private const val FUZZY_MIN_SCORE = 0.86
+private const val MAX_YEAR_PATTERNS = 10
+private val TITLE_YEAR = Regex("""\(((?:19|20)\d{2})\)""")
 
 /** Extra live channels matched by *group* name, appended behind the provider name matches. */
 private const val SEARCH_LIVE_GROUP_LIMIT = 10
@@ -181,6 +189,27 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         query: String,
         perCategoryLimit: Int,
     ): Flow<List<SearchHit>>
+
+    /**
+     * "Ask Vesper" catalogue lane: movies or series ([kind]) filtered by genre words (matched on
+     * provider and metadata genres, alias-aware), a year range and an optional title keyword. Same
+     * browsing scope and parental filtering as [searchAll]. Best-rated first.
+     */
+    suspend fun smartVodHits(
+        playlistId: String,
+        kind: String,
+        keyword: String,
+        genreTokens: Set<String>,
+        yearRange: IntRange?,
+        limit: Int,
+    ): List<SearchHit>
+
+    /**
+     * Typo-tolerant fallback for when the exact search finds little: candidates sharing the first
+     * letters of a query word are re-ranked by similarity ("breking bad" → "Breaking Bad").
+     * Bounded FTS probes only, never a catalogue scan; parental filtering applies.
+     */
+    suspend fun fuzzySearchHits(playlistId: String, query: String, limit: Int): List<SearchHit>
     override fun searchCategory(
         playlistId: String,
         query: String,
@@ -1289,11 +1318,111 @@ class PlaylistRepositoryImpl(
                 kind.lowercase(),
                 row.id,
                 row.title,
-                row.year.toString(),
+                // Providers that leave the year unset showed "0" under every title.
+                row.year.takeIf { it > 0 }?.toString().orEmpty(),
                 row.posterUrl,
             )
         }
     }
+
+    override suspend fun smartVodHits(
+        playlistId: String,
+        kind: String,
+        keyword: String,
+        genreTokens: Set<String>,
+        yearRange: IntRange?,
+        limit: Int,
+    ): List<SearchHit> = withContext(Dispatchers.IO) {
+        val sources = scopePlaylists(playlistId).first()
+        if (sources.isEmpty() || (keyword.isBlank() && genreTokens.isEmpty() && yearRange == null)) {
+            return@withContext emptyList()
+        }
+        val scopeIds = sources.map(Playlist::id)
+        val s = settings.settings.value
+        val (parentalClause, parentalArgs) = ParentalSearchPolicy.vodWhereClause(
+            parentalEnabled = s.parentalEnabled,
+            lockedGroups = s.lockedGroups,
+            tableAlias = "v",
+        )
+        val clauses = ArrayList<String>()
+        val args = ArrayList<Any>()
+        val match = FtsSearchQuery.prefix(keyword)
+        if (match.isNotBlank()) {
+            clauses += "v.pk IN (SELECT rowid FROM vod_fts WHERE title MATCH ?)"
+            args += match
+        }
+        clauses += "v.playlistId IN (${scopeIds.joinToString(",") { "?" }})"
+        args.addAll(scopeIds)
+        clauses += "v.kind = ?"
+        args += kind
+        if (yearRange != null) {
+            // Many providers leave `year` at 0 and put it in the title ("Heat (1995)"), so a
+            // missing year falls back to "(YYYY)" in the title. Ranges are at most a decade.
+            val years = yearRange.take(MAX_YEAR_PATTERNS)
+            clauses += "(v.year BETWEEN ? AND ? OR (v.year = 0 AND (" +
+                years.joinToString(" OR ") { "v.title LIKE ?" } + ")))"
+            args += yearRange.first
+            args += yearRange.last
+            years.forEach { args += "%($it)%" }
+        }
+        // Coarse SQL pre-filter on any alias; the exact word-boundary check runs below.
+        val aliases = genreTokens.flatMap { g -> SmartSearchInterpreter.genreAliases[g].orEmpty() + g }
+            .map { it.lowercase(Locale.ROOT) }
+            .distinct()
+        if (aliases.isNotEmpty()) {
+            clauses += aliases.joinToString(" OR ", prefix = "(", postfix = ")") {
+                "LOWER(v.genresCsv || ',' || v.metadataGenresCsv) LIKE ? ESCAPE '\\'"
+            }
+            aliases.forEach { args += "%${escapeLike(it)}%" }
+        }
+        val sql = """
+            SELECT v.* FROM vod v
+            WHERE ${clauses.joinToString(" AND ")}
+            $parentalClause
+            ORDER BY CAST(v.rating AS REAL) DESC, v.title COLLATE NOCASE, v.pk
+            LIMIT ?
+        """.trimIndent()
+        args.addAll(parentalArgs)
+        args += limit * 4
+        db.vod().searchRaw(SimpleSQLiteQuery(sql, args.toTypedArray()))
+            .asSequence()
+            .filter { row ->
+                genreTokens.all { g ->
+                    SmartSearchInterpreter.matchesGenre(g, row.genresCsv.split(',') + row.metadataGenresCsv.split(','))
+                }
+            }
+            .take(limit)
+            .map { row ->
+                val year = row.year.takeIf { it > 0 } ?: TITLE_YEAR.find(row.title)?.groupValues?.get(1)?.toInt() ?: 0
+                SearchHit(kind.lowercase(), row.id, row.title, if (year > 0) year.toString() else "", row.posterUrl)
+            }
+            .toList()
+    }
+
+    override suspend fun fuzzySearchHits(playlistId: String, query: String, limit: Int): List<SearchHit> =
+        withContext(Dispatchers.IO) {
+            val sources = scopePlaylists(playlistId).first()
+            val words = TextSimilarity.tokens(query).filter { it.length >= 3 }
+            if (sources.isEmpty() || words.isEmpty()) return@withContext emptyList()
+            val scopeIds = sources.map(Playlist::id)
+            // Probe with the first three letters of each word: a typo later in the word still finds
+            // the title, and every probe is an FTS index lookup with a hard limit.
+            val probe = words.take(3).joinToString(" OR ") { "${it.take(3)}*" }
+            val scored = ArrayList<Pair<Double, SearchHit>>()
+            for (hit in liveHitLane(scopeIds, probe, escapeLike(query.trim()), FUZZY_PROBE_LIMIT)) {
+                scored += TextSimilarity.queryInTitle(query, hit.title) to hit
+            }
+            for (kind in listOf(VOD_KIND_MOVIE, VOD_KIND_SERIES)) {
+                for (hit in vodHitLane(scopeIds, kind, probe, FUZZY_PROBE_LIMIT)) {
+                    scored += TextSimilarity.queryInTitle(query, hit.title) to hit
+                }
+            }
+            scored.filter { it.first >= FUZZY_MIN_SCORE }
+                .sortedByDescending { it.first }
+                .distinctBy { it.second.kind to it.second.id }
+                .take(limit)
+                .map { it.second }
+        }
 
     /** Applies the user's local rename/group to a provider row before it becomes a search hit. */
     private fun channelHit(

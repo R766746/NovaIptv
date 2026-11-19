@@ -18,6 +18,15 @@ object PlaybackRetryPolicy {
         else -> 10_000L
     }
 
+    /**
+     * The device could not start a decoder for the stream. Reconnecting to the same stream never
+     * helps: either the box's hardware decoder is stuck (seen on the Onn 4K, where every start
+     * times out until the box restarts) or it cannot take this stream at all (a 4K copy).
+     */
+    fun isDecoderStartFailure(errorCode: Int): Boolean =
+        errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+
     fun computeVodResumePosition(currentPositionMs: Long): Long =
         (currentPositionMs - VOD_KEYFRAME_BACKSTEP_MS).coerceAtLeast(0L)
 

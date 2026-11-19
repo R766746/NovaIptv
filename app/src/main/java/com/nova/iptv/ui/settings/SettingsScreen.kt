@@ -2328,6 +2328,35 @@ fun SettingsScreen(
                                 },
                             ) { onUpdate { s -> s.copy(startupMode = it) } }
 
+                            // What runs on the device, in plain words; focusing a row explains it in
+                            // the side panel. Nothing here has a switch: none of it sends anything.
+                            SettingsCard(title = stringResource(R.string.smart_features_title)) {
+                                Text(
+                                    stringResource(R.string.smart_features_privacy),
+                                    color = colors.muted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                                )
+                                listOf(
+                                    Triple(R.string.smart_search_title, R.string.smart_search_desc, R.string.smart_search_rec),
+                                    Triple(R.string.smart_guide_title, R.string.smart_guide_desc, null),
+                                    Triple(R.string.smart_backup_title, R.string.smart_backup_desc, null),
+                                    Triple(R.string.smart_tonight_title, R.string.smart_tonight_desc, null),
+                                ).forEach { (titleRes, descRes, recRes) ->
+                                    SettingsActionTile(
+                                        title = stringResource(titleRes),
+                                        subtitle = stringResource(descRes),
+                                        badge = stringResource(R.string.smart_features_badge),
+                                        onClick = {
+                                            currentHelp = settingHelp(context, titleRes, descRes, R.string.smart_features_cat, recRes)
+                                        },
+                                        onFocus = {
+                                            currentHelp = settingHelp(context, titleRes, descRes, R.string.smart_features_cat, recRes)
+                                        },
+                                    )
+                                }
+                            }
+
                             SettingsCard(title = stringResource(R.string.sec_backup_restore)) {
                                 SettingsActionTile(
                                     title = stringResource(R.string.backup_export),

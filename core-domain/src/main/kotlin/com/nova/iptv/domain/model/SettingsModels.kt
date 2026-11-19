@@ -6,7 +6,11 @@ enum class ThemeName { MIDNIGHT, DARK, CINEMA, LIGHT }
 enum class AnimSpeed { OFF, NORMAL, FAST }
 enum class BufferSize { NONE, SMALL, MEDIUM, LARGE }
 enum class AspectMode { FIT, RATIO_16_9, RATIO_4_3, FILL }
-enum class StartupMode { HOME, LAST_CHANNEL, FAVORITES, GUIDE }
+/**
+ * Where the app opens. [HOME] is the TV Home tab (Ask Vesper, Continue Watching, Tonight, Watchlist);
+ * [LIVE_TV] opens straight on the Live TV channel list. Stored by name, so adding entries is safe.
+ */
+enum class StartupMode { HOME, LIVE_TV, LAST_CHANNEL, FAVORITES, GUIDE }
 
 enum class RemoteButtonAction {
     NONE,
@@ -29,7 +33,8 @@ enum class RemoteButtonAction {
 }
 
 enum class EpgRowHeight { COMPACT, NORMAL, TALL }
-enum class HomeCategory { LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
+/** TV side-rail tabs. Stored by name ([AppSettings.lastCategory]); [HOME] is the Home tab above Live TV. */
+enum class HomeCategory { HOME, LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, MULTIVIEW, SEARCH, SETTINGS }
 enum class CatalogSort { PROVIDER, TITLE, NEWEST }
 
 data class AppSettings(

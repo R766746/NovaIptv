@@ -49,6 +49,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import com.nova.iptv.domain.model.WatchHistory
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -158,6 +159,7 @@ fun HomeRoute(
     onDetail: (String, String) -> Unit,
     openFavoritesOnStart: Boolean = false,
     onExit: () -> Unit = {},
+    onResumeHistory: (WatchHistory) -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
     bridge: HomePlayerBridge = hiltViewModel(),
 ) {
@@ -195,6 +197,7 @@ fun HomeRoute(
     val liveItems = vm.livePaging.collectAsLazyPagingItems()
     val syncProgress by bridge.importer.syncProgress.collectAsStateWithLifecycle()
     val artworkStatus by bridge.artworkEnrichment.status.collectAsStateWithLifecycle()
+    val tvHome by vm.tvHome.collectAsStateWithLifecycle()
     HomeScreen(
         state = state,
         movieItems = movieItems,
@@ -255,6 +258,9 @@ fun HomeRoute(
         verifyPin = { pin -> bridge.settings.verifyPin(pin) },
         syncProgress = syncProgress,
         artworkStatus = artworkStatus,
+        tvHome = tvHome,
+        onAskVesper = { query -> onNavigate(Routes.search(query)) },
+        onResumeHistory = onResumeHistory,
     )
 }
 
@@ -301,8 +307,16 @@ fun HomeScreen(
     verifyPin: suspend (String) -> Boolean,
     syncProgress: ImportProgress?,
     artworkStatus: com.nova.iptv.data.remote.ArtworkEnrichStatus = com.nova.iptv.data.remote.ArtworkEnrichStatus(),
+    tvHome: TvHomeData = TvHomeData(),
+    onAskVesper: (String) -> Unit = {},
+    onResumeHistory: (WatchHistory) -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
+    val isHome = state.category == HomeCategory.HOME
+    val homeFocus = remember { FocusRequester() }
+    // The Home card that opened the player/details page, so Back lands on it again.
+    var homeReturnKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var homeAutoFocused by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val catFocus = rememberFocusRestorer()
     val groupFocus = rememberFocusRestorer()
@@ -341,11 +355,14 @@ fun HomeScreen(
     // restored Home entry is created with an already-pending target.
     var channelRestoreArmed by remember { mutableStateOf(returnChannelId != null) }
     var vodRestoreArmed by remember { mutableStateOf(returnVodId != null) }
+    // Same arming for the Home tab's cards and chips.
+    var homeRestoreArmed by remember { mutableStateOf(homeReturnKey != null) }
     val firstResumeTick = remember { resumeTick }
     LaunchedEffect(resumeTick) {
         if (resumeTick != firstResumeTick) {
             if (returnChannelId != null) channelRestoreArmed = true
             if (returnVodId != null) vodRestoreArmed = true
+            if (homeReturnKey != null) homeRestoreArmed = true
         }
     }
     var vodQuery by rememberSaveable { mutableStateOf("") }
@@ -514,9 +531,24 @@ fun HomeScreen(
         chrome = "main"
         runCatching { catFocus.requestFocus() }
     }
-    BackHandler(enabled = chrome == "content" || contentPaneHasFocus) {
+    BackHandler(enabled = !isHome && (chrome == "content" || contentPaneHasFocus)) {
         chrome = "folders"
         restoreGroupRequest++
+    }
+    // Home has no folder list: Back from its rows returns to the side rail.
+    BackHandler(enabled = isHome && contentPaneHasFocus) {
+        chrome = "main"
+        runCatching { catFocus.requestFocus() }
+    }
+    // Opening the app on Home puts focus straight on the Ask Vesper bar (once; the rail keeps focus
+    // when Home is picked from it). Two frames let the rail's own focus request settle first.
+    LaunchedEffect(isHome) {
+        if (isHome && !homeAutoFocused) {
+            homeAutoFocused = true
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { homeFocus.requestFocus() }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
@@ -587,6 +619,7 @@ fun HomeScreen(
                             contentHasFocus = contentPaneHasFocus,
                             resumeTick = resumeTick,
                             onExit = { contentRefocusRequest++ },
+                            onSearchAll = onAskVesper,
                         )
                         HomeCategory.MOVIES, HomeCategory.SERIES -> VodToolbar(
                             query = vodQuery,
@@ -602,6 +635,7 @@ fun HomeScreen(
                             contentHasFocus = contentPaneHasFocus,
                             resumeTick = resumeTick,
                             onExit = { contentRefocusRequest++ },
+                            onSearchAll = onAskVesper,
                         )
                         else -> {}
                     }
@@ -619,9 +653,9 @@ fun HomeScreen(
                             .width(catPaneWidth)
                             .fillMaxHeight()
                             .onFocusChanged { if (it.hasFocus) chrome = "main" }
-                            .focusProperties { right = groupFocus },
+                            .focusProperties { right = if (isHome) homeFocus else groupFocus },
                     )
-                    GroupPane(
+                    if (!isHome) GroupPane(
                         groups = state.groups,
                         selected = state.groupId,
                         onSelect = onGroup,
@@ -647,19 +681,64 @@ fun HomeScreen(
                         .fillMaxHeight()
                         .onFocusChanged {
                             contentPaneHasFocus = it.hasFocus
-                            if (it.hasFocus) chrome = "content"
+                            // Home keeps the (collapsed) rail on screen: it is the only way back.
+                            if (it.hasFocus) chrome = if (isHome) "home" else "content"
                         }
                         .onKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                                chrome = "folders"
-                                restoreGroupRequest++
+                                if (isHome) {
+                                    chrome = "main"
+                                    runCatching { catFocus.requestFocus() }
+                                } else {
+                                    chrome = "folders"
+                                    restoreGroupRequest++
+                                }
                                 true
                             } else false
                         }
                         .focusRequester(contentFocus)
                         .focusProperties { left = FocusRequester.Cancel },
                 ) {
-                    if (state.isLoading && state.groups.isEmpty()) {
+                    if (isHome) {
+                        TvHomePane(
+                            tonight = state.tonight,
+                            home = tvHome,
+                            entryFocus = homeFocus,
+                            restoreKey = homeReturnKey.takeIf { homeRestoreArmed },
+                            resumeTick = resumeTick,
+                            onRestored = {
+                                homeReturnKey = null
+                                homeRestoreArmed = false
+                            },
+                            onAskVesper = { key, query ->
+                                homeRestoreArmed = false
+                                homeReturnKey = key
+                                onAskVesper(query)
+                            },
+                            onResume = { key, history ->
+                                homeRestoreArmed = false
+                                homeReturnKey = key
+                                onResumeHistory(history)
+                            },
+                            onChannel = { key, channel ->
+                                gateChannel(channel) {
+                                    homeRestoreArmed = false
+                                    homeReturnKey = key
+                                    onWatch(channel)
+                                }
+                            },
+                            onVod = { key, vod ->
+                                homeRestoreArmed = false
+                                homeReturnKey = key
+                                onVod(vod)
+                            },
+                            onExitLeft = {
+                                chrome = "main"
+                                runCatching { catFocus.requestFocus() }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (state.isLoading && state.groups.isEmpty()) {
                         CenteredProgressIndicator()
                     } else {
                         when (state.category) {
