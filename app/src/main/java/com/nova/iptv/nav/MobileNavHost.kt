@@ -619,6 +619,7 @@ fun MobileNavHost(
                             selectedGroupId = state.groupId,
                             onGroupSelected = { groupId -> homeViewModel.selectGroup(groupId) },
                             onSortSelected = { sort -> homeViewModel.updateLiveBrowser(LIVE_QUERY, sort) },
+                            onToggleFavorite = { channel -> homeViewModel.toggleFavorite(channel.id) },
                             onChannelSelect = { channel ->
                                 // The gate holds the action until the PIN clears, then the preview
                                 // starts on the channel the user actually tapped.

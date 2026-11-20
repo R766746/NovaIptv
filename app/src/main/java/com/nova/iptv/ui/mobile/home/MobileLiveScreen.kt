@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -48,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.ui.home.GroupItem
 import com.nova.iptv.ui.home.HomeUiState
+import com.nova.iptv.ui.mobile.rememberMobileHaptics
 import com.nova.iptv.ui.mobile.components.MobileEmptyState
 import com.nova.iptv.ui.mobile.components.MobileErrorState
 import com.nova.iptv.ui.mobile.components.MobileLoadingState
@@ -103,7 +108,8 @@ private const val DOUBLE_TAP_MS = 320L
  * - tap a channel → the preview player starts that channel next to the list;
  * - tap the channel that is already previewing, or double-tap any row → full screen;
  * - tap the preview player → full screen;
- * - tap a programme cell → preview that channel (the cell belongs to its channel).
+ * - tap a programme cell → preview that channel (the cell belongs to its channel);
+ * - long-press a channel, or tap the star under the preview → add it to / remove it from Favorites.
  */
 @Composable
 fun MobileLiveScreen(
@@ -119,6 +125,7 @@ fun MobileLiveScreen(
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
     onGuideClick: (() -> Unit)? = null,
+    onToggleFavorite: (Channel) -> Unit = {},
 ) {
     val tick by vm.tick.collectAsStateWithLifecycle()
     val previewAlive by vm.previewAlive.collectAsStateWithLifecycle()
@@ -160,6 +167,40 @@ fun MobileLiveScreen(
     }
     DisposableEffect(Unit) {
         onDispose { vm.releasePreview() }
+    }
+
+    // List rows reload with the stored flag after a toggle, but the previewing channel is a copy
+    // taken when it was tapped. What the user last chose wins until a reloaded row agrees with it.
+    val favoriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
+    val loadedChannels = liveChannels.itemSnapshotList.items
+    val isFavorite: (Channel) -> Boolean = { channel -> favoriteOverrides[channel.id] ?: channel.favorite }
+    // The preview copy is stale after a toggle, so it reads the reloaded row when the list has it.
+    val currentFavorite: (Channel) -> Boolean = { channel ->
+        favoriteOverrides[channel.id]
+            ?: loadedChannels.firstOrNull { it.id == channel.id }?.favorite
+            ?: channel.favorite
+    }
+    val previewFavorite = previewChannel?.let(currentFavorite) == true
+    val context = LocalContext.current
+    val haptics = rememberMobileHaptics()
+    val toggleFavorite: (Channel) -> Unit = { channel ->
+        val nowFavorite = !currentFavorite(channel)
+        favoriteOverrides[channel.id] = nowFavorite
+        haptics.confirm()
+        onToggleFavorite(channel)
+        android.widget.Toast.makeText(
+            context,
+            context.getString(
+                if (nowFavorite) R.string.mobile_live_favorite_added else R.string.mobile_live_favorite_removed,
+                channel.name,
+            ),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+    LaunchedEffect(loadedChannels) {
+        loadedChannels.forEach { channel ->
+            if (favoriteOverrides[channel.id] == channel.favorite) favoriteOverrides.remove(channel.id)
+        }
     }
 
     // Guide strip for whatever is previewing, shared by both layouts.
@@ -216,6 +257,8 @@ fun MobileLiveScreen(
                         nowMs = tick,
                         clock24h = clock24h,
                         onFullscreen = { previewChannel?.let(onPlayFullscreen) },
+                        favorite = previewFavorite,
+                        onToggleFavorite = { previewChannel?.let(toggleFavorite) },
                         vm = vm,
                         modifier = Modifier
                             .weight(0.42f)
@@ -232,6 +275,8 @@ fun MobileLiveScreen(
                         selectedGroupId = selectedGroupId,
                         onChannelSelect = selectChannel,
                         onPlayFullscreen = onPlayFullscreen,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = toggleFavorite,
                         modifier = Modifier
                             .weight(0.58f)
                             .fillMaxHeight(),
@@ -252,6 +297,8 @@ fun MobileLiveScreen(
                             nowMs = tick,
                             clock24h = clock24h,
                             onFullscreen = { previewChannel?.let(onPlayFullscreen) },
+                            favorite = previewFavorite,
+                            onToggleFavorite = { previewChannel?.let(toggleFavorite) },
                             onDismiss = {
                                 vm.releasePreview()
                                 previewPlayer = null
@@ -272,6 +319,8 @@ fun MobileLiveScreen(
                     selectedGroupId = selectedGroupId,
                     onChannelSelect = selectChannel,
                     onPlayFullscreen = onPlayFullscreen,
+                    isFavorite = isFavorite,
+                    onToggleFavorite = toggleFavorite,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -299,6 +348,8 @@ private fun LivePreviewPane(
     nowMs: Long,
     clock24h: Boolean,
     onFullscreen: () -> Unit,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     vm: MobileLiveViewModel,
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
@@ -435,6 +486,15 @@ private fun LivePreviewPane(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = stringResource(
+                                    if (favorite) R.string.mobile_live_favorite_remove else R.string.mobile_live_favorite_add,
+                                ),
+                                tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Text(
                         text = current?.let {
@@ -478,6 +538,8 @@ private fun ChannelGuideList(
     selectedGroupId: String? = null,
     onChannelSelect: (Channel) -> Unit,
     onPlayFullscreen: (Channel) -> Unit,
+    isFavorite: (Channel) -> Boolean,
+    onToggleFavorite: (Channel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
@@ -527,6 +589,7 @@ private fun ChannelGuideList(
                     MobileGuideChannelRow(
                         channel = channel,
                         isPreviewing = channel.id == previewId,
+                        favorite = isFavorite(channel),
                         vm = vm,
                         tick = tick,
                         clock24h = clock24h,
@@ -536,6 +599,7 @@ private fun ChannelGuideList(
                             if (vm.previewEnabled()) onChannelSelect(channel) else onPlayFullscreen(channel)
                         },
                         onFullscreen = { onPlayFullscreen(channel) },
+                        onLongPress = { onToggleFavorite(channel) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -553,11 +617,13 @@ private fun ChannelGuideList(
 private fun MobileGuideChannelRow(
     channel: Channel,
     isPreviewing: Boolean,
+    favorite: Boolean,
     vm: MobileLiveViewModel,
     tick: Long,
     clock24h: Boolean,
     onSelect: () -> Unit,
     onFullscreen: () -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val programs by produceStrip(vm = vm, channelId = channel.id, tick = tick)
@@ -577,7 +643,7 @@ private fun MobileGuideChannelRow(
         modifier = modifier
             .border(1.dp, borderColor, RoundedCornerShape(MobileDimens.CardRadius))
             .pointerInput(channel.id) {
-                detectTapGestures {
+                detectTapGestures(onLongPress = { onLongPress() }) {
                     val now = System.currentTimeMillis()
                     // Already previewing, or a second tap in quick succession → full screen.
                     if (previewing || now - lastTapAt < DOUBLE_TAP_MS) {
@@ -600,11 +666,22 @@ private fun MobileGuideChannelRow(
             ChannelBadge(channel = channel)
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.width(104.dp)) {
-                Text(
-                    text = if (channel.number > 0) "${channel.number}" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (channel.number > 0) "${channel.number}" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (favorite) {
+                        if (channel.number > 0) Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = stringResource(R.string.group_favorites),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.bodyMedium,

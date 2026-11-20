@@ -6,8 +6,17 @@ Last verified: **2026-11-20**. This is the current snapshot; inspect source and 
 
 ## Release
 
-- **Vesper 1.1.0**, `versionCode 10`, package `studio.vesper.player` (upgraded from `1.0.9` / `versionCode 9` after v1.1.0 Tracks 1–4; 1.0.9 history below).
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.0.
+- **Vesper 1.1.1**, `versionCode 11`, package `studio.vesper.player` (upgraded from `1.1.0` / `versionCode 10`; notes in [`docs/RELEASE_NOTES_1.1.1.md`](docs/RELEASE_NOTES_1.1.1.md)).
+- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.1.
+- **1.1.1 changes (verified 2026-11-20):**
+  - TV poster grids: Coil allows 8 requests / 6 per host on every device (2-way decode on low-RAM devices); TMDB posters are requested at the card's width (`PosterUrls`). Onn: folder-switch posters fill in 0.35–0.45 s (was over 2.5 s).
+  - Back to the Movies/Series grid: `PagingInvalidationGate` holds catalog invalidations while Home is stopped and releases them 500 ms after resume, so the cached grid shows at once (Onn, 66,504 movies: was about 1.4 s of empty grid).
+  - TV Home keeps one group per category (`movieGroupId` / `seriesGroupId` / `liveGroupId`); phone keeps the shared group. `PagedVodPane` shows its empty state only once paging has settled.
+  - TV Guide: the rows pipeline drops the `runningFold` seed, so returning from fullscreen after more than 5 s no longer blanks the Guide; focus returns to the played channel's row (`guideReturnRowIndex`).
+  - Phone Live TV: long-press a row or tap the preview's star to toggle a favourite; the phone player has a favourite star (own line in portrait). `PlayerViewModel.toggleFavorite()` updates the playing channel's flag.
+  - "More like this" on the title page is unchanged from 1.1.0 (an early-list experiment was reverted because the row visibly loaded twice).
+  - Verified: static checks; `:core-domain:test`, `:core-import:test`; TV and phone unit tests; `lintTvDebug` / `lintPhoneDebug` 0 errors; androidTest compile for both flavors; release builds installed on the Onn, both Stream TV Soundbars, and the S22.
+- **1.1.0** (`versionCode 10`) was the previous website release (upgraded from `1.0.9` / `versionCode 9` after v1.1.0 Tracks 1–4; 1.0.9 history below).
 - **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
   - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
   - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.

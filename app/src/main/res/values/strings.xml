@@ -32,7 +32,7 @@
     <string name="empty_favorites">No favorites yet. Long-press a channel and choose Favorite.</string>
     <string name="empty_favorites_title">No favorites yet</string>
     <string name="empty_favorites_hint">Long-press a channel and choose Favorite to keep it here, or switch to another group.</string>
-    <string name="empty_favorites_mobile">No favorite channels yet.</string>
+    <string name="empty_favorites_mobile">No favorite channels yet. Long-press a channel, or tap the star under the preview, to add one.</string>
     <string name="empty_history">Nothing watched yet. Press OK on a channel to start.</string>
     <string name="empty_history_title">Nothing watched yet</string>
     <string name="empty_history_hint">Channels you play will appear here, or switch to another group.</string>
@@ -1026,6 +1026,10 @@
     <string name="mobile_live_fullscreen">Play full screen</string>
     <string name="mobile_live_preview_close">Close preview</string>
     <string name="mobile_live_no_guide">No guide data</string>
+    <string name="mobile_live_favorite_add">Add to favorites</string>
+    <string name="mobile_live_favorite_remove">Remove from favorites</string>
+    <string name="mobile_live_favorite_added">Added %1$s to favorites</string>
+    <string name="mobile_live_favorite_removed">Removed %1$s from favorites</string>
     <string name="mobile_live_program_now">Now</string>
     <string name="mobile_live_guide_window">Guide: next %1$d h</string>
     <string name="mobile_search_action">Search</string>

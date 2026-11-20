@@ -4,6 +4,7 @@ import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.ui.guide.catchupExpiresAt
 import com.nova.iptv.ui.guide.guideNowFraction
+import com.nova.iptv.ui.guide.guideReturnRowIndex
 import com.nova.iptv.ui.guide.isCatchupAvailable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,5 +64,14 @@ class GuidePolicyTest {
         assertNull(catchupExpiresAt(channel.copy(catchupDays = -1), programme))
         assertFalse(isCatchupAvailable(channel.copy(catchupDays = 0), programme, 3 * day))
         assertFalse(isCatchupAvailable(channel.copy(catchupDays = -1), programme, 3 * day))
+    }
+
+    @Test
+    fun backFromFullscreenReturnsToThePlayedChannelRow() {
+        val rows = listOf("a", "b", "c")
+        assertEquals(1, guideReturnRowIndex(rows, "b"))
+        // Channel no longer in this category, or nothing focused yet: the caller falls back to the chips.
+        assertEquals(-1, guideReturnRowIndex(rows, "z"))
+        assertEquals(-1, guideReturnRowIndex(rows, null))
     }
 }

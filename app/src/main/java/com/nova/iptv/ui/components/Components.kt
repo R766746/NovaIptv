@@ -450,7 +450,8 @@ fun PosterCard(
     }
     val posterRequest = remember(posterUrl, posterWidthPx, deadPoster) {
         if (posterUrl.isBlank() || deadPoster) null else ImageRequest.Builder(context)
-            .data(posterUrl)
+            // TMDB posters at the card's size rather than the catalog's 600 px original.
+            .data(com.nova.iptv.core.util.PosterUrls.sized(posterUrl, posterWidthPx))
             .size(posterWidthPx, (posterWidthPx * 1.5f).toInt())
             .precision(Precision.INEXACT)
             .crossfade(false)
