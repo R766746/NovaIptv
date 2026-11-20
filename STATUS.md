@@ -1,13 +1,13 @@
 # Current Project Status
 
-Last verified: **2026-11-19**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-20**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
 ## Release
 
-- **Vesper 1.0.9**, `versionCode 9`, package `studio.vesper.player` (upgraded from `1.0.8` / `versionCode 8` at `6eb9768`).
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.0.9.
+- **Vesper 1.1.0**, `versionCode 10`, package `studio.vesper.player` (upgraded from `1.0.9` / `versionCode 9` after v1.1.0 Tracks 1–4; 1.0.9 history below).
+- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.0.
 - **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
   - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
   - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.
