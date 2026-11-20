@@ -61,7 +61,7 @@ import com.nova.iptv.core.util.ReleaseDates
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.data.player.YoutubeTrailerPage
 import com.nova.iptv.data.playlist.PlaylistRepository
-import com.nova.iptv.data.playlist.XtreamUrls
+import com.nova.iptv.data.playlist.XtreamSeriesEpisodes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nova.iptv.data.remote.ArtworkResolver
 import com.nova.iptv.data.remote.XtreamApi
@@ -242,24 +242,8 @@ class DetailViewModel @Inject constructor(
                     releaseMs = ReleaseDates.first(info?.releasedate, info?.releaseDate, info?.year)
                         .takeIf { it > 0 } ?: vod.releaseMs,
                 )
-                val fetchedEpisodes = result.episodes.orEmpty().flatMap { (seasonKey, list) ->
-                    list.mapIndexed { index, ep ->
-                        val episodeId = ep.id.orEmpty()
-                        val ext = ep.container_extension.orEmpty().ifBlank { "mp4" }
-                        Episode(
-                            id = "${vod.id}:episode:$episodeId",
-                            seriesId = vod.id,
-                            season = ep.season ?: seasonKey.toIntOrNull() ?: 0,
-                            episode = ep.episodeNum ?: index + 1,
-                            title = ep.title.orEmpty().ifBlank {
-                                appContext.getString(R.string.episode_default_title, index + 1)
-                            },
-                            durationMin = durationMinutes(ep.resolvedDuration()),
-                            description = ep.resolvedPlot(),
-                            streamUrl = XtreamUrls.seriesStored(base, episodeId, ext),
-                            airMs = ReleaseDates.parse(ep.resolvedAirDate()),
-                        )
-                    }
+                val fetchedEpisodes = XtreamSeriesEpisodes.map(vod, base, result) { number ->
+                    appContext.getString(R.string.episode_default_title, number)
                 }
                 repo.saveVodDetails(updated, fetchedEpisodes)
                 item = updated
@@ -293,14 +277,7 @@ class DetailViewModel @Inject constructor(
         repo.updateVodMetadataGenres(vod.playlistId, vod.kind.name, genresById)
     }
 
-    private fun durationMinutes(raw: String?): Int {
-        val parts = raw.orEmpty().split(':')
-        return when (parts.size) {
-            3 -> (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0)
-            2 -> parts[0].toIntOrNull() ?: 0
-            else -> raw.orEmpty().filter(Char::isDigit).toIntOrNull() ?: 0
-        }
-    }
+    private fun durationMinutes(raw: String?): Int = XtreamSeriesEpisodes.durationMinutes(raw)
 
     private suspend fun enrichArtwork(vod: VodItem) {
         if (vod.posterUrl.isNotBlank()) return

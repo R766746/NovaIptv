@@ -506,6 +506,9 @@ interface ChannelGroupPositionDao {
     }
 }
 
+/** One `addedMs` value and how many catalogue rows carry it. */
+data class AddedStampCount(val stampMs: Long, val count: Int)
+
 data class VirtualGroupWithCount(
     val id: String,
     val name: String,
@@ -861,6 +864,17 @@ interface VodDao {
      */
     @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND posterUrl != '' ORDER BY addedMs DESC, pk DESC LIMIT :limit")
     suspend fun recentWithPoster(playlistId: String, kind: String, limit: Int): List<VodEntity>
+
+    /** Newest rows of one kind by `addedMs` (index-ordered, LIMIT-bounded), for "New from Provider". */
+    @Query("SELECT * FROM vod WHERE playlistId = :playlistId AND kind = :kind AND addedMs > 0 ORDER BY addedMs DESC, pk DESC LIMIT :limit")
+    suspend fun newestAdded(playlistId: String, kind: String, limit: Int): List<VodEntity>
+
+    /** The `addedMs` most titles of a playlist share, with how many share it (see NewFromProvider.bulkStamp). */
+    @Query("SELECT addedMs AS stampMs, COUNT(*) AS count FROM vod WHERE playlistId = :playlistId GROUP BY addedMs ORDER BY count DESC LIMIT 1")
+    suspend fun commonestAddedStamp(playlistId: String): AddedStampCount?
+
+    @Query("SELECT COUNT(*) FROM vod WHERE playlistId = :playlistId")
+    suspend fun countForPlaylist(playlistId: String): Int
 
     @Query("SELECT metadataGenresCsv FROM vod WHERE playlistId = :playlistId AND kind = :kind")
     suspend fun getAllMetadataGenresCsv(playlistId: String, kind: String): List<String>

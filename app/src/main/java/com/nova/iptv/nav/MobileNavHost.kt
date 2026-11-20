@@ -454,7 +454,8 @@ fun MobileNavHost(
                         val liveChannels = homeViewModel.homeLivePaging.collectAsLazyPagingItems()
                         val movies = homeViewModel.homeMoviesPaging.collectAsLazyPagingItems()
                         val series = homeViewModel.homeSeriesPaging.collectAsLazyPagingItems()
-                        val newMovies = homeViewModel.homeNewMoviePaging.collectAsLazyPagingItems()
+                        val discovery by homeViewModel.discovery.collectAsStateWithLifecycle()
+                        val tvHome by homeViewModel.tvHome.collectAsStateWithLifecycle()
                         val myList = homeViewModel.homeWatchlistPaging.collectAsLazyPagingItems()
                         val genreMovies = homeViewModel.homeGenreMoviePaging.collectAsLazyPagingItems()
                         val genreSeries = homeViewModel.homeGenreSeriesPaging.collectAsLazyPagingItems()
@@ -470,7 +471,20 @@ fun MobileNavHost(
                             liveChannels = liveChannels,
                             movies = movies,
                             series = series,
-                            newMovies = newMovies,
+                            discovery = discovery,
+                            continueLive = tvHome.continueFor(com.nova.iptv.domain.smart.HomeRowFilter.LIVE)
+                                .mapNotNull { (it as? com.nova.iptv.ui.home.TvContinueItem.Live)?.channel },
+                            watchlist = tvHome.watchlist,
+                            onNewEpisodeClick = { pick ->
+                                // Plays that episode from the start, behind the PIN gate, like Up next.
+                                parentalGate.playEpisode(pick.episode.id) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.episode(id = pick.episode.id, title = pick.series.title, resumeMs = 0L),
+                                        ),
+                                    )
+                                }
+                            },
                             myList = myList,
                             genreMovies = genreMovies,
                             genreSeries = genreSeries,

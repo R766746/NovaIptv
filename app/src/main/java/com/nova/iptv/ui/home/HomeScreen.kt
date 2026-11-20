@@ -198,6 +198,7 @@ fun HomeRoute(
     val syncProgress by bridge.importer.syncProgress.collectAsStateWithLifecycle()
     val artworkStatus by bridge.artworkEnrichment.status.collectAsStateWithLifecycle()
     val tvHome by vm.tvHome.collectAsStateWithLifecycle()
+    val discovery by vm.discovery.collectAsStateWithLifecycle()
     HomeScreen(
         state = state,
         movieItems = movieItems,
@@ -259,6 +260,7 @@ fun HomeRoute(
         syncProgress = syncProgress,
         artworkStatus = artworkStatus,
         tvHome = tvHome,
+        discovery = discovery,
         onAskVesper = { query -> onNavigate(Routes.search(query)) },
         onResumeHistory = onResumeHistory,
     )
@@ -308,6 +310,7 @@ fun HomeScreen(
     syncProgress: ImportProgress?,
     artworkStatus: com.nova.iptv.data.remote.ArtworkEnrichStatus = com.nova.iptv.data.remote.ArtworkEnrichStatus(),
     tvHome: TvHomeData = TvHomeData(),
+    discovery: HomeDiscovery = HomeDiscovery(),
     onAskVesper: (String) -> Unit = {},
     onResumeHistory: (WatchHistory) -> Unit = {},
 ) {
@@ -703,6 +706,7 @@ fun HomeScreen(
                         TvHomePane(
                             tonight = state.tonight,
                             home = tvHome,
+                            discovery = discovery,
                             entryFocus = homeFocus,
                             restoreKey = homeReturnKey.takeIf { homeRestoreArmed },
                             resumeTick = resumeTick,
@@ -731,6 +735,23 @@ fun HomeScreen(
                                 homeRestoreArmed = false
                                 homeReturnKey = key
                                 onVod(vod)
+                            },
+                            onEpisode = { key, pick ->
+                                homeRestoreArmed = false
+                                homeReturnKey = key
+                                // Played like a Continue Watching episode from its start: same PIN gate,
+                                // and the player resolves the stream from the episode id.
+                                onResumeHistory(
+                                    WatchHistory(
+                                        id = "",
+                                        targetId = pick.episode.id,
+                                        title = pick.series.title,
+                                        kind = com.nova.iptv.domain.model.WatchKind.SERIES,
+                                        positionMs = 0L,
+                                        durationMs = 0L,
+                                        watchedAt = 0L,
+                                    ),
+                                )
                             },
                             onExitLeft = {
                                 chrome = "main"

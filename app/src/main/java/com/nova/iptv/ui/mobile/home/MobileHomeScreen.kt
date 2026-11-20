@@ -57,6 +57,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -97,6 +100,14 @@ import com.nova.iptv.ui.home.HeroTrailerPolicy
 import com.nova.iptv.ui.home.HeroTrailerUi
 import com.nova.iptv.ui.home.HomeHeroSlide
 import com.nova.iptv.ui.home.ContinueWatchingPolicy
+import com.nova.iptv.ui.home.HomeDiscovery
+import com.nova.iptv.ui.home.filterEmptyMessage
+import com.nova.iptv.ui.home.filterIcon
+import com.nova.iptv.ui.home.filterLabel
+import com.nova.iptv.ui.home.tonightRow
+import com.nova.iptv.domain.smart.EpisodeBadge
+import com.nova.iptv.domain.smart.HomeRowFilter
+import com.nova.iptv.domain.smart.NewEpisodePick
 import com.nova.iptv.ui.home.HomeRail
 import com.nova.iptv.ui.home.HomeRecording
 import com.nova.iptv.ui.home.UpNext
@@ -660,9 +671,15 @@ fun MobileContinueWatchingRail(
     historyItems: List<WatchHistory>,
     onClick: (WatchHistory) -> Unit,
     onRemove: (WatchHistory) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The Home filter: Live shows [liveChannels], Movies / Shows the titles of that kind. */
+    filter: HomeRowFilter = HomeRowFilter.ALL,
+    liveChannels: List<Channel> = emptyList(),
+    liveCard: @Composable (Channel) -> Unit = {},
 ) {
-    if (historyItems.isEmpty()) return
+    val titles = if (filter == HomeRowFilter.LIVE) emptyList() else historyItems.filter { filter.matches(it) }
+    val live = if (filter == HomeRowFilter.LIVE) liveChannels else emptyList()
+    if (titles.isEmpty() && live.isEmpty()) return
 
     // Long press opens this; the card itself is a swipe-hostile place for the gesture (the rail is a
     // horizontal scroller, so a horizontal drag belongs to the row, not the card).
@@ -681,7 +698,8 @@ fun MobileContinueWatchingRail(
             contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(historyItems, key = { it.id }) { item ->
+            items(live, key = { "live:" + it.id }) { channel -> liveCard(channel) }
+            items(titles, key = { it.id }) { item ->
                 MobileContinueWatchingCard(
                     history = item,
                     onClick = { onClick(item) },
@@ -729,6 +747,51 @@ fun MobileContinueWatchingRail(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/**
+ * The Home filter bar: Live / Movies / Shows (icon + label). Tapping one filters every section
+ * below it; tapping the selected one again shows everything.
+ */
+@Composable
+fun MobileHomeFilterBar(selected: HomeRowFilter, onSelect: (HomeRowFilter) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.padding(horizontal = MobileDimens.ScreenPadX),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HomeRowFilter.BUTTONS.forEach { option ->
+            val label = stringResource(filterLabel(option))
+            androidx.compose.material3.FilterChip(
+                selected = selected == option,
+                onClick = { onSelect(selected.toggle(option)) },
+                label = { Text(label, maxLines = 1) },
+                leadingIcon = {
+                    Icon(filterIcon(option), contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                modifier = Modifier.testTag("mobile_filter_${option.name.lowercase()}"),
+            )
+        }
+    }
+}
+
+/** A "New Episodes" card: the series poster with "New · S02E05" / "Next · S02E05" under it. */
+@Composable
+fun MobileNewEpisodeCard(pick: NewEpisodePick, onClick: () -> Unit) {
+    Column(modifier = Modifier.width(MobileDimens.PosterWidth)) {
+        MobileVodCard(vod = pick.series, onClick = onClick)
+        Text(
+            text = stringResource(
+                if (pick.badge == EpisodeBadge.NEW) R.string.home_episode_new else R.string.home_episode_next,
+                pick.code,
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
 @Composable
 fun MobileContinueWatchingCard(
     history: WatchHistory,
@@ -853,11 +916,17 @@ fun MobileHomeScreen(
     liveChannels: LazyPagingItems<Channel>,
     movies: LazyPagingItems<VodItem>,
     series: LazyPagingItems<VodItem>,
-    newMovies: LazyPagingItems<VodItem>,
     myList: LazyPagingItems<VodItem>,
     genreMovies: LazyPagingItems<VodItem>,
     genreSeries: LazyPagingItems<VodItem>,
     playlistSync: ImportProgress? = null,
+    /** "New Episodes" and "New from Provider" (local data only, parental-filtered). */
+    discovery: HomeDiscovery = HomeDiscovery(),
+    /** Recently watched live channels, for the Live TV filter on Continue Watching. */
+    continueLive: List<Channel> = emptyList(),
+    /** Saved titles (both kinds), for My List under the Movies / Shows filter. */
+    watchlist: List<VodItem> = emptyList(),
+    onNewEpisodeClick: (NewEpisodePick) -> Unit = {},
     onChannelClick: (Channel) -> Unit = {},
     onVodClick: (VodItem) -> Unit = {},
     onHistoryClick: (WatchHistory) -> Unit = {},
@@ -908,6 +977,8 @@ fun MobileHomeScreen(
                         .collect { keys -> onRailsVisible(keys) }
                 }
 
+                // Live / Movies / Shows: one filter for every section below the spotlight.
+                var homeFilter by rememberSaveable { mutableStateOf(HomeRowFilter.ALL) }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().weight(1f),
@@ -976,33 +1047,91 @@ fun MobileHomeScreen(
                         state.isLoading -> item(key = "hero-skeleton") { MobileHomeHeroSkeleton() }
                     }
 
+                    if (!state.firstRun) {
+                        item(key = "home-filter") {
+                            MobileHomeFilterBar(
+                                selected = homeFilter,
+                                onSelect = { homeFilter = it },
+                                modifier = Modifier.padding(bottom = MobileDimens.SpacingSm),
+                            )
+                        }
+                    }
+
                     // Continue Watching — the first row after the spotlight, never below the rails.
                     // Newest row per series, so an evening of episodes is one card with the episode it
                     // points at, not three cards for the same series.
                     val continueRail = ContinueWatchingPolicy.rail(
                         MobileParentalPolicy.filterHistory(state.history, lockSettings)
                     )
-                    if (continueRail.isNotEmpty()) {
+                    val continueShown = if (homeFilter == HomeRowFilter.LIVE) continueLive.isNotEmpty()
+                    else continueRail.any { homeFilter.matches(it) }
+                    if (continueShown) {
                         item(key = "continue") {
                             MobileContinueWatchingRail(
                                 historyItems = continueRail,
                                 onClick = onHistoryClick,
                                 onRemove = onRemoveHistory,
+                                filter = homeFilter,
+                                liveChannels = continueLive,
+                                liveCard = { channel ->
+                                    MobileChannelCard(
+                                        channel = channel,
+                                        now = state.nowNext[channel.id]?.now,
+                                        clock24h = state.settings.clock24h,
+                                        onClick = { onChannelClick(channel) },
+                                    )
+                                },
                             )
                         }
                     }
 
                     // Up next — one row, immediately after Continue Watching: after finishing an
                     // episode this is the only thing the viewer wants to do.
-                    state.upNext?.let { upNext ->
+                    state.upNext?.takeIf { homeFilter.includesSeries }?.let { upNext ->
                         item(key = "up-next") {
                             MobileUpNextCard(upNext = upNext, onClick = { onUpNextClick(upNext) })
                         }
                     }
 
+                    // New Episodes: the next unwatched episode of series this viewer follows, from
+                    // local data only. Already parental-filtered.
+                    if (!state.firstRun && homeFilter.includesSeries && discovery.newEpisodes.isNotEmpty()) {
+                        item(key = "new-episodes") {
+                            Column {
+                                MobileHomeRailHeader(title = stringResource(R.string.home_new_episodes))
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(discovery.newEpisodes, key = { it.series.id }) { pick ->
+                                        MobileNewEpisodeCard(pick = pick, onClick = { onNewEpisodeClick(pick) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // My List — movies and series in one rail, since the watchlist is one list.
                     val myListPending = railPending(myList, HomeRail.MY_LIST in state.openRails)
-                    if (!state.firstRun && (myList.itemCount > 0 || myListPending)) {
+                    val savedOfKind = watchlist.filter { homeFilter.matches(it.kind) }
+                    if (!state.firstRun && (homeFilter == HomeRowFilter.MOVIES || homeFilter == HomeRowFilter.SERIES) && savedOfKind.isNotEmpty()) {
+                        item(key = "my-list-filtered") {
+                            Column {
+                                MobileHomeRailHeader(title = stringResource(R.string.mobile_home_my_list))
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(savedOfKind, key = { it.id }) { item ->
+                                        MobileVodCard(vod = item, onClick = { onVodClick(item) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!state.firstRun && homeFilter == HomeRowFilter.ALL && (myList.itemCount > 0 || myListPending)) {
                         item(key = "my-list") {
                             Column {
                                 MobileHomeRailHeader(
@@ -1038,7 +1167,7 @@ fun MobileHomeScreen(
                     // Live Now. A rail whose page has arrived and is empty is hidden rather than shown
                     // as a bare header; a rail that has not been collected yet keeps its strip.
                     val livePending = railPending(liveChannels, HomeRail.LIVE in state.openRails)
-                    if (!state.firstRun && (liveChannels.itemCount > 0 || livePending)) {
+                    if (!state.firstRun && homeFilter.includesLive && (liveChannels.itemCount > 0 || livePending)) {
                     item(key = "live") {
                         Column {
                             MobileHomeRailHeader(
@@ -1091,7 +1220,8 @@ fun MobileHomeScreen(
 
                     // "Tonight for you": on-device picks from the guide and the catalogue, ranked by this
                     // viewer's history. Already parental-filtered; hidden when there is nothing to show.
-                    if (!state.firstRun && state.tonight.isNotEmpty()) {
+                    val picks = tonightRow(state.tonight, homeFilter)
+                    if (!state.firstRun && picks.isNotEmpty()) {
                         item(key = "tonight") {
                             Column {
                                 MobileHomeRailHeader(title = stringResource(R.string.mobile_home_tonight))
@@ -1101,7 +1231,7 @@ fun MobileHomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     items(
-                                        state.tonight,
+                                        picks,
                                         key = { pick ->
                                             when (pick) {
                                                 is TonightPick.Live -> "live:${pick.channel.id}:${pick.program?.id.orEmpty()}"
@@ -1127,7 +1257,8 @@ fun MobileHomeScreen(
 
                     // "Because you watched …" — the row names its seed so the reason is visible.
                     val because = state.becauseYouWatched
-                    if (because != null && because.items.isNotEmpty()) {
+                    val becauseItems = because?.items.orEmpty().filter { homeFilter.matches(it.kind) }
+                    if (because != null && becauseItems.isNotEmpty()) {
                         item(key = "because") {
                             Column {
                                 MobileHomeRailHeader(
@@ -1141,7 +1272,7 @@ fun MobileHomeScreen(
                                     contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(because.items, key = { it.id }) { item ->
+                                    items(becauseItems, key = { it.id }) { item ->
                                         MobileVodCard(vod = item, onClick = { onVodClick(item) })
                                     }
                                 }
@@ -1149,35 +1280,20 @@ fun MobileHomeScreen(
                         }
                     }
 
-                    // New on your provider. Hidden when Movies already sorts by newest, which would make
-                    // this rail a copy of the Movies one.
-                    val newMoviesPending = railPending(newMovies, HomeRail.NEW_ON_PROVIDER in state.openRails)
-                    if (!state.firstRun && state.settings.movieSort != CatalogSort.NEWEST &&
-                        (newMovies.itemCount > 0 || newMoviesPending)
-                    ) {
+                    // New from Provider: the newest movies and series, newest first. A first import's
+                    // shared timestamp is ignored, so an M3U library is not "all new". Parental-filtered.
+                    val newTitles = discovery.newFromProvider.filter { homeFilter.matches(it.kind) }
+                    if (!state.firstRun && newTitles.isNotEmpty()) {
                         item(key = "new-on-provider") {
                             Column {
-                                MobileHomeRailHeader(title = stringResource(R.string.mobile_home_new_on_provider))
+                                MobileHomeRailHeader(title = stringResource(R.string.home_new_from_provider))
                                 Spacer(modifier = Modifier.height(10.dp))
-                                if (newMovies.itemCount == 0) {
-                                    MobileRailPlaceholder(
-                                        cardWidth = MobileDimens.PosterWidth,
-                                        cardHeight = MobileDimens.PosterHeight,
-                                    )
-                                }
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = MobileDimens.ScreenPadX),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(
-                                        count = newMovies.itemCount,
-                                        key = newMovies.itemKey { it.id },
-                                        contentType = newMovies.itemContentType { "vod" },
-                                    ) { index ->
-                                        val movie = newMovies[index]
-                                        if (movie != null) {
-                                            MobileVodCard(vod = movie, onClick = { onVodClick(movie) })
-                                        }
+                                    items(newTitles, key = { it.id }) { vod ->
+                                        MobileVodCard(vod = vod, onClick = { onVodClick(vod) })
                                     }
                                 }
                             }
@@ -1186,7 +1302,7 @@ fun MobileHomeScreen(
 
                     // Movies
                     val moviesPending = railPending(movies, HomeRail.MOVIES in state.openRails)
-                    if (!state.firstRun && (movies.itemCount > 0 || moviesPending)) {
+                    if (!state.firstRun && homeFilter.includesMovies && (movies.itemCount > 0 || moviesPending)) {
                     item(key = "movies") {
                         Column {
                             MobileHomeRailHeader(
@@ -1221,7 +1337,7 @@ fun MobileHomeScreen(
 
                     // Series
                     val seriesPending = railPending(series, HomeRail.SERIES in state.openRails)
-                    if (!state.firstRun && (series.itemCount > 0 || seriesPending)) {
+                    if (!state.firstRun && homeFilter.includesSeries && (series.itemCount > 0 || seriesPending)) {
                     item(key = "series") {
                         Column {
                             MobileHomeRailHeader(
@@ -1258,7 +1374,7 @@ fun MobileHomeScreen(
                     // provider carries enough of to fill the row. Gated like every other rail.
                     state.genreMovieRail?.let { genre ->
                         val genreMoviesPending = railPending(genreMovies, HomeRail.GENRE_MOVIES in state.openRails)
-                        if (!state.firstRun && (genreMovies.itemCount > 0 || genreMoviesPending)) {
+                        if (!state.firstRun && homeFilter.includesMovies && (genreMovies.itemCount > 0 || genreMoviesPending)) {
                             item(key = "genre-movies") {
                                 Column {
                                     MobileHomeRailHeader(
@@ -1294,7 +1410,7 @@ fun MobileHomeScreen(
 
                     state.genreSeriesRail?.let { genre ->
                         val genreSeriesPending = railPending(genreSeries, HomeRail.GENRE_SERIES in state.openRails)
-                        if (!state.firstRun && (genreSeries.itemCount > 0 || genreSeriesPending)) {
+                        if (!state.firstRun && homeFilter.includesSeries && (genreSeries.itemCount > 0 || genreSeriesPending)) {
                             item(key = "genre-series") {
                                 Column {
                                     MobileHomeRailHeader(
@@ -1330,7 +1446,27 @@ fun MobileHomeScreen(
 
                     // Recordings — only while something is recording or scheduled, and not gated: the
                     // rows come from the same flow the recording badges already read.
-                    if (state.recordings.isNotEmpty()) {
+                    val anythingShown = when (homeFilter) {
+                        HomeRowFilter.ALL -> true
+                        HomeRowFilter.LIVE -> continueShown || picks.isNotEmpty() || liveChannels.itemCount > 0 || state.recordings.isNotEmpty()
+                        HomeRowFilter.MOVIES -> continueShown || picks.isNotEmpty() || savedOfKind.isNotEmpty() || becauseItems.isNotEmpty() ||
+                            newTitles.isNotEmpty() || movies.itemCount > 0 || genreMovies.itemCount > 0
+                        HomeRowFilter.SERIES -> continueShown || picks.isNotEmpty() || savedOfKind.isNotEmpty() || becauseItems.isNotEmpty() ||
+                            newTitles.isNotEmpty() || series.itemCount > 0 || genreSeries.itemCount > 0 ||
+                            discovery.newEpisodes.isNotEmpty() || state.upNext != null
+                    }
+                    if (!state.firstRun && !anythingShown) {
+                        item(key = "filter-empty") {
+                            Text(
+                                text = stringResource(filterEmptyMessage(homeFilter)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadX, vertical = 16.dp),
+                            )
+                        }
+                    }
+
+                    if (homeFilter.includesLive && state.recordings.isNotEmpty()) {
                         item(key = "recordings") {
                             Column {
                                 MobileHomeRailHeader(
