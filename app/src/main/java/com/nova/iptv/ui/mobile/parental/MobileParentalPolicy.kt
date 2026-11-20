@@ -145,6 +145,18 @@ interface LockSettings {
 }
 
 /** The stored settings, seen through the two fields the policy cares about. */
+/**
+ * The parental decision the on-device Home features ([com.nova.iptv.domain.smart.TonightCurator],
+ * New Episodes, New from Provider) apply before ranking: the same rules as [MobileParentalPolicy].
+ */
+fun LockSettings.asParentalGate(): com.nova.iptv.domain.smart.ParentalGate {
+    val lock = this
+    return object : com.nova.iptv.domain.smart.ParentalGate {
+        override fun isChannelBlocked(channel: Channel) = MobileParentalPolicy.isLocked(channel, lock)
+        override fun isVodBlocked(vod: VodItem) = MobileParentalPolicy.isVodLocked(vod, lock)
+    }
+}
+
 fun AppSettings.asLockSettings(): LockSettings = object : LockSettings {
     override val parentalEnabled: Boolean = this@asLockSettings.parentalEnabled
     override val lockedGroups: Set<String> = this@asLockSettings.lockedGroups

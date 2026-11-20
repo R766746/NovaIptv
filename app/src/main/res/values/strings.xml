@@ -1071,7 +1071,6 @@
     <string name="mobile_home_sync_review">Review in Settings</string>
     <string name="mobile_home_sync_dismiss">Dismiss</string>
     <string name="mobile_home_because_you_watched">Because you watched %1$s</string>
-    <string name="mobile_home_new_on_provider">New on your provider</string>
     <string name="mobile_home_my_list">My List</string>
     <string name="mobile_home_up_next">Up next</string>
     <string name="mobile_home_genre_movies">%1$s movies</string>
@@ -1518,6 +1517,17 @@
     <string name="tv_home_watchlist">From Your Watchlist</string>
     <string name="tv_home_live">Live</string>
     <string name="tv_home_empty">Watch something or save a title to your Watchlist and this page fills in for you.</string>
+    <string name="home_filter_live">Live</string>
+    <string name="home_filter_movies">Movies</string>
+    <string name="home_filter_series">Shows</string>
+    <string name="home_filter_empty_live">No live channels here yet.</string>
+    <string name="home_filter_empty_movies">No movies here yet.</string>
+    <string name="home_filter_empty_series">No shows here yet.</string>
+    <string name="home_live_badge">LIVE</string>
+    <string name="home_new_episodes">New Episodes</string>
+    <string name="home_new_from_provider">New from Provider</string>
+    <string name="home_episode_new">New · %1$s</string>
+    <string name="home_episode_next">Next · %1$s</string>
     <string name="tonight_reason_on_now">On now</string>
     <string name="tonight_reason_watchlist">From your Watchlist</string>
     <string name="tonight_reason_favorite">Favorite</string>

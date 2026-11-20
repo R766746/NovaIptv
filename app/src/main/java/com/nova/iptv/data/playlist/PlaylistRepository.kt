@@ -108,6 +108,12 @@ private const val VOD_KIND_SERIES = "SERIES"
 interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
     suspend fun heroVod(playlistId: String, kind: String, minRating: Float = 6f, candidates: Int = 12): VodItem?
 
+    /**
+     * The newest movies and series of every source in the scope, one [NewFromProvider.Source] per
+     * source with its first-import stamp, for the "New from Provider" row. Local data only.
+     */
+    suspend fun newFromProviderSources(playlistId: String, perKind: Int): List<com.nova.iptv.domain.smart.NewFromProvider.Source> = emptyList()
+
     override fun playlists(): Flow<List<Playlist>>
     override fun enabledPlaylists(): Flow<List<Playlist>>
     override fun libraries(): Flow<List<PlaylistLibrary>>
@@ -868,6 +874,26 @@ class PlaylistRepositoryImpl(
         val ranked = rows.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
         val pick = ranked.firstOrNull { (it.rating.toFloatOrNull() ?: 0f) >= minRating } ?: ranked.first()
         return XtreamUrls.playable(pick.toModel(), credentials[pick.playlistId] ?: XtreamCreds.None)
+    }
+
+    override suspend fun newFromProviderSources(playlistId: String, perKind: Int): List<com.nova.iptv.domain.smart.NewFromProvider.Source> {
+        if (playlistId.isBlank() || perKind <= 0) return emptyList()
+        val sources = scopePlaylists(playlistId).first()
+        if (sources.isEmpty()) return emptyList()
+        val credentials = scopeResolution(sources).first().credentials
+        return sources.map { source ->
+            val rows = db.vod().newestAdded(source.id, VOD_KIND_MOVIE, perKind) +
+                db.vod().newestAdded(source.id, VOD_KIND_SERIES, perKind)
+            val commonest = db.vod().commonestAddedStamp(source.id)
+            val bulk = commonest?.let {
+                com.nova.iptv.domain.smart.NewFromProvider.bulkStamp(it.stampMs, it.count, db.vod().countForPlaylist(source.id))
+            }
+            val creds = credentials[source.id] ?: XtreamCreds.None
+            com.nova.iptv.domain.smart.NewFromProvider.Source(
+                items = rows.map { XtreamUrls.playable(it.toModel(), creds) },
+                bulkStampMs = bulk,
+            )
+        }
     }
 
     private val genreIdfCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, Double>>()

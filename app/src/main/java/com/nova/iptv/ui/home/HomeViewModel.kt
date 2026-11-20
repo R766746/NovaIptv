@@ -6,7 +6,6 @@ import com.nova.iptv.domain.smart.TonightCurator
 import com.nova.iptv.domain.smart.liveChannelId
 import com.nova.iptv.domain.smart.TimeIntent
 import com.nova.iptv.domain.smart.SearchIntent
-import com.nova.iptv.domain.smart.ParentalGate
 import com.nova.iptv.domain.smart.SearchKind
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.usecase.SearchCatalogUseCase
@@ -52,10 +51,15 @@ import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.domain.model.WatchKind
 import com.nova.iptv.domain.model.WatchHistory
 import com.nova.iptv.domain.model.fraction
+import com.nova.iptv.domain.smart.HomeRowFilter
+import com.nova.iptv.domain.smart.NewEpisodeDetector
+import com.nova.iptv.domain.smart.NewEpisodePick
+import com.nova.iptv.domain.smart.NewFromProvider
 import com.nova.iptv.domain.model.isContinueCandidate
 import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
 import com.nova.iptv.ui.mobile.parental.asLockSettings
+import com.nova.iptv.ui.mobile.parental.asParentalGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +137,11 @@ data class HomeUiState(
     val heroSlides: List<HomeHeroSlide> = emptyList(),
     /** Personalised VOD rail; null when the library or the history cannot support one. */
     val becauseYouWatched: BecauseYouWatched? = null,
-    /** "Tonight" picks from the viewer's own history and the guide; parental-filtered. Empty hides the rail. */
+    /**
+     * "Tonight" picks from the viewer's own history and the guide; parental-filtered. Empty hides
+     * the rail. Holds more than one row's worth ([TONIGHT_ROW]) so the Live TV / Movies / Series
+     * filter still has picks of each type; the mixed row shows the first [TONIGHT_ROW].
+     */
     val tonight: List<TonightPick> = emptyList(),
     /** The episode after the last one this viewer finished, or null. */
     val upNext: UpNext? = null,
@@ -165,9 +173,55 @@ sealed interface TvContinueItem {
 /** What the TV Home tab shows besides Tonight. Empty lists hide their rows. */
 @Immutable
 data class TvHomeData(
+    /** The mixed Continue Watching row (titles plus a few live channels), newest first. */
     val continueItems: List<TvContinueItem> = emptyList(),
+    /** Continue Watching per type for the row filter, each up to a full row, newest first. */
+    val continueByType: Map<HomeRowFilter, List<TvContinueItem>> = emptyMap(),
     val watchlist: List<VodItem> = emptyList(),
+) {
+    fun continueFor(filter: HomeRowFilter): List<TvContinueItem> =
+        if (filter == HomeRowFilter.ALL) continueItems else continueByType[filter].orEmpty()
+}
+
+/** The two discovery rows on both Home screens, built from local data only. Empty lists hide them. */
+@Immutable
+data class HomeDiscovery(
+    val newEpisodes: List<NewEpisodePick> = emptyList(),
+    val newFromProvider: List<VodItem> = emptyList(),
 )
+
+/** Every TV Home row under one top-bar filter. Empty lists hide their rows. */
+@Immutable
+data class FilteredHome(
+    val continueItems: List<TvContinueItem>,
+    val tonight: List<TonightPick>,
+    val newEpisodes: List<NewEpisodePick>,
+    val watchlist: List<VodItem>,
+    val newFromProvider: List<VodItem>,
+) {
+    val isEmpty: Boolean
+        get() = continueItems.isEmpty() && tonight.isEmpty() && newEpisodes.isEmpty() &&
+            watchlist.isEmpty() && newFromProvider.isEmpty()
+
+    companion object {
+        /**
+         * Applies the Live / Movies / Shows filter to all rows together. Rows that cannot hold the
+         * type come back empty (Watchlist and New from Provider under Live, New Episodes under Live
+         * or Movies); the rest keep only that type, from lists the view model sized per type.
+         */
+        fun of(filter: HomeRowFilter, tonight: List<TonightPick>, home: TvHomeData, discovery: HomeDiscovery) = FilteredHome(
+            continueItems = home.continueFor(filter),
+            tonight = tonightRow(tonight, filter),
+            newEpisodes = if (filter.includesSeries) discovery.newEpisodes else emptyList(),
+            watchlist = home.watchlist.filter { filter.matches(it.kind) },
+            newFromProvider = discovery.newFromProvider.filter { filter.matches(it.kind) },
+        )
+    }
+}
+
+/** Tonight's row for [filter]: the first [TONIGHT_ROW] picks of that type. */
+fun tonightRow(picks: List<TonightPick>, filter: HomeRowFilter): List<TonightPick> =
+    HomeRowFilter.apply(picks, filter, TONIGHT_ROW) { matches(it) }
 
 /**
  * A "Because you watched …" rail. The seed title travels with the items so the row can state its
@@ -230,6 +284,7 @@ class HomeViewModel @Inject constructor(
     private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     private val artwork: ArtworkResolver,
     private val search: SearchCatalogUseCase,
+    private val seriesUpdates: com.nova.iptv.data.playlist.SeriesUpdateStore,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -454,26 +509,6 @@ class HomeViewModel @Inject constructor(
     }
 
     val homeWatchlistPaging = gatedRail(HomeRail.MY_LIST, homeWatchlistRail)
-
-    /**
-     * "New on your provider" rail: the newest movies regardless of the browser sort. The screen
-     * hides it when the user already sorts Movies by newest, so it never duplicates that rail.
-     */
-    private val homeNewMovieRail = combine(playlistId, movieQuery) { pid, query ->
-        MoviePageRequest(pid, "all", query, CatalogSort.NEWEST)
-    }.flatMapLatest { request ->
-        playlists.pagedVod(
-            playlistId = request.playlistId,
-            kind = VodKind.MOVIE.name,
-            genre = null,
-            continueWatching = false,
-            watchlist = false,
-            query = request.query,
-            sort = request.sort,
-        )
-    }
-
-    val homeNewMoviePaging = gatedRail(HomeRail.NEW_ON_PROVIDER, homeNewMovieRail)
 
     private val homeLiveRail = combine(playlistId, liveQuery, liveSort) { pid, query, sort ->
         MoviePageRequest(pid, "all", query, sort)
@@ -1146,10 +1181,7 @@ class HomeViewModel @Inject constructor(
                     .toMap()
                 val vodCandidates = historyVod.values.distinctBy { it.id }.take(TONIGHT_SEEDS)
                     .flatMap { playlists.similarVod(it, TONIGHT_SIMILAR) }
-                val gate = object : ParentalGate {
-                    override fun isChannelBlocked(channel: Channel) = MobileParentalPolicy.isLocked(channel, lock)
-                    override fun isVodBlocked(vod: VodItem) = MobileParentalPolicy.isVodLocked(vod, lock)
-                }
+                val gate = lock.asParentalGate()
                 TonightCurator.curate(
                     TonightCurator.Input(
                         nowMs = now,
@@ -1161,6 +1193,7 @@ class HomeViewModel @Inject constructor(
                         parental = gate,
                         channels = channels + groupChannels,
                         watchlist = watchlist,
+                        limit = TONIGHT_POOL,
                     ),
                 )
             }
@@ -1195,25 +1228,97 @@ class HomeViewModel @Inject constructor(
             if (pid.isBlank()) return@map TvHomeData()
             withContext(Dispatchers.IO) {
                 val titles = ContinueWatchingPolicy.rail(history).map { TvContinueItem.Title(it) }
+                // A full row of channels for the Live TV filter; the mixed row keeps only a few.
                 val live = history.asSequence()
                     .filter { it.kind == WatchKind.LIVE && it.liveChannelId().isNotBlank() }
                     .distinctBy { it.liveChannelId() }
-                    .take(TV_HOME_LIVE * 2)
+                    .take(TV_HOME_CONTINUE * 2)
                     .toList()
                     .mapNotNull { h ->
                         playlists.getChannel(h.liveChannelId())
                             ?.takeUnless { it.hidden || MobileParentalPolicy.isLocked(it, lock) }
                             ?.let { TvContinueItem.Live(it, h) }
                     }
-                    .take(TV_HOME_LIVE)
+                    .take(TV_HOME_CONTINUE)
+                val byType = HomeRowFilter.BUTTONS.associateWith { filter ->
+                    if (filter == HomeRowFilter.LIVE) live
+                    else titles.filter { filter.matches(it.history) }.take(TV_HOME_CONTINUE)
+                }
                 TvHomeData(
-                    continueItems = (titles + live).sortedByDescending { it.history.watchedAt }.take(TV_HOME_CONTINUE),
+                    continueItems = (titles + live.take(TV_HOME_LIVE)).sortedByDescending { it.history.watchedAt }.take(TV_HOME_CONTINUE),
+                    continueByType = byType,
                     watchlist = loadWatchlist(pid, lock, TV_HOME_WATCHLIST),
                 )
             }
         }
         .catch { emit(TvHomeData()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TvHomeData())
+
+    /**
+     * "New Episodes" and "New from Provider", for both Home screens. Computed from Room only (watch
+     * history, stored episode lists, catalogue `addedMs`): opening Home never goes to the network.
+     * Episode lists of followed series are kept current by the playlist refresh
+     * ([com.nova.iptv.data.playlist.NewEpisodeRefresher]). Every series and title passes
+     * [MobileParentalPolicy] first. Playback progress does not rebuild it, only the history's shape
+     * (and a finished episode).
+     */
+    val discovery: StateFlow<HomeDiscovery> = combine(
+        playlistId,
+        parentalHistory,
+        settingsRepo.settings.map { it.parentalEnabled to it.lockedGroups }.distinctUntilChanged(),
+        isLoading,
+    ) { pid, history, parental, loading ->
+        val shape = history.take(DISCOVERY_HISTORY).joinToString(",") { it.id + ":" + (it.fraction >= 0.9f) }
+        Triple(pid, history, "$pid:$loading:${parental.hashCode()}:$shape")
+    }
+        .distinctUntilChangedBy { it.third }
+        .map { (pid, history, _) ->
+            if (pid.isBlank()) return@map HomeDiscovery()
+            withContext(Dispatchers.IO) { buildDiscovery(pid, history) }
+        }
+        .catch { emit(HomeDiscovery()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeDiscovery())
+
+    private suspend fun buildDiscovery(pid: String, history: List<WatchHistory>): HomeDiscovery {
+        val lock = settingsRepo.settings.value.asLockSettings()
+        val gate = lock.asParentalGate()
+        // Series the viewer watched, most recent first, with their history rows.
+        val seriesRows = LinkedHashMap<String, MutableList<WatchHistory>>()
+        val episodeSeries = HashMap<String, String>()
+        for (entry in history) {
+            if (entry.kind != WatchKind.SERIES) continue
+            val seriesId = entry.seriesId.ifBlank {
+                episodeSeries.getOrPut(entry.targetId) { playlists.getEpisode(entry.targetId)?.seriesId.orEmpty() }
+            }
+            if (seriesId.isBlank()) continue
+            if (seriesId !in seriesRows && seriesRows.size >= DISCOVERY_SERIES) continue
+            seriesRows.getOrPut(seriesId) { ArrayList() } += entry
+        }
+        val stamps = seriesUpdates.stamps(seriesRows.keys)
+        val progress = seriesRows.mapNotNull { (seriesId, rows) ->
+            val series = playlists.getVod(seriesId) ?: return@mapNotNull null
+            NewEpisodeDetector.SeriesProgress(
+                series = series,
+                episodes = playlists.episodes(seriesId).first(),
+                history = rows,
+                providerUpdatedMs = stamps[seriesId] ?: 0L,
+            )
+        }
+        val newEpisodes = NewEpisodeDetector.detect(progress, gate, DISCOVERY_ROW)
+        val watchedIds = HashSet<String>()
+        history.forEach { if (it.kind == WatchKind.MOVIE) watchedIds += it.targetId }
+        watchedIds += seriesRows.keys
+        val newFromProvider = NewFromProvider.rank(
+            NewFromProvider.Input(
+                nowMs = System.currentTimeMillis(),
+                sources = playlists.newFromProviderSources(pid, NEW_FROM_PROVIDER_PER_KIND),
+                parental = gate,
+                watchedIds = watchedIds,
+                limit = NEW_FROM_PROVIDER_ROW,
+            ),
+        )
+        return HomeDiscovery(newEpisodes, newFromProvider)
+    }
 
     /**
      * "Because you watched X" for the most recent VOD history entry that still resolves to a catalog
@@ -1649,6 +1754,15 @@ private const val TONIGHT_PER_GROUP = 8
 private const val TV_HOME_LIVE = 4
 private const val TV_HOME_CONTINUE = 15
 private const val TV_HOME_WATCHLIST = 30
+
+/** Picks on one Tonight row; the curator returns [TONIGHT_POOL] so every filter has a full row. */
+const val TONIGHT_ROW = 12
+private const val TONIGHT_POOL = 36
+private const val DISCOVERY_HISTORY = 40
+private const val DISCOVERY_SERIES = 20
+private const val DISCOVERY_ROW = 12
+private const val NEW_FROM_PROVIDER_PER_KIND = 40
+private const val NEW_FROM_PROVIDER_ROW = 20
 private const val BECAUSE_MIN_ITEMS = 6
 
 private data class VodGroupSnapshot(

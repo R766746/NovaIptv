@@ -70,6 +70,7 @@ class PlaylistImporter @Inject constructor(
     private val providerAccounts: ProviderAccountRepository,
     private val stalkerClient: StalkerPortalClient,
     private val vault: com.nova.iptv.data.local.PasswordVault,
+    private val newEpisodes: NewEpisodeRefresher,
     private val gate: PlaylistOperationGate = PlaylistOperationGate(),
 ) {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -578,6 +579,16 @@ class PlaylistImporter @Inject constructor(
             ).also {
                 providerAccounts.rememberReportedLimit(id, auth)
                 matching.drop(1).forEach { duplicate -> repo.deletePlaylist(duplicate.id) }
+                // Refresh of an existing source: re-read episodes only for followed series whose
+                // last_modified moved (at most 10, never while a stream is playing).
+                if (existingId != null && seriesOk) {
+                    val stamps = series.mapNotNull { s ->
+                        val sid = s.seriesId?.toString().orEmpty()
+                        val stamp = ArtworkTitle.parseProviderTimestamp(s.lastModified)
+                        if (sid.isBlank() || stamp <= 0) null else "$id:series:$sid" to stamp
+                    }.toMap()
+                    newEpisodes.afterImport(id, base, username, password, stamps)
+                }
             }
         }.recoverCatching {
             if (it is CancellationException) {
