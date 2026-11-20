@@ -125,7 +125,10 @@ class SearchViewModel @Inject constructor(
                 search.query(playlistId, q).catch { emit(emptyList()) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SEARCH_SUBSCRIPTION_TIMEOUT_MS), emptyList())
+        // Kept for the life of the screen (not only while visible): coming back from a title page
+        // must show the same rows at once, not re-run the search and rebuild the lanes one by one
+        // under the viewer's focus.
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private companion object {
         /** One debounce for the whole app: enough to collapse typing, short enough to feel live. */
@@ -133,7 +136,6 @@ class SearchViewModel @Inject constructor(
 
         /** FTS prefix indexes start at two characters; below that the term list is scanned. */
         const val MIN_SEARCH_LENGTH = 2
-        const val SEARCH_SUBSCRIPTION_TIMEOUT_MS = 5_000L
     }
 }
 
@@ -162,10 +164,29 @@ fun SearchRoute(
     var userMoved by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val firstHitKey = searchRows(hits).values.firstOrNull()?.firstOrNull()?.let { it.kind + it.id }
     var firstResultHasFocus by remember { mutableStateOf(false) }
+    // The result the viewer opened: Back from its page returns focus to that card.
+    var returnHitKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val returnFocus = remember { FocusRequester() }
+    var returnHasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val key = returnHitKey ?: return@LaunchedEffect
+        repeat(RETURN_FOCUS_ATTEMPTS) {
+            if (returnHasFocus) {
+                returnHitKey = null
+                return@LaunchedEffect
+            }
+            withFrameNanos { }
+            if (searchRows(vm.results.value).values.any { row -> row.any { it.kind + it.id == key } }) {
+                runCatching { returnFocus.requestFocus() }
+            }
+            kotlinx.coroutines.delay(FIRST_RESULT_FOCUS_RETRY_MS)
+        }
+        returnHitKey = null
+    }
     // Results take focus when a chip (here or on Home) supplied the query, not while typing.
     var autoFocusResults by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openedWithQuery) }
     LaunchedEffect(autoFocusResults, firstHitKey) {
-        if (autoFocusResults && firstHitKey != null && !userMoved) {
+        if (autoFocusResults && firstHitKey != null && !userMoved && returnHitKey == null) {
             // The first card sits in a row inside the results list and is composed a frame or two
             // later: keep asking briefly until it really has focus.
             repeat(FIRST_RESULT_FOCUS_ATTEMPTS) {
@@ -300,7 +321,9 @@ fun SearchRoute(
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     items(list, key = { it.kind + it.id }, contentType = { "search-${it.kind}" }) { hit ->
+                                        val hitKey = hit.kind + hit.id
                                         val open = {
+                                            returnHitKey = hitKey
                                             when (hit.kind) {
                                                 "channel" -> onPlay(PlayTarget.live(hit.id, hit.title))
                                                 "movie" -> onDetail("movie", hit.id)
@@ -308,12 +331,14 @@ fun SearchRoute(
                                                 else -> onPlay(PlayTarget.live(hit.id, hit.title))
                                             }
                                         }
-                                        val cardModifier = if (hit === firstHit) {
-                                            Modifier
+                                        val cardModifier = when {
+                                            hitKey == returnHitKey -> Modifier
+                                                .focusRequester(returnFocus)
+                                                .onFocusChanged { returnHasFocus = it.isFocused }
+                                            hit === firstHit -> Modifier
                                                 .focusRequester(firstResultFocus)
                                                 .onFocusChanged { firstResultHasFocus = it.isFocused }
-                                        } else {
-                                            Modifier
+                                            else -> Modifier
                                         }
                                         if (hit.kind == "movie" || hit.kind == "series") {
                                             PosterCard(
@@ -377,6 +402,9 @@ private fun SearchLogoCard(hit: com.nova.iptv.domain.model.SearchHit, onClick: (
 
 private const val FIRST_RESULT_FOCUS_ATTEMPTS = 12
 private const val FIRST_RESULT_FOCUS_RETRY_MS = 50L
+
+/** About two seconds for the opened card to be composed again after Back. */
+private const val RETURN_FOCUS_ATTEMPTS = 40
 
 /**
  * Results grouped into rows in a fixed order. Lanes arrive one after another (Live first, then
