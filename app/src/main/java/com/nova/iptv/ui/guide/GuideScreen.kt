@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -201,6 +202,9 @@ fun GuideScreen(
     val initialFocus = remember { FocusRequester() }
     val programReturnFocus = remember { FocusRequester() }
     var initialFocusApplied by remember { mutableStateOf(false) }
+    // Survives the trip to fullscreen and back, but is false on a fresh guide, whose focus
+    // stays on All Channels even though the view model pre-selects the first channel.
+    var channelRowFocused by rememberSaveable { mutableStateOf(false) }
     val rowFocusRequesters = remember(state.selectedGroup) { HashMap<String, FocusRequester>() }
     var assignFor by remember { mutableStateOf<Channel?>(null) }
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
@@ -264,7 +268,11 @@ fun GuideScreen(
         // Back from fullscreen rebuilds this screen: return to the channel that was playing.
         // A channel with no guide data has no programme to focus, and the All Channels chip is
         // often scrolled out of the category row, so focus used to fall to Search (top left).
-        val channelIndex = guideReturnRowIndex(state.rows.map { it.channel.id }, state.focusedChannel?.id)
+        val channelIndex = if (channelRowFocused) {
+            guideReturnRowIndex(state.rows.map { it.channel.id }, state.focusedChannel?.id)
+        } else {
+            -1
+        }
         val visible = listState.layoutInfo.visibleItemsInfo
         suspend fun bringIntoView(index: Int) {
             val fullyShown = visible.any { it.index == index } && visible.lastOrNull()?.index != index
@@ -396,7 +404,10 @@ fun GuideScreen(
                             channelFocusRequester = rowRequester,
                             returnFocusProgramId = state.focusedProgramId,
                             programReturnFocus = programReturnFocus,
-                            onFocused = { onFocusChannel(row.channel) },
+                            onFocused = {
+                                channelRowFocused = true
+                                onFocusChannel(row.channel)
+                            },
                             onProgramFocused = { program -> onFocusProgram(row.channel, program) },
                             onProgram = { onSelect(row.channel, it) },
                             onWatch = { onWatchLive(row.channel) },
