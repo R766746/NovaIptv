@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharingCommand
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import com.nova.iptv.core.util.isTvDevice
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.collectLatest
@@ -290,6 +291,24 @@ class HomeViewModel @Inject constructor(
 
     private val category = MutableStateFlow(HomeCategory.LIVE)
     private val groupId = MutableStateFlow("all")
+
+    /**
+     * On TV one view model serves the Live, Movies and Series tabs, so each catalog keeps its own
+     * folder. With one shared folder, opening a movie folder also restarted the series and channel
+     * lists with that folder (three catalog queries per click; on a 66,504-movie playlist the Onn
+     * spent seconds on them). A phone screen has its own view model per tab, so there all three
+     * follow [groupId] exactly as before.
+     */
+    private val perCategoryGroups = isTvDevice(context)
+    private val movieGroupId = MutableStateFlow("all")
+    private val seriesGroupId = MutableStateFlow("all")
+    private val liveGroupId = MutableStateFlow("all")
+
+    /** Closed while Home is behind another screen: see [PagingInvalidationGate]. */
+    private val catalogGate = com.nova.iptv.data.playlist.PagingInvalidationGate()
+
+    /** Home is (not) on screen: catalog changes made meanwhile reach the grids only when it is back. */
+    fun setCatalogVisible(visible: Boolean) = catalogGate.setOpen(visible)
     private val playlistId = MutableStateFlow("")
     private val focused = MutableStateFlow<String?>(null)
     private val previewChannel = MutableStateFlow<Channel?>(null)
@@ -382,7 +401,7 @@ class HomeViewModel @Inject constructor(
     private val liveQuery = MutableStateFlow("")
     private val liveSort = MutableStateFlow(CatalogSort.PROVIDER)
 
-    val moviesPaging = combine(playlistId, groupId, movieQuery, movieSort) { pid, gid, query, sort ->
+    val moviesPaging = combine(playlistId, movieGroupId, movieQuery, movieSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }.flatMapLatest { request ->
         smartCategoryPaging(request, SearchKind.MOVIE, resolve = { playlists.getVod(it) }) {
@@ -395,11 +414,12 @@ class HomeViewModel @Inject constructor(
                 query = request.query,
                 sort = request.sort,
                 stablePositions = true,
+                invalidationGate = catalogGate,
             )
         }
     }.cachedIn(viewModelScope)
 
-    val seriesPaging = combine(playlistId, groupId, seriesQuery, seriesSort) { pid, gid, query, sort ->
+    val seriesPaging = combine(playlistId, seriesGroupId, seriesQuery, seriesSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }.flatMapLatest { request ->
         smartCategoryPaging(request, SearchKind.SERIES, resolve = { playlists.getVod(it) }) {
@@ -412,11 +432,12 @@ class HomeViewModel @Inject constructor(
                 query = request.query,
                 sort = request.sort,
                 stablePositions = true,
+                invalidationGate = catalogGate,
             )
         }
     }.cachedIn(viewModelScope)
 
-    val livePaging = combine(playlistId, groupId, liveQuery, liveSort) { pid, gid, query, sort ->
+    val livePaging = combine(playlistId, liveGroupId, liveQuery, liveSort) { pid, gid, query, sort ->
         MoviePageRequest(pid, gid, query, sort)
     }
         .flatMapLatest { request ->
@@ -828,7 +849,7 @@ class HomeViewModel @Inject constructor(
                     it in listOf(HomeCategory.HOME, HomeCategory.LIVE, HomeCategory.MOVIES, HomeCategory.SERIES)
                 } ?: category.value
             }
-            groupId.value = s.lastGroup.ifBlank { "all" }
+            setGroup(s.lastGroup.ifBlank { "all" })
 
             combine(
                 settingsRepo.loadedSettings.filterNotNull(),
@@ -845,7 +866,7 @@ class HomeViewModel @Inject constructor(
                         nowNext.value = emptyMap()
                         focused.value = null
                         previewChannel.value = null
-                        if (previousId.isNotBlank()) groupId.value = "all"
+                        if (previousId.isNotBlank()) setGroup("all", allCatalogs = true)
                         refreshNowNext()
                     }
                     if (resolvedId.isNotBlank() && preferredId != resolvedId) {
@@ -876,7 +897,7 @@ class HomeViewModel @Inject constructor(
                             if (groups.any { it.id == gid }) return@collectLatest
                             delay(2_000)
                             if (category.value == cat && groupId.value == gid && groupsFlow.value?.none { it.id == gid } == true) {
-                                groupId.value = "all"
+                                setGroup("all")
                                 settingsRepo.update { it.copy(lastGroup = "all") }
                             }
                         }
@@ -1461,10 +1482,30 @@ class HomeViewModel @Inject constructor(
         nowNext.value = nowNext.value + map
     }
 
+    /**
+     * Sets the selected folder. On TV only the current tab's catalog list takes it (see
+     * [perCategoryGroups]); on a phone, or with [allCatalogs], every list does.
+     */
+    private fun setGroup(id: String, allCatalogs: Boolean = false) {
+        groupId.value = id
+        if (!perCategoryGroups || allCatalogs) {
+            movieGroupId.value = id
+            seriesGroupId.value = id
+            liveGroupId.value = id
+            return
+        }
+        when (category.value) {
+            HomeCategory.MOVIES -> movieGroupId.value = id
+            HomeCategory.SERIES -> seriesGroupId.value = id
+            HomeCategory.LIVE -> liveGroupId.value = id
+            else -> Unit
+        }
+    }
+
     fun selectCategory(cat: HomeCategory) {
         if (category.value == cat) return
         category.value = cat
-        groupId.value = "all"
+        setGroup("all")
         viewModelScope.launch {
             settingsRepo.update { it.copy(lastCategory = cat, lastGroup = "all") }
         }
@@ -1472,7 +1513,7 @@ class HomeViewModel @Inject constructor(
 
     fun selectGroup(id: String) {
         if (groupId.value == id) return
-        groupId.value = id
+        setGroup(id)
         viewModelScope.launch { settingsRepo.update { it.copy(lastGroup = id) } }
     }
 
@@ -1494,7 +1535,7 @@ class HomeViewModel @Inject constructor(
 
     fun openLiveFavorites() {
         category.value = HomeCategory.LIVE
-        groupId.value = "favorites"
+        setGroup("favorites")
         viewModelScope.launch {
             settingsRepo.update { it.copy(lastCategory = HomeCategory.LIVE, lastGroup = "favorites") }
         }

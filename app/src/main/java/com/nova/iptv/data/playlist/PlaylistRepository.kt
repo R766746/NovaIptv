@@ -153,6 +153,8 @@ interface PlaylistRepository : PlaylistCatalog, CatalogSearch {
         sort: CatalogSort = CatalogSort.PROVIDER,
         /** True for the full-screen Movies/Series grids: see [PlaylistPagingPolicy.vodConfig]. */
         stablePositions: Boolean = false,
+        /** Holds catalog changes back while the grid is behind another screen. */
+        invalidationGate: PagingInvalidationGate? = null,
     ): Flow<PagingData<VodItem>>
 
     /**
@@ -776,7 +778,9 @@ class PlaylistRepositoryImpl(
         query: String,
         sort: CatalogSort,
         stablePositions: Boolean,
+        invalidationGate: PagingInvalidationGate?,
     ): Flow<PagingData<VodItem>> = pagedVodFlow(
+        invalidationGate = invalidationGate,
         playlistId = playlistId,
         kind = kind,
         genre = genre,
@@ -816,6 +820,7 @@ class PlaylistRepositoryImpl(
         query: String,
         sort: CatalogSort,
         stablePositions: Boolean = false,
+        invalidationGate: PagingInvalidationGate? = null,
     ): Flow<PagingData<VodItem>> {
         if (playlistId.isBlank()) return kotlinx.coroutines.flow.flowOf(PagingData.empty())
         return scopePlaylists(playlistId).flatMapLatest { sources ->
@@ -832,7 +837,10 @@ class PlaylistRepositoryImpl(
             LiveResolvedPaging.flow(
                 config = PlaylistPagingPolicy.vodConfig(placeholders = stablePositions),
                 resolution = cachedScopeResolution(sources),
-                sourceFactory = { db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray())) },
+                sourceFactory = {
+                    val source = db.vod().pagingSource(SimpleSQLiteQuery(pageQuery.sql, pageQuery.args.toTypedArray()))
+                    invalidationGate?.wrap(source) ?: source
+                },
             ) { row, resolution ->
                 XtreamUrls.playable(
                     row.toModel(),

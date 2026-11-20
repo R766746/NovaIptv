@@ -2051,7 +2051,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavorite() = viewModelScope.launch {
-        _state.value.channel?.id?.let { playlists.toggleFavorite(it) }
+        val channel = _state.value.channel ?: return@launch
+        playlists.toggleFavorite(channel.id)
+        // The playing channel is a copy taken when it started; keep its flag in step so the
+        // player's favourite button shows what was just saved.
+        val current = _state.value
+        if (current.channel?.id == channel.id) {
+            _state.value = current.copy(channel = current.channel.copy(favorite = !channel.favorite))
+        }
     }
 
     fun hideCurrentChannel(onDone: () -> Unit = {}) = viewModelScope.launch {

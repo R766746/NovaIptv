@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -228,7 +229,13 @@ class GuideViewModel @Inject constructor(
         Triple(channels, byChannel, clock)
     }.runningFold<Triple<List<Channel>, Map<String, List<Program>>, Long>, GuideRowSnapshot?>(null) { prev, (channels, byChannel, clock) ->
         GuideRowAssembler.assemble(prev, channels, byChannel, clock)
-    }.map { it?.rows }
+    }
+        // runningFold first emits its empty seed. Back from fullscreen after more than 5 s restarts
+        // this flow, and that seed blanked the guide to "Loading TV Guide…" for a moment: the
+        // focused row left the screen and focus fell to Search. The rows already on screen stay
+        // until the restarted flow has new ones (stateIn keeps its last value).
+        .drop(1)
+        .map { it?.rows }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

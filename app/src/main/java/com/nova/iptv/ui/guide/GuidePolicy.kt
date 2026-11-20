@@ -29,3 +29,9 @@ fun findGuideRowIndexByNumber(rows: List<com.nova.iptv.domain.model.GuideRow>, n
 fun appendDigitBuffer(current: String, digit: Int, maxDigits: Int = 4): String =
     (current + digit).take(maxDigits)
 
+/**
+ * The row to focus when the guide is rebuilt (Back from fullscreen): the channel that had focus,
+ * or -1 when it is no longer listed (another category, or it was removed).
+ */
+fun guideReturnRowIndex(channelIds: List<String>, focusedChannelId: String?): Int =
+    focusedChannelId?.let(channelIds::indexOf) ?: -1

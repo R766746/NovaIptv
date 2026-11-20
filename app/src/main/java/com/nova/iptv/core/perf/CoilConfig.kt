@@ -22,11 +22,13 @@ object CoilConfig {
         val diskCache = if (LowRam.isLowRam) 128L else 256L
         val rgb565 = LowRam.useRgb565()
         val imageDispatcher = Dispatcher().apply {
-            // A rapidly moving TV focus can expose dozens of lazy-grid items at
-            // once. Keep image I/O behind rendering/input instead of allowing an
-            // unbounded decode/download wave to saturate small TV devices.
-            maxRequests = if (LowRam.isLowRam) 4 else 8
-            maxRequestsPerHost = if (LowRam.isLowRam) 2 else 6
+            // Downloads are bounded, not the decode work: a rapidly moving TV focus can expose
+            // dozens of lazy-grid items at once. Low-RAM TVs used to get 2 downloads per host,
+            // which is what most posters share (TMDB or the provider), so a new movie folder
+            // filled its 18 visible posters in ~9 rounds, 2.5 s on the Onn. Memory is capped
+            // below by how many bitmaps decode at once instead.
+            maxRequests = 8
+            maxRequestsPerHost = 6
         }
         return ImageLoader.Builder(context)
             .okHttpClient(
@@ -50,6 +52,8 @@ object CoilConfig {
                     .maxSizeBytes(diskCache * 1024L * 1024L)
                     .build()
             }
+            // Peak decode memory on a low-RAM TV: two posters decode at once (Coil's default is 4).
+            .bitmapFactoryMaxParallelism(if (LowRam.isLowRam) 2 else 4)
             .crossfade(!LowRam.isLowRam)
             .respectCacheHeaders(false)
             .bitmapConfig(if (rgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)

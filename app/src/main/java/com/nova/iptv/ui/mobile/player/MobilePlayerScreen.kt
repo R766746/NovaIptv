@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeUp
@@ -850,30 +852,12 @@ private fun PlayerTopBar(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                nowNext?.let { (nowTitle, timing) ->
-                    Text(
-                        text = nowTitle,
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = timing,
-                        color = Color.White.copy(alpha = 0.6f),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                    )
-                }
+            // Portrait has no room for the name beside the buttons: it moves to its own line below.
+            if (isLandscape) {
+                PlayerTitleBlock(title = title, nowNext = nowNext, modifier = Modifier.weight(1f))
+                if (isLive) PlayerFavoriteButton(vm)
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
             if (isLive && onChannels != null) {
                 IconButton(
@@ -941,10 +925,81 @@ private fun PlayerTopBar(
                 )
             }
         }
+        if (!isLandscape) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp),
+            ) {
+                PlayerTitleBlock(title = title, nowNext = nowNext, modifier = Modifier.weight(1f))
+                if (isLive) PlayerFavoriteButton(vm)
+            }
+        }
         if (sleepTimerEndAtMs > System.currentTimeMillis()) {
             SleepTimerBadge(
                 deadlineMs = sleepTimerEndAtMs,
                 modifier = Modifier.padding(start = 56.dp, top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerTitleBlock(title: String, nowNext: Pair<String, String>?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = title,
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        nowNext?.let { (nowTitle, timing) ->
+            Text(
+                text = nowTitle,
+                color = Color.White.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = timing,
+                color = Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Live only: adds the playing channel to Favorites or takes it out. */
+@Composable
+private fun PlayerFavoriteButton(vm: PlayerViewModel) {
+    val favorite by playerField(vm, false) { it.channel?.favorite == true }
+    val channelName by playerField(vm, null as String?) { it.channel?.name }
+    val context = LocalContext.current
+    if (channelName != null) {
+        IconButton(
+            onClick = {
+                val nowFavorite = !favorite
+                vm.toggleFavorite()
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (nowFavorite) R.string.mobile_live_favorite_added else R.string.mobile_live_favorite_removed,
+                        channelName,
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
+            Icon(
+                imageVector = if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = stringResource(
+                    if (favorite) R.string.mobile_live_favorite_remove else R.string.mobile_live_favorite_add,
+                ),
+                tint = if (favorite) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
     }

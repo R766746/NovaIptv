@@ -192,6 +192,34 @@ fun HomeRoute(
         routeLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { routeLifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // While a title page (or the player, Settings…) covers Home, catalog writes are held back from
+    // the Movies/Series grids; Back then shows the grid from its cache at once instead of an empty
+    // grid and a spinner, and the held change reloads it in place a moment later.
+    val catalogGateScope = rememberCoroutineScope()
+    DisposableEffect(routeLifecycleOwner) {
+        var reopen: kotlinx.coroutines.Job? = null
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    reopen?.cancel()
+                    vm.setCatalogVisible(false)
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    reopen?.cancel()
+                    reopen = catalogGateScope.launch {
+                        kotlinx.coroutines.delay(CATALOG_REOPEN_DELAY_MS)
+                        vm.setCatalogVisible(true)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        routeLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            reopen?.cancel()
+            routeLifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     val movieItems = vm.moviesPaging.collectAsLazyPagingItems()
     val seriesItems = vm.seriesPaging.collectAsLazyPagingItems()
     val liveItems = vm.livePaging.collectAsLazyPagingItems()
@@ -1783,7 +1811,12 @@ private fun PagedVodPane(
     onExitLeft: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (items.loadState.refresh is LoadState.Loading && items.itemCount == 0) {
+    // A list that has not finished its first load is "loading", not "empty": before the first
+    // page arrives Paging reports NotLoading too, which used to flash "No series in this
+    // collection" for a moment on every tab switch. Only a load that reached the end is empty.
+    val settledEmpty = items.loadState.refresh is LoadState.NotLoading &&
+        items.loadState.append.endOfPaginationReached
+    if (items.itemCount == 0 && items.loadState.refresh !is LoadState.Error && !settledEmpty) {
         CenteredProgressIndicator(modifier.fillMaxSize())
         return
     }
@@ -1797,7 +1830,7 @@ private fun PagedVodPane(
         )
         return
     }
-    if (items.loadState.refresh is LoadState.NotLoading && items.itemCount == 0) {
+    if (settledEmpty && items.itemCount == 0) {
         EmptyState(
             title = emptyTitle,
             body = if (!hasPlaylists) stringResource(R.string.empty_vod_hint) else stringResource(R.string.empty_group_hint),
@@ -2200,3 +2233,6 @@ fun AssignEpgDialog(
 
 /** How long PreviewPane waits for Home to adopt the channel a demoted fullscreen player shows. */
 private const val DEMOTED_ADOPT_WAIT_MS = 2_000L
+
+/** After Home resumes: long enough for the grids to show their cached rows before held changes reload them. */
+private const val CATALOG_REOPEN_DELAY_MS = 500L

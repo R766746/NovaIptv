@@ -261,11 +261,32 @@ fun GuideScreen(
         val rowIndex = focusedProgramId?.let { id ->
             state.rows.indexOfFirst { row -> row.programs.any { it.id == id } }
         } ?: -1
-        if (rowIndex >= 0) {
-            listState.scrollToItem(rowIndex)
+        // Back from fullscreen rebuilds this screen: return to the channel that was playing.
+        // A channel with no guide data has no programme to focus, and the All Channels chip is
+        // often scrolled out of the category row, so focus used to fall to Search (top left).
+        val channelIndex = guideReturnRowIndex(state.rows.map { it.channel.id }, state.focusedChannel?.id)
+        val visible = listState.layoutInfo.visibleItemsInfo
+        suspend fun bringIntoView(index: Int) {
+            val fullyShown = visible.any { it.index == index } && visible.lastOrNull()?.index != index
+            if (!fullyShown) listState.scrollToItem(index)
             withFrameNanos { }
+        }
+        fun focusChannelRow(): Boolean {
+            val id = state.rows.getOrNull(channelIndex)?.channel?.id ?: return false
+            val requester = rowFocusRequesters[id] ?: return false
+            return runCatching { requester.requestFocus(); true }.getOrDefault(false)
+        }
+        if (rowIndex >= 0) {
+            bringIntoView(rowIndex)
             runCatching { programReturnFocus.requestFocus() }
-                .onFailure { runCatching { initialFocus.requestFocus() } }
+                .onFailure { if (!focusChannelRow()) runCatching { initialFocus.requestFocus() } }
+        } else if (channelIndex >= 0) {
+            bringIntoView(channelIndex)
+            // Rows register their focus requesters as they compose; give them a frame if needed.
+            if (!focusChannelRow()) {
+                withFrameNanos { }
+                if (!focusChannelRow()) runCatching { initialFocus.requestFocus() }
+            }
         } else {
             withFrameNanos { }
             runCatching { initialFocus.requestFocus() }
