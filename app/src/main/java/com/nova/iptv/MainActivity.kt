@@ -160,6 +160,22 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
     }
 
+    /**
+     * A D-pad move whose fixed target (a `focusProperties` destination) is not on screen — for
+     * example a card scrolled out of a lazy row — throws inside Compose and closed the app. Drop
+     * that one key press instead; focus stays where it was.
+     * (androidx.core marks its override restricted; overriding the platform Activity method is fine.)
+     */
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        try {
+            super.dispatchKeyEvent(event)
+        } catch (e: IllegalStateException) {
+            if (!com.nova.iptv.nav.FocusJumpGuard.isMissingFocusTarget(e)) throw e
+            timber.log.Timber.w("Ignored a D-pad move to a focus target that is not on screen (key %d)", event.keyCode)
+            true
+        }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
