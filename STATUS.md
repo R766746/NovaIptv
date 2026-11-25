@@ -16,11 +16,11 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
   - Phone Live TV: long-press a row or tap the preview's star to toggle a favourite; the phone player has a favourite star (own line in portrait). `PlayerViewModel.toggleFavorite()` updates the playing channel's flag.
   - "More like this" on the title page is unchanged from 1.1.0 (an early-list experiment was reverted because the row visibly loaded twice).
   - Verified: static checks; `:core-domain:test`, `:core-import:test`; TV and phone unit tests; `lintTvDebug` / `lintPhoneDebug` 0 errors; androidTest compile for both flavors; release builds installed on the Onn, both Stream TV Soundbars, and the S22.
-- **On `main` after 1.1.1 (not released, not pushed; committed locally 2026-11-20):**
+- **On `main` after 1.1.1 (not released; pushed 2026-11-25):**
   - Guide (`42ef36d`, pushed): a fresh Guide keeps focus on All Channels; it returns to a channel row only after one was focused (`channelRowFocused`). Android CI passed on `42ef36d`.
   - TV search (`04bd85f`): Back from a title returns focus to the card that was opened. Results stay subscribed for the screen's life (`SharingStarted.Lazily`), so lanes no longer rebuild under focus. Verified on a Stream TV Soundbar ("rings": Series card 5 and a Movies card).
   - TV crash (`695d995`): soundbar logs showed `FocusRequester is not initialized` on a D-pad press (also on the website 1.1.1 build). `MainActivity.dispatchKeyEvent` drops that key press (`FocusJumpGuard`, `FocusJumpGuardTest`) and rethrows other errors. The screen that triggers it was not reproduced; each dropped press logs "Ignored a D-pad move…". Installed on both Stream TV Soundbars (`0178cc74…999f`); the Onn still runs a pre-fix build.
-  - Verified locally: TV and phone unit tests, `lintTvDebug`, `assembleTvRelease`. Not run: CI on `695d995` (GitHub usage near its limit; push only once everything is confirmed).
+  - Verified locally: TV and phone unit tests, `lintTvDebug`, `assembleTvRelease`. Android CI run 45680601547 on `5d380f2` (includes both fixes) passed 2026-11-25: verify, lint, instrumentation. GitHub Actions minutes are near the monthly limit: push only when a CI check is wanted.
   - Onn live stops (2026-11-25): a channel paused 4–6 s every 20–60 s while data kept arriving at ~5 Mbit/s (Wi-Fi 866 Mbit/s, home internet 137 Mbit/s): the provider delivers slower than the stream's bitrate, not a player fault.
 - **1.1.0** (`versionCode 10`) was the previous website release (upgraded from `1.0.9` / `versionCode 9` after v1.1.0 Tracks 1–4; 1.0.9 history below).
 - **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
