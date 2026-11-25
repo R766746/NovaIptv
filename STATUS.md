@@ -7,7 +7,7 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
 ## Release
 
 - **Vesper 1.1.2**, `versionCode 12`, package `studio.vesper.player` (upgraded from `1.1.1` / `versionCode 11`; notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
-- **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, Stream TV Soundbar 192.168.1.9 (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Soundbar 192.168.1.11 was offline (still on the pre-1.1.2 crash-guard build). Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
+- **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, both Stream TV Soundbars (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
 - Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.2.
 - **1.1.1** (`versionCode 11`, website release 2026-11-20) **changes (verified 2026-11-20):**
   - TV poster grids: Coil allows 8 requests / 6 per host on every device (2-way decode on low-RAM devices); TMDB posters are requested at the card's width (`PosterUrls`). Onn: folder-switch posters fill in 0.35–0.45 s (was over 2.5 s).
