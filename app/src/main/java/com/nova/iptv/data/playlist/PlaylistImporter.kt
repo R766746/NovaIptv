@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.buffer
@@ -615,7 +616,7 @@ class PlaylistImporter @Inject constructor(
         type: PlaylistType = PlaylistType.XTREAM,
         isNew: Boolean = false,
     ): Playlist {
-        val url = "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
+        val url = XtreamM3uUrl.build(base, user, pass)
         val req = Request.Builder().url(url).build()
         return client.newCall(req).execute().use { resp ->
             if (resp.code == 401) error("401")
@@ -961,3 +962,21 @@ private const val CATEGORY_TIMEOUT_MS = 60_000L
 
 /** Deadline for one Xtream stream list (live / movies / series); large catalogs are tens of MB. */
 private const val CATALOG_TIMEOUT_MS = 5 * 60_000L
+
+/**
+ * The Xtream `get.php` M3U fallback address. Username and password are query-encoded: a password
+ * with `&`, `#`, `+`, `%` or a space would otherwise cut the query short or change its meaning.
+ */
+internal object XtreamM3uUrl {
+    fun build(base: String, user: String, pass: String): String {
+        val parsed = "$base/get.php".toHttpUrlOrNull()
+            ?: return "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
+        return parsed.newBuilder()
+            .addQueryParameter("username", user)
+            .addQueryParameter("password", pass)
+            .addQueryParameter("type", "m3u_plus")
+            .addQueryParameter("output", "ts")
+            .build()
+            .toString()
+    }
+}

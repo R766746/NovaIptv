@@ -47,6 +47,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1016,6 +1017,14 @@ class PlayerManager @Inject constructor(
         }.onFailure { Timber.w(it, "seekTo failed") }
     }
 
+    /** Serialises preview requests: one host's lease swap must not interleave with another's. */
+    private val previewMutex = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Starts or re-targets the shared preview decoder. Calls are serialised: a request that
+     * suspends while acquiring its provider lease cannot interleave with a second request and
+     * overwrite (leak) its lease or player.
+     */
     suspend fun previewPlayer(
         url: String,
         headers: Map<String, String>,
@@ -1023,6 +1032,17 @@ class PlayerManager @Inject constructor(
         playlistId: String? = null,
         channelId: String? = null,
         label: String? = null,
+    ): ExoPlayer? = previewMutex.withLock {
+        previewPlayerSerialized(url, headers, autoPlay, playlistId, channelId, label)
+    }
+
+    private suspend fun previewPlayerSerialized(
+        url: String,
+        headers: Map<String, String>,
+        autoPlay: Boolean,
+        playlistId: String?,
+        channelId: String?,
+        label: String?,
     ): ExoPlayer? {
         if (!settings.settings.value.preview) return null
         if (budget.mode == PlayerBudget.Mode.MULTIVIEW) return null
@@ -1228,9 +1248,12 @@ class PlayerManager @Inject constructor(
         if (!keepBudget) budget.releaseMultiView()
     }
 
+    /**
+     * Pauses or keeps the main player as the activity stops. Preview and Multi-View are released
+     * by the caller (MainActivity) unless the stop is a configuration change, so a recreated
+     * screen can re-adopt the running preview instead of reconnecting.
+     */
     fun onActivityStop(keepPlaying: Boolean, isCasting: Boolean = this.isCasting) {
-        releasePreview()
-        releaseMultiView()
         val playWhenReady = main?.playWhenReady == true
         val decision = lifecyclePolicy.onActivityStop(keepPlaying, playWhenReady, isCasting)
         if (decision.shouldPause) {

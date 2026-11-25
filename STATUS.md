@@ -17,6 +17,12 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
   - Phone Live TV: long-press a row or tap the preview's star to toggle a favourite; the phone player has a favourite star (own line in portrait). `PlayerViewModel.toggleFavorite()` updates the playing channel's flag.
   - "More like this" on the title page is unchanged from 1.1.0 (an early-list experiment was reverted because the row visibly loaded twice).
   - Verified: static checks; `:core-domain:test`, `:core-import:test`; TV and phone unit tests; `lintTvDebug` / `lintPhoneDebug` 0 errors; androidTest compile for both flavors; release builds installed on the Onn, both Stream TV Soundbars, and the S22.
+- **On `main` after 1.1.2 (not released; Antigravity audit fixes, 2026-11-25):**
+  - Player: `onLeavePlayer()` cancels `bindJob` (F-04); the resume seek runs only for a fresh `play()`, not when re-attaching (phone mini-player expand) (F-05); `previewPlayer()` is serialised by a `Mutex` (F-01); `onActivityStop()` no longer releases preview/Multi-View itself (F-07).
+  - Multi-View: tile leases are released synchronously on dispose (`releaseAllTileLeasesDetached`) (F-03).
+  - Parental: `PlayerViewModel.bind` gates a `RECORDING` target by its recording's channel lock (F-02). Phone Home still lists locked recordings (playback asks for the PIN).
+  - Import: `XtreamM3uUrl` query-encodes the get.php fallback credentials (F-08, `XtreamM3uUrlTest`); `updateVodMetadataGenres` uses `updateAll` (F-06).
+  - Verified: TV and phone unit tests, `lintTvDebug`, TV/phone release builds; Onn: Live preview, fullscreen and Back, no crash. Not device-verified: F-04's slow-bind race, F-05 (S22 locked), F-02 (no locked recording to test), F-03 (Multi-View promotion). Rejected from the audit: F-09 (BackHandlers exist). Not done: focus-jump rewrite, F-10 tablet grid, F-11 dead routes.
 - **1.1.2 changes (after 1.1.1):**
   - Guide (`42ef36d`, pushed): a fresh Guide keeps focus on All Channels; it returns to a channel row only after one was focused (`channelRowFocused`). Android CI passed on `42ef36d`.
   - TV search (`04bd85f`): Back from a title returns focus to the card that was opened. Results stay subscribed for the screen's life (`SharingStarted.Lazily`), so lanes no longer rebuild under focus. Verified on a Stream TV Soundbar ("rings": Series card 5 and a Movies card).

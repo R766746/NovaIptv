@@ -2276,7 +2276,10 @@ class PlaylistRepositoryImpl(
                         ?.copy(metadataGenresCsv = csv)
                 }
                 .chunked(SAVE_BATCH)
-                .forEach { db.vod().upsertAll(it) }
+                // Existing rows: UPDATE, not INSERT OR REPLACE. REPLACE deletes the row without
+                // running the vod_fts delete trigger (recursive triggers are off), leaving stale
+                // search-index entries behind.
+                .forEach { db.vod().updateAll(it) }
         }
     }
 
