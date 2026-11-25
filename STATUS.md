@@ -6,9 +6,10 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
 
 ## Release
 
-- **Vesper 1.1.1**, `versionCode 11`, package `studio.vesper.player` (upgraded from `1.1.0` / `versionCode 10`; notes in [`docs/RELEASE_NOTES_1.1.1.md`](docs/RELEASE_NOTES_1.1.1.md)).
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.1.
-- **1.1.1 changes (verified 2026-11-20):**
+- **Vesper 1.1.2**, `versionCode 12`, package `studio.vesper.player` (upgraded from `1.1.1` / `versionCode 11`; notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
+- **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, Stream TV Soundbar 192.168.1.9 (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Soundbar 192.168.1.11 was offline (still on the pre-1.1.2 crash-guard build). Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
+- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.2.
+- **1.1.1** (`versionCode 11`, website release 2026-11-20) **changes (verified 2026-11-20):**
   - TV poster grids: Coil allows 8 requests / 6 per host on every device (2-way decode on low-RAM devices); TMDB posters are requested at the card's width (`PosterUrls`). Onn: folder-switch posters fill in 0.35–0.45 s (was over 2.5 s).
   - Back to the Movies/Series grid: `PagingInvalidationGate` holds catalog invalidations while Home is stopped and releases them 500 ms after resume, so the cached grid shows at once (Onn, 66,504 movies: was about 1.4 s of empty grid).
   - TV Home keeps one group per category (`movieGroupId` / `seriesGroupId` / `liveGroupId`); phone keeps the shared group. `PagedVodPane` shows its empty state only once paging has settled.
@@ -16,7 +17,7 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
   - Phone Live TV: long-press a row or tap the preview's star to toggle a favourite; the phone player has a favourite star (own line in portrait). `PlayerViewModel.toggleFavorite()` updates the playing channel's flag.
   - "More like this" on the title page is unchanged from 1.1.0 (an early-list experiment was reverted because the row visibly loaded twice).
   - Verified: static checks; `:core-domain:test`, `:core-import:test`; TV and phone unit tests; `lintTvDebug` / `lintPhoneDebug` 0 errors; androidTest compile for both flavors; release builds installed on the Onn, both Stream TV Soundbars, and the S22.
-- **On `main` after 1.1.1 (not released; pushed 2026-11-25):**
+- **1.1.2 changes (after 1.1.1):**
   - Guide (`42ef36d`, pushed): a fresh Guide keeps focus on All Channels; it returns to a channel row only after one was focused (`channelRowFocused`). Android CI passed on `42ef36d`.
   - TV search (`04bd85f`): Back from a title returns focus to the card that was opened. Results stay subscribed for the screen's life (`SharingStarted.Lazily`), so lanes no longer rebuild under focus. Verified on a Stream TV Soundbar ("rings": Series card 5 and a Movies card).
   - TV crash (`695d995`): soundbar logs showed `FocusRequester is not initialized` on a D-pad press (also on the website 1.1.1 build). `MainActivity.dispatchKeyEvent` drops that key press (`FocusJumpGuard`, `FocusJumpGuardTest`) and rethrows other errors. The screen that triggers it was not reproduced; each dropped press logs "Ignored a D-pad move…". Installed on both Stream TV Soundbars (`0178cc74…999f`); the Onn still runs a pre-fix build.
