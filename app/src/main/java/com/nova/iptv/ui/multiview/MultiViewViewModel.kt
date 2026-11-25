@@ -246,18 +246,23 @@ class MultiViewViewModel @Inject constructor(
         tileLeases.remove(index)?.let { coordinator.release(it) }
     }
 
-    suspend fun releaseAllTileLeases() {
+    /**
+     * Releases every tile lease without relying on the caller's scope. The screen calls this from
+     * `onDispose`, where its composition scope is cancelled before a launched coroutine runs; the
+     * leases leave [tileLeases] at once so a later re-acquire cannot overwrite (and leak) them.
+     */
+    fun releaseAllTileLeasesDetached() {
         val leases = tileLeases.keys.toList().mapNotNull { tileLeases.remove(it) }
-        leases.forEach { coordinator.release(it) }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        val leases = tileLeases.keys.toList().mapNotNull { tileLeases.remove(it) }
+        if (leases.isEmpty()) return
         @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
         kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
             leases.forEach { coordinator.release(it) }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        releaseAllTileLeasesDetached()
     }
 }
 

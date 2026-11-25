@@ -482,6 +482,19 @@ class PlayerViewModel @Inject constructor(
                 }
                 return@launch
             }
+            // A finished recording plays a local file, but it is still that channel's content:
+            // the parental lock applies to it from every entry point (Home, Recordings, phone).
+            if (target.kind.equals("RECORDING", true)) {
+                val recordedChannel = recordings.get(target.id)?.channelId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { playlists.getChannel(it) }
+                if (recordedChannel != null && isChannelLocked(recordedChannel)) {
+                    gateChannel(recordedChannel) {
+                        bind(target, fromZap)
+                    }
+                    return@launch
+                }
+            }
             var resolvedEpisode: Episode? = null
             when {
                 target.kind.equals("MOVIE", true) -> {
@@ -698,15 +711,17 @@ class PlayerViewModel @Inject constructor(
                         if (sendToReceiver(castStreamUrl, resolvedTitle.orEmpty())) watchCastLiveness(baseline)
                     }
                 } else if (!fromZap && playerManager.isActivelyPlaying(play)) {
+                    // Re-attaching to the running player (e.g. expanding the phone mini-player):
+                    // keep its position; the target's resume point is from when it first opened.
                     playerManager.attachablePlayer()?.playWhenReady = true
                     playerManager.reapplyAfr()
                 } else {
                     playerManager.play(play, headers)
-                }
-                // Apply a saved resume point before the first frame: ExoPlayer
-                // holds the seek while preparing and starts at that position.
-                play.resumeMs?.takeIf { it > 0L }?.let { resume ->
-                    runCatching { playerManager.seekTo(resume) }
+                    // Apply a saved resume point before the first frame: ExoPlayer
+                    // holds the seek while preparing and starts at that position.
+                    play.resumeMs?.takeIf { it > 0L }?.let { resume ->
+                        runCatching { playerManager.seekTo(resume) }
+                    }
                 }
                 startPositionUpdates()
                 queueFollowingEpisode()
@@ -1920,6 +1935,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onLeavePlayer() {
+        // A bind still resolving (slow provider/DB lookup) must not start playback after the
+        // viewer has left the player screen.
+        bindJob?.cancel()
+        bindJob = null
         retryJob?.cancel()
         retryJob = null
         persistWatchProgress()

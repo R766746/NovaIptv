@@ -348,7 +348,7 @@ fun MultiViewRoute(
             players = emptyList()
             boundChannelIds = List(4) { "" }
             vm.playerManager.releaseMultiView()
-            scope.launch { vm.releaseAllTileLeases() }
+            vm.releaseAllTileLeasesDetached()
         }
     }
 
