@@ -40,6 +40,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.nova.iptv.nav.TrackedFocus
+import com.nova.iptv.nav.trackedFocusRequester
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.domain.model.Channel
@@ -60,7 +62,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun CategoryPane(
     selected: HomeCategory,
-    selectedFocusRequester: FocusRequester,
+    selectedFocusRequester: TrackedFocus,
     collapsed: Boolean,
     recordingActive: Boolean,
     onSelect: (HomeCategory) -> Unit,
@@ -80,7 +82,9 @@ internal fun CategoryPane(
             val active = cat == selected
             var focused by remember { mutableStateOf(false) }
             val rowFocus = remember { FocusRequester() }
-            val categoryFocus = if (active) selectedFocusRequester else rowFocus
+            // The selected item uses the tracked target so Left from the folder list never points at
+            // an item that is scrolled away.
+            val focusModifier = if (active) Modifier.trackedFocusRequester(selectedFocusRequester) else Modifier.focusRequester(rowFocus)
             // A pointer/touch click does not reliably move TV focus. More
             // importantly, changing the category replaces the content pane and
             // can leave the old content child as the platform's fallback target.
@@ -89,7 +93,7 @@ internal fun CategoryPane(
             LaunchedEffect(active) {
                 if (active) {
                     withFrameNanos { }
-                    runCatching { selectedFocusRequester.requestFocus() }
+                    selectedFocusRequester.requestFocus()
                 }
             }
             val onTint = inkOn(colors.accent)
@@ -97,7 +101,7 @@ internal fun CategoryPane(
                 Modifier
                     .fillMaxWidth()
                     .testTag("home_category_${cat.name.lowercase()}")
-                    .focusRequester(categoryFocus)
+                    .then(focusModifier)
                     .padding(vertical = 3.dp)
                     .onFocusChanged { focused = it.isFocused }
                     .focusHighlight(
@@ -113,7 +117,7 @@ internal fun CategoryPane(
                         // branch. This prevents the outgoing content child from
                         // becoming the platform fallback while the new list is
                         // being composed.
-                        runCatching { categoryFocus.requestFocus() }
+                        if (active) selectedFocusRequester.requestFocus() else runCatching { rowFocus.requestFocus() }
                         onSelect(cat)
                     }
                     .padding(horizontal = 12.dp, vertical = 11.dp),

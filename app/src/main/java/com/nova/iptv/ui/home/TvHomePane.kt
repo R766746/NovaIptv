@@ -56,6 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.nova.iptv.nav.TrackedFocus
+import com.nova.iptv.nav.rememberTrackedFocus
+import com.nova.iptv.nav.trackedFocusRequester
 import com.nova.iptv.R
 import com.nova.iptv.domain.model.Channel
 import com.nova.iptv.domain.model.VodItem
@@ -142,7 +145,7 @@ internal fun TvHomePane(
     tonight: List<TonightPick>,
     home: TvHomeData,
     discovery: HomeDiscovery,
-    entryFocus: FocusRequester,
+    entryFocus: TrackedFocus,
     restoreKey: String?,
     resumeTick: Int,
     onRestored: () -> Unit,
@@ -164,7 +167,7 @@ internal fun TvHomePane(
     }
     var filter by rememberSaveable { mutableStateOf(HomeRowFilter.ALL) }
     val rows = remember(filter, tonight, home, discovery) { FilteredHome.of(filter, tonight, home, discovery) }
-    val firstCard = remember { FocusRequester() }
+    val firstCard = rememberTrackedFocus()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var barFocused by remember { mutableStateOf(false) }
@@ -184,7 +187,7 @@ internal fun TvHomePane(
             }
         }
     }
-    val downToContent = Modifier.focusProperties { if (!rows.isEmpty) down = firstCard }
+    val downToContent = Modifier.focusProperties { if (!rows.isEmpty) down = firstCard.orDefault }
     // Which row holds the card that Down from the bar lands on.
     val firstRow = when {
         rows.continueItems.isNotEmpty() -> "continue"
@@ -229,9 +232,9 @@ internal fun TvHomePane(
                     onClick = { onAskVesper(ASK_KEY, "") },
                     modifier = Modifier
                         .weight(1f)
-                        .focusRequester(entryFocus)
+                        .trackedFocusRequester(entryFocus)
                         .then(downToContent)
-                        .then(restoreFocus(ASK_KEY, restoreKey, resumeTick, onRestored, entryFocus)),
+                        .then(restoreFocus(ASK_KEY, restoreKey, resumeTick, onRestored, entryFocus.requester)),
                 )
             }
         }
@@ -240,7 +243,7 @@ internal fun TvHomePane(
         // returns to the rail.
         fun firstOf(row: String, first: Boolean): Modifier =
             if (!first) Modifier
-            else exitLeft.then(if (row == firstRow) Modifier.focusRequester(firstCard) else Modifier)
+            else exitLeft.then(if (row == firstRow) Modifier.trackedFocusRequester(firstCard) else Modifier)
 
         if (rows.continueItems.isNotEmpty()) {
             item(key = "continue", contentType = "row") {

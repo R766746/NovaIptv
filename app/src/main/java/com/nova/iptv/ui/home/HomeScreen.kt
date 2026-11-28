@@ -109,6 +109,7 @@ import com.nova.iptv.nav.TvLazyVerticalGrid
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
 import com.nova.iptv.nav.rememberFocusRestorer
+import com.nova.iptv.nav.rememberTrackedFocus
 import com.nova.iptv.ui.components.CenteredProgressIndicator
 import com.nova.iptv.ui.components.ChannelRow
 import com.nova.iptv.ui.components.EmptyState
@@ -344,12 +345,12 @@ fun HomeScreen(
 ) {
     val colors = LocalNovaPalette.current
     val isHome = state.category == HomeCategory.HOME
-    val homeFocus = remember { FocusRequester() }
+    val homeFocus = rememberTrackedFocus()
     // The Home card that opened the player/details page, so Back lands on it again.
     var homeReturnKey by rememberSaveable { mutableStateOf<String?>(null) }
     var homeAutoFocused by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
-    val catFocus = rememberFocusRestorer()
+    val catFocus = rememberTrackedFocus()
     val groupFocus = rememberFocusRestorer()
     val contentFocus = rememberFocusRestorer()
     val dialogState = remember { HomeDialogState() }
@@ -684,7 +685,7 @@ fun HomeScreen(
                             .width(catPaneWidth)
                             .fillMaxHeight()
                             .onFocusChanged { if (it.hasFocus) chrome = "main" }
-                            .focusProperties { right = if (isHome) homeFocus else groupFocus },
+                            .focusProperties { right = if (isHome) homeFocus.orDefault else groupFocus },
                     )
                     if (!isHome) GroupPane(
                         groups = state.groups,
@@ -701,7 +702,7 @@ fun HomeScreen(
                             .onFocusChanged { if (it.hasFocus) chrome = "folders" }
                             .focusRequester(groupFocus)
                             .focusProperties {
-                                left = catFocus
+                                left = catFocus.orDefault
                                 right = contentFocus
                             },
                     )

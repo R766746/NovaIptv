@@ -10,6 +10,8 @@ import androidx.compose.material.icons.outlined.SettingsRemote
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.Tune
+import com.nova.iptv.nav.rememberTrackedFocus
+import com.nova.iptv.nav.trackedFocusRequester
 import com.nova.iptv.data.player.ExternalPlayerPolicy
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.PlaylistCatalog
@@ -1233,7 +1235,7 @@ fun SettingsScreen(
     var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
     val context = LocalContext.current
     var currentHelp by remember(section) { mutableStateOf(defaultSectionHelp(context, section)) }
-    val sidebarFocusRequester = remember { FocusRequester() }
+    val sidebarFocusRequester = rememberTrackedFocus()
     var contentFocused by remember { mutableStateOf(false) }
 
     BackHandler(enabled = contentFocused) {
@@ -1311,7 +1313,7 @@ fun SettingsScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
-                            .then(if (active) Modifier.focusRequester(sidebarFocusRequester) else Modifier)
+                            .then(if (active) Modifier.trackedFocusRequester(sidebarFocusRequester) else Modifier)
                             .onFocusChanged {
                                 focused = it.isFocused
                                 if (it.isFocused) {
@@ -1374,7 +1376,7 @@ fun SettingsScreen(
                     .padding(horizontal = 6.dp, vertical = 12.dp)
                     .focusProperties {
                         exit = { direction ->
-                            if (direction == FocusDirection.Left) sidebarFocusRequester else FocusRequester.Default
+                            if (direction == FocusDirection.Left) sidebarFocusRequester.orDefault else FocusRequester.Default
                         }
                     }
                     .onFocusChanged { contentFocused = it.hasFocus }

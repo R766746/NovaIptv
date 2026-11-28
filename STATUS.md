@@ -1,14 +1,17 @@
 # Current Project Status
 
-Last verified: **2026-11-25**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-28**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
 ## Release
 
-- **Vesper 1.1.2**, `versionCode 12`, package `studio.vesper.player` (upgraded from `1.1.1` / `versionCode 11`; notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
+- **Vesper 1.1.3**, `versionCode 13`, package `studio.vesper.player` (upgraded from `1.1.2` / `versionCode 12`; notes in [`docs/RELEASE_NOTES_1.1.3.md`](docs/RELEASE_NOTES_1.1.3.md)). Built and committed locally on 2026-11-28; not pushed, not published as a GitHub Release.
+- **1.1.3 changes (after 1.1.2):** the Antigravity audit fixes below (user-tested on device 2026-11-28) plus the focus-jump root-cause fix:
+  - `TrackedFocus` (`nav/TrackedFocus.kt`, `TrackedFocusTest`) knows whether its element is composed; `focusProperties` redirects use `orDefault`, falling back to normal focus search instead of throwing `FocusRequester is not initialized`. Applied to TV Home (top bar Down → first card, `firstCard`; rail Right → Ask Vesper, `homeFocus`), the Live TV folder list Left → selected rail item (`catFocus` / `CategoryPane`) and Settings content Left/Back → selected sidebar item (`sidebarFocusRequester`). Other redirects target always-composed siblings (dialog buttons, VOD toolbar, Local Media grant). `MainActivity.dispatchKeyEvent`'s `FocusJumpGuard` stays as a safety net.
+- **Vesper 1.1.2**, `versionCode 12` (notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
 - **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, both Stream TV Soundbars (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.2.
+- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.3.
 - **1.1.1** (`versionCode 11`, website release 2026-11-20) **changes (verified 2026-11-20):**
   - TV poster grids: Coil allows 8 requests / 6 per host on every device (2-way decode on low-RAM devices); TMDB posters are requested at the card's width (`PosterUrls`). Onn: folder-switch posters fill in 0.35–0.45 s (was over 2.5 s).
   - Back to the Movies/Series grid: `PagingInvalidationGate` holds catalog invalidations while Home is stopped and releases them 500 ms after resume, so the cached grid shows at once (Onn, 66,504 movies: was about 1.4 s of empty grid).
@@ -17,12 +20,12 @@ Last verified: **2026-11-25**. This is the current snapshot; inspect source and 
   - Phone Live TV: long-press a row or tap the preview's star to toggle a favourite; the phone player has a favourite star (own line in portrait). `PlayerViewModel.toggleFavorite()` updates the playing channel's flag.
   - "More like this" on the title page is unchanged from 1.1.0 (an early-list experiment was reverted because the row visibly loaded twice).
   - Verified: static checks; `:core-domain:test`, `:core-import:test`; TV and phone unit tests; `lintTvDebug` / `lintPhoneDebug` 0 errors; androidTest compile for both flavors; release builds installed on the Onn, both Stream TV Soundbars, and the S22.
-- **On `main` after 1.1.2 (not released; Antigravity audit fixes, 2026-11-25):**
+- **Antigravity audit fixes (2026-11-25, in 1.1.3):**
   - Player: `onLeavePlayer()` cancels `bindJob` (F-04); the resume seek runs only for a fresh `play()`, not when re-attaching (phone mini-player expand) (F-05); `previewPlayer()` is serialised by a `Mutex` (F-01); `onActivityStop()` no longer releases preview/Multi-View itself (F-07).
   - Multi-View: tile leases are released synchronously on dispose (`releaseAllTileLeasesDetached`) (F-03).
   - Parental: `PlayerViewModel.bind` gates a `RECORDING` target by its recording's channel lock (F-02). Phone Home still lists locked recordings (playback asks for the PIN).
   - Import: `XtreamM3uUrl` query-encodes the get.php fallback credentials (F-08, `XtreamM3uUrlTest`); `updateVodMetadataGenres` uses `updateAll` (F-06).
-  - Verified: TV and phone unit tests, `lintTvDebug`, TV/phone release builds; Onn: Live preview, fullscreen and Back, no crash. Not device-verified: F-04's slow-bind race, F-05 (S22 locked), F-02 (no locked recording to test), F-03 (Multi-View promotion). Rejected from the audit: F-09 (BackHandlers exist). Not done: focus-jump rewrite, F-10 tablet grid, F-11 dead routes.
+  - Verified: TV and phone unit tests, `lintTvDebug`, TV/phone release builds; Onn: Live preview, fullscreen and Back, no crash. Not device-verified: F-04's slow-bind race, F-05 (S22 locked), F-02 (no locked recording to test), F-03 (Multi-View promotion). Rejected from the audit: F-09 (BackHandlers exist). The user tested the fixes on device on 2026-11-28. Not done: F-10 tablet grid, F-11 dead routes.
 - **1.1.2 changes (after 1.1.1):**
   - Guide (`42ef36d`, pushed): a fresh Guide keeps focus on All Channels; it returns to a channel row only after one was focused (`channelRowFocused`). Android CI passed on `42ef36d`.
   - TV search (`04bd85f`): Back from a title returns focus to the card that was opened. Results stay subscribed for the screen's life (`SharingStarted.Lazily`), so lanes no longer rebuild under focus. Verified on a Stream TV Soundbar ("rings": Series card 5 and a Movies card).
