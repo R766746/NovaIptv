@@ -91,7 +91,11 @@ Play Console then asks for more declarations under **App content**:
   > Android TV has no system file picker (DocumentsUI), so the Storage Access Framework cannot be used there. Vesper's TV app has its own file browser so users can save and restore their backup file and play their own media from internal storage or a USB drive. Access is requested only when the user opens backup/restore or Local Media on a TV without a system picker. The phone app does not request it.
 
   If Google rejects this, the Play TV build must drop the permission (backup then only uses the app folder).
-- **Photo and video permissions (`READ_MEDIA_VIDEO`)**: core use: Vesper is a video player; Local Media lists and plays the user's own video and audio files, including on TVs that have no system photo/video picker.
+- **Photo and video permissions (`READ_MEDIA_VIDEO`)**: core use: Vesper is a video player. Text for "Read media video":
+
+  > Vesper is a video player. Local Media lists all of the user's videos as a browsable library, grouped by folder and sorted by date. The photo picker only returns single picked files, and most Android TV devices have no photo picker at all.
+
+  (The field allows 250 characters; this is 238.)
 - **Exact alarms (`SCHEDULE_EXACT_ALARM`)**: used only for user-scheduled recordings and EPG reminders that must start at a chosen time; WorkManager is the fallback when the permission is not granted.
 
 ## In-app products
@@ -135,6 +139,8 @@ After 14 days, **Dashboard → Apply for production**. Answer honestly; typical 
 ## Trader status (EU)
 
 **Declare your trader status** (banner on the Console): the EU Digital Services Act requires every developer to declare whether they act as a trader (a business). Accepting payments, including tips, usually means **trader**. A trader's name, address, email and phone are shown on the listing to EU users. If you do not want a home address shown, use a business address or service. This is your legal decision.
+
+The account is declared as a trader. At app level choose **Yes, my trader status applies to this app** (the app takes tips). Terms of Service URL: `https://r766746.github.io/vesper-website/terms.html`.
 
 ## Other
 
