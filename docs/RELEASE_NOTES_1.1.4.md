@@ -1,7 +1,7 @@
 # Vesper 1.1.4
 
 **Package:** `studio.vesper.player`  
-**versionCode:** 14  
+**versionCode:** 141 (TV) / 142 (phone)  
 **Date:** 2026-12-01
 
 ## What's new
@@ -18,7 +18,7 @@ Everything in Vesper is now free: Multi-View, recording, catch-up, editors, back
 
 ## Builds
 
-- **Google Play:** TV app bundle, `./gradlew :app:bundleTvRelease` (default `-Pvesper.store=play`, includes Play Billing tips). Upload with its R8 mapping file.
+- **Google Play:** both bundles go in the same release. `./gradlew :app:bundleTvRelease :app:bundlePhoneRelease` (default `-Pvesper.store=play`, includes Play Billing tips). The TV bundle (versionCode 141) requires `android.software.leanback`; the phone bundle (142) requires a touchscreen, so each device gets its own app. Upload each bundle's R8 mapping file.
 - **Website / GitHub:** `./gradlew :app:assembleTvRelease :app:assemblePhoneRelease -Pvesper.store=web` (Ko-fi and GitHub Sponsors links, no Play Billing).
 
 Requires local `keystore.properties`; optional API keys stay in `local.properties`.

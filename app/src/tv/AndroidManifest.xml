@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Lint reads this flavor file on its own; the merged manifest has the LEANBACK_LAUNCHER activity
+     and marks the touchscreen optional (both declared in src/main). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="MissingLeanbackLauncher,ImpliedTouchscreenHardware">
 
     <!--
         Android TV ships no DocumentsUI, so Vesper browses storage itself. On Android 11+ that
         needs all-files access, requested at runtime from the backup/restore dialogs and only
         when no real system picker exists (i.e. on TV, never on phones).
     -->
+    <!-- Google Play: the TV build installs only on Android TV / Google TV; phones get the phone build. -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="true"
+        tools:replace="android:required" />
+
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />

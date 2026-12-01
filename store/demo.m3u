@@ -1,0 +1,11 @@
+#EXTM3U
+# Vesper demo playlist for app review and screenshots.
+# Only openly licensed films and public test streams. No real TV channels.
+#EXTINF:-1 tvg-id="demo.live" tvg-name="Live Test Channel" group-title="Demo Live",Live Test Channel
+https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8
+#EXTINF:-1 tvg-id="demo.bipbop" tvg-name="Test Pattern (HLS)" group-title="Demo Live",Test Pattern (HLS)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-name="Big Buck Bunny (2008)" group-title="Open Movies",Big Buck Bunny (2008)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-name="Tears of Steel (2012)" group-title="Open Movies",Tears of Steel (2012)
+https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8
