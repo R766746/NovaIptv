@@ -7,12 +7,15 @@ Current asset inventory for the Play Console package. This is not a review or is
 | `app_icon.png` | High-res Play icon | 512×512 RGBA | Available |
 | `feature.png` | Feature graphic | 1024×500 RGB | Available |
 | `tv_banner.png` | TV banner | 1280×720 RGB | Available |
-| `screenshot_01_add_playlist.png` | TV screenshot 1 | 1920×1080 RGB | Available — listing order 1 |
-| `screenshot_02_mobile_setup.png` | Setup screenshot | 1920×1080 RGB | Available |
-| `screenshot_03_live_tv.png` | TV screenshot — live TV | 1920×1080 RGB | **Retake** — shows provider category names (MLB, PPV) |
-| `screenshot_04_movies.png` | TV screenshot — movies | 1920×1080 RGB | **Retake** — shows real film posters and an "Oscar winning" row |
-| `screenshot_05_settings.png` | TV screenshot — settings | 1920×1080 RGB | Available |
-| `screenshot_06_player.png` | TV screenshot — player OSD | 1920×1080 RGB | Available |
+| `screenshot_tv_01_add_playlist.png` | TV screenshot 1: choose playlist type | 1920×1080 | Available (2026-12-01) |
+| `screenshot_tv_02_live_tv.png` | TV screenshot 2: Live TV with preview | 1920×1080 | Available (2026-12-01) |
+| `screenshot_tv_03_player.png` | TV screenshot 3: player controls | 1920×1080 | Available (2026-12-01) |
+| `screenshot_tv_04_settings.png` | TV screenshot 4: Appearance settings | 1920×1080 | Available (2026-12-01) |
+| `screenshot_phone_01_live_tv.png` | Phone screenshot 1: Live TV playing | 1170×2340 | Available (2026-12-01) |
+| `screenshot_phone_02_player.png` | Phone screenshot 2: player controls | 1170×2340 | Available (2026-12-01) |
+| `demo.m3u` | Demo playlist for reviewers and screenshots (also on vesper-website) | — | Available |
+
+All screenshots use `demo.m3u` (open-licence films and public test streams) on a fresh smoke build. Phone screenshots are padded to 2:1, the tallest ratio Play accepts.
 
 Historical screenshots and UI-review evidence are stored under `docs/archive/ui-review/`. They are not current store assets, app requirements, or audit inputs. Use only the assets listed above for store preparation.
 
@@ -20,12 +23,6 @@ Historical screenshots and UI-review evidence are stored under `docs/archive/ui-
 
 The APK Leanback banner remains `res/drawable-*/tv_banner.png` (mdpi 320×180). Do not restore `drawable/tv_banner.xml`.
 
-## Retake shot list (before the next Play submission)
+## Retaking screenshots
 
-Play rejects listings whose screenshots suggest the app supplies channels, sports leagues, PPV or copyrighted films. Use a neutral demo playlist on the debug build (`studio.vesper.player.debug`) so your real provider and watch history never appear:
-
-1. Make an M3U with 15–20 channels named generically (`News 1`, `Sports 1`, `Music 1`, `Kids 1`, …), groups `News`, `Sports`, `Music`, `Kids`, `Documentary`, and public-domain or self-made logos only. Point the URLs at public test streams (for example the Apple/Mux HLS test streams) or a local file.
-2. Add a small XMLTV file with made-up programme titles so the guide is filled.
-3. For movies, use a demo playlist with public-domain films (e.g. *Night of the Living Dead*, *Nosferatu*) and their public-domain posters, or leave posters off.
-4. Capture at 1920×1080 with `adb exec-out screencap -p > screenshot_03_live_tv.png` for: Home/Live TV, Guide, Movies, Player OSD, Settings → Support Vesper.
-5. Check every frame for provider names, league or channel brands, adult categories and personal history before uploading.
+Use the smoke build (`studio.vesper.player.smoke`, separate from real installs) with `demo.m3u` only. Check every frame for provider names, real channels, film posters, playlist addresses and personal history before uploading. Capture with `adb exec-out screencap -p`; on the Onn, hardware-decoded films capture as black, so use the live test channel there.

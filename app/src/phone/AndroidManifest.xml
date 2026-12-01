@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Google Play: the phone build needs a touchscreen, so TVs get the TV build instead. -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="true"
+        tools:replace="android:required" />
+
     <application>
         <!-- Android TV global search suggestions are unused on phones; disable the exported provider. -->
         <provider

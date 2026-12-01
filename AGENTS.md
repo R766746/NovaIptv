@@ -10,9 +10,9 @@ Compact instructions for coding agents. Read this file and `STATUS.md` first, th
 
 ## Current project facts
 
-- App ID: `studio.vesper.player`; release: **1.1.4 / versionCode 14** (`app/build.gradle.kts`).
+- App ID: `studio.vesper.player`; release: **1.1.4** (`vesperVersionBase = 14` in `app/build.gradle.kts`; versionCode TV `base*10+1` = 141, phone `base*10+2` = 142). Bump `vesperVersionBase` for each release; versionCodes must only increase.
 - Android SDK 36; min SDK 26; Kotlin 2.0.21.
-- Flavors: `tv` and `phone`, dimension `formFactor`. Store build via Gradle property `-Pvesper.store=play|web` (default `play`): `src/storePlay` adds Google Play Billing tips; `src/storeWeb` has no Play Billing and shows Ko-fi / GitHub Sponsors links. Task names are unchanged.
+- Flavors: `tv` and `phone`, dimension `formFactor`. Store build via Gradle property `-Pvesper.store=play|web` (default `play`): `src/storePlay` adds Google Play Billing tips; `src/storeWeb` has no Play Billing and shows Ko-fi / GitHub Sponsors links. Task names are unchanged. Google Play gets both flavors under one listing: the TV manifest requires `android.software.leanback`, the phone manifest requires a touchscreen.
 - Every feature is free. Do not add Premium gates, paywalls or feature locks; tips unlock nothing. The Play build must not show outside payment links.
 - Public repository under GPL-3.0 with a Google-libraries linking permission (`LICENSE`, `NOTICE`). Never commit personal notes, device serials, home IPs, playlists or credentials.
 - Modules: `:app`, `:baselineprofile`, `:core-import`, `:core-domain`.

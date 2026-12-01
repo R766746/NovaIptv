@@ -1,9 +1,9 @@
-# Play Console — TV listing draft
+# Play Console — listing draft
 
 **Application name:** Vesper – IPTV Player
 **Package:** `studio.vesper.player`
 **Category:** Video Players & Editors
-**Form factor:** Android TV (Leanback required)
+**Form factors:** Android TV / Google TV (TV bundle, `android.software.leanback` required, versionCode `base*10+1`) and phones/tablets (phone bundle, touchscreen required, versionCode `base*10+2`), both in one release
 
 **Release note for whoever submits this copy:** Vesper is free, with every feature for everyone. The only in-app products are optional one-time tips (`vesper_tip_small` "Coffee", `vesper_tip_medium` "Lunch", `vesper_tip_large` "Big thanks"), which unlock nothing. Mark the listing "Contains in-app purchases" and do not describe any feature as paid or Premium.
 
@@ -13,7 +13,7 @@ IPTV player for your own playlists. No channels or VOD included.
 
 ## Full description
 
-Vesper is a TV-first IPTV *player* for Android TV.
+Vesper is an IPTV *player* for Android TV, Google TV and Android phones.
 
 Vesper does not provide, host, or contain playlists, streams, or media. Users supply their own authorised content (M3U/M3U8 URL, local file, or Xtream-compatible portal).
 
@@ -26,6 +26,7 @@ What Vesper does:
 - Optional local recordings of streams you are licensed to receive and record
 - 2- or 4-way multi-view, search, household parental PIN, and backup/restore
 - TV-first controls and decoder limits designed for lower-memory devices
+- A phone app with its own touch interface and Cast to your TV
 
 Every feature is free, with no ads and no account. If Vesper is useful to you, you can leave an optional tip in Settings → Support Vesper; it unlocks nothing.
 
