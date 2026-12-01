@@ -45,12 +45,16 @@ Email: `vesper_player@proton.me`. Category: **All other app types**. Answer for 
 - Could unintentionally appeal to children: **No**.
 
 ### 6. Data safety
-Recommended answers (see `DATA_SAFETY.md` for the reasoning):
+Vesper has no server, account, analytics, ads or crash reporter, but the Play Billing library records tip purchases, and libraries count. Declare only that:
 
-- Does your app collect or share any of the required user data types? **No.** Vesper has no server, account, analytics, ads or crash reporter. Library data stays on the device. Requests to the user's own provider and to optional metadata services happen only at the user's request, and Vesper receives nothing.
-- Tips are processed by Google Play Billing; Vesper sends and stores nothing about them. If the form's help text says Play Billing purchases must be declared, declare **Financial info → Purchase history**, collected, not shared, for **App functionality**, encrypted in transit, not optional.
+- Does your app collect or share any of the required user data types? **Yes**
+- Is all of the user data collected by your app encrypted in transit? **Yes**
+- Which account creation methods does your app support? **My app does not allow users to create an account**
+- Do you provide a way for users to request that their data is deleted? **No** (Vesper holds no data; Google Play keeps the purchase record)
+- Data types: only **Financial info → Purchase history**. Nothing else.
+- Purchase history: **Collected** yes, **Shared** no. Processed ephemerally: **No**. Required or optional: **Users can choose whether this data is collected** (only when they tip). Purpose: **App functionality**.
 
-The summary must match the privacy policy, which says Vesper itself collects and shares no user data.
+Not declared: playlists, history and settings stay on the device; requests to the user's own provider and to optional metadata services happen only at the user's request, and Vesper receives nothing.
 
 ### 7. Government apps
 **No.**
