@@ -84,7 +84,7 @@ Play Console then asks for more declarations under **App content**:
 - **Advertising ID**: **No** (the app does not use it; the merged manifest has no `AD_ID` permission).
 - **Foreground service permissions**:
   - **Media playback**: `RecordingService` (a user-started or user-scheduled recording keeps reading the user's own stream and writing it to storage while Vesper is in the background; it always shows a notification with Stop) and `CastGatewayService` (forwards the stream from phone to TV while the phone screen is off).
-  - **Data sync**: WorkManager's `SystemForegroundService`, for long playlist and EPG refreshes.
+  - **Data sync**: WorkManager's `SystemForegroundService`, used only by `PlaylistUpdateWorker` and `EpgRefreshWorker` (scheduled playlist and TV guide refreshes). Tick **Network processing → Other** and **Local processing → Importing, exporting**. Video: the guide refresh started from the phone TV Guide, with the "Vesper · Refreshing EPG" notification in the shade (`data-sync-demo.mp4`, recorded with the demo playlist). Settings → Update now does **not** use the service, so it shows no notification.
   - A short screen recording: start a recording of the Live Test Channel, leave the player, show the ongoing notification.
 - **All files access (`MANAGE_EXTERNAL_STORAGE`, TV bundle only)**: core use "backup and restore" / "file management". Explanation:
 
