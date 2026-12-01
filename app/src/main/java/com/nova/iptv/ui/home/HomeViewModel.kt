@@ -24,7 +24,6 @@ import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.RecordingScheduler
 import com.nova.iptv.domain.contract.SettingsAccess
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.XtreamEpgTime
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
@@ -56,7 +55,6 @@ import com.nova.iptv.domain.smart.NewEpisodeDetector
 import com.nova.iptv.domain.smart.NewEpisodePick
 import com.nova.iptv.domain.smart.NewFromProvider
 import com.nova.iptv.domain.model.isContinueCandidate
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
 import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.ui.mobile.parental.asParentalGate
@@ -280,7 +278,6 @@ class HomeViewModel @Inject constructor(
     private val settingsRepo: SettingsAccess,
     private val recordings: RecordingRepository,
     private val reminders: ReminderRepository,
-    private val premiumActionGate: PremiumActionGate,
     private val xtreamApi: XtreamApi,
     private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     private val artwork: ArtworkResolver,
@@ -1572,7 +1569,6 @@ class HomeViewModel @Inject constructor(
     }
 
     fun recordProgram(channel: Channel, program: Program) = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val active = recordings.activeFor(channel.id, program.id)
         if (active != null) return@launch
         recordings.schedule(program, channel.id, program.title)
@@ -1602,7 +1598,6 @@ class HomeViewModel @Inject constructor(
     }
 
     fun remindProgram(channel: Channel, program: Program) = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.PROGRAM_REMINDERS)) return@launch
         val result = reminders.schedule(
             programStartMs = program.startMs,
             title = program.title,
@@ -1624,7 +1619,6 @@ class HomeViewModel @Inject constructor(
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    fun allowCatchup(): Boolean = premiumActionGate.allow(PremiumFeature.CATCH_UP)
 
     private fun hasUsableEpg(id: String, now: Long = System.currentTimeMillis()): Boolean {
         val value = nowNext.value[id] ?: return false

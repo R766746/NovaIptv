@@ -7,10 +7,6 @@ import com.nova.iptv.BuildConfig
 import com.nova.iptv.core.perf.CoilConfig
 import com.nova.iptv.data.epg.EpgRepository
 import com.nova.iptv.data.epg.EpgRepositoryImpl
-import com.nova.iptv.data.billing.BillingGateway
-import com.nova.iptv.data.billing.DisabledBillingGateway
-import com.nova.iptv.data.billing.MonetizationConfig
-import com.nova.iptv.data.billing.RevenueCatBillingGateway
 import com.nova.iptv.data.local.NovaDatabase
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.domain.contract.SecureStorageException
@@ -37,7 +33,6 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
-import com.nova.iptv.domain.monetization.FeatureAccessPolicy
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -228,36 +223,4 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun providerSourceAccess(impl: com.nova.iptv.data.remote.ProviderSourceAdapter): com.nova.iptv.domain.contract.ProviderSourceAccess
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
-object MonetizationModule {
-    @Provides
-    @Singleton
-    fun monetizationConfig(): MonetizationConfig = MonetizationConfig(
-        enforcementEnabled = BuildConfig.MONETIZATION_ENFORCEMENT_ENABLED,
-        revenueCatGoogleApiKey = BuildConfig.REVENUECAT_GOOGLE_API_KEY,
-        premiumEntitlementId = BuildConfig.PREMIUM_ENTITLEMENT_ID,
-    )
-
-    @Provides
-    @Singleton
-    fun featureAccessPolicy(config: MonetizationConfig): FeatureAccessPolicy =
-        FeatureAccessPolicy(config.enforcementEnabled)
-
-    @Provides
-    @Singleton
-    fun billingGateway(
-        @ApplicationContext context: Context,
-        config: MonetizationConfig,
-    ): BillingGateway = if (config.revenueCatConfigured) {
-        RevenueCatBillingGateway(context, config)
-    } else {
-        DisabledBillingGateway()
-    }
-
-    @Provides
-    @Singleton
-    fun entitlementAccess(gateway: BillingGateway): com.nova.iptv.domain.contract.EntitlementAccess = gateway
 }

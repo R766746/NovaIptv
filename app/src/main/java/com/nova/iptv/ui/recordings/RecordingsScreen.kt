@@ -37,7 +37,6 @@ import androidx.tv.material3.Text
 import com.nova.iptv.R
 import com.nova.iptv.core.util.TimeFmt
 import com.nova.iptv.core.util.formatBytes
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.local.SettingsRepository
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.RecordingRepository
@@ -51,7 +50,6 @@ import com.nova.iptv.domain.model.RecordingRecurrence
 import com.nova.iptv.domain.model.RecordingRule
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.SeriesRecordingRule
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.ui.components.ConfirmDialog
@@ -75,7 +73,6 @@ class RecordingsViewModel @Inject constructor(
     private val repo: RecordingRepository,
     private val reminderRepo: ReminderRepository,
     private val playlists: PlaylistRepository,
-    private val premiumActionGate: PremiumActionGate,
     private val settings: SettingsRepository,
 ) : ViewModel() {
     val items = repo.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
@@ -111,10 +108,6 @@ class RecordingsViewModel @Inject constructor(
         onResult(repo.recheckOutput(id))
     }
     fun retry(id: String, onResult: (Result<Recording>) -> Unit) {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
-            onResult(Result.failure(IllegalStateException("premium")))
-            return
-        }
         viewModelScope.launch { onResult(repo.retry(id)) }
     }
     fun deleteRule(id: String) = viewModelScope.launch { repo.deleteRule(id) }
@@ -125,9 +118,6 @@ class RecordingsViewModel @Inject constructor(
     fun cancelReminder(id: String) = viewModelScope.launch { reminderRepo.cancel(id) }
     fun exactAlarmPermissionIntent() = repo.exactAlarmPermissionIntent()
     fun notificationSettingsIntent() = reminderRepo.notificationSettingsIntent()
-    fun requestManualSchedule(): Boolean =
-        premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)
-
     fun setManualQuery(query: String) {
         manualQuery.value = query.take(120)
     }
@@ -140,10 +130,6 @@ class RecordingsViewModel @Inject constructor(
         recurrence: RecordingRecurrence?,
         onResult: (Result<*>) -> Unit,
     ) {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) {
-            onResult(Result.failure<Any>(IllegalStateException("premium")))
-            return
-        }
         viewModelScope.launch {
             onResult(
                 if (recurrence == null) {
@@ -214,10 +200,8 @@ fun RecordingsRoute(
         FocusButton(
             stringResource(R.string.rec_manual_schedule),
             onClick = {
-                if (vm.requestManualSchedule()) {
-                    manualError = null
-                    showManualRecording = true
-                }
+                manualError = null
+                showManualRecording = true
             },
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
         )
@@ -418,7 +402,6 @@ fun RecordingsRoute(
                                             "no_space" -> context.getString(R.string.rec_no_space)
                                             "start_blocked" -> context.getString(R.string.rec_failure_start_blocked)
                                             "output_missing" -> context.getString(R.string.rec_file_unavailable)
-                                            "premium" -> context.getString(R.string.subscription_checking_action)
                                             else -> context.getString(R.string.rec_retry_failed)
                                         }
                                     },
@@ -537,10 +520,6 @@ fun RecordingsRoute(
                             "past" -> context.getString(R.string.rec_manual_past)
                             "too_far" -> context.getString(R.string.rec_manual_too_far)
                             "invalid_duration", "invalid" -> context.getString(R.string.rec_manual_invalid)
-                            "premium" -> {
-                                showManualRecording = false
-                                context.getString(R.string.subscription_checking_action)
-                            }
                             else -> context.getString(R.string.rec_failed)
                         }
                     }

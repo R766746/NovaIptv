@@ -1,6 +1,6 @@
 # Android TV Defect Remediation & Verification Report (2026-10-19)
 
-**Target Device:** Onn 4K Streaming Box (`GUSA2329011748`, Android 12, Build `STTE.230319.008.R3375`)  
+**Target Device:** Onn 4K Streaming Box (Android 12, Build `STTE.230319.008.R3375`)  
 **Package:** `studio.vesper.player` (1.0.7, versionCode 7)  
 **Verification Date:** 2026-10-19  
 
@@ -38,7 +38,7 @@ All three phases of Android TV defect remediation have been implemented, tested 
 - **Root Cause of Test Failure:** `PlaybackRetryPolicy` invoked `SystemClock.elapsedRealtime()`, an unmocked Android framework method that throws an exception in standard JVM unit test environments.
 - **Remediation in `590e372`:**
   - Reverted `isReturnDefaultValues = true` in `app/build.gradle.kts`.
-  - Overloaded `PlaybackRetryPolicy` constructor with a time provider parameter: `clock: () -> Long = { SystemClock.elapsedRealtime() }`.
+  - Overloaded `PlaybackRetryPolicy` constructor with a time provider parameter: `clock: -> Long = { SystemClock.elapsedRealtime() }`.
   - Unit tests supply a deterministic mock clock lambda, allowing 100% of the retry policy's backoff and reset calculations to be tested natively without framework masking.
 
 ### VOD Auto-Recovery Live Fault Injection Verification

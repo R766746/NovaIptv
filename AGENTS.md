@@ -12,7 +12,9 @@ Compact instructions for coding agents. Read this file and `STATUS.md` first, th
 
 - App ID: `studio.vesper.player`; release: **1.1.3 / versionCode 13** (`app/build.gradle.kts`).
 - Android SDK 36; min SDK 26; Kotlin 2.0.21.
-- Flavors: `tv` and `phone`, dimension `formFactor`.
+- Flavors: `tv` and `phone`, dimension `formFactor`. Store build via Gradle property `-Pvesper.store=play|web` (default `play`): `src/storePlay` adds Google Play Billing tips; `src/storeWeb` has no Play Billing and shows Ko-fi / GitHub Sponsors links. Task names are unchanged.
+- Every feature is free. Do not add Premium gates, paywalls or feature locks; tips unlock nothing. The Play build must not show outside payment links.
+- Public repository under GPL-3.0 with a Google-libraries linking permission (`LICENSE`, `NOTICE`). Never commit personal notes, device serials, home IPs, playlists or credentials.
 - Modules: `:app`, `:baselineprofile`, `:core-import`, `:core-domain`.
 - `:core-domain` is pure Kotlin/JVM: no Android or Compose dependencies.
 - Vesper is a player only. It does not provide IPTV channels or media.

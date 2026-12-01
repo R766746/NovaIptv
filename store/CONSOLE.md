@@ -8,7 +8,7 @@ Use the assets listed in [README.md](README.md). Upload the Add Playlist screens
 
 ## Data Safety
 
-Use [DATA_SAFETY.md](DATA_SAFETY.md) as a draft and reconcile every answer with the current app and [privacy policy](https://r766746.github.io/vesper-website/privacy.html). Subscription-related answers are **not applicable to free version 1.0.8**; revisit them only when subscription support is enabled and offered to users.
+Use [DATA_SAFETY.md](DATA_SAFETY.md) as a draft and reconcile every answer with the current app and [privacy policy](https://r766746.github.io/vesper-website/privacy.html). The app is free; the only in-app products are the optional tips listed in [PLAY_LISTING.md](PLAY_LISTING.md). Create them under **Monetize → Products → In-app products** as consumables, priced USD 2 / 5 / 10, and activate them before release.
 
 ## Privacy and terms URLs
 

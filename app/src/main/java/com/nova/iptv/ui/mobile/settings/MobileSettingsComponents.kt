@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -590,11 +590,11 @@ fun MobileSourcePickerSheet(
 }
 
 /**
- * Premium VIP / Subscription card in Settings.
+ * "Support Vesper" card in Settings. Everything is free; tips are optional.
  */
 @Composable
-fun MobileVipCard(
-    onOpenSubscription: () -> Unit,
+fun MobileSupportCard(
+    onOpenSupport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = novaColors()
@@ -607,7 +607,7 @@ fun MobileVipCard(
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clickable(
                 role = Role.Button,
-                onClick = onOpenSubscription,
+                onClick = onOpenSupport,
             ),
     ) {
         Row(
@@ -628,7 +628,7 @@ fun MobileVipCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Default.Star,
+                    imageVector = Icons.Default.Favorite,
                     contentDescription = null,
                     tint = Color.Black,
                     modifier = Modifier.size(24.dp),
@@ -640,16 +640,14 @@ fun MobileVipCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stringResource(R.string.subscription_title),
+                        text = stringResource(R.string.support_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.onBackground,
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MobileSettingsValueBadge(text = "PRO", color = colors.accent)
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = stringResource(R.string.mobile_settings_subscription_summary),
+                    text = stringResource(R.string.mobile_settings_support_summary),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = colors.muted,
                 )

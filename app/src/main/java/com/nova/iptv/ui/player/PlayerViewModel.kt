@@ -11,7 +11,6 @@ import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.RecordingScheduler
 import com.nova.iptv.domain.contract.SettingsAccess
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.player.CatchupUrlBuilder
 import com.nova.iptv.data.player.ExternalPlayerPolicy
 import com.nova.iptv.data.player.OnlineSubtitleHit
@@ -48,7 +47,6 @@ import com.nova.iptv.domain.model.NowNext
 import com.nova.iptv.domain.model.Recording
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.WatchHistory
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.usecase.ZapChannelUseCase
 import com.nova.iptv.nav.PlayTarget
 import com.nova.iptv.ui.guide.appendDigitBuffer
@@ -214,13 +212,13 @@ class PlayerViewModel @Inject constructor(
     private val zapUseCase: ZapChannelUseCase,
     private val catchupBuilder: CatchupUrlBuilder,
     private val recordings: RecordingScheduler,
-    private val premiumActionGate: PremiumActionGate,
     private val openSubtitles: OpenSubtitlesRepository,
     private val streamResolver: StreamResolver,
     private val providerCoordinator: ProviderConnectionCoordinator,
     private val castMedia: CastMediaGateway,
     private val castStreams: CastStreamGateway,
     private val backupChannels: com.nova.iptv.data.playlist.BackupChannelFinder,
+    private val supportPrompt: com.nova.iptv.data.support.SupportPromptStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -439,6 +437,8 @@ class PlayerViewModel @Inject constructor(
         }
         bindingBackup = false
         if (!isBackupSwitch) chosenTarget = target
+        // Local counter for the occasional support reminder; channel zaps and backup switches don't count.
+        if (!isBackupSwitch && !fromZap) supportPrompt.notePlayback()
         bindGeneration++
         retryJob?.cancel()
         autoNextJob?.cancel()
@@ -726,7 +726,7 @@ class PlayerViewModel @Inject constructor(
                 startPositionUpdates()
                 queueFollowingEpisode()
                 if (s.openSubtitlesAuto && (play.kind.equals("MOVIE", true) || play.kind.equals("SERIES", true))) {
-                    downloadBestOnlineSubtitle(requestPremium = false)
+                    downloadBestOnlineSubtitle()
                 }
             }
             channel?.let { playedChannel ->
@@ -1366,7 +1366,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playCatchup(channel: Channel, program: Program) {
-        if (!premiumActionGate.allow(PremiumFeature.CATCH_UP)) return
         closeQuickChannelList()
         gateChannel(channel) {
             val target = PlayTarget.catchup(
@@ -1582,7 +1581,7 @@ class PlayerViewModel @Inject constructor(
                 seekHolding = false,
             )
             queueFollowingEpisode()
-            if (settings.settings.value.openSubtitlesAuto) downloadBestOnlineSubtitle(requestPremium = false)
+            if (settings.settings.value.openSubtitlesAuto) downloadBestOnlineSubtitle()
             return
         }
         bind(PlayTarget.episode(episode.id, episode.title, episode.streamUrl))
@@ -1647,7 +1646,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun startOver(unavailableMessage: String) = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.TIMESHIFT)) return@launch
         val channel = _state.value.channel ?: return@launch showTemporaryMessage(unavailableMessage)
         val program = _state.value.nowNext.now ?: return@launch showTemporaryMessage(unavailableMessage)
         val playlist = playlists.getPlaylist(channel.playlistId)
@@ -2189,7 +2187,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun searchOnlineSubtitles() {
-        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
         launchSubtitleJob { session -> searchOnlineSubtitlesNow(session) }
     }
 
@@ -2246,13 +2243,7 @@ class PlayerViewModel @Inject constructor(
         return context.getString(res)
     }
 
-    fun downloadBestOnlineSubtitle(requestPremium: Boolean = true) {
-        val permitted = if (requestPremium) {
-            premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)
-        } else {
-            premiumActionGate.hasAccess(PremiumFeature.ADVANCED_VOD)
-        }
-        if (!permitted) return
+    fun downloadBestOnlineSubtitle() {
         launchSubtitleJob { session ->
             // Results already listed belong to this session (a playback change clears them).
             val hits = _state.value.onlineSubtitles.ifEmpty { searchOnlineSubtitlesNow(session) }
@@ -2273,7 +2264,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun applyOnlineSubtitle(hit: OnlineSubtitleHit) {
-        if (!premiumActionGate.allow(PremiumFeature.ADVANCED_VOD)) return
         launchSubtitleJob { session -> applyOnlineSubtitleNow(hit, session) }
     }
 
@@ -2349,7 +2339,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun startRecording() = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val current = _state.value
         if (current.recordingActionPending || !current.isLive) return@launch
         val channel = current.channel ?: return@launch

@@ -33,7 +33,7 @@ profileinstaller = "1.4.1"
 startup = "1.2.0"
 benchmark = "1.4.1"
 baselineProfile = "1.4.1"
-revenuecat = "10.19.1"
+playBilling = "9.1.0"
 zxing = "3.5.3"
 
 [libraries]
@@ -118,7 +118,7 @@ hilt-testing = { group = "com.google.dagger", name = "hilt-android-testing", ver
 documentfile = { group = "androidx.documentfile", name = "documentfile", version = "1.0.1" }
 benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmark" }
 uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version = "2.3.0" }
-revenuecat-purchases = { group = "com.revenuecat.purchases", name = "purchases", version.ref = "revenuecat" }
+play-billing = { group = "com.android.billingclient", name = "billing", version.ref = "playBilling" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 [plugins]

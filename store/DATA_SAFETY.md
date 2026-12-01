@@ -1,8 +1,8 @@
 # Play Console — Data Safety working draft
 
-**Not legal advice.** Match every answer to the current release, app behavior, and [published privacy policy](https://r766746.github.io/vesper-website/privacy.html). This draft records optional future subscription disclosures as well as the free release; it is **not** a submission checklist without release-specific review. Archived audits and review findings are excluded from current release decisions unless explicitly requested.
+**Not legal advice.** Match every answer to the current release, app behavior, and [published privacy policy](https://r766746.github.io/vesper-website/privacy.html). It is **not** a submission checklist without release-specific review. Archived audits and review findings are excluded from current release decisions unless explicitly requested.
 
-App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads. Version 1.0.9 is free; subscription support is not available in that release. Do not claim that purchase data is collected for 1.0.9.
+App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads · every feature free. The Google Play build offers optional one-time tips (consumable in-app products `vesper_tip_small`, `vesper_tip_medium`, `vesper_tip_large`) through Google Play Billing; tips unlock nothing. There are no subscriptions.
 
 ## Data handling
 
@@ -11,7 +11,8 @@ App: **Vesper** · `studio.vesper.player` · no in-app Vesper account · no ads.
 | Watch history and favorites | On device only; not shared | App functionality |
 | Playlist URLs and Xtream username | On device; sent to the user's provider when they connect/play/import | App functionality |
 | Xtream / optional OpenSubtitles passwords | On device (vault when possible); sent to the relevant provider only when used | App functionality |
-| Purchase history and anonymous app user identifier | Not applicable to free 1.0.9. If subscription support is enabled, review the current Google Play Billing and RevenueCat data flows before submission | Future subscription functionality |
+| Tip purchases | Handled by Google Play Billing; Vesper sends nothing to its own servers (it has none) and keeps no record of tips. Check Google's current Data safety guidance for apps using Play Billing before submitting | Optional tip |
+| Support-reminder counters (first-launch date, playback count, reminder shown/opted out) | On device only; never transmitted | App functionality |
 | Device or other IDs | Not collected by Vesper | — |
 | Crash logs | No third-party crash reporter in v1 | — |
 
@@ -28,9 +29,9 @@ Recordings remain in the folder the user selects. In-app backup export omits pas
 | `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` | All (Android 13+) | The Local Media screen lists the user's own video and audio files on the device or a connected USB drive so they can be played in Vesper. Requested at runtime only when the user opens Local Media. Files are read on the device for playback only; nothing is uploaded or shared. Android 12 and lower use `READ_EXTERNAL_STORAGE` (max SDK 32) for the same screen. |
 | Unused permissions removed | All | `WRITE_EPG_DATA` is not declared. |
 
-## Future subscription review
+## Tips
 
-If subscriptions become available, re-check the live SDK configuration and Play Console form. The privacy policy describes Google Play and RevenueCat processing when subscription support is enabled. Verify collection, sharing/service-provider status, purposes, retention/deletion, and payment-data handling from current integrations; do not reuse old answers without validation.
+Re-check this table whenever the Billing Library version or tip products change. Vesper never sees payment details. The web/GitHub build (`-Pvesper.store=web`) contains no Play Billing code and only opens Ko-fi / GitHub Sponsors links.
 
 ## PIN
 

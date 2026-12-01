@@ -10,7 +10,6 @@ import com.nova.iptv.domain.contract.PlaylistCatalog
 import com.nova.iptv.domain.contract.EpgCatalog
 import com.nova.iptv.domain.contract.RecordingScheduler
 import com.nova.iptv.domain.contract.SettingsAccess
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.recordings.ReminderRepository
@@ -21,7 +20,6 @@ import com.nova.iptv.domain.model.GuideRow
 import com.nova.iptv.domain.model.Program
 import com.nova.iptv.domain.model.RecordingStatus
 import com.nova.iptv.domain.model.VirtualGroup
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.ui.mobile.parental.MobileParentalPolicy
 import com.nova.iptv.ui.mobile.parental.asLockSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -122,7 +120,6 @@ class GuideViewModel @Inject constructor(
     val settingsRepo: SettingsAccess,
     private val recordings: RecordingScheduler,
     private val reminders: ReminderRepository,
-    private val premiumActionGate: PremiumActionGate,
     val playerManager: PlayerManager,
     private val streamResolver: com.nova.iptv.data.player.StreamResolver,
     @ApplicationContext private val context: Context,
@@ -460,7 +457,6 @@ class GuideViewModel @Inject constructor(
     }
 
     fun recordSelected() = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val program = selected.value ?: return@launch
         val channel = selectedCh.value ?: return@launch
         recordings.schedule(program, channel.id, program.title)
@@ -487,7 +483,6 @@ class GuideViewModel @Inject constructor(
     }
 
     fun recordSeriesSelected() = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.SCHEDULED_RECORDING)) return@launch
         val program = selected.value ?: return@launch
         val channel = selectedCh.value ?: return@launch
         recordings.scheduleSeries(program, channel.id, channel.name)
@@ -523,7 +518,6 @@ class GuideViewModel @Inject constructor(
     }
 
     fun remind(channel: Channel, program: Program) = viewModelScope.launch {
-        if (!premiumActionGate.allow(PremiumFeature.PROGRAM_REMINDERS)) return@launch
         val result = reminders.schedule(
             programStartMs = program.startMs,
             title = program.title,
@@ -545,7 +539,6 @@ class GuideViewModel @Inject constructor(
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    fun allowCatchup(): Boolean = premiumActionGate.allow(PremiumFeature.CATCH_UP)
 
     fun refreshEpg() = EpgRefreshWorker.enqueueNow(context)
 

@@ -26,7 +26,7 @@ object Routes {
     const val AddPlaylist = "addPlaylist"
     const val MultiView = "multiView"
     const val Diagnostics = "diagnostics"
-    const val Subscription = "subscription"
+    const val Support = "support"
 
     fun player(target: PlayTarget, moshi: Moshi = PlayTarget.moshi): String {
         // Stream URLs are rebuilt in bind() from Room + vault. Putting the
