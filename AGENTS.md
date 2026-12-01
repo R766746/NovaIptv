@@ -10,7 +10,7 @@ Compact instructions for coding agents. Read this file and `STATUS.md` first, th
 
 ## Current project facts
 
-- App ID: `studio.vesper.player`; release: **1.1.3 / versionCode 13** (`app/build.gradle.kts`).
+- App ID: `studio.vesper.player`; release: **1.1.4 / versionCode 14** (`app/build.gradle.kts`).
 - Android SDK 36; min SDK 26; Kotlin 2.0.21.
 - Flavors: `tv` and `phone`, dimension `formFactor`. Store build via Gradle property `-Pvesper.store=play|web` (default `play`): `src/storePlay` adds Google Play Billing tips; `src/storeWeb` has no Play Billing and shows Ko-fi / GitHub Sponsors links. Task names are unchanged.
 - Every feature is free. Do not add Premium gates, paywalls or feature locks; tips unlock nothing. The Play build must not show outside payment links.

@@ -1,17 +1,20 @@
 # Current Project Status
 
-Last verified: **2026-11-30**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-12-01**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
 ## Release
 
+- **Vesper 1.1.4**, `versionCode 14` (notes in [`docs/RELEASE_NOTES_1.1.4.md`](docs/RELEASE_NOTES_1.1.4.md)): the free + optional tips release below, plus everything in 1.1.3. Prepared for the first Google Play production release (TV app bundle; the Play account predates the 12-tester closed-testing rule).
+  - Verified 2026-12-01: `:core-domain:test` 52/52; TV and phone unit tests 744/744 each; `lintTvDebug` 0 errors; `bundleTvRelease` signed with the production certificate (`1f7ab4e6…2162`), ABIs arm64-v8a/armeabi-v7a/x86/x86_64; `assembleTvRelease` APK reports 1.1.4 / 14, `zipalign -P 16` OK, BILLING permission present; installed over 1.1.3 on the Onn, opened Home with the existing data, no crash.
+  - Not yet: Play Console upload and review, tip products, a real tip purchase, phone release (the Play listing is TV-only; the phone build stays on the website).
 - **Vesper 1.1.3**, `versionCode 13`, package `studio.vesper.player` (upgraded from `1.1.2` / `versionCode 12`; notes in [`docs/RELEASE_NOTES_1.1.3.md`](docs/RELEASE_NOTES_1.1.3.md)). Built and committed locally on 2026-11-28; not pushed, not published as a GitHub Release.
 - **1.1.3 changes (after 1.1.2):** the Antigravity audit fixes below (user-tested on device 2026-11-28) plus the focus-jump root-cause fix:
   - `TrackedFocus` (`nav/TrackedFocus.kt`, `TrackedFocusTest`) knows whether its element is composed; `focusProperties` redirects use `orDefault`, falling back to normal focus search instead of throwing `FocusRequester is not initialized`. Applied to TV Home (top bar Down → first card, `firstCard`; rail Right → Ask Vesper, `homeFocus`), the Live TV folder list Left → selected rail item (`catFocus` / `CategoryPane`) and Settings content Left/Back → selected sidebar item (`sidebarFocusRequester`). Other redirects target always-composed siblings (dialog buttons, VOD toolbar, Local Media grant). `MainActivity.dispatchKeyEvent`'s `FocusJumpGuard` stays as a safety net.
 - **Vesper 1.1.2**, `versionCode 12` (notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
 - **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, both Stream TV Soundbars (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
-- Product state: **every feature free**, no Premium (decided 2026-11-29). RevenueCat, the paywall, `PremiumActionGate`/`FeatureAccessPolicy` and the entitlement models were removed (branch `free-donations`, not yet released). Optional support:
+- Product state: **every feature free**, no Premium (decided 2026-11-29). RevenueCat, the paywall, `PremiumActionGate`/`FeatureAccessPolicy` and the entitlement models were removed (merged 2026-11-30, ships in 1.1.4). Optional support:
   - Play build (default): Settings → Support Vesper offers three consumable tips through Play Billing 9.1.0 (`vesper_tip_small` / `_medium` / `_large`, `PlayTipJar`) and a Play-listing rating link. The products must still be created in Play Console.
   - Web build (`-Pvesper.store=web`, `NoTipJar`): Ko-fi, GitHub Sponsors and Star-on-GitHub links; QR codes on TV.
   - Reminder (`SupportPromptPolicy` in `:core-domain`, `SupportPromptStore`): on Home only, after 14 days and 10 playbacks; "Maybe later" asks once more after 90 days; Rate, Support or "Don't ask again" end it. The In-App Review API is not used (not supported on Android TV, and Google advises against button-triggered review prompts).
