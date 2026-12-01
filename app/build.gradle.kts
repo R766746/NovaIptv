@@ -79,22 +79,14 @@ val openSubtitlesApiKey: String =
         .ifBlank { System.getenv("OPENSUBTITLES_API_KEY") ?: "" }
         .trim()
 
-// RevenueCat's Google public SDK key is intentionally supplied outside source.
-// It is embedded in the APK by design, but keeping environments out of Git
-// prevents accidental production/test project mix-ups. Monetization enforcement
-// stays off unless explicitly enabled as a separate setting.
-val revenueCatGoogleApiKey: String =
-    localProps.getProperty("revenueCatGoogleApiKey").orEmpty()
-        .ifBlank { System.getenv("REVENUECAT_GOOGLE_API_KEY") ?: "" }
-        .trim()
-val monetizationEnforcementEnabled: Boolean =
-    localProps.getProperty("monetizationEnforcementEnabled").orEmpty()
-        .ifBlank { System.getenv("VESPER_MONETIZATION_ENFORCEMENT") ?: "false" }
-        .trim()
-        .equals("true", ignoreCase = true)
-check(!monetizationEnforcementEnabled || revenueCatGoogleApiKey.isNotBlank()) {
-    "Monetization enforcement requires revenueCatGoogleApiKey (or REVENUECAT_GOOGLE_API_KEY)"
+// Store build: "play" (default; Google Play Billing tips + rating) or "web"
+// (GitHub/website APK: no Play Billing; Ko-fi / GitHub Sponsors links instead).
+// Usage: ./gradlew :app:assembleTvRelease -Pvesper.store=web
+val vesperStore: String = (findProperty("vesper.store") as String? ?: "play").trim().lowercase()
+check(vesperStore == "play" || vesperStore == "web") {
+    "vesper.store must be 'play' or 'web' (was '$vesperStore')"
 }
+logger.lifecycle("Vesper store build: $vesperStore")
 if (openSubtitlesApiKey.isBlank()) {
     logger.warn(
         "OpenSubtitles: no openSubtitlesApiKey in ${localPropertiesFile.absolutePath}. " +
@@ -131,12 +123,16 @@ android {
 
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
-        buildConfigField("String", "REVENUECAT_GOOGLE_API_KEY", "\"$revenueCatGoogleApiKey\"")
-        buildConfigField("boolean", "MONETIZATION_ENFORCEMENT_ENABLED", monetizationEnforcementEnabled.toString())
-        buildConfigField("String", "PREMIUM_ENTITLEMENT_ID", "\"premium\"")
+        buildConfigField("String", "STORE", "\"$vesperStore\"")
         
         resValue("string", "search_authority", "studio.vesper.player.search")
         resValue("string", "search_intent_data", "content://studio.vesper.player.search/play")
+    }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir(if (vesperStore == "play") "src/storePlay/java" else "src/storeWeb/java")
+        }
     }
 
     flavorDimensions += "formFactor"
@@ -358,9 +354,10 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.documentfile)
     implementation(libs.zxing.core)
-    // RevenueCat owns its transitive BillingClient. Do not also add a direct
-    // com.android.billingclient dependency or force a conflicting version.
-    implementation(libs.revenuecat.purchases)
+    // Play build only: optional tips (consumables). The web build ships no Play Billing code.
+    if (vesperStore == "play") {
+        implementation(libs.play.billing)
+    }
 
     baselineProfile(project(":baselineprofile"))
 

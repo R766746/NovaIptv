@@ -132,10 +132,8 @@ fun GuideRoute(
             onPlay(PlayTarget.live(channel.id, channel.name, channel.number, channel.streamUrl, channel.groupName))
         },
         onCatchup = { channel, program ->
-            if (vm.allowCatchup()) {
-                vm.dismiss()
-                onPlay(PlayTarget.catchup(channel.id, program.id, program.startMs, program.endMs, program.title, null))
-            }
+            vm.dismiss()
+            onPlay(PlayTarget.catchup(channel.id, program.id, program.startMs, program.endMs, program.title, null))
         },
         onRecord = vm::recordSelected,
         onRecordSeries = vm::recordSeriesSelected,

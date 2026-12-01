@@ -46,7 +46,7 @@ class SettingsDpadTest {
                 }
             }
         }
-        // Rail sections as defined by SettingsSection (SettingsScreen.kt). EPG, Subscription
+        // Rail sections as defined by SettingsSection (SettingsScreen.kt). EPG, Support Vesper
         // and About stopped being sections in a995e96: they are headings inside TV Guide/General.
         listOf(
             "Playlists", "Appearance", "TV Guide", "Player", "Subtitles", "Remote Control", "Parental", "Recordings", "General",
@@ -67,9 +67,9 @@ class SettingsDpadTest {
         rule.onNode(hasSetTextAction()).performTextInput("https://example.com/guide.xml")
         rule.onNodeWithText("https://example.com/guide.xml").assertIsDisplayed()
 
-        // Subscription and About are headings (upper-cased) at the end of General.
+        // Support Vesper and About are headings (upper-cased) at the end of General.
         rule.onAllNodesWithText("General").onFirst().performClick()
-        rule.onNodeWithText("SUBSCRIPTION").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("SUPPORT VESPER").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("ABOUT").performScrollTo().assertIsDisplayed()
     }
 }

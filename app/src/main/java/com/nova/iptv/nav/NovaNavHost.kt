@@ -3,7 +3,6 @@ package com.nova.iptv.nav
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.widget.Toast
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
@@ -34,14 +33,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nova.iptv.data.local.SettingsRepository
-import com.nova.iptv.data.billing.BillingGateway
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.player.PlayerManager
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.recordings.ReminderLaunch
+import com.nova.iptv.data.support.SupportPromptStore
 import com.nova.iptv.domain.model.StartupMode
-import com.nova.iptv.domain.monetization.FeatureAccess
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.domain.model.Playlist
 import com.nova.iptv.ui.mobile.parental.asLockSettings
 import com.nova.iptv.ui.components.ExitConfirm
@@ -55,7 +51,9 @@ import com.nova.iptv.ui.search.SearchRoute
 import com.nova.iptv.ui.settings.DiagnosticsRoute
 import com.nova.iptv.ui.settings.SettingsRoute
 import com.nova.iptv.ui.splash.SplashScreen
-import com.nova.iptv.ui.subscription.SubscriptionRoute
+import com.nova.iptv.ui.support.SupportPromptDialog
+import com.nova.iptv.ui.support.SupportRoute
+import com.nova.iptv.ui.support.openPlayListing
 import com.nova.iptv.ui.theme.NovaTheme
 import com.nova.iptv.ui.theme.novaColors
 import com.nova.iptv.ui.vod.DetailRoute
@@ -93,16 +91,13 @@ class RootViewModel @Inject constructor(
     val settings: SettingsRepository,
     val playerManager: PlayerManager,
     val playlists: PlaylistRepository,
-    val billingGateway: BillingGateway,
-    val premiumActionGate: PremiumActionGate,
+    val supportPrompt: SupportPromptStore,
 ) : ViewModel() {
     val startupPlaylists: StateFlow<List<Playlist>?> = playlists.playlists()
         .map<List<Playlist>, List<Playlist>?> { it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val entitlement = billingGateway.entitlement
     val activeMiniTarget: StateFlow<PlayTarget?> = playerManager.miniPlayerTarget
-    private var billingRefreshJob: kotlinx.coroutines.Job? = null
 
     fun minimizeToMiniPlayer(target: PlayTarget) {
         playerManager.enterMiniPlayer(target)
@@ -111,12 +106,6 @@ class RootViewModel @Inject constructor(
     fun dismissMiniPlayer(stopPlayback: Boolean) {
         playerManager.exitMiniPlayer(stopPlayback)
     }
-
-    fun refreshBilling() {
-        if (billingRefreshJob?.isActive == true) return
-        billingRefreshJob = viewModelScope.launch { billingGateway.refresh() }
-    }
-
 }
 
 @Composable
@@ -132,8 +121,6 @@ fun NovaNav(
     val settings by vm.settings.settings.collectAsStateWithLifecycle()
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
     val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
-    val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
-    val pendingPremiumFeature by vm.premiumActionGate.pendingFeature.collectAsStateWithLifecycle()
     NovaTheme(settings) {
         val nav = rememberNavController()
         val ctx = LocalContext.current
@@ -146,23 +133,14 @@ fun NovaNav(
         }
 
 
-        fun goPremium(dest: String, feature: PremiumFeature) {
-            if (vm.premiumActionGate.allow(feature)) go(dest)
-        }
 
-        LaunchedEffect(premiumRequest?.id) {
-            val request = premiumRequest ?: return@LaunchedEffect
-            vm.premiumActionGate.consume(request.id)
-            when (request.access) {
-                FeatureAccess.Allowed -> Unit
-                FeatureAccess.Pending -> {
-                    vm.refreshBilling()
-                    Toast.makeText(ctx, ctx.getString(com.nova.iptv.R.string.subscription_checking_action), Toast.LENGTH_SHORT).show()
-                }
-                is FeatureAccess.Denied -> if (nav.currentDestination?.route != Routes.Subscription) {
-                    nav.navigate(Routes.Subscription) { launchSingleTop = true }
-                }
-            }
+        // Occasional support reminder: only on Home, a few seconds after arriving, never in playback.
+        var showSupportPrompt by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { vm.supportPrompt.noteAppOpened() }
+        LaunchedEffect(route) {
+            if (route != Routes.Home) return@LaunchedEffect
+            kotlinx.coroutines.delay(4_000)
+            if (vm.supportPrompt.shouldShow()) showSupportPrompt = true
         }
 
         val parentalGate = com.nova.iptv.ui.parental.rememberTvParentalGate(
@@ -350,16 +328,7 @@ fun NovaNav(
                 }
                 composable(Routes.Home) {
                     HomeRoute(
-                        onNavigate = { destination ->
-                            when (destination) {
-                                Routes.MultiView -> goPremium(destination, PremiumFeature.MULTIVIEW)
-                                Routes.AddPlaylist -> {
-                                    if (playlists.orEmpty().isEmpty()) go(destination)
-                                    else goPremium(destination, PremiumFeature.ADDITIONAL_PLAYLISTS)
-                                }
-                                else -> go(destination)
-                            }
-                        },
+                        onNavigate = { destination -> go(destination) },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id ->
                             parentalGate.openVod(id) { nav.navigate(Routes.detail(kind, id)) }
@@ -381,16 +350,7 @@ fun NovaNav(
                 }
                 composable(Routes.HomeFavorites) {
                     HomeRoute(
-                        onNavigate = { destination ->
-                            when (destination) {
-                                Routes.MultiView -> goPremium(destination, PremiumFeature.MULTIVIEW)
-                                Routes.AddPlaylist -> {
-                                    if (playlists.orEmpty().isEmpty()) go(destination)
-                                    else goPremium(destination, PremiumFeature.ADDITIONAL_PLAYLISTS)
-                                }
-                                else -> go(destination)
-                            }
-                        },
+                        onNavigate = { destination -> go(destination) },
                         onPlay = { target -> nav.navigate(Routes.player(target)) },
                         onDetail = { kind, id ->
                             parentalGate.openVod(id) { nav.navigate(Routes.detail(kind, id)) }
@@ -455,7 +415,7 @@ fun NovaNav(
                         previewHostAutoplays = previousRoute in AUTOPLAY_PREVIEW_HOST_ROUTES,
                         onBack = { nav.popBackStack() },
                         onGuide = { go(Routes.Guide) },
-                        onMulti = { goPremium(Routes.MultiView, PremiumFeature.MULTIVIEW) },
+                        onMulti = { go(Routes.MultiView) },
                         onZapTarget = { nav.navigate(Routes.player(it)) { popUpTo(Routes.Player) { inclusive = true } } },
                     )
                 }
@@ -519,12 +479,9 @@ fun NovaNav(
                 }
                 composable(Routes.Settings) {
                     SettingsRoute(
-                        onAddPlaylist = {
-                            if (playlists.orEmpty().isEmpty()) go(Routes.AddPlaylist)
-                            else goPremium(Routes.AddPlaylist, PremiumFeature.ADDITIONAL_PLAYLISTS)
-                        },
+                        onAddPlaylist = { go(Routes.AddPlaylist) },
                         onDiagnostics = { go(Routes.Diagnostics) },
-                        onSubscription = { go(Routes.Subscription) },
+                        onSupport = { go(Routes.Support) },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -559,15 +516,31 @@ fun NovaNav(
                 composable(Routes.Diagnostics) {
                     DiagnosticsRoute(onBack = { nav.popBackStack() })
                 }
-                composable(Routes.Subscription) {
-                    SubscriptionRoute(
-                        returnAfterPurchase = pendingPremiumFeature != null,
-                        onBack = {
-                            vm.premiumActionGate.clearPendingFeature()
-                            nav.popBackStack()
-                        },
-                    )
+                composable(Routes.Support) {
+                    SupportRoute(onBack = { nav.popBackStack() })
                 }
+            }
+            if (showSupportPrompt) {
+                SupportPromptDialog(
+                    onRate = {
+                        showSupportPrompt = false
+                        vm.supportPrompt.optOut()
+                        openPlayListing(ctx)
+                    },
+                    onSupport = {
+                        showSupportPrompt = false
+                        vm.supportPrompt.optOut()
+                        go(Routes.Support)
+                    },
+                    onLater = {
+                        showSupportPrompt = false
+                        vm.supportPrompt.markShown()
+                    },
+                    onNever = {
+                        showSupportPrompt = false
+                        vm.supportPrompt.optOut()
+                    },
+                )
             }
             if (exit) {
                 ExitConfirm(

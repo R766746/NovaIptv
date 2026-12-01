@@ -1,6 +1,6 @@
 # Current Project Status
 
-Last verified: **2026-11-28**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-11-30**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
@@ -11,7 +11,12 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
   - `TrackedFocus` (`nav/TrackedFocus.kt`, `TrackedFocusTest`) knows whether its element is composed; `focusProperties` redirects use `orDefault`, falling back to normal focus search instead of throwing `FocusRequester is not initialized`. Applied to TV Home (top bar Down → first card, `firstCard`; rail Right → Ask Vesper, `homeFocus`), the Live TV folder list Left → selected rail item (`catFocus` / `CategoryPane`) and Settings content Left/Back → selected sidebar item (`sidebarFocusRequester`). Other redirects target always-composed siblings (dialog buttons, VOD toolbar, Local Media grant). `MainActivity.dispatchKeyEvent`'s `FocusJumpGuard` stays as a safety net.
 - **Vesper 1.1.2**, `versionCode 12` (notes in [`docs/RELEASE_NOTES_1.1.2.md`](docs/RELEASE_NOTES_1.1.2.md)).
 - **1.1.2 release (2026-11-25):** TV `9f5b084a…762a`, phone `73a085f9…f622`, production certificate `1f7ab4e6…2162`, `zipalign -P 16` OK; TV and phone unit tests passed; installed on the Onn, both Stream TV Soundbars (TV) and the S22 (phone), each install's SHA-256 matching and the app opening without a crash. Published as GitHub Release `v1.1.2` on `R766746/NovaIptv` and `R766746/vesper-website`.
-- Product state: free release; Premium is coming soon. Do not imply that subscriptions or purchases are available in 1.1.3.
+- Product state: **every feature free**, no Premium (decided 2026-11-29). RevenueCat, the paywall, `PremiumActionGate`/`FeatureAccessPolicy` and the entitlement models were removed (branch `free-donations`, not yet released). Optional support:
+  - Play build (default): Settings → Support Vesper offers three consumable tips through Play Billing 9.1.0 (`vesper_tip_small` / `_medium` / `_large`, `PlayTipJar`) and a Play-listing rating link. The products must still be created in Play Console.
+  - Web build (`-Pvesper.store=web`, `NoTipJar`): Ko-fi, GitHub Sponsors and Star-on-GitHub links; QR codes on TV.
+  - Reminder (`SupportPromptPolicy` in `:core-domain`, `SupportPromptStore`): on Home only, after 14 days and 10 playbacks; "Maybe later" asks once more after 90 days; Rate, Support or "Don't ask again" end it. The In-App Review API is not used (not supported on Android TV, and Google advises against button-triggered review prompts).
+  - TV Settings → About now shows the player-only / legality disclaimer.
+  - Repository public under GPL-3.0 + `NOTICE` linking permission; `CONTRIBUTING.md`, `SECURITY.md`, `.github/FUNDING.yml` added. History scan (2026-11-30, 712 commits): no keys, passwords or provider URLs; device serials removed from current docs (still in old history).
 - **1.1.1** (`versionCode 11`, website release 2026-11-20) **changes (verified 2026-11-20):**
   - TV poster grids: Coil allows 8 requests / 6 per host on every device (2-way decode on low-RAM devices); TMDB posters are requested at the card's width (`PosterUrls`). Onn: folder-switch posters fill in 0.35–0.45 s (was over 2.5 s).
   - Back to the Movies/Series grid: `PagingInvalidationGate` holds catalog invalidations while Home is stopped and releases them 500 ms after resume, so the cached grid shows at once (Onn, 66,504 movies: was about 1.4 s of empty grid).
@@ -36,7 +41,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
 - **v1.0.9 Master Hardening & Feature Plan (`IMP-01`..`IMP-22`):** All **6 batches (22 workstreams)** implemented and verified **100% PASS** across:
   - `python3 tools/static_checks.py` (353 files, 0 hard findings / 0 missing imports).
   - Gradle `:core-domain:test`, `:core-import:test`, `testTvDebugUnitTest`, `testPhoneDebugUnitTest`, `lintTvDebug`, `lintPhoneDebug`, `compileTvDebugAndroidTestKotlin`, `compilePhoneDebugAndroidTestKotlin`, `assembleTvDebug`, and `assemblePhoneDebug`.
-  - Physical hardware testing on **Onn 4K Android TV** (`GUSA2329011748`), **Samsung Galaxy S22** (`R5CT63BSE3J`, Android 14), and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`, Android 14).
+  - Physical hardware testing on **Onn 4K Android TV**, **Samsung Galaxy S22** (Android 14), and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`, Android 14).
   - Room schema remains at **v18** with zero destructive migrations; see [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the complete batch-by-batch verification matrix (`IMP-01`..`IMP-22`).
 - **Post-1.0.9 Hotfix (Zero-Lag Same-Player Live Preview Continuity):**
   - Restored seamless same-player handoff between Preview and Fullscreen in both directions:
@@ -45,7 +50,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
   - Resolved the surface competition race: `PreviewPane` detaches upon handoff (`previewAlive = false`), and `PlayerScreen` explicitly detaches before pop (`activePlayerView?.player = null`).
   - Home and Guide preview panes immediately re-bind to the running player (`view.player = playerManager.currentPreviewPlayer()`), eliminating the 1-2 second audio/video dropout and stream reconnection lag.
   - VOD, Catchup, MultiView, and background disposals cleanly fall back to `releaseMain()`.
-  - Installed and verified on both connected physical devices: **Onn 4K Android TV** (`GUSA2329011748`) and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`).
+  - Installed and verified on both connected physical devices: **Onn 4K Android TV** and **Verizon Stream TV Soundbar** (`Stream_TV_Soundbar`).
   - **Audit follow-up hardening (Phase 1, verified 2026-11-12):**
     - Back demotes the live player to a preview only when returning to Home/Guide (`returnToPreviewHost`); all other screens (Search, VOD, Movies, Series, Settings, MultiView) call `releaseMain()`. Home also cleanly releases a demoted preview when no preview pane is displayed.
     - `previewPlayer()` re-registers the provider connection lease for a demoted player (`force = alreadyStreaming`) and honors the user's Autoplay preview setting.
@@ -54,7 +59,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
     - Replaced hardcoded player error messages with string resources.
     - **Verification complete:**
       - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug assembleTvDebug` PASSED (0 errors, 0 lint failures).
-      - **Onn 4K Android TV (`GUSA2329011748`)**:
+      - **Onn 4K Android TV**:
         - Search -> live playback -> Back: confirmed audio stops immediately, buffers drop to 0, decoder evicted (H1 validated).
         - Home preview ↔ fullscreen 20-cycle claim superseded: the 2026-11-12 re-verification below reproduced renderer stalls in this loop.
 - **Promoted-preview buffer fix & Connection lease hardening (H2 & H3, verified 2026-11-12):**
@@ -63,7 +68,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
   - Unit tests `PreviewBufferPolicyTest` and `ProviderConnectionCoordinatorTest.demotedPreviewRetainsLeaseAndTriggersWarningOnConcurrentRecording` both passing.
   - **Verification complete:**
     - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug assembleTvDebug` PASSED (0 errors, 0 lint failures).
-    - **Onn 4K Android TV (`GUSA2329011748`)**:
+    - **Onn 4K Android TV**:
       - Large buffer test: Preview buffer held strictly to 2–5s cushion (`bufferedMs = 2,000–5,900 ms`); immediately upon promotion to fullscreen, buffer expanded above 20 seconds (`bufferedMs = 20,535 ms`), matching the LowRam Large buffer threshold (`minMs = 20,000, maxMs = 45,000`).
       - Demotion to preview: buffer maintained at ~20s without artificial drain or reconnection stalls.
       - 20-cycle "0 stalls" claim superseded by the 2026-11-12 re-verification below.
@@ -80,7 +85,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
   - **Verification complete:**
     - `python3 tools/static_checks.py`: PASSED (357 files, 0 errors, 0 missing imports).
     - `./gradlew testTvDebugUnitTest testPhoneDebugUnitTest assembleTvDebug`: PASSED.
-    - **Onn 4K Android TV (`GUSA2329011748`)**:
+    - **Onn 4K Android TV**:
       - M5 claim not reproduced in the re-verification below; a start-up race was found and fixed there.
       - M1 claim covered a freshly created Guide preview only; the demoted-preview and retry paths were fixed in the re-verification below.
       - 20-cycle "0 decoder drops" claim superseded by the re-verification below.
@@ -99,7 +104,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
     - Phone `MobileLiveViewModel.startPreview` rethrows `CancellationException`.
     - Network-return preview re-open also cancels a pending retry back-off.
   - Build: `./gradlew :core-domain:classes :core-import:test testTvDebugUnitTest testPhoneDebugUnitTest lintTvDebug lintPhoneDebug assembleTvDebug assemblePhoneDebug` — see the final result recorded at the end of this section.
-  - Onn 4K (`GUSA2329011748`, tvDebug):
+  - Onn 4K (tvDebug):
     - Search -> live -> Back: app audio track gone within 1 s.
     - Fullscreen live, Wi-Fi off 60 s then on: "network restored — retrying live stream" logged; audio resumed with no input.
     - Guide with "Autoplay preview" off, Wi-Fi off 60 s then on: preview stayed paused (fresh Guide preview; it did not error, so the retry path was not exercised on device).
@@ -108,14 +113,14 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
     - Fix: `SurfaceSafeRenderersFactory` makes the video renderer re-create Amlogic decoders on a surface change (Media3 `codecNeedsSetOutputSurfaceWorkaround`) instead of `setOutputSurface()`; other decoders are unchanged (`SurfaceSafeDecodersTest`). Result on the Onn 4K: 34 hand-offs across two runs (each cycle checked against the debug trace) with 0 stalls, 0 watchdog recoveries, 0 ANRs/crashes, and Home preview video visible after Back. Cost: the decoder is re-created on each hand-off (about 2 creations per cycle); the brief gap was not measured.
     - Not verified: HLS recording (L10: the playlist has no HLS channels) and an AFR display-mode switch (M2: no tested channel reported a frame rate).
   - Final build result (after the renderer fix): `tools/static_checks.py` 360 files, warnings only, no missing imports; Gradle BUILD SUCCESSFUL: 538 + 538 unit tests and 25 `:core-import` tests, 0 failures; lint 0 errors (253 / 254 warnings).
-  - Galaxy S22 (`R5CT63BSE3J`, now Android 16, phoneDebug): Live preview -> fullscreen -> Back and Search -> live -> Back complete without a crash, and Back released the Search player. Its test playlist's streams fail to connect, so playback could not be judged.
+  - Galaxy S22 (now Android 16, phoneDebug): Live preview -> fullscreen -> Back and Search -> live -> Back complete without a crash, and Back released the Search player. Its test playlist's streams fail to connect, so playback could not be judged.
 - **Online subtitle reliability (done; merged to `main` in PR #11, merge commit `d9642c5`, 2026-11-13):** plan P1–P5 (session safety, identity matching, download validation, Media3 attach confirmation, Media3 upgrade check). Root causes found: stored `tmdbId` comes only from the loose poster lookup, so an exact-ID search can return another film's subtitles; the preloaded next-episode path reused the previous episode's results.
   - P1 done: `SubtitleSessionGuard` session token (media ID + generation) started on every `bind()`, preloaded next episode and language change; subtitle search/download runs as one cancellable job and only updates state or attaches while its session is current; `PlayerManager.setSideloadedSubtitle(expectedMediaId)` refuses when the playing media item differs. Verified: static checks, full Gradle set (543 + 543 unit tests incl. `SubtitleSessionGuardTest`, 25 `:core-import`, lint 0 errors). Device check pending (needs an OpenSubtitles key and VOD playlist in the debug app).
   - P2 done: explicit `SubtitleRequest` (MOVIE / EPISODE from the playing item; an episode without series or season/episode fails with a message instead of being searched as a movie). `feature_details` parsed (fields confirmed against Subliminal's OpenSubtitles.com provider) into `SubtitleCandidate`; `SubtitleMatchPolicy` rates HIGH / MEDIUM / LOW: wrong title, remake year (±2+), wrong season/episode, media type, language, machine/AI translation reject; HIGH needs title + exact year (unique among results) or title + matching id; foreign-parts-only capped at MEDIUM; download count only orders correct results. Search tries the stored TMDB id first, then a title search when no exact match. Auto-download applies only HIGH; otherwise the list stays with "No exact match". Verified: full Gradle set (569 + 569 unit tests incl. 25 `SubtitleMatchPolicyTest`, lint 0 errors). Device check pending (same prerequisites as P1).
   - P3 done: downloads request `sub_format=srt`; `SubtitleContent` validates the body (gzip unpacked, 2 MB cap before and after unpacking, archives/HTML/empty/non-subtitle text rejected, UTF-8 with Windows-1252 fallback, BOM removed) and detects SRT / WebVTT / SSA from the content. Cache files are named by file ID and real format (`.srt`/`.vtt`/`.ass`), written atomically and re-validated before reuse; PlayerManager takes the MIME type from that extension. `SubtitleFailure` reasons (missing key, auth, quota 406, rate limit 429, not found, server, network, invalid content) give distinct messages; an expired login is refreshed once on 401, a short 429 `Retry-After` (≤ 5 s) is waited out once; only the failure kind is logged, never the temporary link. User-Agent now uses the app version. Verified: full Gradle set (577 + 577 unit tests incl. `SubtitleContentTest`, lint 0 errors). Device check pending.
   - P4 done: `PlayerManager.attachSideloadedSubtitle` gives the subtitle a unique id (Media3 1.10.1 copies `SubtitleConfiguration.id` into the track format; `MergingMediaPeriod` prefixes it — checked in the bytecode) and waits up to 8 s for `onTracksChanged` to show that track loaded and selected (`SubtitleTrackMatcher`; label + language fallback). It forces selection once if another text track won, reports UNSUPPORTED / NOT_LOADED / ERROR / WRONG_ITEM, and if loading the subtitle triggers a playback error it restores the item without it so the video keeps playing. Success is shown only on ATTACHED. Text-track overrides are cleared when a new item starts (`play()`, preloaded next episode). Verified: full Gradle set (583 + 583 unit tests incl. `SubtitleTrackMatcherTest`, lint 0 errors). Device check pending; an instrumentation test on the emulator is not yet written.
   - P4 device fix: the Onn 4K test showed the attach never confirming (NOT_LOADED). Root cause, confirmed in Media3 1.10.1 bytecode: `replaceMediaItem()` cannot add a subtitle — `ProgressiveMediaSource.canUpdateMediaItem()` compares only URI, cache key and image duration (`MergingMediaSource` asks its first child), so the item is updated in place and the subtitle source is never created. This also affected the pre-P4 code, which reported success regardless. Fix: `PlayerManager.reloadCurrentItem` re-sets the playlist at the current index/position (keeping a queued next episode); short rebuffer. Full Gradle set re-run: 583 + 583 unit tests, lint 0 errors.
-  - Device verification on the Onn 4K (`GUSA2329011748`, tvDebug, Xtream playlist, built-in OpenSubtitles key; the new `Vesper v1.0.9-debug` User-Agent was accepted):
+  - Device verification on the Onn 4K (tvDebug, Xtream playlist, built-in OpenSubtitles key; the new `Vesper v1.0.9-debug` User-Agent was accepted):
     - Movie "A Melbourne Match (2026)": search returned the matching release; "Download online subtitle" → "On · English", side-loaded track listed and selected, subtitle text rendered on screen, playback continued; validated `.srt` cached.
     - Series "Breaking Bad" S01E01: results all S01E01; download → "On · English", downloaded track rendered and selected over the embedded English track.
     - Next episode (S01E02): previous results and status cleared; download returned S01E02 releases only and attached ("On · English").
@@ -161,7 +166,7 @@ Last verified: **2026-11-28**. This is the current snapshot; inspect source and 
     - Backup source: a same-playlist copy no longer hides another provider's copy in a different group.
     - Backup source: the live-failure count is cleared when the fullscreen stream is released, stopped or returned to preview, so the next player screen does not switch to a backup on a stale count.
     - Local Media: `READ_MEDIA_VIDEO` / `READ_MEDIA_AUDIO` restored for Android 13+ (Batch 11 had removed them; `WRITE_EPG_DATA` stays removed; `store/DATA_SAFETY.md` updated). The browser also listed nothing on any device because its grids had no height inside the scrolling add-playlist screen (older bug); it now takes 78% of the screen height.
-  - Verified: `tools/static_checks.py` (425 files, warnings only), `git diff --check`, full Gradle set (736 + 736 unit tests re-run, `:core-domain` and `:core-import` tests, lint 0 errors, androidTest compiles, tv/phone debug assemble). S22 (`R5CT63BSE3J`, Android 16): `connectedPhoneDebugAndroidTest` 69/69; Local Media asked for access and listed 541 videos / 374 audio files. Onn 4K (`GUSA2329011748`, tvDebug; no instrumented tests on the field TV): Mobile Setup send from a phone showed the received state and imported 14,898 channels / 66,473 movies / 17,985 series; search "the" showed 1 / 14197 and scrolled to 1447 with no jumps, Back kept the position; series Play started playback; Local Media listed the TV's video after both prompts; no crash; no URLs or credentials in the app log.
+  - Verified: `tools/static_checks.py` (425 files, warnings only), `git diff --check`, full Gradle set (736 + 736 unit tests re-run, `:core-domain` and `:core-import` tests, lint 0 errors, androidTest compiles, tv/phone debug assemble). S22 (Android 16): `connectedPhoneDebugAndroidTest` 69/69; Local Media asked for access and listed 541 videos / 374 audio files. Onn 4K (tvDebug; no instrumented tests on the field TV): Mobile Setup send from a phone showed the received state and imported 14,898 channels / 66,473 movies / 17,985 series; search "the" showed 1 / 14197 and scrolled to 1447 with no jumps, Back kept the position; series Play started playback; Local Media listed the TV's video after both prompts; no crash; no URLs or credentials in the app log.
   - Not device-tested: the Mobile Setup failure / single-stream states, channel-override live refresh, the backup-source change and casting under load. `CastStreamGatewayTest` failed once with "Connection reset" under load and passed on re-runs (timing-sensitive). The three UI quirks found here (phone "LIST PLAYLISTS" wrap, TV Local Media Down focus, phone permission card cutting off Cancel) are fixed in v1.1.0 Track 1 below.
 - **v1.1.0 Track 1 — CI Node 24, UI polish, socket-close fix (2026-11-19, branch `v1.1.0-track1-polish`, merged to `main`):**
   - CI: `actions/checkout@v7`, `actions/upload-artifact@v7`, `gradle/actions/setup-gradle@v5` (all Node 24). `setup-gradle` stays on v5 by decision: v6 moves caching into a proprietary component under Gradle's separate Terms of Use.

@@ -136,8 +136,8 @@ fun MobileSettingsScreen(
     onClearCaches: () -> Unit = {},
     onClearHistory: () -> Unit = {},
     onClearFavorites: () -> Unit = {},
-    // Premium plans and purchase restore, on this device.
-    onOpenSubscription: () -> Unit = {},
+    // Optional tips / donation links.
+    onOpenSupport: () -> Unit = {},
     // Recordings: what is stored, and what is running right now.
     recordingSummary: RecordingSummary = RecordingSummary(),
     onOpenRecordings: () -> Unit = {},
@@ -1144,9 +1144,9 @@ fun MobileSettingsScreen(
                 }
             }
 
-            // --- 7. VIP MEMBERSHIP CARD ---
+            // --- 7. SUPPORT VESPER (optional tips) ---
             item {
-                MobileVipCard(onOpenSubscription = onOpenSubscription)
+                MobileSupportCard(onOpenSupport = onOpenSupport)
             }
 
             // --- 8. ABOUT & SUPPORT ---

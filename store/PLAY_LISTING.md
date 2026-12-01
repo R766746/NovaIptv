@@ -5,7 +5,7 @@
 **Category:** Video Players & Editors
 **Form factor:** Android TV (Leanback required)
 
-**Release note for whoever submits this copy:** Version 1.0.8 / versionCode 8 is free. Premium is coming soon and is not available in this release; do not imply subscriptions or paid features are currently purchasable.
+**Release note for whoever submits this copy:** Vesper is free, with every feature for everyone. The only in-app products are optional one-time tips (`vesper_tip_small` "Coffee", `vesper_tip_medium` "Lunch", `vesper_tip_large` "Big thanks"), which unlock nothing. Mark the listing "Contains in-app purchases" and do not describe any feature as paid or Premium.
 
 ## Short description (80 characters max)
 
@@ -26,6 +26,8 @@ What Vesper does:
 - Optional local recordings of streams you are licensed to receive and record
 - 2- or 4-way multi-view, search, household parental PIN, and backup/restore
 - TV-first controls and decoder limits designed for lower-memory devices
+
+Every feature is free, with no ads and no account. If Vesper is useful to you, you can leave an optional tip in Settings → Support Vesper; it unlocks nothing.
 
 What Vesper does **not** do:
 

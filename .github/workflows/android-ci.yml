@@ -107,6 +107,8 @@ jobs:
           done < /tmp/assemble.errs
           tail -n 40 /tmp/assemble.log
           exit $code
+      - name: Compile the web store build (no Play Billing)
+        run: ./gradlew :app:compileTvDebugKotlin :app:compilePhoneDebugKotlin -Pvesper.store=web --no-parallel --stacktrace
       - name: Upload verification reports
         if: always()
         uses: actions/upload-artifact@v7

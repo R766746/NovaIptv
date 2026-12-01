@@ -1,7 +1,6 @@
 package com.nova.iptv.nav
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,7 +51,6 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import com.nova.iptv.R
 import com.nova.iptv.data.recordings.ReminderLaunch
 import com.nova.iptv.domain.model.AppSettings
-import com.nova.iptv.domain.monetization.FeatureAccess
 import com.nova.iptv.domain.model.HomeCategory
 import com.nova.iptv.domain.model.VodKind
 import com.nova.iptv.ui.guide.GuideViewModel
@@ -81,7 +82,9 @@ import com.nova.iptv.ui.mobile.vod.MobileDetailScreen
 import com.nova.iptv.ui.player.PlayerViewModel
 import com.nova.iptv.ui.playlist.AddMode
 import com.nova.iptv.ui.playlist.AddPlaylistRoute
-import com.nova.iptv.ui.subscription.SubscriptionRoute
+import com.nova.iptv.ui.support.SupportPromptDialog
+import com.nova.iptv.ui.support.SupportRoute
+import com.nova.iptv.ui.support.openPlayListing
 import com.nova.iptv.ui.settings.SettingsViewModel
 import com.nova.iptv.ui.vod.DetailViewModel
 
@@ -118,7 +121,7 @@ sealed class MobileScreen(val route: String, val title: String, val icon: ImageV
     data object Search : MobileScreen("mobile/search", "Search", Icons.Default.Search)
     data object Settings : MobileScreen("mobile/settings", "Settings", Icons.Default.Settings)
     data object Recordings : MobileScreen("mobile/recordings", "Recordings", Icons.Default.Videocam)
-    data object Subscription : MobileScreen("mobile/subscription", "Subscription", Icons.Default.Settings)
+    data object Support : MobileScreen("mobile/support", "Support", Icons.Default.Settings)
 
     companion object {
         const val SearchCategory = "mobile/search_category/{kind}/{query}"
@@ -175,7 +178,6 @@ fun MobileNavHost(
     val loadedSettings by vm.settings.loadedSettings.collectAsStateWithLifecycle()
     val playlists by vm.startupPlaylists.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val premiumRequest by vm.premiumActionGate.request.collectAsStateWithLifecycle()
 
     // A locked channel or VOD category asks for the PIN here, once, wherever the tap came from.
     val parentalGate = rememberMobileParentalGate(
@@ -201,25 +203,35 @@ fun MobileNavHost(
         },
     )
 
-    // Premium features requested anywhere on the phone (recording, extra sources, ...) surface here.
-    // The phone never renders the TV graph, so without this the request was simply dropped.
-    LaunchedEffect(premiumRequest?.id) {
-        val request = premiumRequest ?: return@LaunchedEffect
-        vm.premiumActionGate.consume(request.id)
-        when (request.access) {
-            FeatureAccess.Allowed -> Unit
-            FeatureAccess.Pending -> {
-                vm.refreshBilling()
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.subscription_checking_action),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            is FeatureAccess.Denied -> if (currentRoute != MobileScreen.Subscription.route) {
-                navController.navigate(MobileScreen.Subscription.route) { launchSingleTop = true }
-            }
-        }
+    // Occasional support reminder: only on Home, a few seconds after arriving, never in playback.
+    var showSupportPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.supportPrompt.noteAppOpened() }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != MobileScreen.Home.route) return@LaunchedEffect
+        kotlinx.coroutines.delay(4_000)
+        if (vm.supportPrompt.shouldShow()) showSupportPrompt = true
+    }
+    if (showSupportPrompt) {
+        SupportPromptDialog(
+            onRate = {
+                showSupportPrompt = false
+                vm.supportPrompt.optOut()
+                openPlayListing(context)
+            },
+            onSupport = {
+                showSupportPrompt = false
+                vm.supportPrompt.optOut()
+                navController.navigate(MobileScreen.Support.route) { launchSingleTop = true }
+            },
+            onLater = {
+                showSupportPrompt = false
+                vm.supportPrompt.markShown()
+            },
+            onNever = {
+                showSupportPrompt = false
+                vm.supportPrompt.optOut()
+            },
+        )
     }
 
     // Adaptive detection: < 600dp = Phone (Compact), >= 600dp = Tablet/Foldable (Medium/Expanded)
@@ -719,20 +731,18 @@ fun MobileNavHost(
                                 }
                             },
                             onCatchupProgramClick = { channel, program ->
-                                if (guideViewModel.allowCatchup()) {
-                                    parentalGate.play(channel.id) {
-                                        navController.navigate(
-                                            MobileScreen.player(
-                                                PlayTarget.catchup(
-                                                    channelId = channel.id,
-                                                    programId = program.id,
-                                                    start = program.startMs,
-                                                    end = program.endMs,
-                                                    title = program.title,
-                                                ),
+                                parentalGate.play(channel.id) {
+                                    navController.navigate(
+                                        MobileScreen.player(
+                                            PlayTarget.catchup(
+                                                channelId = channel.id,
+                                                programId = program.id,
+                                                start = program.startMs,
+                                                end = program.endMs,
+                                                title = program.title,
                                             ),
-                                        )
-                                    }
+                                        ),
+                                    )
                                 }
                             },
                             onRemindProgram = { channel, program ->
@@ -789,13 +799,9 @@ fun MobileNavHost(
                             onHitClick = { hit -> navController.navigateToSearchHit(hit, parentalGate) },
                         )
                     }
-                    composable(MobileScreen.Subscription.route) {
-                        // Same billing screen the TV uses; on the phone it is reached from Settings
-                        // and from any premium feature the user tried to use here.
-                        SubscriptionRoute(
-                            onBack = { navController.popBackStack() },
-                            returnAfterPurchase = true,
-                        )
+                    composable(MobileScreen.Support.route) {
+                        // Same Support screen the TV uses (tips in the Play build, links in the web build).
+                        SupportRoute(onBack = { navController.popBackStack() })
                     }
                     composable(MobileScreen.Settings.route) {
                         val settingsViewModel: SettingsViewModel = hiltViewModel()
@@ -838,8 +844,8 @@ fun MobileNavHost(
                             onClearCaches = { settingsViewModel.clearCaches() },
                             onClearHistory = { settingsViewModel.clearHistory() },
                             onClearFavorites = { settingsViewModel.clearFavorites() },
-                            onOpenSubscription = {
-                                navController.navigate(MobileScreen.Subscription.route)
+                            onOpenSupport = {
+                                navController.navigate(MobileScreen.Support.route)
                             },
                             recordingSummary = recordingSummary,
                             onOpenRecordings = {

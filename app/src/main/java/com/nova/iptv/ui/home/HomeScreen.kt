@@ -260,9 +260,7 @@ fun HomeRoute(
             onPlay(PlayTarget.live(ch.id, ch.name, ch.number, ch.streamUrl, state.groupId))
         },
         onCatchup = { ch, program ->
-            if (vm.allowCatchup()) {
-                onPlay(PlayTarget.catchup(ch.id, program.id, program.startMs, program.endMs, program.title, null))
-            }
+            onPlay(PlayTarget.catchup(ch.id, program.id, program.startMs, program.endMs, program.title, null))
         },
         onRecordProgram = vm::recordProgram,
         onStopRecording = vm::stopRecording,

@@ -99,7 +99,6 @@ import com.nova.iptv.core.util.newId
 import com.nova.iptv.data.backup.BackupManager
 import com.nova.iptv.data.local.media.LocalMediaRepository
 import java.io.File
-import com.nova.iptv.data.billing.PremiumActionGate
 import com.nova.iptv.data.epg.EpgRefreshWorker
 import com.nova.iptv.data.local.PasswordVault
 import com.nova.iptv.data.local.StorageDiagnostics
@@ -136,7 +135,6 @@ import com.nova.iptv.domain.model.ProviderConnectionLimits
 import com.nova.iptv.domain.model.RemoteButtonAction
 import com.nova.iptv.domain.model.StartupMode
 import com.nova.iptv.domain.model.ThemeName
-import com.nova.iptv.domain.monetization.PremiumFeature
 import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
@@ -283,7 +281,6 @@ class SettingsViewModel @Inject constructor(
     private val importer: PlaylistImporter,
     private val epg: EpgCatalog,
     private val backup: BackupManager,
-    private val premiumActionGate: PremiumActionGate,
     private val budget: PlayerBudget,
     private val imageLoader: ImageLoader,
     private val artworkEnrichment: ArtworkEnrichment,
@@ -634,7 +631,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun showChannelEditor(playlist: Playlist) {
-        if (!premiumActionGate.allow(PremiumFeature.CHANNEL_EDITOR)) return
         _channelEditorQuery.value = ""
         _channelEditorFilter.value = ChannelEditorFilter.ALL
         _channelEditorPlaylistId.value = playlist.id
@@ -696,7 +692,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun showGroupManager(playlist: Playlist) {
-        if (!premiumActionGate.allow(PremiumFeature.GROUP_EDITOR)) return
         _groupManagerPlaylistId.value = playlist.id
     }
 
@@ -805,9 +800,6 @@ class SettingsViewModel @Inject constructor(
         stateHolder.setPin(pin)
     }
 
-    fun allowBackupExport(): Boolean = premiumActionGate.allow(PremiumFeature.BACKUP_EXPORT)
-
-    // Export is entry-gated. Import remains free so users can always recover their own data.
     fun export(uri: Uri) = viewModelScope.launch {
         backup.export(uri).fold(
             onSuccess = { showBackupMessage(R.string.backup_export_success) },
@@ -876,7 +868,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(theme: ThemeName) {
-        if (theme != ThemeName.MIDNIGHT && !premiumActionGate.allow(PremiumFeature.PREMIUM_THEMES)) return
         update { current -> current.copy(theme = theme) }
     }
 
@@ -995,7 +986,7 @@ class SettingsViewModel @Inject constructor(
 fun SettingsRoute(
     onAddPlaylist: () -> Unit,
     onDiagnostics: () -> Unit,
-    onSubscription: () -> Unit,
+    onSupport: () -> Unit,
     onBack: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
@@ -1069,7 +1060,6 @@ fun SettingsRoute(
         localMedia = vm.localMedia,
         onExportFile = vm::export,
         onRestoreFile = vm::restore,
-        onBackupExportRequest = vm::allowBackupExport,
         onEpgNow = vm::refreshEpg,
         onAddEpgSource = vm::addEpgSource,
         onToggleEpgSource = vm::toggleEpgSource,
@@ -1078,7 +1068,7 @@ fun SettingsRoute(
         onClearFavorites = vm::clearFavorites,
         onClearHistory = vm::clearHistory,
         onDiagnostics = onDiagnostics,
-        onSubscription = onSubscription,
+        onSupport = onSupport,
         onReset = vm::resetAllSettings,
     )
     val activeLeases by vm.activeLeases.collectAsStateWithLifecycle()
@@ -1217,7 +1207,6 @@ fun SettingsScreen(
     localMedia: LocalMediaRepository? = null,
     onExportFile: (File) -> Unit = {},
     onRestoreFile: (File) -> Unit = {},
-    onBackupExportRequest: () -> Boolean = { true },
     onEpgNow: (Context) -> Unit,
     onAddEpgSource: (String, String) -> Unit = { _, _ -> },
     onToggleEpgSource: (EpgSource) -> Unit = {},
@@ -1226,7 +1215,7 @@ fun SettingsScreen(
     onClearFavorites: () -> Unit = {},
     onClearHistory: () -> Unit = {},
     onDiagnostics: () -> Unit,
-    onSubscription: () -> Unit = {},
+    onSupport: () -> Unit = {},
     onReset: () -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -2365,16 +2354,14 @@ fun SettingsScreen(
                                     subtitle = stringResource(R.string.backup_export_sub),
                                     badge = stringResource(R.string.badge_export),
                                     onClick = {
-                                        if (onBackupExportRequest()) {
-                                            if (hasDocPicker) {
-                                                try {
-                                                    createDoc.launch("nova-backup.json")
-                                                } catch (_: Exception) {
-                                                    showBackupExportDialog = true
-                                                }
-                                            } else {
+                                        if (hasDocPicker) {
+                                            try {
+                                                createDoc.launch("nova-backup.json")
+                                            } catch (_: Exception) {
                                                 showBackupExportDialog = true
                                             }
+                                        } else {
+                                            showBackupExportDialog = true
                                         }
                                     },
                                     onFocus = {
@@ -2484,14 +2471,14 @@ fun SettingsScreen(
                                 )
                             }
 
-                            SettingsCard(title = stringResource(R.string.sec_subscription)) {
+                            SettingsCard(title = stringResource(R.string.sec_support)) {
                                 SettingsActionTile(
-                                    title = stringResource(R.string.subscription_open),
-                                    subtitle = stringResource(R.string.subscription_settings_description),
-                                    badge = stringResource(R.string.badge_manage),
-                                    onClick = onSubscription,
+                                    title = stringResource(R.string.support_open),
+                                    subtitle = stringResource(R.string.support_settings_description),
+                                    badge = stringResource(R.string.badge_open),
+                                    onClick = onSupport,
                                     onFocus = {
-                                        currentHelp = settingHelp(context, R.string.settings_help_subscription_pro_features_title, R.string.settings_help_subscription_pro_features_desc, R.string.settings_help_cat_licensing)
+                                        currentHelp = settingHelp(context, R.string.settings_help_support_title, R.string.settings_help_support_desc, R.string.settings_help_cat_licensing)
                                     },
                                 )
                             }
@@ -2503,6 +2490,12 @@ fun SettingsScreen(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                                Text(
+                                    stringResource(R.string.about_player_only) + " " + stringResource(R.string.first_run_legal),
+                                    color = colors.muted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
 
                                 SettingsActionTile(
