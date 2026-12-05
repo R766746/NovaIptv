@@ -1034,7 +1034,7 @@
     <string name="mobile_live_unmute">Unmute preview</string>
     <string name="mobile_live_fullscreen">Play full screen</string>
     <string name="mobile_live_preview_close">Close preview</string>
-    <string name="mobile_live_no_guide">No guide data</string>
+    <string name="mobile_live_no_guide">No programme information</string>
     <string name="mobile_live_favorite_add">Add to favorites</string>
     <string name="mobile_live_favorite_remove">Remove from favorites</string>
     <string name="mobile_live_favorite_added">Added %1$s to favorites</string>
@@ -1272,7 +1272,7 @@
     <string name="settings_help_cat_hardware_acceleration">Hardware Acceleration</string>
     <string name="settings_help_cat_home_screen">Home Screen</string>
     <string name="settings_help_cat_interface">Interface</string>
-    <string name="settings_help_cat_licensing">Licensing</string>
+    <string name="settings_help_cat_support">Support</string>
     <string name="settings_help_cat_live_display">Live Display</string>
     <string name="settings_help_cat_live_edge">Live Edge</string>
     <string name="settings_help_cat_live_streaming">Live Streaming</string>
@@ -1529,9 +1529,12 @@
     <string name="home_filter_live">Live</string>
     <string name="home_filter_movies">Movies</string>
     <string name="home_filter_series">Shows</string>
-    <string name="home_filter_empty_live">No live channels here yet.</string>
-    <string name="home_filter_empty_movies">No movies here yet.</string>
-    <string name="home_filter_empty_series">No shows here yet.</string>
+    <string name="home_filter_empty_live">No live channels on Home yet. Channels you watch or favourite appear here.</string>
+    <string name="home_filter_empty_movies">No movies on Home yet. Movies you watch or save appear here.</string>
+    <string name="home_filter_empty_series">No shows on Home yet. Shows you watch or save appear here.</string>
+    <string name="home_filter_browse_live">Browse all live channels</string>
+    <string name="home_filter_browse_movies">Browse all movies</string>
+    <string name="home_filter_browse_series">Browse all series</string>
     <string name="home_live_badge">LIVE</string>
     <string name="home_new_episodes">New Episodes</string>
     <string name="home_new_from_provider">New from Provider</string>
@@ -1546,7 +1549,6 @@
 
     <!-- Settings › General: on-device smart features -->
     <string name="smart_features_title">On-Device Smart Features</string>
-    <string name="smart_features_badge">On-device</string>
     <string name="smart_features_cat">On-device smart features</string>
     <string name="smart_features_privacy">Everything below runs 100% on this device. No subscription, no account, and nothing is uploaded to the cloud.</string>
     <string name="smart_search_title">Ask Vesper Smart Search</string>

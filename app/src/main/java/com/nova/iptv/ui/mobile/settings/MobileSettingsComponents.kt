@@ -113,7 +113,7 @@ fun MobileSettingsRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     /** Lines of summary before it is cut with an ellipsis; info rows pass more to show it all. */
-    summaryMaxLines: Int = 2,
+    summaryMaxLines: Int = 4,
 ) {
     val rowModifier = if (onClick != null) {
         modifier

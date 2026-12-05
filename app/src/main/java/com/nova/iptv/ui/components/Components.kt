@@ -515,7 +515,8 @@ fun PosterCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                if (!titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" })
+                // With a caption under the card the title is already there; printing it twice looked broken.
+                if (!titleOnPoster && !showCaption) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" })
             }
             if (titleOnPoster) PosterTitleOverlay(title, dateLabel.ifBlank { if (year > 0) year.toString() else "" }, extraBottom = progress > 0f)
             if (progress > 0f) {
@@ -567,6 +568,8 @@ fun PosterCard(
             if (year > 0) {
                 Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
             }
+            // Room under the caption so the focus ring does not run through the letters.
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -582,8 +585,16 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterTitleOverlay(
         Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
-            .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = if (extraBottom) 11.dp else 7.dp),
+            // Dark well before the text starts: a plain transparent-to-black fade left the first
+            // line over the poster's own title logo and hard to read.
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.4f to Color.Black.copy(alpha = 0.65f),
+                    1f to Color.Black.copy(alpha = 0.9f),
+                ),
+            )
+            .padding(start = 8.dp, end = 8.dp, top = 28.dp, bottom = if (extraBottom) 11.dp else 7.dp),
     ) {
         Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
         if (date.isNotBlank()) Text(date, color = Color.White.copy(0.7f), fontSize = 11.sp)

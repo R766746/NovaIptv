@@ -141,7 +141,8 @@ class HomeDiscoveryRowsTest {
 
         val all = FilteredHome.of(HomeRowFilter.ALL, tonight, home, discovery)
         assertEquals(2, all.continueItems.size)
-        assertEquals(2, all.tonight.size)
+        // The film is on the watchlist row, so Tonight does not repeat it.
+        assertEquals(listOf(livePick), all.tonight)
         assertEquals(listOf(film, show), all.watchlist)
         assertEquals(1, all.newEpisodes.size)
 

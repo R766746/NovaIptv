@@ -12,6 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,7 +145,20 @@ fun SupportScreen(
             .background(colors.background)
             .verticalScroll(rememberScrollState()),
     ) {
-        NovaTopBar(clock24h = clock24h, headline = stringResource(R.string.support_title))
+        if (isTv) {
+            NovaTopBar(clock24h = clock24h, headline = stringResource(R.string.support_title))
+        } else {
+            // Phones get a normal app bar under the status bar instead of the TV clock bar.
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.support_back), tint = colors.onBackground)
+                }
+                Text(stringResource(R.string.support_title), color = colors.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         GlassPanel(
             Modifier
                 .fillMaxWidth()
@@ -157,7 +175,8 @@ fun SupportScreen(
                         TipJarState.Unavailable -> {
                             Muted(stringResource(R.string.support_tips_unavailable))
                             Spacer(Modifier.height(10.dp))
-                            FocusButton(
+                            SupportButton(
+                    isTv,
                                 stringResource(R.string.support_retry),
                                 onRetry,
                                 Modifier.focusRequester(firstFocus),
@@ -175,7 +194,8 @@ fun SupportScreen(
                         Text(text, color = colors.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(18.dp))
-                    FocusButton(
+                    SupportButton(
+                    isTv,
                         stringResource(R.string.support_rate),
                         onRate,
                         if (tips is TipJarState.Loading) Modifier.focusRequester(firstFocus) else Modifier,
@@ -197,7 +217,8 @@ fun SupportScreen(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             links.forEachIndexed { index, link ->
-                                FocusButton(
+                                SupportButton(
+                    isTv,
                                     link.title,
                                     { onOpenLink(link.url) },
                                     (if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).fillMaxWidth(),
@@ -207,12 +228,15 @@ fun SupportScreen(
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
-                FocusButton(
-                    stringResource(R.string.support_back),
-                    onBack,
-                    if (!playBuild && isTv) Modifier.focusRequester(firstFocus) else Modifier,
-                )
+                if (isTv) {
+                    Spacer(Modifier.height(18.dp))
+                    SupportButton(
+                    isTv,
+                        stringResource(R.string.support_back),
+                        onBack,
+                        if (!playBuild) Modifier.focusRequester(firstFocus) else Modifier,
+                    )
+                }
             }
         }
     }
@@ -232,7 +256,8 @@ private fun TipButtons(
                 TipProducts.MEDIUM -> stringResource(R.string.support_tip_medium)
                 else -> stringResource(R.string.support_tip_large)
             }
-            FocusButton(
+            SupportButton(
+                    isTv,
                 stringResource(R.string.support_tip_button, label, option.formattedPrice),
                 { onTip(option.productId) },
                 if (index == 0) base.focusRequester(firstFocus) else base,
@@ -243,6 +268,16 @@ private fun TipButtons(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons(Modifier) }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons(Modifier.fillMaxWidth()) }
+    }
+}
+
+/** TV: the D-pad [FocusButton]. Phone: a standard filled button, full width where the caller asks. */
+@Composable
+private fun SupportButton(isTv: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    if (isTv) {
+        FocusButton(label, onClick, modifier)
+    } else {
+        androidx.compose.material3.Button(onClick = onClick, modifier = modifier) { Text(label) }
     }
 }
 

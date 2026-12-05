@@ -901,7 +901,7 @@ fun MobileSettingsScreen(
                             }
                         },
                         trailing = {
-                            MobileSettingsValueBadge(text = "${padding}m")
+                            MobileSettingsValueBadge(text = stringResource(R.string.runtime_min, padding))
                         },
                     )
 

@@ -779,6 +779,7 @@ fun MobileNavHost(
                             onQueryChange = searchViewModel::onQueryChange,
                             onHitClick = { hit -> navController.navigateToSearchHit(hit, parentalGate) },
                             onMoreClick = { kind -> navController.navigate(MobileScreen.searchCategory(kind, state.query.trim())) },
+                            onBack = { navController.popBackStack() },
                         )
                     }
                     composable(

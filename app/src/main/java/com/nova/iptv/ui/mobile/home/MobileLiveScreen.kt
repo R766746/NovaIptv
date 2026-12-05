@@ -422,7 +422,10 @@ private fun LivePreviewPane(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(4.dp),
+                                .padding(6.dp)
+                                // Dark disc so the icon stays visible over bright video and channel captions.
+                                .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                .size(40.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -436,7 +439,10 @@ private fun LivePreviewPane(
                         onClick = { muted = !muted },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(4.dp),
+                            .padding(6.dp)
+                            // Dark disc so the icon stays visible over bright video and channel captions.
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .size(40.dp),
                     ) {
                         Icon(
                             imageVector = if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
@@ -454,7 +460,10 @@ private fun LivePreviewPane(
                         onClick = onFullscreen,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(4.dp),
+                            .padding(6.dp)
+                            // Dark disc so the icon stays visible over bright video and channel captions.
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .size(40.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Fullscreen,
@@ -665,7 +674,9 @@ private fun MobileGuideChannelRow(
         ) {
             ChannelBadge(channel = channel)
             Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.width(104.dp)) {
+            // Without a guide strip the name gets the whole row, so long names stop being cut off.
+            val noGuide = programs.isEmpty()
+            Column(modifier = if (noGuide) Modifier.weight(1f) else Modifier.width(104.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = if (channel.number > 0) "${channel.number}" else "",
@@ -687,22 +698,21 @@ private fun MobileGuideChannelRow(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+                    maxLines = if (noGuide) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (noGuide) {
+                    Text(
+                        text = stringResource(R.string.mobile_live_no_guide),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(6.dp))
 
-            if (programs.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.mobile_live_no_guide),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp),
-                )
-            } else {
+            if (!noGuide) {
+                Spacer(modifier = Modifier.width(6.dp))
                 LazyRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

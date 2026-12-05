@@ -1569,7 +1569,13 @@ fun SettingsScreen(
                                             }
                                             .glowBorderOnFocus(radius = 14.dp)
                                             .dpadClickable { onUpdate { s -> s.copy(accentArgb = argb) } },
-                                    )
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // The chosen colour shows a tick even when focus is elsewhere.
+                                        if (settings.accentArgb == argb) {
+                                            Text("✓", color = inkOn(Color(argb)), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                             CycleRow(
@@ -2228,7 +2234,8 @@ fun SettingsScreen(
                                         else -> R.string.rec_folder_picker_unavailable
                                     },
                                 ),
-                                badge = stringResource(R.string.badge_browse),
+                                // Without a picker the action only resets to the app folder; "Browse" promised a picker.
+                                badge = if (hasFolderPicker) stringResource(R.string.badge_browse) else null,
                                 onClick = {
                                     if (hasFolderPicker) tree.launch(null)
                                     else onUpdate { s -> s.copy(recTreeUri = "") }
@@ -2351,7 +2358,6 @@ fun SettingsScreen(
                                     SettingsActionTile(
                                         title = stringResource(titleRes),
                                         subtitle = stringResource(descRes),
-                                        badge = stringResource(R.string.smart_features_badge),
                                         onClick = {
                                             currentHelp = settingHelp(context, titleRes, descRes, R.string.smart_features_cat, recRes)
                                         },
@@ -2492,7 +2498,7 @@ fun SettingsScreen(
                                     badge = stringResource(R.string.badge_open),
                                     onClick = onSupport,
                                     onFocus = {
-                                        currentHelp = settingHelp(context, R.string.settings_help_support_title, R.string.settings_help_support_desc, R.string.settings_help_cat_licensing)
+                                        currentHelp = settingHelp(context, R.string.settings_help_support_title, R.string.settings_help_support_desc, R.string.settings_help_cat_support)
                                     },
                                 )
                             }

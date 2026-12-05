@@ -74,6 +74,7 @@ import com.nova.iptv.nav.TvLazyColumn
 import com.nova.iptv.nav.TvLazyRow
 import com.nova.iptv.nav.dpadClickable
 import com.nova.iptv.nav.focusHighlight
+import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.LogoTile
 import com.nova.iptv.ui.components.PosterCard
 import com.nova.iptv.ui.theme.LocalNovaPalette
@@ -158,6 +159,8 @@ internal fun TvHomePane(
     onEpisode: (key: String, NewEpisodePick) -> Unit,
     onExitLeft: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the full Live TV / Movies / Series section for a filter whose Home rows are empty. */
+    onOpenSection: (HomeRowFilter) -> Unit = {},
 ) {
     val colors = LocalNovaPalette.current
     val nowMs = remember(resumeTick, tonight) { System.currentTimeMillis() }
@@ -189,7 +192,10 @@ internal fun TvHomePane(
             }
         }
     }
-    val downToContent = Modifier.focusProperties { if (!rows.isEmpty) down = firstCard.orDefault }
+    val emptyAction = rememberTrackedFocus()
+    val downToContent = Modifier.focusProperties {
+        down = if (!rows.isEmpty) firstCard.orDefault else emptyAction.orDefault
+    }
     // Which row holds the card that Down from the bar lands on.
     val firstRow = when {
         rows.continueItems.isNotEmpty() -> "continue"
@@ -377,12 +383,30 @@ internal fun TvHomePane(
 
         if (rows.isEmpty) {
             item(key = "empty", contentType = "empty") {
-                Text(
-                    stringResource(if (filter == HomeRowFilter.ALL) R.string.tv_home_empty else filterEmptyMessage(filter)),
-                    color = colors.muted,
-                    fontSize = 15.sp,
-                    modifier = Modifier.padding(start = 6.dp, top = 24.dp).testTag("tv_home_empty"),
-                )
+                Column {
+                    Text(
+                        stringResource(if (filter == HomeRowFilter.ALL) R.string.tv_home_empty else filterEmptyMessage(filter)),
+                        color = colors.muted,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(start = 6.dp, top = 24.dp).testTag("tv_home_empty"),
+                    )
+                    // Home only lists what you watched or saved; under a filter, offer the whole
+                    // section instead of a dead end ("No live channels" with 14,901 in the playlist).
+                    if (filter != HomeRowFilter.ALL) {
+                        Spacer(Modifier.height(14.dp))
+                        FocusButton(
+                            stringResource(
+                                when (filter) {
+                                    HomeRowFilter.LIVE -> R.string.home_filter_browse_live
+                                    HomeRowFilter.SERIES -> R.string.home_filter_browse_series
+                                    else -> R.string.home_filter_browse_movies
+                                },
+                            ),
+                            onClick = { onOpenSection(filter) },
+                            modifier = Modifier.padding(start = 6.dp).trackedFocusRequester(emptyAction).then(exitLeft),
+                        )
+                    }
+                }
             }
         }
     }

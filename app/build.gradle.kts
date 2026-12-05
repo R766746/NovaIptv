@@ -57,9 +57,9 @@ val configuredStorePath = rootProject.file("keystore.properties")
     }
     .orEmpty()
 
-// Release counter: 15 = 1.1.5. Play versionCodes are derived from it per form factor
-// (TV 151, phone 152) and must only ever increase.
-val vesperVersionBase = 15
+// Release counter: 16 = 1.1.6. Play versionCodes are derived from it per form factor
+// (TV 161, phone 162) and must only ever increase.
+val vesperVersionBase = 16
 
 val releaseStorePath = configuredStorePath
     .ifBlank { System.getenv("VESPER_KEYSTORE_PATH") ?: "" }
@@ -122,7 +122,7 @@ android {
         // Release number. Each form factor gets its own versionCode (base * 10 + 1 for TV,
         // + 2 for phone) so Google Play can carry both bundles in one release.
         versionCode = vesperVersionBase * 10
-        versionName = "1.1.5"
+        versionName = "1.1.6"
 
         testInstrumentationRunner = "com.nova.iptv.NovaTestRunner"
         vectorDrawables.useSupportLibrary = true
