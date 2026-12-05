@@ -309,7 +309,7 @@ fun ChannelRow(
         if (showNumber) {
             Text(
                 text = channel.number.toString().padStart(3, ' '),
-                color = if (focused) colors.accent else colors.muted,
+                color = if (focused) colors.accentText else colors.muted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.width(40.dp),
@@ -682,7 +682,7 @@ fun PinDialog(
                     val digitsEnteredDesc = stringResource(R.string.pin_digits_entered, value.length, 4)
                     Text(
                         "•".repeat(value.length).padEnd(4, '·'),
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 28.sp,
                         letterSpacing = 8.sp,
                         modifier = Modifier.semantics {

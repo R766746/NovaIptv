@@ -66,4 +66,20 @@ class UserErrorPolicyTest {
         assertFalse(safe.contains("alice"))
         assertTrue(safe.contains("stack trace remains"))
     }
+
+    @Test
+    fun networkErrorsLoseTheServerNameAndAddress() {
+        listOf(
+            "Unable to resolve host \"epg.provider.example\": No address associated with hostname",
+            "Failed to connect to epg.provider.example/203.0.113.7:8080",
+            "failed to connect to epg.provider.example/203.0.113.7 (port 80) from /192.168.1.20 (port 5000) after 10000ms",
+            "CLEARTEXT communication to epg.provider.example not permitted by network security policy",
+            "Hostname epg.provider.example not verified",
+        ).forEach { raw ->
+            val safe = CredentialRedactor.redact(raw)
+            assertFalse(safe, safe.contains("provider.example"))
+            assertFalse(safe, safe.contains("203.0.113.7"))
+            assertFalse(safe, safe.contains("192.168.1.20"))
+        }
+    }
 }

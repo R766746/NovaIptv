@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +57,38 @@ data class NovaPalette(
     val useBlur: Boolean,
 ) {
     val isLight: Boolean get() = background.luminance() > 0.4f
+
+    /**
+     * The accent as a text colour. Accent text sits on the background, surfaces and accent-tinted
+     * chips; light gold on the Light theme's near-white surfaces measured about 2:1. This keeps the
+     * accent's hue but darkens (or, on a dark theme, lightens) it until it reaches 4.5:1 against
+     * the least favourable surface. Fills, borders and icons keep [accent].
+     */
+    val accentText: Color = readableOn(
+        accent,
+        // Light: the darkest surface is an accent-tinted chip on surface2. Dark: surface2 is lightest.
+        if (background.luminance() > 0.4f) accent.copy(alpha = 0.12f).compositeOver(surface2) else surface2,
+        4.5f,
+    )
+}
+
+private fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** [fg] moved toward black (light [bg]) or white (dark [bg]) until it reaches [min] contrast. */
+internal fun readableOn(fg: Color, bg: Color, min: Float): Color {
+    if (contrast(fg, bg) >= min) return fg
+    val target = if (bg.luminance() > 0.4f) Color.Black else Color.White
+    var step = 0.05f
+    while (step <= 1f) {
+        val c = androidx.compose.ui.graphics.lerp(fg, target, step)
+        if (contrast(c, bg) >= min) return c
+        step += 0.05f
+    }
+    return target
 }
 
 val LocalNovaPalette = staticCompositionLocalOf {

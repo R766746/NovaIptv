@@ -1741,7 +1741,7 @@ fun SettingsScreen(
                                 Text(stringResource(R.string.epg_source_picker_unavailable), color = colors.danger, fontSize = 12.sp)
                             }
                             if (epgSourceMessage.isNotBlank()) {
-                                Text(epgSourceMessage, color = colors.accent, fontSize = 12.sp)
+                                Text(epgSourceMessage, color = colors.accentText, fontSize = 12.sp)
                             }
                             Spacer(Modifier.height(14.dp))
                             SettingsGroupHeader(stringResource(R.string.epg_sources))
@@ -1811,7 +1811,7 @@ fun SettingsScreen(
                                     }
                                     Text(
                                         epgRefresh.message,
-                                        color = if (epgRefresh.active) colors.accent else colors.muted,
+                                        color = if (epgRefresh.active) colors.accentText else colors.muted,
                                         fontSize = 13.sp,
                                     )
                                 }
@@ -2450,7 +2450,7 @@ fun SettingsScreen(
                                         }
                                         Text(
                                             enrich.message,
-                                            color = if (enrich.running) colors.accent else colors.muted,
+                                            color = if (enrich.running) colors.accentText else colors.muted,
                                             fontSize = 13.sp,
                                             modifier = Modifier.weight(1f).fillMaxWidth(),
                                             maxLines = 4,

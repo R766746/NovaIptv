@@ -574,7 +574,7 @@ private fun ChannelEditorRow(
         ) {
             Text(
                 "#${channel.number}",
-                color = if (item.numberOverridden) colors.accent else colors.onBackground,
+                color = if (item.numberOverridden) colors.accentText else colors.onBackground,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )

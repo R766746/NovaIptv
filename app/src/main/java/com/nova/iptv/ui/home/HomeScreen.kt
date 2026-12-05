@@ -1184,7 +1184,7 @@ private fun GroupPane(
         if (reordering) {
             Text(
                 stringResource(R.string.reorder_hint_active),
-                color = colors.accent,
+                color = colors.accentText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 6.dp),
@@ -2151,7 +2151,7 @@ fun ChangeChannelNumberDialog(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("#", color = colors.accent, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("#", color = colors.accentText, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
                         TvTextField(
                             value = input,

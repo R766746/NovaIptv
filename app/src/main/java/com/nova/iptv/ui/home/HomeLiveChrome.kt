@@ -173,7 +173,7 @@ internal fun LiveProgramDialog(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.58f)), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(860.dp)) {
                 Column(Modifier.padding(24.dp)) {
-                    Text(channel.name, color = colors.accent, fontSize = 13.sp, maxLines = 1)
+                    Text(channel.name, color = colors.accentText, fontSize = 13.sp, maxLines = 1)
                     Spacer(Modifier.height(5.dp))
                     Text(program.title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(TimeFmt.range(program.startMs, program.endMs, clock24h), color = colors.muted, fontSize = 13.sp)

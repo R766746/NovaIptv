@@ -235,7 +235,7 @@ fun BackupExportDialog(
                             )
                             Text(
                                 defaultFileName,
-                                color = colors.accent,
+                                color = colors.accentText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -404,7 +404,7 @@ private fun DestinationCard(
         Column(Modifier.weight(1f)) {
             Text(
                 location.name,
-                color = if (selected) colors.accent else colors.onBackground,
+                color = if (selected) colors.accentText else colors.onBackground,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -826,7 +826,7 @@ fun BackupRestoreDialog(
                         if (pickerFailed) {
                             Text(
                                 stringResource(R.string.backup_import_pick_failed),
-                                color = colors.accent,
+                                color = colors.accentText,
                                 fontSize = 12.sp,
                             )
                         }
@@ -996,7 +996,7 @@ private fun BackupFileCard(
             ) {
                 Text(
                     item.locationLabel,
-                    color = colors.accent,
+                    color = colors.accentText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )

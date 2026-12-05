@@ -223,7 +223,7 @@ internal fun PlaylistsPane(
             Column(Modifier.weight(1f)) {
                 Text(
                     playlistSync.userMessage(),
-                    color = if (playlistSync.active) colors.accent else if (playlistSync.stage == ImportProgress.Stage.ERROR) colors.danger else colors.muted,
+                    color = if (playlistSync.active) colors.accentText else if (playlistSync.stage == ImportProgress.Stage.ERROR) colors.danger else colors.muted,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -299,7 +299,7 @@ internal fun PlaylistsPane(
                 if (active) {
                     Text(
                         stringResource(R.string.playlist_active),
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -330,7 +330,7 @@ internal fun PlaylistsPane(
                                 com.nova.iptv.ui.components.CenteredProgressIndicator(Modifier.size(18.dp))
                                 Text(
                                     stringResource(R.string.playlist_updating),
-                                    color = colors.accent,
+                                    color = colors.accentText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -422,7 +422,7 @@ internal fun PlaylistsPane(
                         )
                     }
                     if (activePlaylistId == scopeId) {
-                        Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.playlist_active), color = colors.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -883,7 +883,7 @@ private fun ValueChip(text: String, focused: Boolean) {
     ) {
         Text(
             text,
-            color = if (focused) onTint else colors.accent,
+            color = if (focused) onTint else colors.accentText,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -942,7 +942,7 @@ internal fun ToggleRow(
         Spacer(Modifier.width(16.dp))
         Text(
             if (value) on else off,
-            color = if (value) colors.accent else colors.muted,
+            color = if (value) colors.accentText else colors.muted,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -1065,7 +1065,7 @@ internal fun SettingsGroupHeader(text: String, modifier: Modifier = Modifier) {
     val colors = LocalNovaPalette.current
     Text(
         text.uppercase(),
-        color = colors.accent,
+        color = colors.accentText,
         fontSize = 12.sp,
         letterSpacing = 1.3.sp,
         fontWeight = FontWeight.SemiBold,
@@ -1105,7 +1105,7 @@ internal fun SettingsInspectorPane(
                 )
                 Text(
                     text = (help?.category ?: stringResource(R.string.settings_inspector_title)).uppercase(),
-                    color = colors.accent,
+                    color = colors.accentText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.4.sp,
@@ -1145,7 +1145,7 @@ internal fun SettingsInspectorPane(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_recommendation).uppercase(),
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp,
@@ -1250,7 +1250,7 @@ internal fun SettingsActionTile(
             ) {
                 Text(
                     badge,
-                    color = if (focused) onTint else if (isDanger) colors.danger else colors.accent,
+                    color = if (focused) onTint else if (isDanger) colors.danger else colors.accentText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
