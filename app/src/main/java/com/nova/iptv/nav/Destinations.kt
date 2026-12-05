@@ -14,8 +14,6 @@ object Routes {
     const val Guide = "guide"
     const val GuideProgram = "guide/program/{programId}"
     const val Player = "player/{targetJson}"
-    const val Movies = "movies"
-    const val Series = "series"
     const val Detail = "detail/{kind}/{id}"
     const val Recordings = "recordings"
     const val Search = "search"

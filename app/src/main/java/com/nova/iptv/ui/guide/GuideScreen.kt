@@ -438,7 +438,7 @@ fun GuideScreen(
                     ) {
                         Text(
                             text = NumericChannelJumpPolicy.formatPreviewLabel(digitBuffer, candidateName),
-                            color = if (candidateName != null) colors.accent else colors.onBackground,
+                            color = if (candidateName != null) colors.accentText else colors.onBackground,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
@@ -606,7 +606,7 @@ private fun GuideToolbar(
             Text(
                 health +
                     state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
-                color = if (state.refreshing) colors.accent else colors.muted,
+                color = if (state.refreshing) colors.accentText else colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -803,7 +803,7 @@ private fun NoInformationCell(
             Column(Modifier.padding(horizontal = 12.dp)) {
                 Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp, maxLines = 1)
                 if (focused) {
-                    Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp, maxLines = 1)
+                    Text(stringResource(R.string.guide_hold_assign), color = colors.accentText, fontSize = 10.sp, maxLines = 1)
                 }
             }
         }
@@ -939,7 +939,7 @@ private fun ProgramCell(
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(program.progress(now)).height(2.dp).background(colors.accent))
         }
         if (catchup) {
-            Text(stringResource(R.string.catchup_badge), color = colors.accent, fontSize = 9.sp, modifier = Modifier.align(Alignment.TopEnd))
+            Text(stringResource(R.string.catchup_badge), color = colors.accentText, fontSize = 9.sp, modifier = Modifier.align(Alignment.TopEnd))
         }
     }
 }
@@ -993,14 +993,14 @@ private fun ProgramInfoDialog(
                         .distinct()
                         .joinToString(" · ")
                     if (categoryLabel.isNotBlank()) {
-                        Text(categoryLabel, color = colors.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(categoryLabel, color = colors.accentText, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                     val metadata = listOf(program.episode, program.subTitle, program.rating).filter(String::isNotBlank)
                     if (metadata.isNotEmpty()) {
                         Text(metadata.joinToString("  ·  "), color = colors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (catchupAvailable && expiresAt != null && expiresAt != Long.MAX_VALUE) {
-                        Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accent, fontSize = 11.sp)
+                        Text(stringResource(R.string.guide_catchup_until, formatDateTime(expiresAt)), color = colors.accentText, fontSize = 11.sp)
                     }
                     if (debug) {
                         Text(
@@ -1029,7 +1029,7 @@ private fun ProgramInfoDialog(
                         if (recordingScheduled) {
                             Text(
                                 stringResource(R.string.guide_recording_scheduled),
-                                color = colors.accent,
+                                color = colors.accentText,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             )
@@ -1039,7 +1039,7 @@ private fun ProgramInfoDialog(
                         if (seriesRecordingScheduled) {
                             Text(
                                 stringResource(R.string.guide_series_recording_scheduled),
-                                color = colors.accent,
+                                color = colors.accentText,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             )

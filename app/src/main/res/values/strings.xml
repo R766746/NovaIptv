@@ -289,7 +289,6 @@
     <string name="reorder_hint">Hold OK to rearrange folders</string>
     <string name="reorder_hint_active">▲▼ move folder · OK save · Back cancel</string>
     <string name="episode_no_description">No episode description from the provider.</string>
-    <string name="series_overview_label">SERIES OVERVIEW</string>
     <string name="episode_play_hint">Press OK on an episode to play</string>
     <string name="state_off">Off</string>
     <string name="lang_stream_default">Stream default</string>
@@ -1174,8 +1173,13 @@
     <string name="player_sync_offset_minus">-100ms</string>
     <string name="player_sync_offset_plus">+100ms</string>
     <string name="player_sync_reset">Reset (0ms)</string>
-    <string name="playlist_detected_format">Detected Format: %1$s</string>
+    <string name="playlist_detected_format">Detected format: %1$s</string>
     <string name="playlist_format_override">Override</string>
+    <string name="playlist_chosen_format">Format: %1$s</string>
+    <string name="playlist_format_m3u">M3U</string>
+    <string name="playlist_format_xtream">Xtream Codes</string>
+    <string name="playlist_format_stalker">Stalker portal</string>
+    <string name="playlist_format_1stream">1Stream</string>
     <string name="playlist_advanced_settings">Advanced Settings</string>
 
     <!-- Settings action badges and subtitles -->

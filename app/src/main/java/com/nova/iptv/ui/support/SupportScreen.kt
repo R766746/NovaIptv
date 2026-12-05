@@ -191,7 +191,7 @@ fun SupportScreen(
                             TipEvent.PENDING -> stringResource(R.string.support_pending)
                             TipEvent.FAILED -> stringResource(R.string.support_failed)
                         }
-                        Text(text, color = colors.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text, color = colors.accentText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(18.dp))
                     SupportButton(

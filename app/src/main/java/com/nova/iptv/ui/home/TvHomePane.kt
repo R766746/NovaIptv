@@ -598,7 +598,7 @@ internal fun PrivateTag(modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Outlined.Lock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(5.dp))
-        Text(stringResource(R.string.ask_vesper_private), color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(R.string.ask_vesper_private), color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -698,7 +698,7 @@ private fun ChannelCard(
         ) {
             Text(
                 stringResource(R.string.home_live_badge),
-                color = colors.accent,
+                color = colors.accentText,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier

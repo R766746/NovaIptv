@@ -103,27 +103,6 @@ private const val SIMILAR_LIMIT = 24
 /** Playlist+kind pairs whose catalog genres were already fetched in this app run. */
 private val genreHydrationTried: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-@OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class VodGridViewModel @Inject constructor(
-    private val repo: PlaylistRepository,
-    settings: SettingsRepository,
-) : ViewModel() {
-    private val activePlaylistId = combine(settings.settings, repo.browsingScopes()) { current, available ->
-        com.nova.iptv.core.util.ActivePlaylistPolicy.resolve(current.lastPlaylistId, available.map { it.id })
-    }.distinctUntilChanged()
-
-    val movies: StateFlow<List<VodItem>> = activePlaylistId.flatMapLatest {
-        repo.vod(it, VodKind.MOVIE.name)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-
-    val series: StateFlow<List<VodItem>> = activePlaylistId.flatMapLatest {
-        repo.vod(it, VodKind.SERIES.name)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(4_000), emptyList())
-
-    val clock24h = settings.settings
-}
-
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
@@ -432,79 +411,6 @@ class DetailViewModel @Inject constructor(
 }
 
 @Composable
-fun MoviesRoute(onDetail: (String) -> Unit, onBack: () -> Unit, vm: VodGridViewModel = hiltViewModel()) {
-    val items by vm.movies.collectAsStateWithLifecycle()
-    val settings by vm.clock24h.collectAsStateWithLifecycle()
-    VodGridScreen(stringResource(R.string.cat_movies), stringResource(R.string.empty_movies), items, settings.clock24h, settings.posterSize, onDetail, onBack)
-}
-
-@Composable
-fun SeriesRoute(onDetail: (String) -> Unit, onBack: () -> Unit, vm: VodGridViewModel = hiltViewModel()) {
-    val items by vm.series.collectAsStateWithLifecycle()
-    val settings by vm.clock24h.collectAsStateWithLifecycle()
-    VodGridScreen(stringResource(R.string.cat_series), stringResource(R.string.empty_series), items, settings.clock24h, settings.posterSize, onDetail, onBack)
-}
-
-@Composable
-fun VodGridScreen(
-    title: String,
-    emptyMessage: String,
-    items: List<VodItem>,
-    clock24h: Boolean,
-    posterSize: PosterSize,
-    onDetail: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    val colors = LocalNovaPalette.current
-    val posterWidth = when (posterSize) {
-        PosterSize.SMALL -> 112.dp
-        PosterSize.MEDIUM -> 132.dp
-        PosterSize.LARGE -> 156.dp
-    }
-    var focused by remember { mutableStateOf<VodItem?>(null) }
-    val fade by animateFloatAsState(if (focused?.backdropUrl.isNullOrBlank()) 0f else 1f, label = "bd")
-    Box(Modifier.fillMaxSize().background(colors.background)) {
-        focused?.backdropUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            AsyncImage(url, null, Modifier.fillMaxSize().alpha(0.22f * fade), contentScale = ContentScale.Crop)
-        }
-        Column {
-            NovaTopBar(clock24h)
-            Text(title, color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
-            if (items.isEmpty()) {
-                EmptyState(
-                    emptyMessage,
-                    stringResource(R.string.empty_vod_hint),
-                    actionLabel = stringResource(R.string.cd_back),
-                    onAction = onBack,
-                )
-            } else {
-                TvLazyVerticalGrid(
-                    columns = GridCells.Adaptive(posterWidth),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-                    contentPadding = PaddingValues(12.dp),
-                ) {
-                    items(items.size, key = { items[it].id }, contentType = { "poster" }) { idx ->
-                        val item = items[idx]
-                        PosterCard(
-                            title = item.title,
-                            year = item.year,
-                            posterUrl = item.posterUrl,
-                            posterKey = item.id,
-                            rating = item.rating,
-                            progress = 0f,
-                            onClick = { onDetail(item.id) },
-                            modifier = Modifier.padding(6.dp),
-                            posterWidth = posterWidth,
-                            dateLabel = item.dateLabel(),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun DetailRoute(
     kind: String,
     id: String,
@@ -722,7 +628,7 @@ fun DetailRoute(
                             upcoming.episode,
                             TimeFmt.day(upcoming.airMs),
                         ),
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -934,7 +840,7 @@ private fun EpisodeRow(
                     } else {
                         TimeFmt.day(episode.airMs)
                     },
-                    color = if (episode.airMs > System.currentTimeMillis()) colors.accent else colors.muted,
+                    color = if (episode.airMs > System.currentTimeMillis()) colors.accentText else colors.muted,
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
@@ -949,7 +855,7 @@ private fun EpisodeRow(
                 }
                 partial -> {
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.resume), color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.resume), color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -996,7 +902,7 @@ private fun EpisodeInfoPanel(
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
                 stringResource(R.string.season, episode.season) + "  ·  E${episode.episode.toString().padStart(2, '0')}",
-                color = colors.accent,
+                color = colors.accentText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp,
@@ -1018,7 +924,7 @@ private fun EpisodeInfoPanel(
                     } else {
                         TimeFmt.day(episode.airMs)
                     },
-                    color = if (episode.airMs > System.currentTimeMillis()) colors.accent else colors.muted,
+                    color = if (episode.airMs > System.currentTimeMillis()) colors.accentText else colors.muted,
                     fontSize = 12.sp,
                 )
             }

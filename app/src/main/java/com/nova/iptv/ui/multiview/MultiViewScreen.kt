@@ -270,7 +270,7 @@ private fun MultiViewTile(
         if (lowerQualityFeed) {
             Text(
                 stringResource(R.string.multiview_optimized_feed),
-                color = colors.accent,
+                color = colors.accentText,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                     .background(colors.background.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
@@ -280,7 +280,7 @@ private fun MultiViewTile(
         if (focused) {
             Text(
                 stringResource(R.string.multiview_audio_active),
-                color = colors.accent,
+                color = colors.accentText,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                     .background(colors.background.copy(alpha = 0.78f), RoundedCornerShape(5.dp))

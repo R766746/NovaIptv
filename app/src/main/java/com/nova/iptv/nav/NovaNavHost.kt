@@ -57,8 +57,6 @@ import com.nova.iptv.ui.support.openPlayListing
 import com.nova.iptv.ui.theme.NovaTheme
 import com.nova.iptv.ui.theme.novaColors
 import com.nova.iptv.ui.vod.DetailRoute
-import com.nova.iptv.ui.vod.MoviesRoute
-import com.nova.iptv.ui.vod.SeriesRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -417,22 +415,6 @@ fun NovaNav(
                         onGuide = { go(Routes.Guide) },
                         onMulti = { go(Routes.MultiView) },
                         onZapTarget = { nav.navigate(Routes.player(it)) { popUpTo(Routes.Player) { inclusive = true } } },
-                    )
-                }
-                composable(Routes.Movies) {
-                    MoviesRoute(
-                        onDetail = { id ->
-                            parentalGate.openVod(id) { nav.navigate(Routes.detail("movie", id)) }
-                        },
-                        onBack = { nav.popBackStack() },
-                    )
-                }
-                composable(Routes.Series) {
-                    SeriesRoute(
-                        onDetail = { id ->
-                            parentalGate.openVod(id) { nav.navigate(Routes.detail("series", id)) }
-                        },
-                        onBack = { nav.popBackStack() },
                     )
                 }
                 composable(

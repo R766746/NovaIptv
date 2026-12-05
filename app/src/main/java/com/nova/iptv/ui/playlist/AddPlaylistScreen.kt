@@ -58,6 +58,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -92,6 +95,7 @@ import com.nova.iptv.data.playlist.ImportException
 import com.nova.iptv.data.playlist.PlaylistImporter
 import com.nova.iptv.data.playlist.PlaylistRepository
 import com.nova.iptv.data.playlist.PlaylistUrlNormalizer
+import com.nova.iptv.core.util.cancellableRunCatching
 import com.nova.iptv.data.playlist.stalker.StalkerPortalClient
 import com.nova.iptv.domain.model.ImportProgress
 import com.nova.iptv.nav.PlayTarget
@@ -105,6 +109,7 @@ import com.nova.iptv.ui.settings.BackupRestoreDialog
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -180,60 +185,49 @@ class AddPlaylistViewModel @Inject constructor(
         mediaSearchQuery = query
     }
 
+    // One folder listing in flight at a time. Opening a folder and pressing Back used to start two
+    // independent loads; on a slow USB drive the older one could finish last and show a
+    // subfolder's files under the parent's path.
+    private var folderJob: Job? = null
+
+    private fun showFolder(path: String?) {
+        folderJob?.cancel()
+        isMediaLoading = true
+        folderJob = viewModelScope.launch {
+            val nodes = cancellableRunCatching {
+                if (path == null) localMedia.getStorageRoots() else localMedia.getFolderContents(path)
+            }
+            // Publish only for the folder still on screen.
+            if (path == currentFolderPath) {
+                nodes.onSuccess { folderNodes = it }
+                isMediaLoading = false
+            }
+        }
+    }
+
     fun loadLocalMedia() {
         viewModelScope.launch {
             isMediaLoading = true
-            runCatching {
+            cancellableRunCatching {
                 localVideos = localMedia.getVideos()
                 localAudio = localMedia.getAudio()
-                folderNodes = if (currentFolderPath == null) {
-                    localMedia.getStorageRoots()
-                } else {
-                    localMedia.getFolderContents(currentFolderPath!!)
-                }
             }
-            isMediaLoading = false
+            showFolder(currentFolderPath)
         }
     }
 
     fun openFolder(path: String, name: String) {
-        viewModelScope.launch {
-            isMediaLoading = true
-            folderHistory.add(currentFolderPath to currentFolderName)
-            currentFolderPath = path
-            currentFolderName = name
-            runCatching {
-                folderNodes = localMedia.getFolderContents(path)
-            }
-            isMediaLoading = false
-        }
+        folderHistory.add(currentFolderPath to currentFolderName)
+        currentFolderPath = path
+        currentFolderName = name
+        showFolder(path)
     }
 
     fun navigateUpFolder() {
-        viewModelScope.launch {
-            if (folderHistory.isNotEmpty()) {
-                val (prevPath, prevName) = folderHistory.removeAt(folderHistory.lastIndex)
-                currentFolderPath = prevPath
-                currentFolderName = prevName
-                isMediaLoading = true
-                runCatching {
-                    folderNodes = if (prevPath == null) {
-                        localMedia.getStorageRoots()
-                    } else {
-                        localMedia.getFolderContents(prevPath)
-                    }
-                }
-                isMediaLoading = false
-            } else {
-                currentFolderPath = null
-                currentFolderName = null
-                isMediaLoading = true
-                runCatching {
-                    folderNodes = localMedia.getStorageRoots()
-                }
-                isMediaLoading = false
-            }
-        }
+        val (prevPath, prevName) = folderHistory.removeLastOrNull() ?: (null to null)
+        currentFolderPath = prevPath
+        currentFolderName = prevName
+        showFolder(prevPath)
     }
 
     fun importM3u(name: String, url: String, epg: String, ua: String, onDone: () -> Unit) {
@@ -477,7 +471,7 @@ fun AddPlaylistRoute(
                 Column(Modifier.padding(end = 12.dp)) {
                     Text(
                         stringResource(R.string.app_mark),
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 5.sp,
@@ -556,7 +550,7 @@ fun AddPlaylistRoute(
                     if (vm.isRestoring) {
                         Text(
                             stringResource(R.string.backup_restoring),
-                            color = colors.accent,
+                            color = colors.accentText,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(top = 12.dp),
@@ -798,7 +792,7 @@ private fun ModeTile(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = label,
-                color = if (isFocused) colors.accent else colors.onBackground,
+                color = if (isFocused) colors.accentText else colors.onBackground,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
@@ -901,11 +895,19 @@ private fun SmartForm(
     var epg by rememberSaveable { mutableStateOf("") }
     var ua by rememberSaveable { mutableStateOf("") }
     var forceType by rememberSaveable { mutableStateOf<String?>(null) }
+    // A pasted get.php / player_api.php link is shortened to its address and its username and
+    // password move to their own fields. The full link is kept so that choosing M3U still sends
+    // every query parameter the provider needs (type, output, …).
+    var pastedLink by rememberSaveable { mutableStateOf<String?>(null) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var attemptedSubmit by rememberSaveable { mutableStateOf(false) }
     val colors = LocalNovaPalette.current
     val nameFocus = remember { FocusRequester() }
     val submitFocus = remember { FocusRequester() }
+    // Override is a small button at the left under a full-width field, so geometric focus search
+    // jumped from the URL field straight past it. Wire it into the vertical order explicitly.
+    val overrideFocus = remember { FocusRequester() }
+    val belowOverride = Modifier.focusProperties { up = overrideFocus }
     // Land focus on the first field: a TV form that opens with nothing focused looks dead until
     // the user presses a direction key.
     LaunchedEffect(Unit) {
@@ -921,6 +923,13 @@ private fun SmartForm(
         else -> "M3U"
     }
     val normalizedUrl = PlaylistUrlNormalizer.normalize(url)
+    // The M3U address: the pasted link with the current username and password, while the URL
+    // field still holds the address it was shortened to; otherwise what is in the field.
+    val m3uUrl = pastedLink
+        ?.takeIf { it.substringBefore('?') == url.trim() }
+        ?.let { AddPlaylistLinks.withCredentials(it, user, pass) }
+        ?.let(PlaylistUrlNormalizer::normalize)
+        ?: normalizedUrl
     val normalizedPortalUrl = PlaylistUrlNormalizer.normalizePortal(url)
     val normalizedEpgUrl = if (epg.isBlank()) "" else PlaylistUrlNormalizer.normalize(epg)
     val needsCredentials = detectedType == "XTREAM" || detectedType == "1STREAM"
@@ -948,6 +957,7 @@ private fun SmartForm(
                 if (!p.isNullOrBlank()) pass = p
                 val cleanUrl = trimmed.substringBefore('?')
                 if (cleanUrl != trimmed && cleanUrl.isNotBlank()) {
+                    pastedLink = trimmed
                     url = cleanUrl
                 }
             }
@@ -971,6 +981,7 @@ private fun SmartForm(
             stringResource(R.string.field_url),
             url,
             isError = attemptedSubmit && invalidUrl,
+            fieldModifier = Modifier.focusProperties { down = overrideFocus },
         ) { url = it }
 
         Row(
@@ -978,11 +989,28 @@ private fun SmartForm(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Nothing is detected from an empty field.
-            if (url.isNotBlank()) {
-                Text(stringResource(R.string.playlist_detected_format, detectedType), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            // Nothing is detected from an empty field, but a format chosen with Override is always
+            // shown (Xtream and 1Stream have identical fields), and announced when it changes.
+            val typeName = when (detectedType) {
+                "XTREAM" -> stringResource(R.string.playlist_format_xtream)
+                "STALKER" -> stringResource(R.string.playlist_format_stalker)
+                "1STREAM" -> stringResource(R.string.playlist_format_1stream)
+                else -> stringResource(R.string.playlist_format_m3u)
             }
-            FocusButton(stringResource(R.string.playlist_format_override), onClick = {
+            if (forceType != null || url.isNotBlank()) {
+                Text(
+                    if (forceType != null) {
+                        stringResource(R.string.playlist_chosen_format, typeName)
+                    } else {
+                        stringResource(R.string.playlist_detected_format, typeName)
+                    },
+                    color = colors.accentText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            FocusButton(stringResource(R.string.playlist_format_override), modifier = Modifier.focusRequester(overrideFocus), onClick = {
                 forceType = when (detectedType) {
                     "M3U" -> "XTREAM"
                     "XTREAM" -> "STALKER"
@@ -997,6 +1025,7 @@ private fun SmartForm(
                 stringResource(R.string.field_username),
                 user,
                 isError = attemptedSubmit && user.isBlank(),
+                fieldModifier = belowOverride,
             ) { user = it }
             Field(
                 stringResource(R.string.field_password),
@@ -1009,6 +1038,7 @@ private fun SmartForm(
                 stringResource(R.string.field_mac_address),
                 mac,
                 isError = attemptedSubmit && !validMac,
+                fieldModifier = belowOverride,
             ) { mac = it }
         } else {
             // M3U advanced. This row used to be a bare dpadClickable Text: focus moved onto it
@@ -1020,6 +1050,7 @@ private fun SmartForm(
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surface2)
                     .border(1.dp, colors.muted.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .then(belowOverride)
                     .onFocusChanged { advancedFocused = it.isFocused }
                     .focusHighlight(
                         cornerRadius = 10.dp,
@@ -1032,7 +1063,7 @@ private fun SmartForm(
             ) {
                 Text(
                     stringResource(R.string.playlist_advanced_settings),
-                    color = if (advancedFocused) colors.accent else colors.onBackground,
+                    color = if (advancedFocused) colors.accentText else colors.onBackground,
                     fontSize = 12.sp,
                     fontWeight = if (advancedFocused) FontWeight.SemiBold else FontWeight.Medium,
                     modifier = Modifier.weight(1f),
@@ -1090,7 +1121,7 @@ private fun SmartForm(
                             "XTREAM" -> vm.importXtream(name, normalizedPortalUrl.orEmpty(), user, pass, onDone)
                             "1STREAM" -> vm.import1Stream(name, normalizedPortalUrl.orEmpty(), user, pass, onDone)
                             "STALKER" -> vm.importStalker(name, normalizedUrl, normalizedMac, onDone)
-                            else -> vm.importM3u(name, normalizedUrl, normalizedEpgUrl.orEmpty(), ua, onDone)
+                            else -> vm.importM3u(name, m3uUrl ?: normalizedUrl, normalizedEpgUrl.orEmpty(), ua, onDone)
                         }
                     }
                 },
@@ -1181,7 +1212,7 @@ private fun MobileLoginForm(
                 ) {
                     Text(
                         url,
-                        color = colors.accent,
+                        color = colors.accentText,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
@@ -1199,7 +1230,7 @@ private fun MobileLoginForm(
                             )
                             Text(
                                 code,
-                                color = colors.accent,
+                                color = colors.accentText,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = FontFamily.Monospace,
@@ -1223,7 +1254,7 @@ private fun MobileLoginForm(
                     )
                     Text(
                         vm.mobileSetupMessage ?: stringResource(R.string.mobile_setup_waiting),
-                        color = if (vm.mobileSetupMessage != null) colors.accent else colors.onBackground,
+                        color = if (vm.mobileSetupMessage != null) colors.accentText else colors.onBackground,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -1397,6 +1428,7 @@ private fun Field(
     modifier: Modifier = Modifier,
     secret: Boolean = false,
     isError: Boolean = false,
+    fieldModifier: Modifier = Modifier,
     onChange: (String) -> Unit,
 ) {
     val colors = LocalNovaPalette.current
@@ -1424,6 +1456,7 @@ private fun Field(
                 onValueChange = onChange,
                 modifier = Modifier
                     .weight(1f)
+                    .then(fieldModifier)
                     .onFocusChanged { focused = it.isFocused }
                     .background(colors.surface2, RoundedCornerShape(10.dp))
                     .border(
@@ -1491,3 +1524,24 @@ internal object AddPlaylistBackPolicy {
     }
 }
 
+/** Link helpers for the Add playlist form. */
+internal object AddPlaylistLinks {
+    /**
+     * [link] with its username/password (or user/pass) query values replaced by [user] and [pass],
+     * so edits made in the form after pasting still reach the M3U request. Other parameters and
+     * their order are kept; a link without those parameters is returned unchanged.
+     */
+    fun withCredentials(link: String, user: String, pass: String): String {
+        val base = link.substringBefore('?')
+        val query = link.substringAfter('?', "")
+        if (query.isEmpty()) return link
+        val parts = query.split('&').map { part ->
+            when (part.substringBefore('=').lowercase()) {
+                "username", "user" -> part.substringBefore('=') + "=" + java.net.URLEncoder.encode(user, "UTF-8")
+                "password", "pass" -> part.substringBefore('=') + "=" + java.net.URLEncoder.encode(pass, "UTF-8")
+                else -> part
+            }
+        }
+        return base + "?" + parts.joinToString("&")
+    }
+}

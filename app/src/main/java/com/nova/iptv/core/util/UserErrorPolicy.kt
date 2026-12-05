@@ -83,7 +83,17 @@ object CredentialRedactor {
         """(?i)\b(password|passwd|pwd|username|user|mac|token|api[_-]?key|authorization|auth|signature|sig)\s*[=:]\s*[^\s,;&]+""",
     )
 
+    // Network exceptions name the server without a scheme, so URI misses them:
+    // Unable to resolve host "x", Failed to connect to x/1.2.3.4:80, CLEARTEXT communication to x,
+    // Hostname x not verified.
+    private val HOST_PHRASE = Regex(
+        """(?i)\b(resolve host|connect to|communication to|hostname)\s+"?[^\s"]+"?""",
+    )
+    private val IPV4 = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b""")
+
     fun redact(text: String): String = text
         .replace(URI, "<uri-redacted>")
+        .replace(HOST_PHRASE) { match -> "${match.groupValues[1]} <host>" }
+        .replace(IPV4, "<ip>")
         .replace(SECRET_FIELD) { match -> "${match.groupValues[1]}=***" }
 }

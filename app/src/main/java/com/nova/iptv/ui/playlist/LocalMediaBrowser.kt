@@ -180,7 +180,7 @@ fun LocalMediaBrowser(
                     if (hasPermission && vm.currentFolderName != null) {
                         Text(
                             vm.currentFolderName.orEmpty(),
-                            color = colors.accent,
+                            color = colors.accentText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -428,7 +428,7 @@ private fun VideoCard(
                     if (item.durationMs > 0L) {
                         Text(
                             item.formattedDuration,
-                            color = colors.accent,
+                            color = colors.accentText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -500,7 +500,7 @@ private fun AudioCard(
                     if (item.durationMs > 0L) {
                         Text(
                             item.formattedDuration,
-                            color = colors.accent,
+                            color = colors.accentText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -582,7 +582,7 @@ private fun StorageNodeCard(
                     } else {
                         node.formattedSize
                     },
-                    color = if (node.isPlaylistFile) colors.accent else colors.muted,
+                    color = if (node.isPlaylistFile) colors.accentText else colors.muted,
                     fontSize = 11.sp,
                 )
             }
@@ -655,7 +655,7 @@ private fun TabButton(
         )
         Text(
             label,
-            color = if (selected) colors.accent else colors.onBackground,
+            color = if (selected) colors.accentText else colors.onBackground,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
