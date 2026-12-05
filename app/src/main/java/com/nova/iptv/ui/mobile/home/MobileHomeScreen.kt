@@ -1131,7 +1131,9 @@ fun MobileHomeScreen(
                             }
                         }
                     }
-                    if (!state.firstRun && homeFilter == HomeRowFilter.ALL && (myList.itemCount > 0 || myListPending)) {
+                    // Reserve the placeholder only when the watchlist has titles: an empty watchlist otherwise
+                    // showed three blank cards under "My List".
+                    if (!state.firstRun && homeFilter == HomeRowFilter.ALL && (myList.itemCount > 0 || (myListPending && watchlist.isNotEmpty()))) {
                         item(key = "my-list") {
                             Column {
                                 MobileHomeRailHeader(
@@ -1702,9 +1704,13 @@ fun MobileVodCard(
     vod: VodItem,
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier.width(MobileDimens.PosterWidth),
+    showTitle: Boolean = false,
 ) {
+    // Grids show the title under the poster: language versions of one film share the same artwork,
+    // and non-Latin posters are unreadable for many users.
+    Column(modifier = modifier) {
     Box(
-        modifier = modifier.aspectRatio(2f / 3f)
+        modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
     ) {
         androidx.compose.material3.Card(
             onClick = onClick,
@@ -1737,6 +1743,18 @@ fun MobileVodCard(
             rating = vod.rating,
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
         )
+    }
+    if (showTitle) {
+        Text(
+            text = vod.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+        )
+    }
     }
 }
 

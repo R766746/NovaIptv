@@ -171,9 +171,32 @@ internal fun ManualRecordingDialog(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Text(stringResource(R.string.rec_manual_start), color = colors.muted, fontSize = 12.sp)
-                        Text(TimeFmt.dateTime(startMs, clock24h), color = colors.onBackground, fontSize = 16.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.rec_manual_start), color = colors.muted, fontSize = 12.sp)
+                                Text(TimeFmt.dateTime(startMs, clock24h), color = colors.onBackground, fontSize = 16.sp)
+                            }
+                            FocusButton(
+                                stringResource(R.string.rec_manual_time_back),
+                                onClick = {
+                                    startMs = ManualRecordingPolicy.clampStart(
+                                        startMs - TimeUnit.MINUTES.toMillis(ManualRecordingPolicy.STEP_MINUTES.toLong()),
+                                        System.currentTimeMillis(),
+                                    )
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            FocusButton(
+                                stringResource(R.string.rec_manual_time_forward),
+                                onClick = {
+                                    startMs = ManualRecordingPolicy.clampStart(
+                                        startMs + TimeUnit.MINUTES.toMillis(ManualRecordingPolicy.STEP_MINUTES.toLong()),
+                                        System.currentTimeMillis(),
+                                    )
+                                },
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth()) {
                             FocusButton(
@@ -197,9 +220,7 @@ internal fun ManualRecordingDialog(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.width(8.dp))
                             FocusButton(
                                 stringResource(R.string.rec_manual_hour_back),
                                 onClick = {
@@ -222,43 +243,19 @@ internal fun ManualRecordingDialog(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth()) {
-                            FocusButton(
-                                stringResource(R.string.rec_manual_time_back),
-                                onClick = {
-                                    startMs = ManualRecordingPolicy.clampStart(
-                                        startMs - TimeUnit.MINUTES.toMillis(ManualRecordingPolicy.STEP_MINUTES.toLong()),
-                                        System.currentTimeMillis(),
-                                    )
-                                },
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.rec_manual_duration, durationMinutes),
+                                color = colors.onBackground,
+                                fontSize = 15.sp,
                                 modifier = Modifier.weight(1f),
                             )
-                            Spacer(Modifier.width(8.dp))
-                            FocusButton(
-                                stringResource(R.string.rec_manual_time_forward),
-                                onClick = {
-                                    startMs = ManualRecordingPolicy.clampStart(
-                                        startMs + TimeUnit.MINUTES.toMillis(ManualRecordingPolicy.STEP_MINUTES.toLong()),
-                                        System.currentTimeMillis(),
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            stringResource(R.string.rec_manual_duration, durationMinutes),
-                            color = colors.onBackground,
-                            fontSize = 15.sp,
-                        )
-                        Row(Modifier.fillMaxWidth()) {
                             FocusButton(
                                 stringResource(R.string.rec_manual_duration_less),
                                 onClick = {
                                     durationMinutes = ManualRecordingPolicy.clampDurationMinutes(durationMinutes - 15)
                                 },
-                                modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(8.dp))
                             FocusButton(
@@ -266,7 +263,6 @@ internal fun ManualRecordingDialog(
                                 onClick = {
                                     durationMinutes = ManualRecordingPolicy.clampDurationMinutes(durationMinutes + 15)
                                 },
-                                modifier = Modifier.weight(1f),
                             )
                         }
                         Spacer(Modifier.height(12.dp))
@@ -310,19 +306,21 @@ internal fun ManualRecordingDialog(
                         if (submitting) {
                             Text(stringResource(R.string.rec_manual_scheduling), color = colors.muted, fontSize = 14.sp)
                         } else {
-                            selected?.let { channel ->
+                            Row(Modifier.fillMaxWidth()) {
+                                selected?.let { channel ->
+                                    FocusButton(
+                                        stringResource(R.string.rec_manual_confirm),
+                                        onClick = { onSchedule(channel, startMs, endMs, recurrence) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 FocusButton(
-                                    stringResource(R.string.rec_manual_confirm),
-                                    onClick = { onSchedule(channel, startMs, endMs, recurrence) },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    stringResource(R.string.action_cancel),
+                                    onClick = onDismiss,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            FocusButton(
-                                stringResource(R.string.action_cancel),
-                                onClick = onDismiss,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
                     }
                 }

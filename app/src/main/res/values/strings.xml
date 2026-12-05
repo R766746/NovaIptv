@@ -75,9 +75,9 @@
     <string name="local_media_search_placeholder">Search files…</string>
     <string name="local_media_up_directory">.. (Up one level)</string>
     <string name="local_media_import_playlist">Import Playlist</string>
-    <string name="playlist_type_local_short">LOCAL MEDIA</string>
-    <string name="playlist_type_backup_short">RESTORE BACKUP</string>
-    <string name="playlist_type_mobile_short">MOBILE SETUP</string>
+    <string name="playlist_type_local_short">Local media</string>
+    <string name="playlist_type_backup_short">Restore backup</string>
+    <string name="playlist_type_mobile_short">Mobile setup</string>
     <string name="playlist_desc_local">Device &amp; USB files</string>
     <string name="playlist_desc_backup">Restore from .json</string>
     <string name="playlist_desc_mobile">Phone browser setup</string>
@@ -88,7 +88,7 @@
     <string name="playlist_type_stalker">Stalker Portal</string>
     <string name="playlist_type_file">Local File</string>
     <string name="action_list_playlists">LIST PLAYLISTS</string>
-    <string name="terms_of_service_agree">By using this application, you agree to the Terms of Services.</string>
+    <string name="terms_of_service_agree">By using this application, you agree to the Terms of Service.</string>
     <string name="field_mac_address">MAC Address</string>
     <string name="login_through_mobile">MOBILE SETUP</string>
     <string name="mobile_login_desc">Scan the QR code with your phone camera or open the address below in any browser on your Wi-Fi network to easily paste your playlist details.</string>
@@ -263,6 +263,9 @@
     <string name="watchlist">Watchlist</string>
     <string name="watchlist_added">On watchlist</string>
     <string name="rate">Rate</string>
+    <string name="rated_stars">Rated %1$s</string>
+    <string name="rating_dialog_body">Your rating is saved only on this device.</string>
+    <string name="rating_clear">Clear rating</string>
     <string name="more_like_this">More like this</string>
     <string name="season">Season %1$d</string>
     <string name="episode_n">E%1$02d  %2$s</string>
@@ -555,7 +558,7 @@
     <string name="player_live_section">Live TV</string>
     <string name="player_vod_section">Movies &amp; series</string>
     <string name="player_auto_next_episode">Auto-play next episode</string>
-    <string name="tv_home_continue_watching">Show Continue Watching on TV home</string>
+    <string name="tv_home_continue_watching">Add to the Android TV \"Continue watching\" row</string>
     <string name="remote_header_selection">SELECTION KEY (OK / ENTER)</string>
     <string name="remote_button_ok_short">OK / Center (Short press)</string>
     <string name="remote_button_ok_long">OK / Center (Long press)</string>
@@ -879,15 +882,14 @@
 
     <string name="diag_heap">Heap</string>
     <string name="diag_decoders">Decoders</string>
-    <string name="diag_epg">Last EPG ingest</string>
+    <string name="diag_epg">Last guide import took</string>
     <string name="diag_channels">Channels</string>
     <string name="diag_movies_series">Movies · Series</string>
     <string name="diag_database_image_cache">Database · Image cache</string>
     <string name="diag_physical_ram_heap">Physical RAM · Heap class</string>
     <string name="diag_low_ram">Low-RAM device</string>
     <string name="diag_heap_value">%1$d / %2$d MB</string>
-    <string name="diag_decoders_value">%1$d · preview %2$b · multi %3$b</string>
-    <string name="diag_duration_ms">%1$d ms</string>
+    <string name="diag_decoders_value">%1$d · preview %2$b · multi-view %3$d</string>
     <string name="diag_pair_value">%1$d · %2$d</string>
     <string name="diag_pair_mb_value">%1$d MB · %2$d MB</string>
 
@@ -1248,7 +1250,7 @@
     <string name="player_surfer_tune_hint">Press OK to tune · ◀ ▶ Group</string>
     <string name="player_surfer_group_hint">◀ ▶ Switch group</string>
     <string name="rating_label">Rating:</string>
-    <string name="mobile_settings_tagline">Vesper Luxe · Studio Player</string>
+    <string name="mobile_settings_tagline">Free · Open source · No ads</string>
     <string name="secure_storage_unavailable">Secure credential storage unavailable — change not saved</string>
     <!-- Settings Inspector Help Categories -->
     <string name="settings_help_cat_backup_data">Backup &amp; Data</string>
@@ -1518,7 +1520,6 @@
     <string name="ask_chip_90s_movies">90s movies</string>
     <string name="ask_chip_comedy_series">Comedy series</string>
     <string name="ask_chip_live_sports">Live sports</string>
-    <string name="ask_chip_kids">Kids</string>
     <string name="search_all_ask_vesper">Search all (Ask Vesper)</string>
     <string name="tv_home_continue">Continue Watching</string>
     <string name="tv_home_tonight">Tonight · Picked for You</string>
@@ -1549,7 +1550,7 @@
     <string name="smart_features_cat">On-device smart features</string>
     <string name="smart_features_privacy">Everything below runs 100% on this device. No subscription, no account, and nothing is uploaded to the cloud.</string>
     <string name="smart_search_title">Ask Vesper Smart Search</string>
-    <string name="smart_search_desc">Type the way you talk: “90s movies”, “live sports”, “comedy series”, “kids”. Vesper understands decades, genres and Live/Movies/Series, and suggests close matches for typos.</string>
+    <string name="smart_search_desc">Type the way you talk: “90s movies”, “live sports”, “comedy series”. Vesper understands decades, genres and Live/Movies/Series, and suggests close matches for typos.</string>
     <string name="smart_search_rec">Use the search bar on Home, or Search all (Ask Vesper) in the Live TV, Movies and Series search.</string>
     <string name="smart_guide_title">Smart Guide Matching</string>
     <string name="smart_guide_desc">Links channels to the TV Guide even when names differ (“UK: Sky Sport Football 4K” and “Sky Sports Football”), without ever matching a different channel number.</string>

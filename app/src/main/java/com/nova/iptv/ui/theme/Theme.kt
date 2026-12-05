@@ -6,6 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -351,6 +354,18 @@ fun NovaMobileTheme(
             outline = palette.accent.copy(alpha = 0.45f),
         )
     }
+    // Edge-to-edge leaves the status bar icon colour to the system theme, so a phone in light
+    // mode drew dark icons over Vesper's dark background. Follow Vesper's palette instead.
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            WindowInsetsControllerCompat(window, view).apply {
+                isAppearanceLightStatusBars = palette.isLight
+                isAppearanceLightNavigationBars = palette.isLight
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalNovaPalette provides palette,
         LocalAnimMs provides anim,
@@ -472,3 +487,9 @@ fun novaMobileTypography(scale: Float) = androidx.compose.material3.Typography(
         letterSpacing = (0.5 * scale).sp,
     )
 )
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

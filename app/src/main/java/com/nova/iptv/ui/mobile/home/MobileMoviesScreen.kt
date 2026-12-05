@@ -113,7 +113,8 @@ fun MobileMoviesScreen(
                                     MobileVodCard(
                                         vod = movie,
                                         onClick = { onVodClick(movie) },
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth(),
+                                        showTitle = true,
                                     )
                                 }
                             }

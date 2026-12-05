@@ -336,6 +336,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSystemBars() {
+        // The shared theme sets android:windowFullscreen for TV; that legacy flag keeps the
+        // status bar hidden on phones even after the insets controller shows it.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }

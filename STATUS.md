@@ -1,11 +1,16 @@
 # Current Project Status
 
-Last verified: **2026-12-01**. This is the current snapshot; inspect source and tests before making implementation decisions.
+Last verified: **2026-12-04**. This is the current snapshot; inspect source and tests before making implementation decisions.
 
 > **Audit scope:** exclude `docs/archive/**` from current audits, status summaries, and TODO discovery. Its contents are historical only; the checked-out source, tests, and this status supersede those reports. Do not reopen archived findings unless explicitly asked for a historical review.
 
 ## Release
 
+- **Vesper 1.1.5** (merged into `main` locally 2026-12-04, not pushed; user confirmed the fixes on the Onn and the Razr), versionCode **151 (TV) / 152 (phone)** (notes in [`docs/RELEASE_NOTES_1.1.5.md`](docs/RELEASE_NOTES_1.1.5.md)): fixes from the 2026-12-04 Antigravity screenshot review of the Onn and the Razr. To be uploaded as an update to the same closed-testing track.
+  - Verified 2026-12-04: `:core-domain:test` 52/52; TV and phone unit tests 748/748 each (adds `DurationLabelTest`); `lintTvDebug` / `lintPhoneDebug` 0 errors; `assembleTvRelease` / `assemblePhoneRelease` built. On the Onn (release APK over 1.1.4): Left from Movies folders lands on Movies; Settings stays on General after Support → Back; manual recording dialog fully visible at 1080p; Rate dialog 1–5; Diagnostics shows "4 min 49 s" and "multi-view 0". On the Razr: status bar visible outside the player and hidden in it; grid titles; live LIVE badge without the stuck bar or skip buttons; Add playlist without Mobile setup; new tagline.
+  - Closed test approved 2026-12-04; only 1 of 12 testers opted in so far. The 14 days start once 12 are opted in.
+  - Guide ingest: one earlier run took about 7 h (wall clock, includes the download); the 2026-12-04 run on the Onn took 4 min 49 s. Follow-up: record download and parse time separately to find slow provider downloads.
+  - Deferred (decided 2026-12-04): phone feature parity with TV (manual recording, subtitle settings, Diagnostics on mobile). Phase 2 polish from the review is still open.
 - **Vesper 1.1.4**, versionCode **141 (TV) / 142 (phone)** (notes in [`docs/RELEASE_NOTES_1.1.4.md`](docs/RELEASE_NOTES_1.1.4.md)): the free + optional tips release below, plus everything in 1.1.3. First Google Play release: both bundles in one listing (TV requires leanback, phone requires a touchscreen). The Play account must run a closed test (12+ testers, 14 days) before production access; Console steps and answers are in [`store/CONSOLE.md`](store/CONSOLE.md).
   - Verified 2026-12-01: `:core-domain:test` 52/52; TV and phone unit tests 744/744 each; `lintTvDebug` 0 errors; `bundleTvRelease` signed with the production certificate (`1f7ab4e6…2162`), ABIs arm64-v8a/armeabi-v7a/x86/x86_64; `assembleTvRelease` APK reports 1.1.4 / 14, `zipalign -P 16` OK, BILLING permission present; installed over 1.1.3 on the Onn, opened Home with the existing data, no crash.
   - 2026-12-01 (Play split): TV/phone versionCodes 141/142 and feature requirements verified with `aapt2` on the release APKs; `lintTvDebug` / `lintPhoneDebug` 0 errors; TV and phone unit tests 744/744 each; both bundles signed with the production certificate.

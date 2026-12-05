@@ -18,8 +18,8 @@ class ImportProgressTest {
             seriesTotal = 450,
         )
         assertTrue(progress.hasKindCounts)
-        assertEquals("Live TVs 120/800  ·  Movies 40/2100  ·  Series 12/450", progress.countsLine())
-        assertTrue(progress.userMessage().contains("Live TVs 120/800"))
+        assertEquals("Live channels 120/800  ·  Movies 40/2100  ·  Series 12/450", progress.countsLine())
+        assertTrue(progress.userMessage().contains("Live channels 120/800"))
         assertTrue(progress.userMessage().contains("Movies 40/2100"))
         assertTrue(progress.userMessage().contains("Series 12/450"))
     }
@@ -36,7 +36,7 @@ class ImportProgressTest {
             seriesTotal = 450,
         )
         assertEquals(
-            "Update complete  ·  Live TVs 800  ·  Movies 2100  ·  Series 450",
+            "Update complete  ·  Live channels 800  ·  Movies 2100  ·  Series 450",
             progress.userMessage(),
         )
     }

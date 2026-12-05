@@ -53,6 +53,7 @@ import com.nova.iptv.domain.model.WatchHistory
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -702,6 +703,13 @@ fun HomeScreen(
                             .focusProperties {
                                 left = catFocus.orDefault
                                 right = contentFocus
+                                // `left` above only applies while the pane itself holds focus. A folder
+                                // row leaving the list used the nearest rail item instead, so Left from
+                                // "All" in Movies landed on Live TV. Send it to the active rail item.
+                                @Suppress("DEPRECATION")
+                                exit = { direction ->
+                                    if (direction == FocusDirection.Left) catFocus.orDefault else FocusRequester.Default
+                                }
                             },
                     )
                 }

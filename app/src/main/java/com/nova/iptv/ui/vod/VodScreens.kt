@@ -82,6 +82,7 @@ import com.nova.iptv.ui.components.FocusButton
 import com.nova.iptv.ui.components.GlassPanel
 import com.nova.iptv.ui.components.NovaTopBar
 import com.nova.iptv.ui.components.PosterCard
+import com.nova.iptv.ui.components.RatingDialog
 import com.nova.iptv.ui.theme.inkOn
 import com.nova.iptv.ui.theme.LocalNovaPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -686,7 +687,19 @@ fun DetailRoute(
                         Spacer(Modifier.width(8.dp))
                         FocusButton(label = if (item.watchlist) stringResource(R.string.watchlist_added) else stringResource(R.string.watchlist), onClick = vm::toggleWatchlist)
                         Spacer(Modifier.width(8.dp))
-                        FocusButton(label = stringResource(R.string.rate), onClick = { vm.rate(4f) })
+                        var showRate by remember { mutableStateOf(false) }
+                        val rated = item.localRating.toInt()
+                        FocusButton(
+                            label = if (rated > 0) stringResource(R.string.rated_stars, "★".repeat(rated)) else stringResource(R.string.rate),
+                            onClick = { showRate = true },
+                        )
+                        if (showRate) {
+                            RatingDialog(
+                                current = item.localRating,
+                                onRate = { vm.rate(it); showRate = false },
+                                onDismiss = { showRate = false },
+                            )
+                        }
                     }
                     if (vm.trailerMessage.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
