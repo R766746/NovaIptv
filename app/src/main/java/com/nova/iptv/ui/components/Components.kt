@@ -1085,6 +1085,54 @@ fun ConfirmDialog(
     }
 }
 
+/** D-pad star picker for the TV detail screen. [current] 0 means not rated; choosing Clear sends 0. */
+@Composable
+fun RatingDialog(
+    current: Float,
+    onRate: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalNovaPalette.current
+    val selected = current.toInt().coerceIn(0, 5)
+    val starFocus = remember { List(5) { FocusRequester() } }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { starFocus[(if (selected > 0) selected else 3) - 1].requestFocus() }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(0.55f)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(GlassPanelWidthContent)) {
+                Column(Modifier.padding(28.dp)) {
+                    Text(stringResource(R.string.rate), color = colors.onBackground, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.rating_dialog_body), color = colors.muted, fontSize = 14.sp)
+                    Spacer(Modifier.height(20.dp))
+                    // "4 ★" rather than "★★★★": five stars did not fit the panel and were cut to "…".
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (stars in 1..5) {
+                            FocusButton(
+                                label = "$stars ★",
+                                onClick = { onRate(stars.toFloat()) },
+                                modifier = Modifier.weight(1f).focusRequester(starFocus[stars - 1]).focusProperties {
+                                    up = FocusRequester.Cancel
+                                    if (stars == 1) left = FocusRequester.Cancel
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FocusButton(stringResource(R.string.action_cancel), onDismiss)
+                        if (selected > 0) {
+                            FocusButton(stringResource(R.string.rating_clear), { onRate(0f) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fun categoryLabel(cat: HomeCategory): Int = when (cat) {
     HomeCategory.HOME -> R.string.cat_home
     HomeCategory.LIVE -> R.string.cat_live

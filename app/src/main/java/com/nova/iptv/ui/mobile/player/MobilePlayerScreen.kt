@@ -61,6 +61,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -877,7 +879,7 @@ private fun PlayerTopBar(
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Videocam,
+                        imageVector = Icons.Default.PictureInPictureAlt,
                         contentDescription = stringResource(R.string.player_picture_in_picture),
                         tint = Color.White,
                     )
@@ -1054,13 +1056,16 @@ private fun PlayerBottomControls(
             }
             Spacer(modifier = Modifier.width(10.dp))
 
-            PlayerActionIcon(
-                icon = Icons.Default.FastRewind,
-                label = stringResource(R.string.player_rewind),
-                enabled = seekable,
-                badge = seekStepSec.toString(),
-                onClick = onSeekBack,
-            )
+            // Live channels that cannot be rewound show no skip buttons rather than dimmed ones.
+            if (!isLive || seekable) {
+                PlayerActionIcon(
+                    icon = Icons.Default.FastRewind,
+                    label = stringResource(R.string.player_rewind),
+                    enabled = seekable,
+                    badge = seekStepSec.toString(),
+                    onClick = onSeekBack,
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
 
             IconButton(
@@ -1078,13 +1083,16 @@ private fun PlayerBottomControls(
             }
 
             Spacer(modifier = Modifier.width(12.dp))
-            PlayerActionIcon(
-                icon = Icons.Default.FastForward,
-                label = stringResource(R.string.player_forward),
-                enabled = seekable,
-                badge = seekStepSec.toString(),
-                onClick = onSeekForward,
-            )
+            // Live channels that cannot be rewound show no skip buttons rather than dimmed ones.
+            if (!isLive || seekable) {
+                PlayerActionIcon(
+                    icon = Icons.Default.FastForward,
+                    label = stringResource(R.string.player_forward),
+                    enabled = seekable,
+                    badge = seekStepSec.toString(),
+                    onClick = onSeekForward,
+                )
+            }
             Spacer(modifier = Modifier.width(10.dp))
 
             if (!isLive && (hasPreviousEpisode || hasNextEpisode)) {
@@ -1228,17 +1236,50 @@ private fun PlayerProgressRow(
                 )
             }
         } else {
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.White.copy(alpha = 0.24f),
-            )
             val now by playerField(vm, null as com.nova.iptv.domain.model.Program?) { it.nowNext.now }
             val currentNow = now
+            // A live channel without guide data has no progress to show: an empty bar with
+            // Material's end-of-track dot looked like a seek bar parked at 100%.
+            if (!isLive || currentNow != null) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.24f),
+                    drawStopIndicator = {},
+                )
+            }
+            if (isLive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.live_pill),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .background(Color(0xFFE53935), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                    if (currentNow != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = currentNow.title,
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
             if (isLive && currentNow != null) {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text(
@@ -1629,7 +1670,7 @@ private fun PlayerOptionsSheet(
                         )
                     }
                     SheetRow(
-                        icon = Icons.Default.FastForward,
+                        icon = Icons.Default.Bedtime,
                         label = if (sleepTimerEndAtMs > System.currentTimeMillis()) {
                             stringResource(
                                 R.string.player_sleep_timer_active,
@@ -1681,7 +1722,7 @@ private fun PlayerOptionsSheet(
                     }
                     if (pictureInPictureSupported) {
                         SheetRow(
-                            icon = Icons.Default.Videocam,
+                            icon = Icons.Default.PictureInPictureAlt,
                             label = stringResource(R.string.player_picture_in_picture),
                             onClick = onEnterPictureInPicture,
                         )
@@ -1764,7 +1805,7 @@ private fun PlayerOptionsSheet(
                     }
                     listOf(15, 30, 60, 90).forEach { minutes ->
                         SheetRow(
-                            icon = Icons.Default.FastForward,
+                            icon = Icons.Default.Bedtime,
                             label = stringResource(R.string.player_sleep_timer_minutes, minutes),
                             onClick = {
                                 vm.setSleepTimerMinutes(minutes)
@@ -1774,7 +1815,7 @@ private fun PlayerOptionsSheet(
                     }
                     if (isLive && liveProgram != null && liveProgram!!.endMs > System.currentTimeMillis()) {
                         SheetRow(
-                            icon = Icons.Default.FastForward,
+                            icon = Icons.Default.Bedtime,
                             label = stringResource(R.string.player_sleep_timer_program_end),
                             onClick = {
                                 vm.setSleepTimerEndOfProgram()

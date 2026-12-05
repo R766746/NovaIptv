@@ -46,9 +46,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1221,11 +1223,23 @@ fun SettingsScreen(
     val colors = LocalNovaPalette.current
     val ctx = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var section by remember { mutableStateOf(SettingsSection.PLAYLISTS) }
+    var section by rememberSaveable { mutableStateOf(SettingsSection.PLAYLISTS) }
     val context = LocalContext.current
     var currentHelp by remember(section) { mutableStateOf(defaultSectionHelp(context, section)) }
     val sidebarFocusRequester = rememberTrackedFocus()
     var contentFocused by remember { mutableStateOf(false) }
+    // Returning from Support, Diagnostics or Add playlist restores `section`, but the system then
+    // focuses the first sidebar item and focus-follows-selection switched back to Playlists.
+    // Refocus the restored section first and ignore focus changes until that has happened.
+    val openedSection = remember { section }
+    var sidebarRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        section = openedSection
+        withFrameNanos { }
+        sidebarFocusRequester.requestFocus()
+        sidebarRestored = true
+    }
 
     BackHandler(enabled = contentFocused) {
         sidebarFocusRequester.requestFocus()
@@ -1305,7 +1319,7 @@ fun SettingsScreen(
                             .then(if (active) Modifier.trackedFocusRequester(sidebarFocusRequester) else Modifier)
                             .onFocusChanged {
                                 focused = it.isFocused
-                                if (it.isFocused) {
+                                if (it.isFocused && (sidebarRestored || sec == openedSection)) {
                                     if (sec != SettingsSection.PARENTAL || !ParentalSettingsPolicy.requiresPin(settings)) {
                                         section = sec
                                     }
@@ -2761,7 +2775,7 @@ fun DiagnosticsRoute(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
                         stringResource(R.string.diag_decoders),
                         stringResource(R.string.diag_decoders_value, s.decoderCount, s.previewActive, s.multiViewActive),
                     )
-                    DiagRow(stringResource(R.string.diag_epg), stringResource(R.string.diag_duration_ms, s.lastEpgDurationMs))
+                    DiagRow(stringResource(R.string.diag_epg), com.nova.iptv.core.util.DurationLabel.format(s.lastEpgDurationMs).ifEmpty { "—" })
                     DiagRow(stringResource(R.string.diag_channels), s.channelCount.toString())
                     DiagRow(stringResource(R.string.diag_movies_series), stringResource(R.string.diag_pair_value, s.movieCount, s.seriesCount))
                     DiagRow(

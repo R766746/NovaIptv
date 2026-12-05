@@ -80,12 +80,14 @@ import com.nova.iptv.ui.theme.LocalNovaPalette
 import com.nova.iptv.ui.theme.inkOn
 import kotlinx.coroutines.launch
 
-/** The four quick-try queries shown by both global search screens when the box is empty. */
+/**
+ * The quick-try queries shown by both global search screens when the box is empty.
+ * No "Kids" chip: it was a plain title search, so it surfaced adult titles with "kids" in the name.
+ */
 internal val AskVesperChips = listOf(
     R.string.ask_chip_90s_movies,
     R.string.ask_chip_comedy_series,
     R.string.ask_chip_live_sports,
-    R.string.ask_chip_kids,
 )
 
 /** Short, one-line reason under a Tonight card. */

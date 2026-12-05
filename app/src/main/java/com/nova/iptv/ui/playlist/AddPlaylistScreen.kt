@@ -654,6 +654,7 @@ private fun ChooserGrid(
     onMobileLogin: () -> Unit,
 ) {
     val firstTileRequester = remember { FocusRequester() }
+    val showMobileSetup = com.nova.iptv.core.util.isTvDevice(LocalContext.current)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         runCatching { firstTileRequester.requestFocus() }
@@ -692,13 +693,18 @@ private fun ChooserGrid(
                         modifier = Modifier.weight(1f),
                         onClick = onRestoreBackup,
                     )
-                    ModeTile(
-                        label = stringResource(R.string.playlist_type_mobile_short),
-                        subtitle = stringResource(R.string.playlist_desc_mobile),
-                        icon = Icons.Default.QrCode,
-                        modifier = Modifier.weight(1f),
-                        onClick = onMobileLogin,
-                    )
+                    // Mobile setup shows a QR code for a phone to scan; it is pointless on the phone itself.
+                    if (showMobileSetup) {
+                        ModeTile(
+                            label = stringResource(R.string.playlist_type_mobile_short),
+                            subtitle = stringResource(R.string.playlist_desc_mobile),
+                            icon = Icons.Default.QrCode,
+                            modifier = Modifier.weight(1f),
+                            onClick = onMobileLogin,
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         } else {
@@ -727,13 +733,15 @@ private fun ChooserGrid(
                     modifier = Modifier.weight(1f),
                     onClick = onRestoreBackup,
                 )
-                ModeTile(
-                    label = stringResource(R.string.playlist_type_mobile_short),
-                    subtitle = stringResource(R.string.playlist_desc_mobile),
-                    icon = Icons.Default.QrCode,
-                    modifier = Modifier.weight(1f),
-                    onClick = onMobileLogin,
-                )
+                if (showMobileSetup) {
+                    ModeTile(
+                        label = stringResource(R.string.playlist_type_mobile_short),
+                        subtitle = stringResource(R.string.playlist_desc_mobile),
+                        icon = Icons.Default.QrCode,
+                        modifier = Modifier.weight(1f),
+                        onClick = onMobileLogin,
+                    )
+                }
             }
         }
     }

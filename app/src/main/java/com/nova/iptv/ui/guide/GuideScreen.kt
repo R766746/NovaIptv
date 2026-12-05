@@ -590,14 +590,21 @@ private fun GuideToolbar(
                 }
             }
             val total = state.rows.size
+            // The matched count can arrive before the rows ("684 of 0 channels"); never exceed the total.
+            val matched = state.matchedChannels.coerceAtMost(total)
             val percent = if (total == 0) {
                 0
             } else {
-                (state.matchedChannels * 100f / total).roundToInt()
+                (matched * 100f / total).roundToInt()
             }
             val refreshed = if (state.lastEpgAtMs > 0) formatDateTime(state.lastEpgAtMs) else stringResource(R.string.guide_never_refreshed)
+            val health = if (state.loading) {
+                stringResource(R.string.guide_loading)
+            } else {
+                stringResource(R.string.guide_health, matched, total, percent, refreshed)
+            }
             Text(
-                stringResource(R.string.guide_health, state.matchedChannels, total, percent, refreshed) +
+                health +
                     state.refreshMessage.takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty(),
                 color = if (state.refreshing) colors.accent else colors.muted,
                 fontSize = 11.sp,

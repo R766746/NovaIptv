@@ -107,7 +107,7 @@ data class ImportProgress(
 
     fun countsLine(final: Boolean = false): String = buildList {
         if (liveTotal > 0 || liveDone > 0) {
-            add(if (final) "Live TVs $liveDone" else "Live TVs $liveDone/$liveTotal")
+            add(if (final) "Live channels $liveDone" else "Live channels $liveDone/$liveTotal")
         }
         if (moviesTotal > 0 || moviesDone > 0) {
             add(if (final) "Movies $moviesDone" else "Movies $moviesDone/$moviesTotal")
