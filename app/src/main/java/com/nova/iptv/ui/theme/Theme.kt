@@ -223,7 +223,7 @@ fun NovaTheme(
     val scheme = if (palette.isLight) {
         lightColorScheme(
             primary = palette.accent,
-            onPrimary = Color.White,
+            onPrimary = inkOn(palette.accent),
             secondary = palette.accent,
             background = palette.background,
             onBackground = palette.onBackground,
@@ -235,7 +235,7 @@ fun NovaTheme(
     } else {
         darkColorScheme(
             primary = palette.accent,
-            onPrimary = Color.White,
+            onPrimary = inkOn(palette.accent),
             secondary = palette.accent,
             background = palette.background,
             onBackground = palette.onBackground,
@@ -332,7 +332,7 @@ fun NovaMobileTheme(
     val scheme = if (palette.isLight) {
         androidx.compose.material3.lightColorScheme(
             primary = palette.accent,
-            onPrimary = Color.White,
+            onPrimary = inkOn(palette.accent),
             secondary = palette.accent,
             background = palette.background,
             onBackground = palette.onBackground,
@@ -344,7 +344,7 @@ fun NovaMobileTheme(
     } else {
         androidx.compose.material3.darkColorScheme(
             primary = palette.accent,
-            onPrimary = Color.White,
+            onPrimary = inkOn(palette.accent),
             secondary = palette.accent,
             background = palette.background,
             onBackground = palette.onBackground,

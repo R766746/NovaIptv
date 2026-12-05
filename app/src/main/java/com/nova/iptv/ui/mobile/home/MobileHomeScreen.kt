@@ -407,7 +407,7 @@ private fun MobileHomeHeroSlideCard(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = primaryLabel)
@@ -1222,7 +1222,12 @@ fun MobileHomeScreen(
 
                     // "Tonight for you": on-device picks from the guide and the catalogue, ranked by this
                     // viewer's history. Already parental-filtered; hidden when there is nothing to show.
-                    val picks = tonightRow(state.tonight, homeFilter)
+                    // My List (shown under All) already lists saved titles; Tonight should not repeat them.
+                    val savedIds = if (homeFilter == HomeRowFilter.ALL) watchlist.mapTo(HashSet()) { it.id } else emptySet()
+                    val picks = tonightRow(
+                        state.tonight.filterNot { it is TonightPick.Vod && it.vod.id in savedIds },
+                        homeFilter,
+                    )
                     if (!state.firstRun && picks.isNotEmpty()) {
                         item(key = "tonight") {
                             Column {

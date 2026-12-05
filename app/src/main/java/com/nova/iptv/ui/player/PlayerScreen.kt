@@ -849,7 +849,8 @@ fun PlayerScreen(
             }
         }
 
-        AnimatedVisibility(state.overlay, enter = fadeIn(), exit = fadeOut()) {
+        // Hidden under the Options sheet: both at once showed duplicate actions (TV Guide three times).
+        AnimatedVisibility(state.overlay && !state.sheet, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
@@ -1042,8 +1043,11 @@ fun PlayerScreen(
                                 onSeekHold = onSeekKey,
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        PlayerControlIcon(Icons.Default.SkipNext, stringResource(if (state.isLive) R.string.player_next_channel else R.string.player_next), enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
+                        // A film has no next item: a permanently greyed-out Next only looked broken.
+                        if (state.isLive || state.target?.kind.equals("SERIES", true)) {
+                            Spacer(Modifier.width(12.dp))
+                            PlayerControlIcon(Icons.Default.SkipNext, stringResource(if (state.isLive) R.string.player_next_channel else R.string.player_next), enabled = state.isLive || state.hasNextEpisode, onClick = onNext)
+                        }
                         Spacer(Modifier.width(28.dp))
                         PlayerControlIcon(Icons.Default.Audiotrack, stringResource(R.string.overlay_audio), onClick = {
                             subMenu = "audio"
@@ -1570,7 +1574,15 @@ fun PlayerScreen(
                                 val label = stringResource(if (isAudio) R.string.player_audio_sync_offset else R.string.player_sub_sync_offset).uppercase()
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(label, color = colors.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 16.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                                // Value on its own line: sharing the row left the buttons too narrow ("-100…").
+                                Text(
+                                    text = stringResource(R.string.player_sync_offset_ms, if (currentOffset > 0L) "+" else "", currentOffset),
+                                    color = colors.onBackground,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 2.dp),
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                                     FocusButton(label = stringResource(R.string.player_sync_offset_minus), onClick = { 
                                         if (isAudio) {
                                             playerManager.currentAudioDelayMs.value = (playerManager.currentAudioDelayMs.value - 100L).coerceIn(-5000L, 5000L)
@@ -1578,14 +1590,6 @@ fun PlayerScreen(
                                             playerManager.currentSubtitleDelayMs.value = (playerManager.currentSubtitleDelayMs.value - 100L).coerceIn(-5000L, 5000L)
                                         }
                                     }, modifier = Modifier.weight(1f))
-                                    Text(
-                                        text = stringResource(R.string.player_sync_offset_ms, if (currentOffset > 0L) "+" else "", currentOffset),
-                                        color = colors.onBackground,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
                                     FocusButton(label = stringResource(R.string.player_sync_offset_plus), onClick = { 
                                         if (isAudio) {
                                             playerManager.currentAudioDelayMs.value = (playerManager.currentAudioDelayMs.value + 100L).coerceIn(-5000L, 5000L)

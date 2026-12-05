@@ -739,6 +739,15 @@ fun HomeScreen(
                 ) {
                     if (isHome) {
                         TvHomePane(
+                            onOpenSection = { f ->
+                                onCategory(
+                                    when (f) {
+                                        com.nova.iptv.domain.smart.HomeRowFilter.LIVE -> HomeCategory.LIVE
+                                        com.nova.iptv.domain.smart.HomeRowFilter.SERIES -> HomeCategory.SERIES
+                                        else -> HomeCategory.MOVIES
+                                    },
+                                )
+                            },
                             tonight = state.tonight,
                             home = tvHome,
                             discovery = discovery,

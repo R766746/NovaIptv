@@ -208,13 +208,19 @@ data class FilteredHome(
          * type come back empty (Watchlist and New from Provider under Live, New Episodes under Live
          * or Movies); the rest keep only that type, from lists the view model sized per type.
          */
-        fun of(filter: HomeRowFilter, tonight: List<TonightPick>, home: TvHomeData, discovery: HomeDiscovery) = FilteredHome(
-            continueItems = home.continueFor(filter),
-            tonight = tonightRow(tonight, filter),
-            newEpisodes = if (filter.includesSeries) discovery.newEpisodes else emptyList(),
-            watchlist = home.watchlist.filter { filter.matches(it.kind) },
-            newFromProvider = discovery.newFromProvider.filter { filter.matches(it.kind) },
-        )
+        fun of(filter: HomeRowFilter, tonight: List<TonightPick>, home: TvHomeData, discovery: HomeDiscovery): FilteredHome {
+            val watchlist = home.watchlist.filter { filter.matches(it.kind) }
+            // Saved titles already have their own row; repeating them in Tonight made the two
+            // rows identical for anyone without live history or guide data.
+            val shownInWatchlist = watchlist.mapTo(HashSet()) { it.id }
+            return FilteredHome(
+                continueItems = home.continueFor(filter),
+                tonight = tonightRow(tonight.filterNot { it is TonightPick.Vod && it.vod.id in shownInWatchlist }, filter),
+                newEpisodes = if (filter.includesSeries) discovery.newEpisodes else emptyList(),
+                watchlist = watchlist,
+                newFromProvider = discovery.newFromProvider.filter { filter.matches(it.kind) },
+            )
+        }
     }
 }
 
@@ -1781,8 +1787,8 @@ private const val BECAUSE_LIMIT = 12
 private const val TONIGHT_REFRESH_MS = 15 * 60_000L
 private const val TONIGHT_CHANNELS = 30
 private const val TONIGHT_HISTORY = 20
-private const val TONIGHT_SEEDS = 3
-private const val TONIGHT_SIMILAR = 12
+private const val TONIGHT_SEEDS = 5
+private const val TONIGHT_SIMILAR = 16
 private const val TONIGHT_WATCHLIST = 20
 private const val TONIGHT_GROUPS = 2
 private const val TONIGHT_PER_GROUP = 8

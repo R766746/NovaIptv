@@ -382,60 +382,65 @@ internal fun PlaylistsPane(
             onDismiss = { pendingDelete = null },
         )
     }
-    Spacer(Modifier.height(18.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.playlist_libraries_title),
-            color = colors.onBackground,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-        )
-        FocusButton(
-            label = stringResource(R.string.playlist_library_create),
-            onClick = { creatingLibrary = true },
-        )
-    }
-    Text(stringResource(R.string.playlist_libraries_hint), color = colors.muted, fontSize = 12.sp)
-    libraries.forEach { library ->
-        val scopeId = BrowsingScopeId.library(library.id)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 5.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface2.copy(alpha = 0.30f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+    // Combining needs two sources; with one playlist the section only offered an empty dialog.
+    if (playlists.size >= 2 || libraries.isNotEmpty()) {
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.playlist_libraries_title),
+                color = colors.onBackground,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            FocusButton(
+                label = stringResource(R.string.playlist_library_create),
+                onClick = { creatingLibrary = true },
+            )
+        }
+        Text(stringResource(R.string.playlist_libraries_hint), color = colors.muted, fontSize = 12.sp)
+        libraries.forEach { library ->
+            val scopeId = BrowsingScopeId.library(library.id)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface2.copy(alpha = 0.30f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(library.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        stringResource(R.string.playlist_library_source_count, library.playlistIds.size),
-                        color = colors.muted,
-                        fontSize = 12.sp,
-                    )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(library.name, color = colors.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.playlist_library_source_count, library.playlistIds.size),
+                            color = colors.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (activePlaylistId == scopeId) {
+                        Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                if (activePlaylistId == scopeId) {
-                    Text(stringResource(R.string.playlist_active), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (activePlaylistId != scopeId) {
+                        FocusButton(stringResource(R.string.playlist_use), { onSelect(scopeId) })
+                    }
+                    FocusButton(stringResource(R.string.playlist_source_edit), { editingLibrary = library })
+                    FocusButton(stringResource(R.string.playlists_delete), { pendingLibraryDelete = library }, destructive = true)
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (activePlaylistId != scopeId) {
-                    FocusButton(stringResource(R.string.playlist_use), { onSelect(scopeId) })
-                }
-                FocusButton(stringResource(R.string.playlist_source_edit), { editingLibrary = library })
-                FocusButton(stringResource(R.string.playlists_delete), { pendingLibraryDelete = library }, destructive = true)
             }
         }
+        // Keeps the hint's last line clear of the pane's bottom edge.
+        Spacer(Modifier.height(16.dp))
     }
     if (creatingLibrary || editingLibrary != null) {
         PlaylistLibraryDialog(
@@ -1229,12 +1234,14 @@ internal fun SettingsActionTile(
                     subtitle,
                     color = if (focused) onTint.copy(alpha = 0.85f) else colors.muted,
                     fontSize = 13.sp,
-                    maxLines = 2,
+                    // Two lines cut the smart-feature descriptions mid-word.
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         if (!badge.isNullOrBlank()) {
+            Spacer(Modifier.width(12.dp))
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))

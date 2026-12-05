@@ -229,4 +229,29 @@ class TonightCuratorTest {
         assertEquals(listOf("news"), picks.map { (it as TonightPick.Live).channel.id })
         assertEquals(TonightReason.OFTEN_WATCHED, picks.single().reason)
     }
+
+    @Test
+    fun languageVersionsOfOneTitleTakeOneSlotAndTheGenreCapDoesNotEmptyTheRow() {
+        val seen = VodItem(id = "seen", playlistId = "p", kind = VodKind.MOVIE, title = "Seen", genres = listOf("Comedy"))
+        fun film(id: String, title: String) =
+            VodItem(id = id, playlistId = "p", kind = VodKind.MOVIE, title = title, genres = listOf("Comedy"))
+        val candidates = listOf(
+            film("a-hi", "Road Trip (2026) (Hindi)"),
+            film("a-ta", "Road Trip (2026) (Tamil)"),
+            film("b-hi", "Band Return [Hindi]"),
+            film("b-te", "Band Return (Telugu)"),
+            film("c", "Third Film (2025)"),
+            film("d", "Fourth Film (2024)"),
+        )
+        val picks = TonightCurator.curate(
+            input(
+                programs = emptyList(),
+                vods = candidates,
+                history = listOf(vodHistory("seen", 0.95)),
+                historyVod = mapOf("seen" to seen),
+            ),
+        ).map { (it as TonightPick.Vod).vod.id }
+        assertEquals(listOf("a-hi", "b-hi", "c", "d"), picks)
+        assertEquals(TonightCurator.baseTitle("Road Trip (2026) (Hindi)"), TonightCurator.baseTitle("Road Trip (Tamil)"))
+    }
 }

@@ -482,8 +482,14 @@ fun AddPlaylistRoute(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 5.sp,
                     )
+                    // Each sub-page names itself; "Choose playlist type" stayed on top of the forms.
                     Text(
-                        stringResource(R.string.choose_playlist_type),
+                        when (mode) {
+                            AddMode.PICK -> stringResource(R.string.choose_playlist_type)
+                            AddMode.SMART -> stringResource(R.string.add_playlist).uppercase()
+                            AddMode.LOCAL_MEDIA -> stringResource(R.string.playlist_type_local_short).uppercase()
+                            AddMode.MOBILE_LOGIN -> stringResource(R.string.playlist_type_mobile_short).uppercase()
+                        },
                         color = colors.onBackground,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -972,7 +978,10 @@ private fun SmartForm(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.playlist_detected_format, detectedType), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            // Nothing is detected from an empty field.
+            if (url.isNotBlank()) {
+                Text(stringResource(R.string.playlist_detected_format, detectedType), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             FocusButton(stringResource(R.string.playlist_format_override), onClick = {
                 forceType = when (detectedType) {
                     "M3U" -> "XTREAM"
@@ -1366,9 +1375,17 @@ private fun MobileLoginForm(
 
         Spacer(Modifier.height(8.dp))
 
+        // While the QR code waits for the phone there is nothing else to press: start on Cancel so
+        // the remote's OK does something useful instead of focus resting nowhere.
+        val cancelFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { cancelFocus.requestFocus() }
+        }
         FocusButton(
             label = stringResource(R.string.action_cancel),
             onClick = onBack,
+            modifier = Modifier.focusRequester(cancelFocus),
         )
     }
 }

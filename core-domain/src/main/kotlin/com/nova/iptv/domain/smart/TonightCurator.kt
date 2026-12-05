@@ -129,9 +129,13 @@ object TonightCurator {
         val finished = input.history.filter { it.durationMs > 0 && it.positionMs.toDouble() / it.durationMs >= 0.9 }
             .flatMap { listOf(it.targetId, it.seriesId) }.filter(String::isNotBlank).toSet()
         val saved = HashSet<String>()
+        // Providers list one film once per language ("Title (2026) (Hindi)", "… (Tamil)"), each with
+        // its own id; one row slot per title, not one per language version.
+        val titles = HashSet<String>()
         for (vod in input.watchlist.distinctBy { it.id }) {
             if (input.parental.isVodBlocked(vod)) continue
             if (vod.id in finished) continue
+            if (!titles.add(baseTitle(vod.title))) continue
             saved += vod.id
             val genreAffinity = profile.genreAffinity(vod.genres + vod.metadataGenres)
             picks += TonightPick.Vod(vod, WATCHLIST_WEIGHT + genreAffinity * 0.2, TonightReason.WATCHLIST)
@@ -141,6 +145,7 @@ object TonightCurator {
             if (vod.id in finished || vod.id in saved) continue
             val genreAffinity = profile.genreAffinity(vod.genres + vod.metadataGenres)
             if (genreAffinity <= 0.0) continue
+            if (!titles.add(baseTitle(vod.title))) continue
             // Weighted below a matching programme (genre 0.4 + up to 0.25 for "on now"): this is
             // "Tonight on TV", so the guide leads and catalogue titles fill in around it.
             picks += TonightPick.Vod(vod, genreAffinity * VOD_WEIGHT, TonightReason.GENRE_MATCH)
@@ -161,6 +166,7 @@ object TonightCurator {
         val perChannel = HashMap<String, Int>()
         val perGenre = HashMap<String, Int>()
         val out = ArrayList<TonightPick>(limit)
+        val skippedForGenre = ArrayList<TonightPick>()
         for (pick in sorted) {
             if (out.size >= limit) break
             val channelKey = (pick as? TonightPick.Live)?.channel?.id
@@ -170,13 +176,28 @@ object TonightCurator {
                 is TonightPick.Vod -> if (pick.reason == TonightReason.WATCHLIST) null else mainGenre(pick.vod.genres)
             }
             if (channelKey != null && (perChannel[channelKey] ?: 0) >= 2) continue
-            if (genreKey != null && (perGenre[genreKey] ?: 0) >= 2) continue
+            if (genreKey != null && (perGenre[genreKey] ?: 0) >= 2) {
+                skippedForGenre += pick
+                continue
+            }
             channelKey?.let { perChannel[it] = (perChannel[it] ?: 0) + 1 }
             genreKey?.let { perGenre[it] = (perGenre[it] ?: 0) + 1 }
             out += pick
         }
+        // The genre spread is a preference, not a reason to leave the row half empty: top it up
+        // with the best picks it held back (the per-channel cap still applies, as above).
+        for (pick in skippedForGenre) {
+            if (out.size >= limit) break
+            out += pick
+        }
         return out
     }
+
+    /** "Joe's College Road Trip (2026) (Hindi)" and "… (Tamil)" → the same key. */
+    internal fun baseTitle(title: String): String =
+        TextSimilarity.normalize(title.replace(BRACKETED, " ")).ifBlank { TextSimilarity.normalize(title) }
+
+    private val BRACKETED = Regex("""\([^)]*\)|\[[^\]]*\]""")
 
     private fun mainGenre(labels: List<String>): String? =
         labels.firstOrNull(String::isNotBlank)?.let(TextSimilarity::normalize)

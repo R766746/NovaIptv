@@ -584,7 +584,8 @@ fun DetailRoute(
                     item.title,
                     item.year,
                     item.posterUrl,
-                    item.rating,
+                    // The rating is in the line under the title; a second badge on the poster repeated it.
+                    "",
                     resumeMovie?.fraction ?: 0f,
                     onClick = {},
                     focusable = false,
@@ -611,12 +612,13 @@ fun DetailRoute(
                             item.durationMin.takeIf { it > 0 }?.let { "$it min" },
                             item.director.takeIf { it.isNotBlank() },
                         ).joinToString("  ·  "),
-                        color = colors.muted,
+                        // Brighter than `muted`: this sits on the backdrop, which can be light.
+                        color = colors.onBackground.copy(alpha = 0.78f),
                         fontSize = 13.sp,
                     )
                     if (item.cast.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text(item.cast.joinToString(", "), color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.cast.joinToString(", "), color = colors.onBackground.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (item.description.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -988,7 +990,8 @@ private fun EpisodeInfoPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalNovaPalette.current
-    val episodePlot = episode.description.trim()
+    // Some providers copy the series overview into every episode; the header already shows it.
+    val episodePlot = episode.description.trim().takeUnless { it == seriesDescription.trim() }.orEmpty()
     GlassPanel(modifier.fillMaxHeight().padding(vertical = 2.dp)) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
@@ -1046,23 +1049,6 @@ private fun EpisodeInfoPanel(
                         color = colors.muted,
                         fontSize = 13.sp,
                     )
-                    if (seriesDescription.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            stringResource(R.string.series_overview_label),
-                            color = colors.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            seriesDescription,
-                            color = colors.onBackground.copy(alpha = 0.62f),
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                        )
-                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

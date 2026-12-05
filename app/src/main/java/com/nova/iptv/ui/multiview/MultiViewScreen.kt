@@ -113,7 +113,8 @@ private fun MultiViewLayoutIcon(
     val cellColor = if (selected || focused) colors.accent else colors.muted
     Box(
         modifier
-            .width(76.dp)
+            // Wide enough for "Four-channel view" on one line under the icon.
+            .width(112.dp)
             .height(54.dp)
             .semantics {
                 contentDescription = label
@@ -154,7 +155,7 @@ private fun MultiViewLayoutIcon(
             Box(Modifier.align(Alignment.Center).width(26.dp).height(2.dp).background(colors.accent, RoundedCornerShape(1.dp)))
         }
         if (focused) {
-            Text(label, color = colors.onBackground, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomCenter))
+            Text(label, color = colors.onBackground, fontSize = 10.sp, maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
         }
     }
 }

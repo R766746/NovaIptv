@@ -736,6 +736,7 @@ private fun GuideRowView(
             if (row.programs.isEmpty()) {
                 NoInformationCell(
                     modifier = Modifier.fillMaxSize(),
+                    nowFraction = guideNowFraction(now, windowStart, windowStart + hours * 3_600_000L),
                     onFocused = onFocused,
                     onWatch = onWatch,
                     onAssign = onAssign,
@@ -774,6 +775,7 @@ private fun GuideRowView(
 @Composable
 private fun NoInformationCell(
     modifier: Modifier,
+    nowFraction: Float?,
     onFocused: () -> Unit,
     onWatch: () -> Unit,
     onAssign: () -> Unit,
@@ -790,13 +792,20 @@ private fun NoInformationCell(
             }
             .glowBorderOnFocus(radius = 0.dp)
             .background(colors.surface2.copy(alpha = 0.7f))
-            .dpadClickable(onLongPress = onAssign, onClick = onWatch)
-            .padding(horizontal = 12.dp),
+            .dpadClickable(onLongPress = onAssign, onClick = onWatch),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp, maxLines = 1)
-        if (focused) {
-            Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp, maxLines = 1)
+        // The text starts just right of the red now line instead of under it (unless the line is
+        // so far right that the text would not fit).
+        val start = nowFraction?.takeIf { it < 0.7f }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (start != null && start > 0f) Spacer(Modifier.fillMaxWidth(start))
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                Text(stringResource(R.string.guide_no_information), color = colors.muted, fontSize = 12.sp, maxLines = 1)
+                if (focused) {
+                    Text(stringResource(R.string.guide_hold_assign), color = colors.accent, fontSize = 10.sp, maxLines = 1)
+                }
+            }
         }
     }
 }
