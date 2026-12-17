@@ -563,10 +563,18 @@ fun PosterCard(
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (focused) Modifier.basicMarquee() else Modifier,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .then(if (focused) Modifier.basicMarquee() else Modifier),
             )
             if (year > 0) {
-                Text(year.toString(), color = colors.muted, fontSize = 11.sp, maxLines = 1)
+                Text(
+                    year.toString(),
+                    color = colors.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
             // Room under the caption so the focus ring does not run through the letters.
             Spacer(Modifier.height(6.dp))

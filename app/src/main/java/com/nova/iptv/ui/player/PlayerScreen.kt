@@ -126,6 +126,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun PlayerRoute(
     target: PlayTarget,
@@ -192,6 +193,8 @@ fun PlayerRoute(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        // Preserve the last rendered frame when reloading the item (e.g. sideloading subtitles).
+                        setKeepContentOnPlayerReset(true)
                         resizeMode = when (state.aspect) {
                             AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             AspectMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
@@ -215,6 +218,10 @@ fun PlayerRoute(
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                     view.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, state.subtitleSize.toFloat())
+                    view.subtitleView?.setBottomPaddingFraction(
+                        if (state.overlay && !state.sheet) 0.28f
+                        else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION,
+                    )
                     val player = if (leaving) null else vm.playerManager.attachablePlayer()
                     if (view.player !== player) view.player = player
                 },
@@ -1199,7 +1206,7 @@ fun PlayerScreen(
             visible = state.message != null,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp),
         ) {
             Box(
                 Modifier

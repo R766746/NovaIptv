@@ -1,5 +1,8 @@
 package com.nova.iptv.data.player
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+
 /** Outcome of attaching a downloaded subtitle, as confirmed by the player's tracks. */
 enum class SideloadResult {
     /** The track loaded and is selected. */
@@ -19,6 +22,26 @@ enum class SideloadResult {
 
     /** Attaching failed (exception or a playback error while loading the subtitle). */
     ERROR,
+}
+
+/** Restore the previous source if this attempt ends without confirming the replacement. */
+internal suspend fun awaitSubtitleAttachment(
+    outcome: CompletableDeferred<SideloadResult>,
+    timeoutMs: Long,
+    restoreIfCurrent: () -> Unit,
+    load: () -> Unit,
+): SideloadResult {
+    var result: SideloadResult? = null
+    try {
+        load()
+        val confirmed = withTimeoutOrNull(timeoutMs) { outcome.await() } ?: SideloadResult.NOT_LOADED
+        result = confirmed
+        return confirmed
+    } finally {
+        if (result != SideloadResult.ATTACHED && result != SideloadResult.WRONG_ITEM) {
+            restoreIfCurrent()
+        }
+    }
 }
 
 /** One text track as the player reports it. Indexes point into `Player.currentTracks.groups`. */

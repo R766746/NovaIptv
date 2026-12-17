@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FastForward
@@ -322,6 +323,7 @@ fun MobilePlayerScreen(
             aspect = aspect,
             playing = playing,
             buffering = buffering,
+            subtitleRaised = controlsVisible && !optionsOpen && !channelsOpen,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -506,7 +508,7 @@ fun MobilePlayerScreen(
             }
 
             message?.let { text ->
-                PlayerMessageBadge(text = text, modifier = Modifier.align(Alignment.BottomCenter))
+                PlayerMessageBadge(text = text, modifier = Modifier.align(Alignment.TopCenter))
             }
 
             AnimatedVisibility(
@@ -757,12 +759,14 @@ private fun <T> playerField(vm: PlayerViewModel, initial: T, selector: (PlayerUi
 // Surface
 // ---------------------------------------------------------------------------------------------
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSurface(
     vm: PlayerViewModel,
     aspect: AspectMode,
     playing: Boolean,
     buffering: Boolean,
+    subtitleRaised: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // `bind` publishes the target synchronously before the (async) player preparation, so keying
@@ -776,6 +780,8 @@ private fun PlayerSurface(
                 useController = false
                 isFocusable = false
                 isFocusableInTouchMode = false
+                // Preserve the last frame across item reloads (e.g. online subtitle attach).
+                setKeepContentOnPlayerReset(true)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 player = vm.playerManager.attachablePlayer()
             }
@@ -787,6 +793,10 @@ private fun PlayerSurface(
                 AspectMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
                 else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
+            view.subtitleView?.setBottomPaddingFraction(
+                if (subtitleRaised) 0.28f
+                else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION,
+            )
             if (target != null) {
                 val attachable = vm.playerManager.attachablePlayer()
                 if (view.player !== attachable) {
@@ -1454,7 +1464,7 @@ private fun PlayerZapCard(vm: PlayerViewModel, modifier: Modifier = Modifier) {
 @Composable
 private fun PlayerMessageBadge(text: String, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.padding(bottom = 140.dp),
+        modifier = modifier.padding(top = 64.dp),
         shape = RoundedCornerShape(8.dp),
         color = Color.Black.copy(alpha = 0.8f),
     ) {
@@ -1750,9 +1760,14 @@ private fun PlayerOptionsSheet(
                 }
 
                 PlayerSheetPage.SUBTITLES -> {
+                    val hasActiveSubtitle = vm.playerManager.currentTracks()?.groups.orEmpty().any { group ->
+                        group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { idx ->
+                            group.isTrackSelected(idx) && !PlayerManager.isDummySubtitle(group.getTrackFormat(idx))
+                        }
+                    }
                     SheetTitle(stringResource(R.string.overlay_subtitles))
                     SheetRow(
-                        icon = Icons.Default.Check,
+                        icon = if (hasActiveSubtitle) Icons.Default.Close else Icons.Default.Check,
                         label = stringResource(R.string.state_off),
                         onClick = {
                             vm.playerManager.clearSubtitle()
