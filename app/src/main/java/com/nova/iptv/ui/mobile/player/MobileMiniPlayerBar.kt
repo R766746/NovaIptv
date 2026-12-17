@@ -105,6 +105,7 @@ fun MobileMiniPlayerBar(
                                 isFocusable = false
                                 isFocusableInTouchMode = false
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                setKeepContentOnPlayerReset(true)
                                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                                 player = playerManager.attachablePlayer()
                             }

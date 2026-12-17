@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nova.iptv.ui.components.TvTextField
 import androidx.compose.runtime.Composable
@@ -122,7 +123,11 @@ class SearchViewModel @Inject constructor(
             if (q.length < MIN_SEARCH_LENGTH || playlistId.isBlank()) {
                 flowOf(emptyList())
             } else {
-                search.query(playlistId, q).catch { emit(emptyList()) }
+                // A search fills its lanes in steps (channels, then movies, then series). Shown
+                // one by one, every typed letter tore the poster rows down and rebuilt them three
+                // times, which on a 2 GB TV dropped frames for seconds. Lanes that arrive close
+                // together are shown as one update; a slow lane still appears on its own.
+                search.query(playlistId, q).debounce(LANE_SETTLE_MS).catch { emit(emptyList()) }
             }
         }
         // Kept for the life of the screen (not only while visible): coming back from a title page
@@ -131,8 +136,14 @@ class SearchViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private companion object {
-        /** One debounce for the whole app: enough to collapse typing, short enough to feel live. */
-        const val SEARCH_DEBOUNCE_MS = 220L
+        /**
+         * Typing pause before a search runs. A TV remote's on-screen keyboard takes about half a
+         * second per letter, so a shorter wait searched (and rebuilt the results) on every letter.
+         */
+        const val SEARCH_DEBOUNCE_MS = 450L
+
+        /** How long a search waits for its next lane before showing what it has. */
+        const val LANE_SETTLE_MS = 250L
 
         /** FTS prefix indexes start at two characters; below that the term list is scanned. */
         const val MIN_SEARCH_LENGTH = 2
@@ -162,7 +173,14 @@ fun SearchRoute(
     // Until the viewer presses a key, focus follows the first result: more lanes (Movies, Series,
     // close matches) arrive after the first one and can change which row is first.
     var userMoved by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val firstHitKey = searchRows(hits).values.firstOrNull()?.firstOrNull()?.let { it.kind + it.id }
+    // Grouped once per result set: reading the query recomposes this screen on every keypress, and
+    // a fresh map each time made every result row recompose with it.
+    val groups = remember(hits) { searchRows(hits) }
+    val resultsListState = rememberLazyListState()
+    LaunchedEffect(groups, fieldFocused) {
+        if (fieldFocused && groups.isNotEmpty()) resultsListState.scrollToItem(0)
+    }
+    val firstHitKey = groups.values.firstOrNull()?.firstOrNull()?.let { it.kind + it.id }
     var firstResultHasFocus by remember { mutableStateOf(false) }
     // The result the viewer opened: Back from its page returns focus to that card.
     var returnHitKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -234,7 +252,19 @@ fun SearchRoute(
                 .border(1.dp, if (fieldFocused) colors.accent else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
                 .padding(14.dp)
                 .focusRequester(focus)
-                .onFocusChanged { fieldFocused = it.isFocused },
+                .onFocusChanged { fieldFocused = it.isFocused }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                        groups.isNotEmpty()
+                    ) {
+                        userMoved = true
+                        runCatching { firstResultFocus.requestFocus() }
+                        true
+                    } else {
+                        false
+                    }
+                },
             textStyle = TextStyle(color = colors.onBackground, fontSize = 18.sp),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
@@ -291,11 +321,11 @@ fun SearchRoute(
             hits.isEmpty() -> EmptyState(stringResource(R.string.empty_search_none, text), "")
             else -> {
                 // One horizontal row per category: posters for titles, logos for channels.
-                val groups = searchRows(hits)
                 val firstHit = groups.values.firstOrNull()?.firstOrNull()
                 TvLazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 28.dp, bottom = 32.dp),
+                    state = resultsListState,
+                    contentPadding = PaddingValues(start = 20.dp, end = 28.dp, top = 4.dp, bottom = 32.dp),
                 ) {
                     groups.forEach { (kind, list) ->
                         item(key = "row-$kind", contentType = "search-row") {

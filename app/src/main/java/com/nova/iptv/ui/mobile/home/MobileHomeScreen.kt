@@ -551,10 +551,20 @@ private fun MobileHomeRailHeader(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
         )
         if (onSeeAll != null) {
             TextButton(onClick = onSeeAll) {
-                Text(stringResource(R.string.mobile_home_see_all), color = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = stringResource(R.string.mobile_home_see_all),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

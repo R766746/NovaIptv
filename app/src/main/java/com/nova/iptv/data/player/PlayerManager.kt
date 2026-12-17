@@ -46,9 +46,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,9 +87,18 @@ class PlayerManager @Inject constructor(
     @Volatile private var demotedChannelId: String? = null
     private var demotedPinPending = false
     private var mainListener: Player.Listener? = null
+    private val subtitleAttachMutex = Mutex()
+    private var attachingSubtitleItem: MediaItem? = null
     private var previewListener: Player.Listener? = null
     private var previewListenerPlayer: ExoPlayer? = null
     private val retryHandler = Handler(Looper.getMainLooper())
+    // Streams get a shorter read timeout than the app's 60 s API client. A connection that went
+    // silent (dropped by the provider or a router without a close) then fails in 15 s, and
+    // ExoPlayer reopens it at the same byte position on its own while the buffer still plays,
+    // instead of freezing the picture for most of a minute. Shares the API client's pool.
+    private val streamHttp: OkHttpClient by lazy {
+        okHttp.newBuilder().readTimeout(STREAM_READ_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
     // Live players that buffer forever without an error (provider keeps the socket open but sends
     // nothing, or loading never resumes) are invisible to the error-driven retry. Sampled on
     // retryHandler, i.e. the main thread, like every other player access here.
@@ -187,6 +196,9 @@ class PlayerManager @Inject constructor(
     private val _completed = MutableSharedFlow<PlayTarget>(extraBufferCapacity = 1)
     val completed: SharedFlow<PlayTarget> = _completed
     private var queuedTarget: PlayTarget? = null
+
+    /** The item [completed] last fired for, so the pause at its end and a later ENDED fire once. */
+    private var completedMediaId: String? = null
 
     private val _isLiveSeekable = MutableStateFlow(false)
     val isLiveSeekable: StateFlow<Boolean> = _isLiveSeekable
@@ -408,6 +420,7 @@ class PlayerManager @Inject constructor(
                 mediaId = target.id,
             )
             player.setMediaItem(item)
+            completedMediaId = null
             clearTextOverrides(player)
             applyLanguagePreferences(player)
             player.pauseAtEndOfMediaItems = kind == EngineKind.VOD
@@ -460,6 +473,7 @@ class PlayerManager @Inject constructor(
         if (!player.hasNextMediaItem()) return false
         return runCatching {
             player.seekToNextMediaItem()
+            completedMediaId = null
             clearTextOverrides(player)
             player.playWhenReady = true
             _target.value = next
@@ -617,6 +631,14 @@ class PlayerManager @Inject constructor(
         checkStallWatchdogGated()
     }
 
+    private fun emitCompleted(player: ExoPlayer) {
+        val target = _target.value ?: return
+        val mediaId = runCatching { player.currentMediaItem?.mediaId }.getOrNull() ?: target.id
+        if (mediaId == completedMediaId) return
+        completedMediaId = mediaId
+        _completed.tryEmit(target)
+    }
+
     private fun attachMainListener(player: ExoPlayer) {
         mainListener?.let { existing -> player.removeListener(existing) }
         val listener = object : Player.Listener {
@@ -630,6 +652,8 @@ class PlayerManager @Inject constructor(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                // The subtitle listener handles the failed replacement and restores the source.
+                if (isAttachingSubtitle(player)) return
                 Timber.e(error, "main player error")
                 val target = _target.value
                 val isLive = target?.kind.equals("LIVE", true)
@@ -702,6 +726,13 @@ class PlayerManager @Inject constructor(
                     } else if (!playWhenReady) {
                         cancelVodWatchdog()
                     }
+                    // VOD items pause at their end (pauseAtEndOfMediaItems) instead of rolling into
+                    // the queued next episode. With a next item queued the player never reaches
+                    // STATE_ENDED, so this pause is the end of the episode: without it the
+                    // next-episode countdown never started whenever autoplay had queued one.
+                    if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                        emitCompleted(player)
+                    }
                 }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -726,7 +757,7 @@ class PlayerManager @Inject constructor(
                         _isLiveSeekable.value = false
                         scheduleLiveRetry(player, LivePlayerRole.MAIN)
                     } else {
-                        _target.value?.let { _completed.tryEmit(it) }
+                        emitCompleted(player)
                     }
                 }
             }
@@ -921,7 +952,7 @@ class PlayerManager @Inject constructor(
     }
 
     private fun startVodWatchdog(player: ExoPlayer) {
-        if (vodWatchdogRunnable != null) return
+        if (vodWatchdogRunnable != null || isAttachingSubtitle(player)) return
         val pos = runCatching { player.currentPosition }.getOrNull()?.takeIf { it > 0L }
         if (pos != null) {
             lastKnownVodPositionMs = pos
@@ -1088,14 +1119,15 @@ class PlayerManager @Inject constructor(
                 }
             }
         }
-        if (keepDemoted && existing != null) {
+        val demoted = existing.takeIf { keepDemoted }
+        if (demoted != null) {
             // The host now asks for this very channel: remember its URL string so its later
             // requests match the same-URL branch instead of reconnecting.
             if (channelId == pinnedId) previewUrl = url
-            existing.volume = if (autoPlay) 1f else 0f
-            existing.playWhenReady = autoPlay
+            demoted.volume = if (autoPlay) 1f else 0f
+            demoted.playWhenReady = autoPlay
             _previewAlive.value = true
-            return existing
+            return demoted
         }
         if (existing != null) {
             existing.volume = if (autoPlay) 1f else 0f
@@ -1492,14 +1524,13 @@ class PlayerManager @Inject constructor(
         return true
     }
 
-    /** Sideload an SRT/VTT file without rebuilding the decoder from scratch. */
     /**
      * Attaches a downloaded subtitle to the playing item and waits until the player confirms the
-     * track loaded and is selected, instead of assuming that replacing the media item worked.
+     * track is selected and the replacement is ready to play.
      *
      * Only attaches while the item is still [expectedMediaId]: a download that finishes after the
-     * user moved to another movie or episode must never attach there. If loading the subtitle
-     * makes playback fail, the item is restored without it so the video keeps playing.
+     * user moved to another movie or episode must never attach there. If the replacement cannot
+     * be confirmed, restore the previous source and subtitle selection for that item.
      */
     suspend fun attachSideloadedSubtitle(
         uri: android.net.Uri,
@@ -1508,11 +1539,26 @@ class PlayerManager @Inject constructor(
         expectedMediaId: String,
         timeoutMs: Long = SIDELOAD_CONFIRM_TIMEOUT_MS,
     ): SideloadResult = withContext(Dispatchers.Main.immediate) {
-        val player = main ?: return@withContext SideloadResult.NO_PLAYER
-        val original = player.currentMediaItem ?: return@withContext SideloadResult.NO_PLAYER
+        subtitleAttachMutex.withLock {
+            attachSubtitleToCurrentItem(uri, language, label, expectedMediaId, timeoutMs)
+        }
+    }
+
+    private fun isAttachingSubtitle(player: ExoPlayer): Boolean =
+        player === main && attachingSubtitleItem?.let { it == player.currentMediaItem } == true
+
+    private suspend fun attachSubtitleToCurrentItem(
+        uri: android.net.Uri,
+        language: String,
+        label: String,
+        expectedMediaId: String,
+        timeoutMs: Long,
+    ): SideloadResult {
+        val player = main ?: return SideloadResult.NO_PLAYER
+        val original = player.currentMediaItem ?: return SideloadResult.NO_PLAYER
         if (!SideloadTarget.matches(original.mediaId, expectedMediaId)) {
             Timber.w("sideload subtitle skipped: playback moved to another item")
-            return@withContext SideloadResult.WRONG_ITEM
+            return SideloadResult.WRONG_ITEM
         }
         // The cached file's extension reflects its validated content (.srt, .vtt or .ass).
         val mime = SubtitleFormat.forExtension(uri.lastPathSegment.orEmpty().substringAfterLast('.', ""))
@@ -1526,18 +1572,19 @@ class PlayerManager @Inject constructor(
             .setLabel(label)
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
+        val replacement = original.buildUpon().setSubtitleConfigurations(listOf(config)).build()
+        val previousSelection = player.trackSelectionParameters
         val outcome = CompletableDeferred<SideloadResult>()
         var selectionForced = false
         fun evaluate(tracks: Tracks) {
             if (outcome.isCompleted) return
-            if (player !== main || !SideloadTarget.matches(player.currentMediaItem?.mediaId, expectedMediaId)) {
-                outcome.complete(SideloadResult.WRONG_ITEM)
-                return
-            }
+            if (!isAttachingSubtitle(player)) return
             val match = SubtitleTrackMatcher.find(textTracks(tracks), trackId, label, language) ?: return
             when {
                 !match.supported -> outcome.complete(SideloadResult.UNSUPPORTED)
-                match.selected -> outcome.complete(SideloadResult.ATTACHED)
+                match.selected -> if (player.playbackState == Player.STATE_READY) {
+                    outcome.complete(SideloadResult.ATTACHED)
+                }
                 !selectionForced -> {
                     // Another text track (e.g. an embedded one) won the default selection.
                     selectionForced = true
@@ -1557,38 +1604,70 @@ class PlayerManager @Inject constructor(
         }
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) = evaluate(tracks)
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) evaluate(player.currentTracks)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != replacement) outcome.complete(SideloadResult.WRONG_ITEM)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                outcome.complete(SideloadResult.ERROR)
+                if (isAttachingSubtitle(player)) {
+                    Timber.w("sideload subtitle playback error: %s", error.errorCodeName)
+                    outcome.complete(SideloadResult.ERROR)
+                }
             }
         }
+        cancelVodRetry()
+        attachingSubtitleItem = replacement
         player.addListener(listener)
         try {
-            val replaced = runCatching {
-                reloadCurrentItem(player, original.buildUpon().setSubtitleConfigurations(listOf(config)).build())
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    .setPreferredTextLanguage(language)
-                    .build()
-            }
-            if (replaced.isFailure) {
-                Timber.w("sideload subtitle failed: %s", replaced.exceptionOrNull()?.javaClass?.simpleName)
-                return@withContext SideloadResult.ERROR
-            }
-            evaluate(player.currentTracks)
-            val result = withTimeoutOrNull(timeoutMs) { outcome.await() } ?: SideloadResult.NOT_LOADED
-            if (result == SideloadResult.ERROR && player === main) {
-                // The subtitle broke playback: put the item back as it was so the video continues.
+            val result = awaitSubtitleAttachment(outcome, timeoutMs, restoreIfCurrent = {
+                if (isAttachingSubtitle(player)) {
+                    // Recovery for the restored item belongs to the normal playback listener.
+                    attachingSubtitleItem = null
+                    runCatching {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, C.TRACK_TYPE_TEXT in previousSelection.disabledTrackTypes)
+                            .setPreferredTextLanguages(*previousSelection.preferredTextLanguages.toTypedArray())
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .apply {
+                                previousSelection.overrides.values.filter { it.type == C.TRACK_TYPE_TEXT }
+                                    .forEach { addOverride(it) }
+                            }
+                            .build()
+                        reloadCurrentItem(player, original)
+                    }.onFailure {
+                        Timber.w("sideload subtitle restore failed: %s", it.javaClass.simpleName)
+                        _error.value = context.getString(com.nova.iptv.R.string.player_error)
+                    }
+                }
+            }) {
                 runCatching {
-                    reloadCurrentItem(player, original)
-                    player.prepare()
-                    player.playWhenReady = true
+                    reloadCurrentItem(player, replacement)
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setPreferredTextLanguage(language)
+                        .build()
+                    evaluate(player.currentTracks)
+                }.onFailure {
+                    Timber.w("sideload subtitle failed: %s", it.javaClass.simpleName)
+                    outcome.complete(SideloadResult.ERROR)
                 }
             }
             if (result != SideloadResult.ATTACHED) Timber.w("sideload subtitle not confirmed: %s", result)
-            result
+            return result
         } finally {
+            attachingSubtitleItem = null
             player.removeListener(listener)
+            if (player === main && engineKind == EngineKind.VOD &&
+                player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
+            ) {
+                startVodWatchdog(player)
+            }
         }
     }
 
@@ -1678,7 +1757,12 @@ class PlayerManager @Inject constructor(
         )
         val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(min, max, play, rebuffer)
-        if (role == PlayerRole.MULTIVIEW || role == PlayerRole.FULLSCREEN) {
+        if (role == PlayerRole.FULLSCREEN && kind == EngineKind.VOD) {
+            // See VodBufferPolicy: keep the connection busy, bound memory by bytes.
+            loadControlBuilder
+                .setTargetBufferBytes(VodBufferPolicy.profile(buffer, LowRam.isLowRam).targetBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
+        } else if (role == PlayerRole.MULTIVIEW || role == PlayerRole.FULLSCREEN) {
             // Do not let a byte-count shortcut leave high-bitrate tiles with
             // less than the requested time cushion.
             loadControlBuilder.setPrioritizeTimeOverSizeThresholds(true)
@@ -1704,7 +1788,7 @@ class PlayerManager @Inject constructor(
             null
         }
         val loadControl: LoadControl = promotable ?: loadControlBuilder.build()
-        val http = OkHttpDataSource.Factory(okHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
+        val http = OkHttpDataSource.Factory(streamHttp).setUserAgent(StreamHeaders.DEFAULT_UA)
         // Recordings use file:// or content:// URIs, while provider streams use HTTP.
         // Each player owns a factory so default UA/Referer cannot leak across tiles.
         val finalDataSourceFactory = DefaultDataSource.Factory(context, http)
@@ -1937,26 +2021,18 @@ class PlayerManager @Inject constructor(
             val profile = MultiViewPlaybackPolicy.bufferProfile(multiViewCount)
             return Quad(profile.minMs, profile.maxMs, profile.playMs, profile.rebufferMs)
         }
+        if (!live) {
+            val vod = VodBufferPolicy.profile(size, LowRam.isLowRam)
+            return Quad(vod.minMs, vod.maxMs, vod.playMs, vod.rebufferMs)
+        }
         if (LowRam.isLowRam) {
-            // Keep VOD conservative on small boxes, but do not give live TV
-            // only a 2–5 second cushion: one short Wi-Fi dip would stop it.
-            if (live) {
-                return when (size) {
-                    BufferSize.NONE -> Quad(4_000, 10_000, 1_000, 2_000)
-                    BufferSize.SMALL -> Quad(8_000, 20_000, 1_500, 3_000)
-                    BufferSize.MEDIUM -> Quad(12_000, 30_000, 2_000, 4_000)
-                    BufferSize.LARGE -> Quad(20_000, 45_000, 2_500, 5_000)
-                }
-            }
-            // Low-RAM VOD buffer: 2 GB TVs (such as Onn 4K with ~1.5 GB usable RAM)
-            // have sufficient headroom for a 10-30s cushion. At a typical 10-15 Mbps VOD stream,
-            // 30 seconds occupies ~40-55 MB, well within the app's 192 MB heap / system limits,
-            // while preventing short 5-10s Wi-Fi dips from stalling playback.
+            // Do not give live TV on small boxes only a 2–5 second cushion: one short Wi-Fi dip
+            // would stop it.
             return when (size) {
-                BufferSize.NONE -> Quad(5_000, 15_000, 1_000, 2_500)
-                BufferSize.SMALL -> Quad(10_000, 30_000, 1_500, 5_000)
-                BufferSize.MEDIUM -> Quad(15_000, 40_000, 2_000, 5_000)
-                BufferSize.LARGE -> Quad(20_000, 50_000, 2_500, 5_000)
+                BufferSize.NONE -> Quad(4_000, 10_000, 1_000, 2_000)
+                BufferSize.SMALL -> Quad(8_000, 20_000, 1_500, 3_000)
+                BufferSize.MEDIUM -> Quad(12_000, 30_000, 2_000, 4_000)
+                BufferSize.LARGE -> Quad(20_000, 45_000, 2_500, 5_000)
             }
         }
         return when (size) {
@@ -1975,7 +2051,9 @@ class PlayerManager @Inject constructor(
 
     companion object {
         private const val STALL_TICK_MS = 3_000L
-        private const val SIDELOAD_CONFIRM_TIMEOUT_MS = 8_000L
+        private const val STREAM_READ_TIMEOUT_S = 15L
+        // A selected subtitle can still be waiting for the video to buffer after the reload.
+        private const val SIDELOAD_CONFIRM_TIMEOUT_MS = PlaybackRetryPolicy.WATCHDOG_TIMEOUT_MS
         const val DUMMY_SUBTITLE_URI = "asset:///dummy.srt"
 
         fun isDummySubtitle(id: String?, label: String?, language: String?): Boolean {

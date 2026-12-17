@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -234,9 +236,10 @@ fun MobileNavHost(
         )
     }
 
-    // Adaptive detection: < 600dp = Phone (Compact), >= 600dp = Tablet/Foldable (Medium/Expanded)
+    // Adaptive detection: use NavigationRail only on tablet-sized smallest widths so landscape
+    // phones keep the horizontal NavigationBar without cramping rail destinations.
     val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = configuration.smallestScreenWidthDp >= 600
     val mobileHaptics = rememberMobileHaptics()
 
     val isNavigationVisible = currentRoute in MobileTabs.map { it.route }
@@ -370,32 +373,34 @@ fun MobileNavHost(
                         contentColor = Color.White,
                         modifier = Modifier.fillMaxHeight(),
                     ) {
-                        MobileTabs.forEach { screen ->
-                            val selected = currentRoute == screen.route
-                            NavigationRailItem(
-                                icon = { Icon(screen.icon, contentDescription = screen.title) },
-                                label = { Text(screen.title) },
-                                selected = selected,
-                                onClick = {
-                                    if (currentRoute != screen.route) {
-                                        mobileHaptics.tick()
-                                        navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            MobileTabs.forEach { screen ->
+                                val selected = currentRoute == screen.route
+                                NavigationRailItem(
+                                    icon = { Icon(screen.icon, contentDescription = screen.title) },
+                                    label = { Text(screen.title) },
+                                    selected = selected,
+                                    onClick = {
+                                        if (currentRoute != screen.route) {
+                                            mobileHaptics.tick()
+                                            navController.navigate(screen.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
                                             }
-                                            launchSingleTop = true
-                                            restoreState = true
                                         }
-                                    }
-                                },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = Color.Black,
-                                    indicatorColor = com.nova.iptv.ui.theme.novaColors().accent,
-                                    unselectedIconColor = Color.White,
-                                    selectedTextColor = com.nova.iptv.ui.theme.novaColors().accent,
-                                    unselectedTextColor = Color.Gray,
-                                ),
-                            )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = Color.Black,
+                                        indicatorColor = com.nova.iptv.ui.theme.novaColors().accent,
+                                        unselectedIconColor = Color.White,
+                                        selectedTextColor = com.nova.iptv.ui.theme.novaColors().accent,
+                                        unselectedTextColor = Color.Gray,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
